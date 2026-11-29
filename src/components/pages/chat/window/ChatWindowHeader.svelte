@@ -865,7 +865,7 @@ onMount(() => {
                   <a
                     href={meta.externalHref}
                     target="_blank"
-                    rel="noopener"
+                    rel="noopener noreferrer"
                     class="chat-share-card-stretched font-semibold text-xs text-[var(--deep-text)] dark:text-white/95 truncate"
                     aria-label={`打开${meta.kindLabel}：${meta.title}`}
                   >
@@ -988,7 +988,7 @@ onMount(() => {
               <a
                 href={activePrivateExternalHref}
                 target="_blank"
-                rel="noopener"
+                rel="noopener noreferrer"
                 class="chat-queue-icon-btn w-6.5! h-6.5! rounded-lg! no-underline!"
                 aria-label={`打开原曲链接：${activePrivateTrack.title}`}
                 onclick={(e) => e.stopPropagation()}
@@ -1013,6 +1013,7 @@ onMount(() => {
               <img
                 src={activePrivateTrack.cover}
                 alt={activePrivateTrack.title}
+                decoding="async"
                 class="w-full h-full object-cover block"
                 onerror={() => {
                   sharedMusicFailedCovers = { ...sharedMusicFailedCovers, [activeCoverKey]: true };
@@ -1418,7 +1419,7 @@ onMount(() => {
             <div class="chat-music-notice-track-body">
               <div class="chat-music-notice-cover-wrap shrink-0">
                 {#if extraTrack?.coverUrl}
-                  <img src={extraTrack.coverUrl} alt={parsed.songTitle || "封面"} class="w-full h-full object-cover" loading="lazy" />
+                  <img src={extraTrack.coverUrl} alt={parsed.songTitle || "封面"} class="w-full h-full object-cover" loading="lazy" decoding="async" />
                 {:else}
                   <div class="w-full h-full flex items-center justify-center bg-[var(--primary)]/10 text-[var(--primary)]">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1938,6 +1939,7 @@ onMount(() => {
                 <img
                   src={activePrivatePillCoverUrl}
                   alt=""
+                  decoding="async"
                   class="chat-private-pill-cover {privateMusic.isPlaying ? 'is-playing' : ''} hidden md:block w-3.5 h-3.5 rounded-full object-cover box-border border border-[var(--chat-divider-color)]"
                   onerror={() => {
                     if (!activePrivateTrack) return;

@@ -234,6 +234,7 @@ export function positionChatFloating(
 		dismissTooltip();
 	}
 
+	let hoverBound = false;
 	if (options.hover) {
 		hovered =
 			Boolean(wrapper?.matches(":hover")) &&
@@ -243,6 +244,7 @@ export function positionChatFloating(
 		wrapper?.addEventListener("pointerleave", handlePointerLeave);
 		wrapper?.addEventListener("focusin", handleFocusIn);
 		wrapper?.addEventListener("focusout", handleFocusOut);
+		hoverBound = true;
 	}
 	sync();
 
@@ -256,7 +258,7 @@ export function positionChatFloating(
 		},
 		destroy() {
 			stop();
-			if (!options.hover) return;
+			if (!hoverBound) return;
 			wrapper?.removeEventListener("pointerenter", handlePointerEnter);
 			wrapper?.removeEventListener("pointerleave", handlePointerLeave);
 			wrapper?.removeEventListener("focusin", handleFocusIn);

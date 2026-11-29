@@ -162,6 +162,56 @@ export class ChatMusicStore {
 
 	readonly serverNow: () => number = (): number => this.musicClock.now();
 
+	patchMobilePlaybackStatus(status: MobilePlaybackStatus): void {
+		const target = this.mobilePlaybackStatus;
+		if (target.isListening !== status.isListening) {
+			target.isListening = status.isListening;
+		}
+		if (target.listenIntent !== status.listenIntent) {
+			target.listenIntent = status.listenIntent;
+		}
+		if (target.audioStatus !== status.audioStatus) {
+			target.audioStatus = status.audioStatus;
+		}
+		if (target.isMuted !== status.isMuted) {
+			target.isMuted = status.isMuted;
+		}
+		if (target.elapsedSec !== status.elapsedSec) {
+			target.elapsedSec = status.elapsedSec;
+		}
+		if (target.durationSec !== status.durationSec) {
+			target.durationSec = status.durationSec;
+		}
+		if (target.canDirectSkip !== status.canDirectSkip) {
+			target.canDirectSkip = status.canDirectSkip;
+		}
+		if (target.isSoloCoolingDown !== status.isSoloCoolingDown) {
+			target.isSoloCoolingDown = status.isSoloCoolingDown;
+		}
+		if (target.soloCooldownRemainSec !== status.soloCooldownRemainSec) {
+			target.soloCooldownRemainSec = status.soloCooldownRemainSec;
+		}
+		if (target.hasVotedSkip !== status.hasVotedSkip) {
+			target.hasVotedSkip = status.hasVotedSkip;
+		}
+		if (target.volume !== status.volume) {
+			target.volume = status.volume;
+		}
+		if (target.currentLyric !== status.currentLyric) {
+			target.currentLyric = status.currentLyric;
+		}
+		const prevTiming = target.currentLyricTiming;
+		const nextTiming = status.currentLyricTiming;
+		if (
+			prevTiming?.key !== nextTiming?.key ||
+			prevTiming?.durationSec !== nextTiming?.durationSec ||
+			prevTiming?.elapsedSec !== nextTiming?.elapsedSec ||
+			prevTiming?.isPlaying !== nextTiming?.isPlaying
+		) {
+			target.currentLyricTiming = nextTiming ?? null;
+		}
+	}
+
 	bumpPlaylistRefresh(): void {
 		this.playlistRefreshSeq += 1;
 	}

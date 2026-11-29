@@ -31,6 +31,70 @@ let lottieLoaderPromise: Promise<LottiePlayer> | null = null;
 const lottieDataCache = new Map<string, object>();
 const lottiePromiseCache = new Map<string, Promise<object>>();
 
+const lottieVisibilityCallbacks = new WeakMap<
+	Element,
+	(visible: boolean) => void
+>();
+let sharedLottieObserver: IntersectionObserver | null = null;
+
+function observeLottieVisibility(
+	el: Element,
+	cb: (visible: boolean) => void,
+): void {
+	if (typeof IntersectionObserver === "undefined") {
+		cb(true);
+		return;
+	}
+	if (!sharedLottieObserver) {
+		sharedLottieObserver = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					lottieVisibilityCallbacks.get(entry.target)?.(entry.isIntersecting);
+				}
+			},
+			{ rootMargin: "120px" },
+		);
+	}
+	lottieVisibilityCallbacks.set(el, cb);
+	sharedLottieObserver.observe(el);
+}
+
+function unobserveLottieVisibility(el: Element): void {
+	lottieVisibilityCallbacks.delete(el);
+	sharedLottieObserver?.unobserve(el);
+}
+
+const pageVisibilityListeners = new Set<(hidden: boolean) => void>();
+
+function handleSharedDocumentVisibility(): void {
+	const hidden = typeof document !== "undefined" && document.hidden;
+	for (const listener of pageVisibilityListeners) {
+		listener(hidden);
+	}
+}
+
+function subscribePageVisibility(
+	listener: (hidden: boolean) => void,
+): () => void {
+	if (typeof document === "undefined") return () => {};
+	if (pageVisibilityListeners.size === 0) {
+		document.addEventListener(
+			"visibilitychange",
+			handleSharedDocumentVisibility,
+		);
+	}
+	pageVisibilityListeners.add(listener);
+	return () => {
+		pageVisibilityListeners.delete(listener);
+		if (pageVisibilityListeners.size === 0) {
+			document.removeEventListener(
+				"visibilitychange",
+				handleSharedDocumentVisibility,
+			);
+		}
+	};
+}
+
 function getWindowLottie(): LottiePlayer | undefined {
 	const w = window as unknown as {
 		lottie?: LottiePlayer;
@@ -160,6 +224,7 @@ let {
 
 let containerEl = $state<HTMLDivElement | null>(null);
 let isVisible = false;
+let isPageHidden = typeof document !== "undefined" && document.hidden;
 let hasEnteredViewport = $state(false);
 let failed = $state(false);
 const retry = useChatMediaRetry(() => { failed = false; });
@@ -170,33 +235,37 @@ function handleLoadError() {
 }
 let activeAnim: LottieAnimation | null = null;
 
+function syncPlayback() {
+	if (!activeAnim) return;
+	if (isVisible && !isPageHidden) {
+		activeAnim.play();
+	} else {
+		activeAnim.pause();
+	}
+}
+
 const displayAlt = $derived(alt || name);
 
 $effect(() => {
 	const el = containerEl;
-	if (!el || typeof IntersectionObserver === "undefined") {
-		hasEnteredViewport = true;
-		isVisible = true;
-		activeAnim?.play();
-		return;
-	}
-	const observer = new IntersectionObserver(
-		(entries) => {
-			const entry = entries[0];
-			if (!entry) return;
-			isVisible = entry.isIntersecting;
-			if (entry.isIntersecting) {
-				hasEnteredViewport = true;
-				activeAnim?.play();
-			} else {
-				activeAnim?.pause();
-			}
-		},
-		{ rootMargin: "120px" },
-	);
-	observer.observe(el);
+	if (!el) return;
+	isPageHidden = typeof document !== "undefined" && document.hidden;
+	const unsubscribeVisibility = subscribePageVisibility((hidden) => {
+		isPageHidden = hidden;
+		syncPlayback();
+	});
+	observeLottieVisibility(el, (visible) => {
+		isVisible = visible;
+		if (visible) {
+			hasEnteredViewport = true;
+		}
+		syncPlayback();
+	});
 	return () => {
-		observer.disconnect();
+		unobserveLottieVisibility(el);
+		unsubscribeVisibility();
+		isVisible = false;
+		activeAnim?.pause();
 	};
 });
 
@@ -224,10 +293,11 @@ $effect(() => {
 				container: el,
 				renderer: "svg",
 				loop: true,
-				autoplay: isVisible,
+				autoplay: isVisible && !isPageHidden,
 				animationData: data,
 			});
 			activeAnim = anim;
+			syncPlayback();
 			anim.addEventListener("DOMLoaded", retry.clear);
 			anim.addEventListener("data_failed", () => {
 				if (!disposed) handleLoadError();

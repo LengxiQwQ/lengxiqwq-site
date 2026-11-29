@@ -85,7 +85,7 @@ function stripHtmlComments(raw: string): string {
         <a
           href={safeHref}
           target="_blank"
-          rel="noopener"
+          rel="noopener noreferrer"
           class="chat-md-link"
         >
           {#if linkTok.tokens && linkTok.tokens.length > 0}

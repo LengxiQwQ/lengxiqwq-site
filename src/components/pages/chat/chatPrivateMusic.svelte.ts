@@ -1,5 +1,6 @@
 import type { ChatMusicShareData } from "./chatShareProtocol";
 import type { ChatMusicTrack } from "./musicTypes";
+import { sanitizeChatUrl } from "./services/format";
 
 export interface PrivateCardLyricLine {
 	timeSec: number;
@@ -20,7 +21,6 @@ export const DEFAULT_CHAT_MUSIC_VOLUME: number = 0.8;
 const CHAT_MUSIC_VOLUME_STORAGE_KEY = "lx_chat_music_volume";
 const PREVIEW_MUTED_STORAGE_KEY = "lx_chat_music_preview_muted";
 const cardLyricsCache = new Map<string, PrivateCardLyricLine[]>();
-
 
 export function readStoredChatMusicVolume(
 	fallback: number = DEFAULT_CHAT_MUSIC_VOLUME,
@@ -107,15 +107,17 @@ export function formatPrivateMusicSec(sec: number): string {
 export function getPrivateTrackKey(data: ChatMusicShareData): string {
 	const id = (data.id || "").trim();
 	if (id) return id;
-	const provider = (data.provider || data.sourcePlatform || "").trim().toLowerCase();
+	const provider = (data.provider || data.sourcePlatform || "")
+		.trim()
+		.toLowerCase();
 	const sourceId = (data.sourceId || "").trim();
 	if (provider && sourceId) return `${provider}:${sourceId}`;
 	return `${(data.title || "").trim().toLowerCase()}|${(data.artist || "").trim().toLowerCase()}`;
 }
 
 export function resolveMusicExternalHref(data: ChatMusicShareData): string {
-	const raw = (data.sourceUrl || data.url || "").trim();
-	if (/^https?:\/\//i.test(raw)) return raw;
+	const safeRaw = sanitizeChatUrl(data.sourceUrl || data.url, false);
+	if (safeRaw) return safeRaw;
 	const provider = (data.provider || data.sourcePlatform || "").toLowerCase();
 	let bareId = (data.sourceId || "").trim();
 	if (!bareId && data.id) {
@@ -165,7 +167,8 @@ export function parseCardLrc(lrcText: string): PrivateCardLyricLine[] {
 			const sec = Number(match[2] || 0);
 			const fracRaw = match[3] || "";
 			const frac = fracRaw
-				? Number(fracRaw) / (fracRaw.length >= 3 ? 1000 : fracRaw.length === 2 ? 100 : 10)
+				? Number(fracRaw) /
+					(fracRaw.length >= 3 ? 1000 : fracRaw.length === 2 ? 100 : 10)
 				: 0;
 			const timeSec = min * 60 + sec + frac;
 			if (Number.isFinite(timeSec) && timeSec >= 0) {
@@ -312,7 +315,10 @@ class PrivateMusicController {
 		}
 		const position = Math.min(
 			rawDuration,
-			Math.max(0, Number.isFinite(this.currentTimeSec) ? this.currentTimeSec : 0),
+			Math.max(
+				0,
+				Number.isFinite(this.currentTimeSec) ? this.currentTimeSec : 0,
+			),
 		);
 		const playbackRate =
 			this.audioEl &&
@@ -340,7 +346,9 @@ class PrivateMusicController {
 				? this.audioEl.duration
 				: this.effectiveDuration;
 		const clamped =
-			total > 0 ? Math.min(total, Math.max(0, targetSec)) : Math.max(0, targetSec);
+			total > 0
+				? Math.min(total, Math.max(0, targetSec))
+				: Math.max(0, targetSec);
 		this.currentTimeSec = clamped;
 		this.seekIgnoreUntil = Date.now() + 260;
 		if (
@@ -461,7 +469,10 @@ class PrivateMusicController {
 		};
 		for (const action of PRIVATE_MEDIA_ACTIONS) {
 			try {
-				navigator.mediaSession.setActionHandler(action, handlers[action] ?? null);
+				navigator.mediaSession.setActionHandler(
+					action,
+					handlers[action] ?? null,
+				);
 			} catch {
 				// Some browsers expose only a subset of actions.
 			}
@@ -558,7 +569,10 @@ class PrivateMusicController {
 	private applyPendingSeek(player: HTMLAudioElement): void {
 		if (this.pendingSeekSec === null) return;
 		if (Number.isFinite(player.duration) && player.duration > 0) {
-			const target = Math.min(player.duration, Math.max(0, this.pendingSeekSec));
+			const target = Math.min(
+				player.duration,
+				Math.max(0, this.pendingSeekSec),
+			);
 			this.pendingSeekSec = null;
 			try {
 				player.currentTime = target;
@@ -601,7 +615,8 @@ class PrivateMusicController {
 
 	async ensureLyricsLoaded(): Promise<void> {
 		if (!this.activeData) return;
-		if (this.lyricsStatus === "ready" || this.lyricsStatus === "loading") return;
+		if (this.lyricsStatus === "ready" || this.lyricsStatus === "loading")
+			return;
 		const url = resolveMusicLyricUrl(this.activeData, this.activeChatServerUrl);
 		if (!url) {
 			this.lyricsStatus = "empty";
@@ -823,7 +838,10 @@ class PrivateMusicController {
 					this.activeChatServerUrl,
 				);
 			} catch (error) {
-				previewError = error instanceof Error && error.name === "Error" ? error.message : "试听连接暂时不可用";
+				previewError =
+					error instanceof Error && error.name === "Error"
+						? error.message
+						: "试听连接暂时不可用";
 				primaryUrl = "";
 			}
 		}
@@ -982,4 +1000,5 @@ class PrivateMusicController {
 	}
 }
 
-export const privateMusic: PrivateMusicController = new PrivateMusicController();
+export const privateMusic: PrivateMusicController =
+	new PrivateMusicController();

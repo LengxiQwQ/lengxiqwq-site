@@ -2,8 +2,10 @@
 import { onDestroy } from "svelte";
 import { useChatMediaRetry } from "./chatMediaRetry";
 import type { ChatAttachment } from "./chatTypes";
+import { sanitizeChatUrl } from "./services/format";
 
 const { attachment }: { attachment: ChatAttachment } = $props();
+const safeUrl = $derived(sanitizeChatUrl(attachment.url, true));
 let link = $state<HTMLAnchorElement>();
 let request: AbortController | undefined;
 let failed = $state(false);
@@ -94,7 +96,9 @@ async function handleDownload(e?: MouseEvent) {
 			// 若网络或 CORS 异常，降级回退为新窗口直接打开链接
 			failed = true;
 			retry.fail();
-			window.open(attachment.url, "_blank", "noopener");
+			if (safeUrl) {
+				window.open(safeUrl, "_blank", "noopener,noreferrer");
+			}
 		}
 	} finally {
 		if (!attempt.signal.aborted) {
@@ -111,10 +115,10 @@ onDestroy(() => {
 
 <a
   bind:this={link}
-  href={attachment.url}
+  href={safeUrl || undefined}
   download={attachment.name || "下载文件"}
   target="_blank"
-  rel="noopener"
+  rel="noopener noreferrer"
   class="chat-file-card"
   aria-busy={downloading}
   onclick={handleDownload}

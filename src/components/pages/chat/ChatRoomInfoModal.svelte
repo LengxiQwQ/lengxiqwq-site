@@ -1,5 +1,5 @@
 <script lang="ts">
-import { tick, untrack } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
 import ChatAvatar from "./ChatAvatar.svelte";
 import ChatAvatarCropModal from "./ChatAvatarCropModal.svelte";
@@ -637,19 +637,30 @@ async function handleApplyAvatar(nextUrl: string) {
 	}
 }
 
+let copiedKeyTimer: number | null = null;
+
 async function copyText(value: string, key: "alias" | "roomId", label: string) {
 	if (!value) return;
 	try {
 		await navigator.clipboard.writeText(value);
 		copiedKey = key;
 		onNotify?.(`已复制${label}：${value}`, "success");
-		setTimeout(() => {
+		if (copiedKeyTimer !== null) window.clearTimeout(copiedKeyTimer);
+		copiedKeyTimer = window.setTimeout(() => {
 			if (copiedKey === key) copiedKey = "";
+			copiedKeyTimer = null;
 		}, 2000);
 	} catch {
 		onNotify?.("复制失败，请手动长按复制", "error");
 	}
 }
+
+onDestroy(() => {
+	if (copiedKeyTimer !== null) {
+		window.clearTimeout(copiedKeyTimer);
+		copiedKeyTimer = null;
+	}
+});
 
 const powerThresholdItems = $derived.by(() => {
 	const pl = roomMeta?.powerLevels;
@@ -764,6 +775,7 @@ const guestInfo = $derived(describeGuestAccess(roomMeta?.guestAccess));
                 <img
                   src={roomAvatar}
                   alt={isInterconnect ? effectiveMatrixRoomName : roomName}
+                  decoding="async"
                   class="w-full h-full object-cover block"
                   onerror={() => {
                     avatarFailed = true;
@@ -788,6 +800,7 @@ const guestInfo = $derived(describeGuestAccess(roomMeta?.guestAccess));
               <img
                 src={roomAvatar}
                 alt={isInterconnect ? effectiveMatrixRoomName : roomName}
+                decoding="async"
                 class="w-full h-full object-cover block"
                 onerror={() => {
                   avatarFailed = true;
@@ -1062,7 +1075,7 @@ const guestInfo = $derived(describeGuestAccess(roomMeta?.guestAccess));
                   <a
                     href={matrixToUrl}
                     target="_blank"
-                    rel="noopener"
+                    rel="noopener noreferrer"
                     class="px-2 py-0.5 text-[11px] font-medium rounded-md bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20 no-underline"
                   >
                     打开
@@ -1157,7 +1170,7 @@ const guestInfo = $derived(describeGuestAccess(roomMeta?.guestAccess));
                       <a
                         href={matrixToUrl}
                         target="_blank"
-                        rel="noopener"
+                        rel="noopener noreferrer"
                         class="px-2 py-0.5 text-[11px] font-medium rounded-md bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20 no-underline"
                       >
                         打开

@@ -3,6 +3,7 @@ import { onMount } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
 import ChatAvatar from "./ChatAvatar.svelte";
 import { positionChatFloating } from "./chatFloating";
+import { sanitizeChatUrl } from "./services/format";
 
 interface Props {
 	open: boolean;
@@ -90,7 +91,7 @@ onMount(() => {
         <a
           href="/posts/茶室点歌台在博客里一起听歌是怎样实现的/"
           target="_blank"
-          rel="noopener"
+          rel="noopener noreferrer"
           class="btn-regular chat-interconnect-header-link py-px px-1.5 rounded-md text-[11px] font-medium text-[var(--primary)] hover:bg-[var(--btn-plain-bg-hover)] transition-all inline-flex items-center gap-0.5 no-underline whitespace-nowrap"
           title="查看点歌台与跨站音乐分享接入文档"
         >
@@ -104,7 +105,7 @@ onMount(() => {
         <a
           href="https://rainzt.cn/posts/tingyu-tea-room-guide/"
           target="_blank"
-          rel="noopener"
+          rel="noopener noreferrer"
           class="btn-regular chat-interconnect-header-link py-px px-1.5 rounded-md text-[11px] font-medium text-[var(--primary)] hover:bg-[var(--btn-plain-bg-hover)] transition-all inline-flex items-center gap-0.5 no-underline whitespace-nowrap"
           title="查看互联加入指南"
         >
@@ -141,13 +142,13 @@ onMount(() => {
         </div>
       {:else}
         {#each sites as site (site.url || site.name)}
-          {@const href = site.url || ""}
+          {@const href = sanitizeChatUrl(site.url, Boolean(site.isSelf))}
           {@const siteTheme = getSiteTheme(site)}
           {#if href}
             <a
               {href}
               target={site.isSelf ? undefined : "_blank"}
-              rel={site.isSelf ? undefined : "noopener"}
+              rel={site.isSelf ? undefined : "noopener noreferrer"}
               class="group interconnect-site-card"
               style="--site-theme: {siteTheme};"
               aria-label={site.isSelf ? "前往本站主页" : `前往 ${site.owner || site.name} 的茶室`}

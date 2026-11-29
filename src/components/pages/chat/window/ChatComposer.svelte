@@ -1162,7 +1162,7 @@ onMount(() => {
         {#each pendingImages as att, idx (att.url)}
           {#if att.type === "image"}
             <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-[var(--chat-divider-color)] bg-black/10 shrink-0">
-              <img src={att.url} alt="待发送图片" class="w-full h-full object-cover" />
+              <img src={att.url} alt="待发送图片" decoding="async" class="w-full h-full object-cover" />
               <button
                 type="button"
                 aria-label="移除图片"

@@ -203,6 +203,7 @@ export class MusicPanelController {
 	private lyricRequest: AbortController | undefined;
 	private lyricsScrollHideTimer: number | null = null;
 	private switchingQueueTimer: number | null = null;
+	private shufflingRotationTimer: number | null = null;
 	private confirmDeleteTimer: number | null = null;
 	private playlistFilterTimer: number | null = null;
 	private playlistHoverTimer: number | null = null;
@@ -1508,8 +1509,12 @@ export class MusicPanelController {
 		}
 		if (this.isShufflingRotation) return;
 		this.isShufflingRotation = true;
-		window.setTimeout(() => {
+		if (this.shufflingRotationTimer !== null) {
+			window.clearTimeout(this.shufflingRotationTimer);
+		}
+		this.shufflingRotationTimer = window.setTimeout(() => {
 			this.isShufflingRotation = false;
+			this.shufflingRotationTimer = null;
 		}, 650);
 		this.chat.engine.shuffleRotation();
 	}
@@ -3137,7 +3142,7 @@ export class MusicPanelController {
 		syncCompactHeader();
 		compactQuery.addEventListener("change", syncCompactHeader);
 
-		const roomClock = window.setInterval(() => {
+		const syncRoomClock = () => {
 			if (document.hidden) return;
 			this.refreshSoloCooldown();
 			const currentPlay = this.currentPlay;
@@ -3164,7 +3169,9 @@ export class MusicPanelController {
 				this.roomElapsed = expected;
 			}
 			this.syncLyricIndex(this.roomElapsed);
-		}, 250);
+		};
+		const roomClock = window.setInterval(syncRoomClock, 250);
+		document.addEventListener("visibilitychange", syncRoomClock);
 
 		const handlePointerDown = (e: PointerEvent) => {
 			const target = e.target as HTMLElement | null;
@@ -3211,6 +3218,7 @@ export class MusicPanelController {
 			this.lyricRequest?.abort();
 			document.removeEventListener("pointerdown", handlePointerDown);
 			document.removeEventListener("keydown", handleKeydown);
+			document.removeEventListener("visibilitychange", syncRoomClock);
 			window.clearInterval(roomClock);
 			this.searchAbortController?.abort();
 			this.searchAbortController = null;
@@ -3228,6 +3236,10 @@ export class MusicPanelController {
 			if (this.switchingQueueTimer !== null) {
 				window.clearTimeout(this.switchingQueueTimer);
 				this.switchingQueueTimer = null;
+			}
+			if (this.shufflingRotationTimer !== null) {
+				window.clearTimeout(this.shufflingRotationTimer);
+				this.shufflingRotationTimer = null;
 			}
 			if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
 				navigator.mediaSession.playbackState = "none";

@@ -230,34 +230,32 @@ export class ChatRoomStore {
 		buffer?: HistoryBuffer;
 	} | null = null;
 
-	constructor(initialRooms?: ChatRoomMeta[]) {
-		if (initialRooms && initialRooms.length > 0) {
-			this.rooms = initialRooms;
-			this.currentRoom = initialRooms[0].id || "chat";
-		}
-	}
-
-	get activeMeta(): ChatRoomMeta {
-		return (
-			this.rooms.find((r) => r.id === this.currentRoom) ??
+	private _activeMeta: ChatRoomMeta = $derived(
+		this.rooms.find((r) => r.id === this.currentRoom) ??
 			this.rooms[0] ?? {
 				id: "chat",
 				name: "闲聊",
 				subtitle: "随便聊聊日常与折腾",
-			}
-		);
-	}
+			},
+	);
 
-	get externalOnlineCount(): number {
-		return this.roomOnlineMembers.filter((m) => isExternalMatrixIdentity(m))
-			.length;
-	}
+	private _externalOnlineCount: number = $derived.by(() => {
+		let count = 0;
+		for (const m of this.roomOnlineMembers) {
+			if (isExternalMatrixIdentity(m)) count += 1;
+		}
+		return count;
+	});
 
-	get stickerMap(): Map<string, StickerItem> {
-		return buildStickerLookup(this.stickerPacks);
-	}
+	private _stickerMap: Map<string, StickerItem> = $derived(
+		buildStickerLookup(this.stickerPacks),
+	);
 
-	get roomUnreadCounts(): Record<string, number> {
+	private _baseFilteredMessages: ChatMessageRecord[] = $derived(
+		this.messages.filter((msg) => !isMusicNoticeMessage(msg)),
+	);
+
+	private _roomUnreadCounts: Record<string, number> = $derived.by(() => {
 		const counts: Record<string, number> = {};
 		for (const [rId, uids] of Object.entries(this.roomUnreadUids)) {
 			if (uids && uids.length > 0) {
@@ -265,19 +263,21 @@ export class ChatRoomStore {
 			}
 		}
 		return counts;
-	}
+	});
 
-	get otherRoomsUnreadCount(): number {
-		return Object.entries(this.roomUnreadCounts).reduce(
-			(acc, [rId, cnt]) => (rId !== this.currentRoom ? acc + (cnt || 0) : acc),
-			0,
-		);
-	}
+	private _otherRoomsUnreadCount: number = $derived.by(() => {
+		let total = 0;
+		for (const [rId, cnt] of Object.entries(this._roomUnreadCounts)) {
+			if (rId !== this.currentRoom) total += cnt || 0;
+		}
+		return total;
+	});
 
-	get mentionMembers(): ChatMentionCandidate[] {
-		const onlineKeys = new Set(
-			this.onlineMembers.map((member) => member.userKey),
-		);
+	private _mentionMembers: ChatMentionCandidate[] = $derived.by(() => {
+		const onlineKeys = new Set<string>();
+		for (const member of this.onlineMembers) {
+			onlineKeys.add(member.userKey);
+		}
 		const merged = new Map<string, ChatMentionCandidate>();
 		for (const member of this.globalMemberDirectory) {
 			merged.set(member.userKey, {
@@ -298,7 +298,7 @@ export class ChatRoomStore {
 				online: onlineKeys.has(member.userKey),
 			});
 		}
-		return [...merged.values()].sort((a, b) => {
+		return Array.from(merged.values()).sort((a, b) => {
 			if (a.online !== b.online) return a.online ? -1 : 1;
 			if (a.online && b.online) {
 				if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1;
@@ -312,6 +312,41 @@ export class ChatRoomStore {
 			if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1;
 			return a.name.localeCompare(b.name, "zh-CN");
 		});
+	});
+
+	constructor(initialRooms?: ChatRoomMeta[]) {
+		if (initialRooms && initialRooms.length > 0) {
+			this.rooms = initialRooms;
+			this.currentRoom = initialRooms[0].id || "chat";
+		}
+	}
+
+	get activeMeta(): ChatRoomMeta {
+		return this._activeMeta;
+	}
+
+	get externalOnlineCount(): number {
+		return this._externalOnlineCount;
+	}
+
+	get stickerMap(): Map<string, StickerItem> {
+		return this._stickerMap;
+	}
+
+	get baseFilteredMessages(): ChatMessageRecord[] {
+		return this._baseFilteredMessages;
+	}
+
+	get roomUnreadCounts(): Record<string, number> {
+		return this._roomUnreadCounts;
+	}
+
+	get otherRoomsUnreadCount(): number {
+		return this._otherRoomsUnreadCount;
+	}
+
+	get mentionMembers(): ChatMentionCandidate[] {
+		return this._mentionMembers;
 	}
 
 	cacheRoomMessages(roomKey: string, list: ChatMessageRecord[]): void {
@@ -417,12 +452,25 @@ export class ChatRoomStore {
 		}
 	}
 
+	private setTypingUsersIfChanged(next: string[]): void {
+		const prev = this.typingUsers;
+		if (
+			prev.length === next.length &&
+			prev.every((name, idx) => name === next[idx])
+		) {
+			return;
+		}
+		this.typingUsers = next;
+	}
+
 	clearAllTypingTimers(): void {
 		for (const timer of this.typingUserTimers.values()) {
 			clearTimeout(timer);
 		}
 		this.typingUserTimers.clear();
-		this.typingUsers = [];
+		if (this.typingUsers.length > 0) {
+			this.typingUsers = [];
+		}
 	}
 
 	applyTypingPacket(
@@ -431,13 +479,26 @@ export class ChatRoomStore {
 	): void {
 		const cleanMyName = myName?.trim();
 		if (Array.isArray(packet.users)) {
-			const matrixUsers = packet.users
-				.map((u: string) => u?.trim())
-				.filter(
-					(u: string) => Boolean(u) && (!cleanMyName || u !== cleanMyName),
-				);
-			const localUsers = Array.from(this.typingUserTimers.keys());
-			this.typingUsers = Array.from(new Set([...matrixUsers, ...localUsers]));
+			const seen = new Set<string>();
+			const next: string[] = [];
+			for (const raw of packet.users) {
+				const trimmed = raw?.trim();
+				if (
+					trimmed &&
+					(!cleanMyName || trimmed !== cleanMyName) &&
+					!seen.has(trimmed)
+				) {
+					seen.add(trimmed);
+					next.push(trimmed);
+				}
+			}
+			for (const localName of this.typingUserTimers.keys()) {
+				if (!seen.has(localName)) {
+					seen.add(localName);
+					next.push(localName);
+				}
+			}
+			this.setTypingUsersIfChanged(next);
 		} else if (packet.userName) {
 			const targetName = packet.userName.trim();
 			if (!targetName || (cleanMyName && targetName === cleanMyName)) {
@@ -451,7 +512,9 @@ export class ChatRoomStore {
 				}
 				const timer = setTimeout(() => {
 					this.typingUserTimers.delete(targetName);
-					this.typingUsers = this.typingUsers.filter((u) => u !== targetName);
+					if (this.typingUsers.includes(targetName)) {
+						this.typingUsers = this.typingUsers.filter((u) => u !== targetName);
+					}
 				}, 6000);
 				this.typingUserTimers.set(targetName, timer);
 			} else {
@@ -459,7 +522,9 @@ export class ChatRoomStore {
 					clearTimeout(existingTimer);
 					this.typingUserTimers.delete(targetName);
 				}
-				this.typingUsers = this.typingUsers.filter((u) => u !== targetName);
+				if (this.typingUsers.includes(targetName)) {
+					this.typingUsers = this.typingUsers.filter((u) => u !== targetName);
+				}
 			}
 		}
 	}

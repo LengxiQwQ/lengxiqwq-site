@@ -600,8 +600,16 @@ function closeModal() {
 }
 
 let copied = false;
-function copyLink() {
-	navigator.clipboard.writeText(url);
+async function copyLink() {
+	// Decode Unicode text while preserving escaped URL separators and literal percent signs.
+	const readableUrl = url.replace(/(?:%[89a-f][\da-f])+/gi, (encoded) => {
+		try {
+			return decodeURIComponent(encoded);
+		} catch {
+			return encoded;
+		}
+	});
+	await navigator.clipboard.writeText(readableUrl);
 	copied = true;
 	setTimeout(() => {
 		copied = false;

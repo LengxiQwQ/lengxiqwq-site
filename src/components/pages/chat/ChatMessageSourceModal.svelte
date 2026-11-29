@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onDestroy } from "svelte";
 import ChatModal from "./ChatModal.svelte";
 import { fetchMessageSource } from "./chatClient";
 import type { ChatMessageRecord, ChatMessageSourceResponse } from "./chatTypes";
@@ -192,14 +193,19 @@ const modalSubtitle = $derived.by(() => {
 	return parts.join(" · ");
 });
 
+let copiedJsonTimer: number | null = null;
+let copiedIdTimer: number | null = null;
+
 async function handleCopyJson() {
 	if (!formattedJson) return;
 	try {
 		await navigator.clipboard.writeText(formattedJson);
 		copiedJson = true;
 		onNotify?.("已复制原始 JSON");
-		setTimeout(() => {
+		if (copiedJsonTimer !== null) window.clearTimeout(copiedJsonTimer);
+		copiedJsonTimer = window.setTimeout(() => {
 			copiedJson = false;
+			copiedJsonTimer = null;
 		}, 1500);
 	} catch {
 		onNotify?.("复制失败，请手动选中复制");
@@ -212,13 +218,26 @@ async function handleCopyEventId() {
 		await navigator.clipboard.writeText(displayEventId);
 		copiedId = true;
 		onNotify?.("已复制事件 ID");
-		setTimeout(() => {
+		if (copiedIdTimer !== null) window.clearTimeout(copiedIdTimer);
+		copiedIdTimer = window.setTimeout(() => {
 			copiedId = false;
+			copiedIdTimer = null;
 		}, 1500);
 	} catch {
 		// ignore
 	}
 }
+
+onDestroy(() => {
+	if (copiedJsonTimer !== null) {
+		window.clearTimeout(copiedJsonTimer);
+		copiedJsonTimer = null;
+	}
+	if (copiedIdTimer !== null) {
+		window.clearTimeout(copiedIdTimer);
+		copiedIdTimer = null;
+	}
+});
 </script>
 
 <ChatModal

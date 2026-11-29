@@ -334,7 +334,8 @@ const coverPositionClass =
 <style is:global>
   .post-grid-auto {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--post-card-min-width, 320px), 1fr));
+    /* 最多两列；容器较窄时沿用卡片最小宽度，自动回到单列。 */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--post-card-min-width, 320px), calc((100% - 1rem) / 2))), 1fr));
     gap: 1rem;
   }
 

@@ -244,7 +244,7 @@ const donutSegments = $derived.by(() => {
               {idx + 1}
             </span>
             {#if tr.cover}
-              <img src={tr.cover} alt="" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg object-cover shrink-0 ring-1 ring-black/10 dark:ring-white/10" loading="lazy" />
+              <img src={tr.cover} alt="" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg object-cover shrink-0 ring-1 ring-black/10 dark:ring-white/10" loading="lazy" decoding="async" />
             {:else}
               <div class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-[var(--skin-accent-soft)] text-[var(--skin-accent)] flex items-center justify-center text-xs shrink-0">♪</div>
             {/if}

@@ -26,7 +26,11 @@ import type {
 	ChatUserDetailSeed,
 	ImageAttachment,
 } from "./chatTypes";
-import { formatChatReplyPreview, getChatAttachmentKind, type StickerItem } from "./stickerLoader";
+import {
+	formatChatReplyPreview,
+	getChatAttachmentKind,
+	type StickerItem,
+} from "./stickerLoader";
 
 interface Props {
 	open: boolean;
@@ -55,7 +59,11 @@ interface Props {
 		replyToUid?: string,
 		threadRootUid?: string,
 	) => void;
-	onEditMessage?: (msgUid: string, content: string, entities: ChatMentionEntity[]) => void;
+	onEditMessage?: (
+		msgUid: string,
+		content: string,
+		entities: ChatMentionEntity[],
+	) => void;
 	onRecallMessage?: (msgUid: string) => void;
 	onDeleteMessage: (msgUid: string) => void;
 	onReaction?: (msgUid: string, key: string) => void;
@@ -113,25 +121,35 @@ let composer = $state<HTMLDivElement | null>(null);
 let mentionQuery = $state<string | null>(null);
 let mentionRange: Range | null = null;
 let mentionIndex = $state(-1);
-const candidates = $derived(
-	mentionQuery === null
-		? []
-		: mentionCandidates.filter((candidate) =>
-				formatMentionLabel(candidate).toLowerCase().includes(mentionQuery!.toLowerCase()) ||
-				candidate.userKey.toLowerCase().includes(mentionQuery!.toLowerCase()),
-			).slice(0, 20),
-);
+const candidates = $derived.by(() => {
+	if (mentionQuery === null) return [];
+	const q = mentionQuery.toLowerCase();
+	return mentionCandidates
+		.filter(
+			(candidate) =>
+				formatMentionLabel(candidate).toLowerCase().includes(q) ||
+				candidate.userKey.toLowerCase().includes(q),
+		)
+		.slice(0, 20);
+});
 let fetchSeq = 0;
 let lastReplyCount = 0;
 let nowMs = $state(Date.now());
 
 $effect(() => {
 	if (!open) return;
+	const syncNow = () => {
+		if (!document.hidden) {
+			nowMs = Date.now();
+		}
+	};
 	nowMs = Date.now();
-	const timer = window.setInterval(() => {
-		nowMs = Date.now();
-	}, 15_000);
-	return () => window.clearInterval(timer);
+	const timer = window.setInterval(syncNow, 15_000);
+	document.addEventListener("visibilitychange", syncNow);
+	return () => {
+		window.clearInterval(timer);
+		document.removeEventListener("visibilitychange", syncNow);
+	};
 });
 
 async function loadThread(targetRoom: string, targetRootUid: string) {
@@ -250,14 +268,22 @@ function jumpToThreadMessage(msgUid: string, smooth = false) {
 	if (!target) return false;
 	const rect = target.getBoundingClientRect();
 	const container = list.getBoundingClientRect();
-	const top = Math.max(0, Math.min(
-		list.scrollHeight - list.clientHeight,
-		list.scrollTop + rect.top + rect.height / 2 - (container.top + container.height / 2),
-	));
+	const top = Math.max(
+		0,
+		Math.min(
+			list.scrollHeight - list.clientHeight,
+			list.scrollTop +
+				rect.top +
+				rect.height / 2 -
+				(container.top + container.height / 2),
+		),
+	);
 	const highlight = () => {
 		highlightedMsgUid = msgUid;
 		clearTimeout(highlightTimer);
-		highlightTimer = setTimeout(() => { highlightedMsgUid = ""; }, 3800);
+		highlightTimer = setTimeout(() => {
+			highlightedMsgUid = "";
+		}, 3800);
 	};
 	cancelThreadScroll?.();
 	if (
@@ -288,9 +314,11 @@ function jumpToThreadMessage(msgUid: string, smooth = false) {
 
 function handleJumpToReply(msgUid: string) {
 	const target = [liveRootMessage, ...threadReplies].find(
-		(message) => message?.msgUid === msgUid || message?.matrixEventId === msgUid,
+		(message) =>
+			message?.msgUid === msgUid || message?.matrixEventId === msgUid,
 	);
-	if (!target || !jumpToThreadMessage(target.msgUid, true)) onJumpToMessage?.(msgUid);
+	if (!target || !jumpToThreadMessage(target.msgUid, true))
+		onJumpToMessage?.(msgUid);
 }
 
 $effect(() => {
@@ -315,7 +343,9 @@ $effect(() => {
 			}
 		}
 	});
-	return () => { active = false; };
+	return () => {
+		active = false;
+	};
 });
 
 $effect(() => {
@@ -347,7 +377,12 @@ function syncComposer() {
 
 function selectCandidate(candidate: ChatMentionCandidate) {
 	if (!composer || !mentionRange) return;
-	insertChatMention(composer, formatMentionLabel(candidate), candidate.userKey, mentionRange);
+	insertChatMention(
+		composer,
+		formatMentionLabel(candidate),
+		candidate.userKey,
+		mentionRange,
+	);
 	syncComposer();
 }
 
@@ -362,7 +397,10 @@ function handleStartEditInThread(msg: ChatMessageRecord) {
 	replyingTarget = null;
 	editingTarget = msg;
 	if (!composer) return;
-	writeChatComposer(composer, { content: msg.content, mentionEntities: msg.mentionEntities ?? [] });
+	writeChatComposer(composer, {
+		content: msg.content,
+		mentionEntities: msg.mentionEntities ?? [],
+	});
 	composer.focus();
 	const selection = window.getSelection();
 	selection?.selectAllChildren(composer);
@@ -372,7 +410,9 @@ function handleStartEditInThread(msg: ChatMessageRecord) {
 
 function handleSubmit() {
 	if (!composer) return;
-	const { content, mentionEntities } = trimChatDraft(readChatComposer(composer));
+	const { content, mentionEntities } = trimChatDraft(
+		readChatComposer(composer),
+	);
 	if (!content) return;
 	if (!currentUser) {
 		onRequireAuth();
@@ -382,7 +422,13 @@ function handleSubmit() {
 		onEditMessage?.(editingTarget.msgUid, content, mentionEntities);
 		editingTarget = null;
 	} else {
-		onSendMessage(content, [], mentionEntities, replyingTarget?.msgUid || "", canonicalRootUid);
+		onSendMessage(
+			content,
+			[],
+			mentionEntities,
+			replyingTarget?.msgUid || "",
+			canonicalRootUid,
+		);
 		replyingTarget = null;
 	}
 	clearComposer();
@@ -398,7 +444,10 @@ function handleKeydown(e: KeyboardEvent) {
 	if (candidates.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
 		e.preventDefault();
 		const direction = e.key === "ArrowUp" ? -1 : 1;
-		mentionIndex = mentionIndex < 0 ? 0 : (mentionIndex + direction + candidates.length) % candidates.length;
+		mentionIndex =
+			mentionIndex < 0
+				? 0
+				: (mentionIndex + direction + candidates.length) % candidates.length;
 		return;
 	}
 	const candidate = candidates[mentionIndex];

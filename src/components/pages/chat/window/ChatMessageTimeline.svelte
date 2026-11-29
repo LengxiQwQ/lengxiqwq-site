@@ -17,6 +17,7 @@ import {
 	getChatMessageAttachments,
 } from "../chatMarkdown";
 import { groupRoomActivity, summarizeRoomActivity } from "../chatRoomActivity";
+import { LX_MUSIC_SHARE_TAG } from "../chatShareProtocol";
 import {
 	type ChatMessageRecord,
 	type ChatReadReceipt,
@@ -194,10 +195,58 @@ $effect(() => {
 });
 
 const isInterconnectRoom = $derived(room.currentRoom === "interconnect");
+const isCurrentUserAdmin = $derived(Boolean(session.currentUser?.isAdmin));
+const serverNowMs = $derived(nowMs + music.clockOffsetMs);
 const pinnedUidSet = $derived(new Set(room.pinnedUids));
 const followsLayoutAtBottom = $derived(
 	isStickyAtBottom && !session.targetMessageUid && !timelineJump,
 );
+
+function handleMsgRecall(uid: string) {
+	engine.recallMessage(uid);
+}
+function handleMsgDelete(uid: string) {
+	engine.deleteMessage(uid);
+}
+function handleMsgPin(uid: string, unpin?: boolean) {
+	engine.pinMessage(uid, unpin);
+}
+function handleMsgReaction(uid: string, key: string) {
+	engine.toggleReaction(uid, key);
+}
+function handleMsgVotePoll(pollUid: string, answerId: string) {
+	engine.votePoll(pollUid, answerId);
+}
+function handleMsgEnqueueTrack(
+	track: Parameters<typeof engine.enqueueTrack>[0],
+	anchor?: HTMLElement,
+) {
+	return engine.enqueueTrack(track, anchor);
+}
+function handleMsgRequireAuth() {
+	session.openAuthModal();
+}
+function handleMsgFavoriteChanged() {
+	music.bumpPlaylistRefresh();
+}
+function handleMsgNotify(msg: string, tone?: "default" | "error" | "success") {
+	session.showNotice(msg, tone);
+}
+function handleMsgEndPoll(pollUid: string) {
+	engine.endPoll(pollUid);
+}
+function handleMsgJumpToMessage(uid: string) {
+	void jumpToMessage(uid, true);
+}
+function handleMsgOpenUserProfile(seed: ChatUserDetailSeed) {
+	engine.openUserProfile(seed);
+}
+function handleMsgMention(name: string, userKey?: string) {
+	engine.mentionUser(name, userKey);
+}
+function handleMsgOpenThreadByUid(uid: string) {
+	onOpenThreadByUid(uid);
+}
 
 const skipVoteBanner = $derived.by(() => {
 	const current = music.musicState?.current ?? null;
@@ -237,11 +286,13 @@ const queueVoteBanners = $derived.by(() => {
 
 	const voteThreshold = music.musicState?.voteThreshold ?? 2;
 	const nameMap = new Map<string, string>();
-	for (const m of [
-		...room.onlineMembers,
-		...room.roomOnlineMembers,
-		...room.observers,
-	]) {
+	for (const m of room.onlineMembers) {
+		if (m.userKey && m.name) nameMap.set(m.userKey, m.name);
+	}
+	for (const m of room.roomOnlineMembers) {
+		if (m.userKey && m.name) nameMap.set(m.userKey, m.name);
+	}
+	for (const m of room.observers) {
 		if (m.userKey && m.name) nameMap.set(m.userKey, m.name);
 	}
 	if (session.currentUser?.userKey && session.currentUser?.name) {
@@ -300,12 +351,8 @@ function isDirectToMe(msg: ChatMessageRecord): boolean {
 	return isMentionedToMe(msg) || isReplyToMe(msg);
 }
 
-const baseFilteredMessages = $derived(
-	room.messages.filter((msg) => !isMusicNoticeMessage(msg)),
-);
-
 const ungroupedMessages = $derived.by(() =>
-	baseFilteredMessages.filter((msg) => {
+	room.baseFilteredMessages.filter((msg) => {
 		if (!msg.threadRootUid) return true;
 		return !loadedMainRootIds.has(msg.threadRootUid);
 	}),
@@ -313,6 +360,15 @@ const ungroupedMessages = $derived.by(() =>
 
 const activityTimeline = $derived(groupRoomActivity(ungroupedMessages));
 const visibleMessages = $derived(activityTimeline.rows);
+const activitySummaryMap = $derived.by(() => {
+	const map = new Map<string, ReturnType<typeof summarizeRoomActivity>>();
+	for (const [uid, events] of activityTimeline.groups) {
+		if (events.length > 1) {
+			map.set(uid, summarizeRoomActivity(events));
+		}
+	}
+	return map;
+});
 
 function toggleRoomActivity(events: ChatMessageRecord[], open: boolean) {
 	measuredMsgHeights.delete(events[0].msgUid);
@@ -2666,24 +2722,22 @@ $effect(() => {
           {@const isSelf = isChatMessageFromCurrentUser(msg, session.currentUser)}
           {@const isGrouped = groupedState.continuations.has(msg.msgUid)}
           {@const showTime = !groupedState.hasNextInGroup.has(msg.msgUid)}
-          {@const isAdmin = Boolean(session.currentUser?.isAdmin)}
-          {@const serverNow = nowMs + music.clockOffsetMs}
           {@const canRecall = Boolean(
             session.currentUser &&
               msg.kind === "user" &&
-              (isAdmin ||
-                (isSelf && serverNow - msg.createdAt <= RECALL_WINDOW_MS)),
+              (isCurrentUserAdmin ||
+                (isSelf && serverNowMs - msg.createdAt <= RECALL_WINDOW_MS)),
           )}
           {@const canEdit = Boolean(
             session.currentUser &&
               msg.kind === "user" &&
-              (isAdmin ||
-                (isSelf && serverNow - msg.createdAt <= 15 * 60 * 1000)),
+              (isCurrentUserAdmin ||
+                (isSelf && serverNowMs - msg.createdAt <= 15 * 60 * 1000)),
           )}
           {@const canDelete = Boolean(
             session.currentUser &&
               msg.kind === "user" &&
-              isAdmin &&
+              isCurrentUserAdmin &&
               room.currentRoom !== "interconnect",
           )}
           <div class="chat-message-row {isGrouped ? 'chat-message-row--grouped' : ''}" data-vrow-uid={msg.msgUid}>
@@ -2702,6 +2756,7 @@ $effect(() => {
               </div>
             {/if}
             {#if activity && activity.length > 1}
+              {@const summaries = activitySummaryMap.get(msg.msgUid) ?? []}
               <div class="chat-room-activity">
                 <button
                   type="button"
@@ -2711,13 +2766,14 @@ $effect(() => {
                   onclick={() => toggleRoomActivity(activity, !activityOpen)}
                 >
                   <span>
-                    {#each summarizeRoomActivity(activity) as summary, index (summary.event.msgUid)}
+                    {#each summaries as summary, index (summary.event.msgUid)}
                       {#if index > 0}；{/if}<span>{#if summary.actorName}<span class="chat-room-activity-avatar" aria-hidden="true"><ChatAvatar
                         src={userProfileMap.get(summary.event.userKey)?.avatar ||
                           userProfileMap.get(summary.event.userKey.startsWith("matrix:") ? summary.event.userKey.slice(7) : `matrix:${summary.event.userKey}`)?.avatar ||
                           summary.event.avatar}
                         name={summary.actorName}
                         size="2xs"
+                        lazy
                       /></span>{/if}{summary.text}</span>
                     {/each}
                   </span>
@@ -2736,7 +2792,7 @@ $effect(() => {
                           interconnectSites={engine.effectiveInterconnectSites}
                           stickerMap={room.stickerMap}
                           {userProfileMap}
-                          onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
+                          onOpenUserProfile={handleMsgOpenUserProfile}
                         />
                         <time datetime={new Date(event.createdAt).toISOString()}>
                           {formatChatMessageTime(event.createdAt, nowMs)}
@@ -2760,7 +2816,7 @@ $effect(() => {
                   isMentionedMe={isMentionedToMe(msg)}
                   isHighlighted={highlightedMsgUid === msg.msgUid}
                   currentUserKey={session.currentUser?.userKey}
-                  isAdmin={isAdmin}
+                  isAdmin={isCurrentUserAdmin}
                   isPinned={pinnedUidSet.has(msg.msgUid)}
                   isInterconnectRoom={isInterconnectRoom}
                   threadSummary={getThreadSummaryForMessage(msg)}
@@ -2775,27 +2831,27 @@ $effect(() => {
                   userNameMap={userNameMap}
                   userProfileMap={userProfileMap}
                   readReceipts={room.readReceipts[msg.msgUid] ?? EMPTY_READ_RECEIPTS}
-                  onRecall={(uid) => engine.recallMessage(uid)}
-                  onDelete={(uid) => engine.deleteMessage(uid)}
+                  onRecall={handleMsgRecall}
+                  onDelete={handleMsgDelete}
                   onReply={msg.kind === "user" ? onStartReply : undefined}
                   onOpenThread={msg.kind === "user" ? onOpenThread : undefined}
-                  onOpenThreadByUid={(uid) => onOpenThreadByUid(uid)}
+                  onOpenThreadByUid={handleMsgOpenThreadByUid}
                   onViewSource={onViewSource}
                   onEdit={onStartEdit}
-                  onPin={(uid, unpin) => engine.pinMessage(uid, unpin)}
-                  onReaction={(uid, k) => engine.toggleReaction(uid, k)}
-                  onVotePoll={(p, a) => engine.votePoll(p, a)}
-                  musicState={music.musicState}
+                  onPin={handleMsgPin}
+                  onReaction={handleMsgReaction}
+                  onVotePoll={handleMsgVotePoll}
+                  musicState={msg.content.includes(LX_MUSIC_SHARE_TAG) ? music.musicState : null}
                   playlistAuth={session.currentAuth}
-                  onEnqueueTrack={(t, a) => engine.enqueueTrack(t, a)}
-                  onRequireAuth={() => session.openAuthModal()}
-                  onFavoriteChanged={() => music.bumpPlaylistRefresh()}
-                  onNotify={(m, tone) => session.showNotice(m, tone)}
-                  onEndPoll={(p) => engine.endPoll(p)}
-                  onJumpToMessage={(uid) => void jumpToMessage(uid, true)}
+                  onEnqueueTrack={handleMsgEnqueueTrack}
+                  onRequireAuth={handleMsgRequireAuth}
+                  onFavoriteChanged={handleMsgFavoriteChanged}
+                  onNotify={handleMsgNotify}
+                  onEndPoll={handleMsgEndPoll}
+                  onJumpToMessage={handleMsgJumpToMessage}
                   jumpingToMessageUid={timelineJump?.uid}
-                  onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
-                  onMention={(name, key) => engine.mentionUser(name, key)}
+                  onOpenUserProfile={handleMsgOpenUserProfile}
+                  onMention={handleMsgMention}
                   onOpenMobileActions={onOpenMobileActions}
                 />
               </div>

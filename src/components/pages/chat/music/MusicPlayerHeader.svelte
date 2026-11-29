@@ -232,6 +232,7 @@ function handleVolumeKeyDown(e: KeyboardEvent) {
             <img
               src={resolveMusicThumbUrl(mp.currentPlay.track.cover, 200)}
               alt={`${mp.currentPlay.track.title} 封面`}
+              decoding="async"
               class="w-full h-full object-cover relative z-10"
               onerror={() => (mp.coverLoadFailed = true)}
             />

@@ -127,8 +127,8 @@ export function summarizeRoomActivity(events: ChatMessageRecord[]): Array<{
 
 		const description = actorName ? `${actorName} ${action}` : content;
 		const key = actorName
-			? JSON.stringify([event.userKey || actorName, action])
-			: JSON.stringify([event.userKey, content]);
+			? `${event.userKey || actorName}\0${action ?? ""}`
+			: `${event.userKey}\0${content}`;
 		const previous = actions.get(key);
 		if (previous) previous.count++;
 		else
@@ -141,8 +141,19 @@ export function summarizeRoomActivity(events: ChatMessageRecord[]): Array<{
 			});
 	}
 
-	return [...actions.values()].map(
-		({ description, count, recallActor, actorName, event }) => ({
+	const summaries: Array<{
+		text: string;
+		actorName?: string;
+		event: ChatMessageRecord;
+	}> = [];
+	for (const {
+		description,
+		count,
+		recallActor,
+		actorName,
+		event,
+	} of actions.values()) {
+		summaries.push({
 			actorName,
 			event,
 			text: recallActor
@@ -152,8 +163,9 @@ export function summarizeRoomActivity(events: ChatMessageRecord[]): Array<{
 				: count === 1
 					? description
 					: `${description}（${count} 次）`,
-		}),
-	);
+		});
+	}
+	return summaries;
 }
 
 interface RoomActivityTimeline {
@@ -192,15 +204,25 @@ export function appendTimelineMessage(
 	messages: ChatMessageRecord[],
 	message: ChatMessageRecord,
 ): ChatMessageRecord[] {
+	const len = messages.length;
 	if (
+		len > 0 &&
 		message.kind === "system" &&
 		message.source === "matrix" &&
-		message.createdAt < (messages.at(-1)?.createdAt ?? 0)
+		message.createdAt < messages[len - 1].createdAt
 	) {
-		const next = messages.findIndex(
-			(item) => item.createdAt > message.createdAt,
-		);
-		return [...messages.slice(0, next), message, ...messages.slice(next)];
+		let insertAt = len - 1;
+		while (
+			insertAt > 0 &&
+			messages[insertAt - 1].createdAt > message.createdAt
+		) {
+			insertAt -= 1;
+		}
+		const result = messages.slice();
+		result.splice(insertAt, 0, message);
+		return result;
 	}
-	return [...messages, message];
+	const result = messages.slice();
+	result.push(message);
+	return result;
 }

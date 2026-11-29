@@ -435,7 +435,7 @@ function handleSelect(code: string, imageUrl?: string, lottieName?: string) {
           onclick={() => switchTab(tab.id)}
         >
           {#if "iconUrl" in tab}
-            <img src={tab.iconUrl} alt="" class="w-5 h-5 object-contain" />
+            <img src={tab.iconUrl} alt="" loading="lazy" decoding="async" class="w-5 h-5 object-contain" />
           {:else if tab.id === "kaomoji"}
             <span class="font-bold text-xs leading-none">OωO</span>
           {:else if tab.id === "emoji"}

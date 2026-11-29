@@ -1,5 +1,5 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { onDestroy, untrack } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
 import ChatAvatar, { hasAvatarLoadFailed } from "./ChatAvatar.svelte";
 import ChatModal from "./ChatModal.svelte";
@@ -57,7 +57,10 @@ interface Props {
 		targetUserKey: string,
 		badges: ChatCustomBadge[],
 	) => Promise<boolean> | boolean;
-	onToast?: (message: string, tone?: "default" | "error" | "success" | "share") => void;
+	onToast?: (
+		message: string,
+		tone?: "default" | "error" | "success" | "share",
+	) => void;
 }
 
 const TRACK_PAGE_SIZE = 50;
@@ -486,7 +489,11 @@ $effect(() => {
 		return;
 	}
 	if (!badgeTargetUserKey) return;
-	const sourceBadges = remoteProfile?.customBadges ?? profile?.customBadges ?? seed?.customBadges ?? [];
+	const sourceBadges =
+		remoteProfile?.customBadges ??
+		profile?.customBadges ??
+		seed?.customBadges ??
+		[];
 	if (managedInitUserKey !== badgeTargetUserKey) {
 		managedInitUserKey = badgeTargetUserKey;
 		managedSyncedRemote = Boolean(remoteProfile);
@@ -511,9 +518,7 @@ async function handleSaveBadges() {
 		.map((b) => ({
 			text: (b.text || "").trim().slice(0, 20),
 			color:
-				b.color === "gold" || b.color === "site"
-					? b.color
-					: ("gray" as const),
+				b.color === "gold" || b.color === "site" ? b.color : ("gray" as const),
 		}))
 		.filter((b) => Boolean(b.text))
 		.slice(0, 3);
@@ -545,10 +550,12 @@ async function handleSaveBadges() {
 			managedDirty = false;
 			managedBadges = sanitized.map((b) => ({ ...b }));
 			badgeSaveNotice = "头衔已更新";
-			setTimeout(() => {
+			if (badgeNoticeTimer !== null) window.clearTimeout(badgeNoticeTimer);
+			badgeNoticeTimer = window.setTimeout(() => {
 				if (badgeSaveNotice === "头衔已更新") {
 					badgeSaveNotice = "";
 				}
+				badgeNoticeTimer = null;
 			}, 3000);
 		} else {
 			badgeSaveNotice = "保存失败，请重试";
@@ -559,6 +566,15 @@ async function handleSaveBadges() {
 		isSavingBadges = false;
 	}
 }
+
+let badgeNoticeTimer: number | null = null;
+
+onDestroy(() => {
+	if (badgeNoticeTimer !== null) {
+		window.clearTimeout(badgeNoticeTimer);
+		badgeNoticeTimer = null;
+	}
+});
 
 function handleAddBadge() {
 	if (managedBadges.length >= 3) return;
@@ -1231,6 +1247,8 @@ function previewAvatar(
               <img
                 src={matchedSite.avatar}
                 alt={matchedSite.name}
+                loading="lazy"
+                decoding="async"
                 class="w-8 h-8 rounded-full object-cover shrink-0"
               />
             {:else}
@@ -1249,11 +1267,13 @@ function previewAvatar(
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
-            {#if matchedSite?.siteUrl || seed.url}
+            {@const safeExtSiteUrl = sanitizeChatUrl(matchedSite?.siteUrl || seed.url, false)}
+            {@const safeExtChatUrl = sanitizeChatUrl(matchedSite?.chatUrl, false)}
+            {#if safeExtSiteUrl}
               <a
-                href={matchedSite?.siteUrl || seed.url}
+                href={safeExtSiteUrl}
                 target="_blank"
-                rel="noopener"
+                rel="noopener noreferrer"
                 class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-accent-text)] bg-(--primary)/10 hover:bg-(--primary)/20 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
                 title="访问对方网站主页"
               >
@@ -1261,11 +1281,11 @@ function previewAvatar(
                 <span class="text-[10px] opacity-70">↗</span>
               </a>
             {/if}
-            {#if matchedSite?.chatUrl && matchedSite.chatUrl !== matchedSite.siteUrl}
+            {#if safeExtChatUrl && safeExtChatUrl !== safeExtSiteUrl}
               <a
-                href={matchedSite.chatUrl}
+                href={safeExtChatUrl}
                 target="_blank"
-                rel="noopener"
+                rel="noopener noreferrer"
                 class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-meta-color)] hover:text-[var(--chat-accent-text)] bg-black/5 dark:bg-white/10 hover:bg-(--primary)/15 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
                 title="前往对方公开茶室"
               >
@@ -1308,7 +1328,7 @@ function previewAvatar(
             <a
               href={`https://matrix.to/#/${encodeURIComponent(extFullId)}`}
               target="_blank"
-              rel="noopener"
+              rel="noopener noreferrer"
               class="text-[var(--chat-accent-text)] hover:underline truncate font-mono"
             >
               {extFullId}
@@ -1734,7 +1754,7 @@ function previewAvatar(
             <a
               href={safeProfileUrl}
               target="_blank"
-              rel="noopener"
+              rel="noopener noreferrer"
               class="chat-user-detail-subcard flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--chat-accent-text)] hover:border-(--primary)/50 transition-colors no-underline"
             >
               <span class="truncate">{safeProfileUrl}</span>
@@ -1750,7 +1770,7 @@ function previewAvatar(
                   <a
                     href={`https://matrix.to/#/${encodeURIComponent(localMatrixInfo.matrixId)}`}
                     target="_blank"
-                    rel="noopener"
+                    rel="noopener noreferrer"
                     class="text-[var(--chat-accent-text)] hover:underline truncate font-mono"
                   >
                     {localMatrixInfo.matrixId}
@@ -2038,7 +2058,7 @@ function previewAvatar(
                 >
                   <div class="w-8 h-8 rounded-md overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
                     {#if pl.coverUrl}
-                      <img src={pl.coverUrl} alt="" loading="lazy" class="w-full h-full object-cover" />
+                      <img src={pl.coverUrl} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
                     {:else}
                       <span class="text-xs text-(--primary)">♪</span>
                     {/if}
@@ -2168,7 +2188,7 @@ function previewAvatar(
                     </span>
                     <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
                       {#if item.track.cover}
-                        <img src={item.track.cover} alt="" loading="lazy" class="w-full h-full object-cover" />
+                        <img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
                       {:else}
                         <span class="text-xs text-(--primary)">♪</span>
                       {/if}
@@ -2261,7 +2281,7 @@ function previewAvatar(
                     </span>
                     <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
                       {#if item.track.cover}
-                        <img src={item.track.cover} alt="" loading="lazy" class="w-full h-full object-cover" />
+                        <img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
                       {:else}
                         <span class="text-xs text-(--primary)">♪</span>
                       {/if}

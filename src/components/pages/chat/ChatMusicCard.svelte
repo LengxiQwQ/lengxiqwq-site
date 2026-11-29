@@ -1,18 +1,18 @@
 <script lang="ts">
-import type { ChatMusicShareData } from "./chatShareProtocol";
-import SingleLineLyric from "./SingleLineLyric.svelte";
 import {
 	formatPrivateMusicSec,
 	privateMusic,
 	resolveMusicExternalHref,
 	toChatMusicTrack,
 } from "./chatPrivateMusic.svelte";
+import type { ChatMusicShareData } from "./chatShareProtocol";
 import type { ChatMusicTrack } from "./musicTypes";
 import {
 	fetchFavoriteTrackStatus,
 	type PlaylistAuth,
 	toggleFavoriteTrack,
 } from "./playlistClient";
+import SingleLineLyric from "./SingleLineLyric.svelte";
 
 interface Props {
 	data: ChatMusicShareData;
@@ -29,7 +29,7 @@ interface Props {
 	onEnqueueTrack?: (
 		track: ChatMusicTrack,
 		anchor?: HTMLElement,
-	) => Promise<boolean> | void;
+	) => Promise<boolean> | undefined;
 	onRequireAuth?: () => void;
 	onFavoriteChanged?: () => void;
 	onNotify?: (message: string, type?: "default" | "success" | "error") => void;
@@ -70,7 +70,9 @@ let favCheckedKey = "";
 
 const isPlaying = $derived(isThisCardActive && privateMusic.isPlaying);
 const isLoadingAudio = $derived(isThisCardActive && privateMusic.isLoading);
-const isBufferingSlow = $derived(isThisCardActive && privateMusic.isBufferingSlow && !isPlaying);
+const isBufferingSlow = $derived(
+	isThisCardActive && privateMusic.isBufferingSlow && !isPlaying,
+);
 const audioError = $derived(isThisCardActive ? privateMusic.audioError : "");
 const currentTimeSec = $derived(
 	isSeeking && previewSeekSec !== null
@@ -101,9 +103,7 @@ const progressPercent = $derived(
 		: 0,
 );
 
-const effectiveVolumePercent = $derived(
-	Math.round(previewVolume * 100),
-);
+const effectiveVolumePercent = $derived(Math.round(previewVolume * 100));
 
 const platformLabel = $derived.by(() => {
 	const p = (data.provider || data.sourcePlatform || "").toLowerCase();
@@ -145,7 +145,10 @@ const topLineContent = $derived.by(() => {
 		}
 		return { text: "♪ ~ 伴奏中 ~ ♪", tone: "lyric" as const };
 	}
-	return { text: (data.title || "").trim() || "未命名歌曲", tone: "title" as const };
+	return {
+		text: (data.title || "").trim() || "未命名歌曲",
+		tone: "title" as const,
+	};
 });
 
 const showSongArtistSubline = $derived(
@@ -368,7 +371,8 @@ function handleVolumePointerCancel(event: PointerEvent) {
 function handleVolumeKeyDown(event: KeyboardEvent) {
 	let delta = 0;
 	if (event.key === "ArrowRight" || event.key === "ArrowUp") delta = 0.05;
-	else if (event.key === "ArrowLeft" || event.key === "ArrowDown") delta = -0.05;
+	else if (event.key === "ArrowLeft" || event.key === "ArrowDown")
+		delta = -0.05;
 	else return;
 	event.preventDefault();
 	event.stopPropagation();
@@ -400,10 +404,7 @@ async function handleToggleFavorite(event: MouseEvent) {
 			"success",
 		);
 	} catch (err) {
-		onNotify?.(
-			err instanceof Error ? err.message : "收藏操作失败",
-			"error",
-		);
+		onNotify?.(err instanceof Error ? err.message : "收藏操作失败", "error");
 	} finally {
 		isFavoriteToggling = false;
 	}
@@ -680,7 +681,7 @@ async function handleEnqueue(event: MouseEvent) {
         <a
           href={externalHref}
           target="_blank"
-          rel="noopener"
+          rel="noopener noreferrer"
           class="flex-1 inline-flex items-center justify-center gap-1 h-7.5 px-2.5 rounded-lg bg-(--btn-regular-bg) hover:bg-(--btn-regular-bg-hover) active:bg-(--btn-regular-bg-active) text-neutral-600 dark:text-neutral-300 hover:text-(--primary) text-[11.5px] font-semibold transition-all active:scale-95 no-underline min-w-0"
           aria-label="在新窗口打开原曲链接"
           onclick={(e) => e.stopPropagation()}

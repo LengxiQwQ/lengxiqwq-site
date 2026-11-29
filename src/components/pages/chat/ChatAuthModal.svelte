@@ -166,6 +166,7 @@ $effect(() => {
 	emailInlineError = "";
 
 	checkDebounceTimer = setTimeout(async () => {
+		checkDebounceTimer = null;
 		const res = await verifyEmailRemote(val, chatServerUrl);
 		if (verificationId !== currentVerificationId) return;
 		emailChecking = false;
@@ -175,12 +176,23 @@ $effect(() => {
 			emailInlineError = "";
 		}
 	}, 350);
+
+	return () => {
+		if (checkDebounceTimer) {
+			clearTimeout(checkDebounceTimer);
+			checkDebounceTimer = null;
+		}
+	};
 });
 
 onMount(() => {
 	hydrateStoredGuestFields();
 	return () => {
 		cancelPopup?.();
+		if (checkDebounceTimer) {
+			clearTimeout(checkDebounceTimer);
+			checkDebounceTimer = null;
+		}
 	};
 });
 
@@ -433,7 +445,7 @@ async function handleSplitGuestEnter() {
             <a
               href={walineLoginUrl}
               target="_blank"
-              rel="noopener"
+              rel="noopener noreferrer"
               onclick={() => {
                 walineLoginError = "";
               }}
@@ -490,7 +502,7 @@ async function handleSplitGuestEnter() {
             <a
               href={walineLoginUrl}
               target="_blank"
-              rel="noopener"
+              rel="noopener noreferrer"
               onclick={() => {
                 walineLoginError = "";
               }}

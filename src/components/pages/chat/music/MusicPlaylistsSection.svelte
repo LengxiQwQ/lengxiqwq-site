@@ -186,7 +186,7 @@ const playlistVirtual = $derived.by(() => {
       <a
         href="https://playlistout.lengxiqwq.com"
         target="_blank"
-        rel="noopener"
+        rel="noopener noreferrer"
         class="text-[12px] xl:text-[11px] text-[var(--chat-meta-color)] hover:text-(--primary) no-underline transition-colors"
       >
         Powered by Playlist Out
@@ -483,7 +483,7 @@ const playlistVirtual = $derived.by(() => {
                     <a
                       href={safeSourceUrl}
                       target="_blank"
-                      rel="noopener"
+                      rel="noopener noreferrer"
                       class="inline-flex items-center px-1 py-0.5 -ml-1 rounded-md bg-transparent hover:bg-[var(--btn-plain-bg-hover)] hover:text-[var(--primary)] text-inherit cursor-pointer transition-colors no-underline"
                       aria-label={`前往${formatPlatformLabel(mp.selectedPlaylist.platform)}原歌单`}
                     >

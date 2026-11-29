@@ -279,6 +279,7 @@ function animateKpis(target: {
 
 let activeController: AbortController | null = null;
 let loadedRequestKey = "";
+let prefetchTimer: number | null = null;
 
 async function loadStats(force = false) {
 	const effectiveSite = room === "chat" ? "all" : selectedSite;
@@ -317,7 +318,9 @@ async function loadStats(force = false) {
 		if (force) animSeq += 1;
 		animateKpis(res.summary);
 		if (!force) {
-			setTimeout(() => {
+			if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+			prefetchTimer = window.setTimeout(() => {
+				prefetchTimer = null;
 				if (!active) return;
 				if (range !== "day") prefetchRange("day");
 				if (range !== "3d") prefetchRange("3d");
@@ -345,13 +348,20 @@ function prefetchRange(nextRange: ChatStatsRange) {
 }
 
 $effect(() => {
-	if (!active) {
+	const cleanupActive = () => {
 		activeController?.abort();
-		loadedRequestKey = "";
+		if (prefetchTimer !== null) {
+			window.clearTimeout(prefetchTimer);
+			prefetchTimer = null;
+		}
 		if (countUpRaf !== null) {
 			cancelAnimationFrame(countUpRaf);
 			countUpRaf = null;
 		}
+	};
+	if (!active) {
+		cleanupActive();
+		loadedRequestKey = "";
 		return;
 	}
 	untrack(() => {
@@ -363,6 +373,7 @@ $effect(() => {
 		showAllMembers = false;
 		failedStickerKeys = {};
 	});
+	return cleanupActive;
 });
 
 $effect(() => {
@@ -1217,6 +1228,7 @@ function resolveStickerUrl(
                     alt={st.label}
                     class="w-full h-full object-contain block"
                     loading="lazy"
+                    decoding="async"
                     onerror={() => {
                       failedStickerKeys = { ...failedStickerKeys, [st.key]: true };
                     }}
@@ -1297,7 +1309,7 @@ function resolveStickerUrl(
               {@const disp = resolveReactionDisplay(rc.key, chatServerUrl, stickerMap)}
               <span class="chat-stats-expr-chip shrink-0" title={rc.topUser ? `回应 ${rc.count} 次 · 最爱：${rc.topUser.name}` : `回应 ${rc.count} 次`}>
                 {#if disp.type === "image" && disp.url}
-                  <img src={disp.url} alt={disp.alt} class="w-4.5 h-4.5 sm:w-4 sm:h-4 object-contain rounded-xs" loading="lazy" />
+                  <img src={disp.url} alt={disp.alt} class="w-4.5 h-4.5 sm:w-4 sm:h-4 object-contain rounded-xs" loading="lazy" decoding="async" />
                 {:else}
                   <span class="text-base sm:text-sm leading-none">{disp.text}</span>
                 {/if}

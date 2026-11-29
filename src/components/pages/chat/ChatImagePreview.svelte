@@ -1,14 +1,15 @@
 <script lang="ts">
 import {
-	chatImageLayout,
 	type ChatImageDimensions,
 	type ChatImageResizeDetail,
+	chatImageLayout,
 	getChatImageDimensions,
 	rememberChatImageDimensions,
 	validateChatImageDimensions,
 } from "./chatImageLayout";
 import { openChatImageLightbox } from "./chatLightbox";
 import { useChatMediaRetry } from "./chatMediaRetry";
+import { sanitizeChatUrl } from "./services/format";
 
 interface Props {
 	src: string;
@@ -19,15 +20,20 @@ interface Props {
 }
 
 const { src, thumbnailSrc, alt, metadata, inline = false }: Props = $props();
+const safeHref = $derived(sanitizeChatUrl(src, true));
 let loaded = $state<{ src: string; size: ChatImageDimensions }>();
-const size = $derived(loaded?.src === src ? loaded.size : getChatImageDimensions(src, metadata));
+const size = $derived(
+	loaded?.src === src ? loaded.size : getChatImageDimensions(src, metadata),
+);
 const layout = $derived(chatImageLayout(size));
 let failedSrc = $state("");
 let failedThumbnail = $state("");
 let openingSrc = $state("");
 let imageLink = $state<HTMLAnchorElement>();
 const previewRetry = useChatMediaRetry(retryImage);
-const previewSrc = $derived(thumbnailSrc && thumbnailSrc !== failedThumbnail ? thumbnailSrc : src);
+const previewSrc = $derived(
+	thumbnailSrc && thumbnailSrc !== failedThumbnail ? thumbnailSrc : src,
+);
 
 function handleError() {
 	if (previewSrc !== src) {
@@ -60,8 +66,15 @@ function handleLoad(event: Event & { currentTarget: HTMLImageElement }) {
 	previewRetry.clear();
 	if (previewSrc !== src && size) return;
 	const img = event.currentTarget;
-	const actual = validateChatImageDimensions(img.naturalWidth, img.naturalHeight);
-	if (!actual || (actual.width === size?.width && actual.height === size.height)) return;
+	const actual = validateChatImageDimensions(
+		img.naturalWidth,
+		img.naturalHeight,
+	);
+	if (
+		!actual ||
+		(actual.width === size?.width && actual.height === size.height)
+	)
+		return;
 	const imageSrc = src;
 	const isOriginal = previewSrc === imageSrc;
 	const apply = () => {
@@ -85,7 +98,7 @@ function handleLoad(event: Event & { currentTarget: HTMLImageElement }) {
   </span>
 {:else}
   <a
-    href={src}
+    href={safeHref || undefined}
     bind:this={imageLink}
     data-chat-image={src}
     data-no-swup

@@ -1,4 +1,28 @@
+<script module lang="ts">
+const bubbleResizeCallbacks = new WeakMap<Element, () => void>();
+let sharedBubbleResizeObserver: ResizeObserver | null = null;
+
+function observeBubbleResize(node: Element, cb: () => void): void {
+	if (typeof ResizeObserver === "undefined") return;
+	if (!sharedBubbleResizeObserver) {
+		sharedBubbleResizeObserver = new ResizeObserver((entries) => {
+			for (const entry of entries) {
+				bubbleResizeCallbacks.get(entry.target)?.();
+			}
+		});
+	}
+	bubbleResizeCallbacks.set(node, cb);
+	sharedBubbleResizeObserver.observe(node);
+}
+
+function unobserveBubbleResize(node: Element): void {
+	bubbleResizeCallbacks.delete(node);
+	sharedBubbleResizeObserver?.unobserve(node);
+}
+</script>
+
 <script lang="ts">
+import { onDestroy } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import ChatArticleCard from "./ChatArticleCard.svelte";
 import ChatAudioAttachment from "./ChatAudioAttachment.svelte";
@@ -204,14 +228,18 @@ function showReactionPopover(node: HTMLDivElement) {
 	node.showPopover?.();
 }
 
+let copyTimer: number | null = null;
+
 async function handleCopy(e: MouseEvent) {
 	e.stopPropagation();
 	if (!message.content) return;
 	try {
 		await navigator.clipboard.writeText(message.content);
 		copySuccess = true;
-		setTimeout(() => {
+		if (copyTimer !== null) window.clearTimeout(copyTimer);
+		copyTimer = window.setTimeout(() => {
 			copySuccess = false;
+			copyTimer = null;
 		}, 1200);
 	} catch {
 		// ignore
@@ -223,7 +251,7 @@ let bubbleH = $state(0);
 let bubbleRadiusCap = $state(18);
 
 function trackBubbleBox(node: HTMLElement, active: boolean) {
-	let ro: ResizeObserver | null = null;
+	let observing = false;
 	const sync = () => {
 		const rect = node.getBoundingClientRect();
 		const w = Math.round(rect.width * 100) / 100;
@@ -238,13 +266,14 @@ function trackBubbleBox(node: HTMLElement, active: boolean) {
 	};
 	const start = () => {
 		sync();
-		if (typeof ResizeObserver === "undefined" || ro) return;
-		ro = new ResizeObserver(sync);
-		ro.observe(node);
+		if (observing) return;
+		observing = true;
+		observeBubbleResize(node, sync);
 	};
 	const stop = () => {
-		ro?.disconnect();
-		ro = null;
+		if (!observing) return;
+		observing = false;
+		unobserveBubbleResize(node);
 	};
 	if (active) start();
 	return {
@@ -942,6 +971,16 @@ function handleBubbleClick(e: MouseEvent) {
 		triggerMobileActions();
 	}
 }
+onDestroy(() => {
+	if (copyTimer !== null) {
+		window.clearTimeout(copyTimer);
+		copyTimer = null;
+	}
+	if (reactionPressTimer !== null) {
+		window.clearTimeout(reactionPressTimer);
+		reactionPressTimer = null;
+	}
+});
 </script>
 
 {#snippet renderBubbleTail(isSelfMsg: boolean)}
@@ -1494,6 +1533,7 @@ function handleBubbleClick(e: MouseEvent) {
                       src={item.seed.avatar}
                       name={item.seed.name}
                       size="xs"
+                      lazy
                       class="w-4! h-4! text-[9px]!"
                     />
                     <span class="truncate flex-1 text-left">
@@ -1616,6 +1656,7 @@ function handleBubbleClick(e: MouseEvent) {
               src={item.resolved.seed.avatar}
               name={item.resolved.seed.name}
               size="xs"
+              lazy
               class="w-3.5! h-3.5! text-[8px]!"
             />
           </span>
@@ -1651,6 +1692,7 @@ function handleBubbleClick(e: MouseEvent) {
                 src={item.resolved.seed.avatar}
                 name={item.resolved.seed.name}
                 size="xs"
+                lazy
                 class="w-4! h-4! text-[8px]! shrink-0"
               />
               <span class="truncate flex-1 text-left">
@@ -1687,6 +1729,7 @@ function handleBubbleClick(e: MouseEvent) {
           <ChatStickerImage
             src={seg.url}
             alt={seg.alt}
+            loading="lazy"
             class={seg.category === "sticker"
               ? `chat-sticker-large ${stickerSegments.length === 1 ? "single" : ""}`
               : `chat-sticker chat-sticker--${seg.category}`}
@@ -1724,7 +1767,7 @@ function handleBubbleClick(e: MouseEvent) {
     <div class="chat-system-msg {isMusicErrorSystem ? 'chat-system-msg--error' : ''}">
       {#if systemActor}
         <span class="shrink-0" aria-hidden="true">
-          <ChatAvatar src={systemActorAvatar} name={systemActor.name} size="2xs" />
+          <ChatAvatar src={systemActorAvatar} name={systemActor.name} size="2xs" lazy />
         </span>
       {/if}
       {#if recallNoticeParsed}

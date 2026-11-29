@@ -1,9 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
-import {
-	isMusicNoticeMessage,
-	saveDevPanelWallpaperPreview,
-} from "./chatAppearance";
+import { saveDevPanelWallpaperPreview } from "./chatAppearance";
 import {
 	type ChatActiveThreadItem,
 	type ChatMentionCandidate,
@@ -68,13 +65,9 @@ const recentCutoffMs = $derived(
 	nowMs + music.clockOffsetMs - RECENT_CHAT_WINDOW_MS,
 );
 
-const baseFilteredMessages = $derived(
-	room.messages.filter((msg) => !isMusicNoticeMessage(msg)),
-);
-
 const loadedMainRootIds = $derived.by(() => {
 	const set = new Set<string>();
-	for (const msg of baseFilteredMessages) {
+	for (const msg of room.baseFilteredMessages) {
 		if (msg.threadRootUid) continue;
 		if (msg.msgUid) set.add(msg.msgUid);
 		if (msg.matrixEventId) set.add(msg.matrixEventId);
@@ -719,13 +712,22 @@ onMount(() => {
 	};
 
 	const recentWindowTimer = window.setInterval(() => {
-		nowMs = Date.now();
+		if (!document.hidden) {
+			nowMs = Date.now();
+		}
 	}, 60_000);
+
+	const handleVisibilitySync = () => {
+		if (!document.hidden) {
+			nowMs = Date.now();
+		}
+	};
 
 	window.addEventListener("dragover", preventWindowDrag);
 	window.addEventListener("drop", preventWindowDrag);
 	document.addEventListener("pointerdown", handlePointerDown);
 	document.addEventListener("keydown", handleDocKeydown);
+	document.addEventListener("visibilitychange", handleVisibilitySync);
 
 	return () => {
 		window.clearInterval(recentWindowTimer);
@@ -733,6 +735,7 @@ onMount(() => {
 		window.removeEventListener("drop", preventWindowDrag);
 		document.removeEventListener("pointerdown", handlePointerDown);
 		document.removeEventListener("keydown", handleDocKeydown);
+		document.removeEventListener("visibilitychange", handleVisibilitySync);
 	};
 });
 </script>

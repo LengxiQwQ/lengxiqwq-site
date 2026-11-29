@@ -95,15 +95,22 @@ $effect(() => {
 	let active = true;
 	const currentCode = code;
 	const currentLang = lang;
+	highlightedHtml = escapeHtml(currentCode);
+	resolvedLang = currentLang.trim();
 
-	void loadChatHighlighter().then((highlighter) => {
-		if (!active) return;
-		const res = highlighter.highlightCode(currentCode, currentLang);
-		highlightedHtml = res.html;
-		if (res.detectedLang && res.detectedLang !== "plaintext") {
-			resolvedLang = res.detectedLang;
-		}
-	});
+	void loadChatHighlighter()
+		.then((highlighter) => {
+			if (!active) return;
+			const res = highlighter.highlightCode(currentCode, currentLang);
+			highlightedHtml = res.html;
+			if (res.detectedLang && res.detectedLang !== "plaintext") {
+				resolvedLang = res.detectedLang;
+			}
+		})
+		.catch(() => {
+			if (!active) return;
+			highlightedHtml = escapeHtml(currentCode);
+		});
 
 	return () => {
 		active = false;

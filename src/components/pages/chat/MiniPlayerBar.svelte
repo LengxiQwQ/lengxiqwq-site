@@ -1,9 +1,11 @@
 <script lang="ts">
 import ChatTooltip from "./ChatTooltip.svelte";
-import SingleLineLyric, { type SingleLineLyricTiming } from "./SingleLineLyric.svelte";
 import { formatClockSeconds } from "./chatClient";
 import type { CurrentPlayback } from "./chatTypes";
 import { type AudioStatus, audioStatusLabel } from "./roomAudioPlayer";
+import SingleLineLyric, {
+	type SingleLineLyricTiming,
+} from "./SingleLineLyric.svelte";
 
 interface Props {
 	currentPlay?: CurrentPlayback | null;
@@ -134,6 +136,7 @@ const skipTooltipText = $derived.by(() => {
         <img
           src={currentPlay.track.cover}
           alt=""
+          decoding="async"
           class="w-full h-full object-cover"
           onerror={() => (coverFailed = true)}
         />

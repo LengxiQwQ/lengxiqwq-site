@@ -152,6 +152,7 @@ export class ChatEngine {
 	private lastReportedAudioKey = "";
 	private lastReportedFocusKey = "";
 	private lastListenPacket = "";
+	private lastListeningState = false;
 	private lastPresenceRaw = "";
 	private lastMemberDirectoryRaw = "";
 
@@ -1925,14 +1926,18 @@ export class ChatEngine {
 					session.currentUser.name) === targetCleanName
 					? session.currentUser
 					: null;
-			const msgMatch = [...room.messages]
-				.reverse()
-				.find(
-					(m) =>
-						m.kind === "user" &&
-						(stripSiteSuffix(m.name) || m.name) === targetCleanName &&
-						m.userKey,
-				);
+			let msgMatch: ChatMessageRecord | undefined;
+			for (let i = room.messages.length - 1; i >= 0; i -= 1) {
+				const m = room.messages[i];
+				if (
+					m.kind === "user" &&
+					(stripSiteSuffix(m.name) || m.name) === targetCleanName &&
+					m.userKey
+				) {
+					msgMatch = m;
+					break;
+				}
+			}
 			const match = onlineMatch || mentionMatch || selfMatch || msgMatch;
 			if (match) {
 				enriched = {
@@ -2667,15 +2672,20 @@ export class ChatEngine {
 	}
 
 	handlePlaybackStatusChange(status: MobilePlaybackStatus): void {
-		this.music.mobilePlaybackStatus = status;
+		this.music.patchMobilePlaybackStatus(status);
 		const listening = Boolean(
 			status.listenIntent &&
 				!status.isMuted &&
 				status.audioStatus !== "blocked",
 		);
-		if (listening && typeof window !== "undefined") {
+		if (
+			listening &&
+			!this.lastListeningState &&
+			typeof window !== "undefined"
+		) {
 			window.dispatchEvent(new CustomEvent("lx-chat-music-preview-stop"));
 		}
+		this.lastListeningState = listening;
 		const listenKey = `${this.room.currentRoom}:${listening}`;
 		if (
 			this.ws?.readyState === WebSocket.OPEN &&
@@ -3390,8 +3400,40 @@ export class ChatEngine {
 			syncFocusState();
 		};
 
+		let focusSyncTimer: number | null = null;
+		const stopFocusSyncTimer = () => {
+			if (focusSyncTimer !== null) {
+				window.clearInterval(focusSyncTimer);
+				focusSyncTimer = null;
+			}
+		};
+		const startFocusSyncTimer = () => {
+			if (focusSyncTimer !== null || isDocumentHidden() || this.isUnmounted) {
+				return;
+			}
+			focusSyncTimer = window.setInterval(() => {
+				if (isDocumentHidden()) {
+					if (session.isWindowFocused) {
+						session.isWindowFocused = false;
+						this.reportFocusState();
+					}
+					stopFocusSyncTimer();
+					return;
+				}
+				if (typeof document.hasFocus === "function") {
+					const focused = document.hasFocus();
+					if (focused !== session.isWindowFocused) {
+						session.isWindowFocused = focused;
+						this.reportFocusState();
+						if (focused) resetIdleTimer();
+					}
+				}
+			}, 800);
+		};
+
 		const handleVisibility = () => {
 			if (isDocumentHidden()) {
+				stopFocusSyncTimer();
 				session.isWindowFocused = false;
 				this.reportFocusState();
 			} else {
@@ -3400,6 +3442,7 @@ export class ChatEngine {
 				this.reportFocusState();
 				if (session.isWindowFocused) resetIdleTimer();
 				session.restoreDocumentTitle();
+				startFocusSyncTimer();
 				void this.refreshGlobalPresence();
 				void this.refreshMemberDirectory();
 				void this.refreshSpectatorHistory();
@@ -3411,24 +3454,7 @@ export class ChatEngine {
 			}
 		};
 		syncFocusState();
-
-		const focusSyncTimer = window.setInterval(() => {
-			if (isDocumentHidden()) {
-				if (session.isWindowFocused) {
-					session.isWindowFocused = false;
-					this.reportFocusState();
-				}
-				return;
-			}
-			if (typeof document.hasFocus === "function") {
-				const focused = document.hasFocus();
-				if (focused !== session.isWindowFocused) {
-					session.isWindowFocused = focused;
-					this.reportFocusState();
-					if (focused) resetIdleTimer();
-				}
-			}
-		}, 800);
+		startFocusSyncTimer();
 
 		const handleWalineStorageSync = (e: StorageEvent) => {
 			if (this.isUnmounted) return;
@@ -3524,7 +3550,7 @@ export class ChatEngine {
 			window.clearInterval(presenceTimer);
 			window.clearInterval(memberTimer);
 			window.clearInterval(playlistTimer);
-			window.clearInterval(focusSyncTimer);
+			stopFocusSyncTimer();
 			if (idleAwayTimer !== null) window.clearTimeout(idleAwayTimer);
 			document.removeEventListener("visibilitychange", handleVisibility);
 			document.removeEventListener("freeze", handlePageFreeze);

@@ -13,10 +13,15 @@ let highlighterPromise: Promise<ChatHighlighter> | null = null;
 
 export function loadChatHighlighter(): Promise<ChatHighlighter> {
 	if (!highlighterPromise) {
-		highlighterPromise = import("./chatHighlighterEngine").then((mod) => ({
-			highlightCode: mod.highlightCode,
-			escapeHtml: mod.escapeHtml,
-		}));
+		highlighterPromise = import("./chatHighlighterEngine")
+			.then((mod) => ({
+				highlightCode: mod.highlightCode,
+				escapeHtml: mod.escapeHtml,
+			}))
+			.catch((err) => {
+				highlighterPromise = null;
+				throw err;
+			});
 	}
 	return highlighterPromise;
 }

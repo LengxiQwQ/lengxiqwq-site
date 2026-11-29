@@ -10,6 +10,7 @@ import {
 	getCachedShareThumbs,
 	resolveShareThumbUrl,
 } from "./chatShareThumbs";
+import { sanitizeChatUrl } from "./services/format";
 
 interface Props {
 	data:
@@ -21,6 +22,7 @@ interface Props {
 }
 
 const { data, isSelf = false }: Props = $props();
+const safeUrl = $derived(sanitizeChatUrl(data.url, true));
 
 let coverFallbackOriginal = $state(false);
 let coverFailed = $state(false);
@@ -97,9 +99,9 @@ function handleMediaError() {
 </script>
 
 <a
-  href={data.url}
+  href={safeUrl || undefined}
   target="_blank"
-  rel="noopener"
+  rel="noopener noreferrer"
   class="chat-article-card block select-none overflow-hidden rounded-2xl border transition-all duration-200 min-w-[240px] max-w-[380px] w-full text-left {isSelf ? 'chat-article-card--self' : 'chat-article-card--peer'}"
   aria-label={`${badgeLabel}：${title}`}
 >

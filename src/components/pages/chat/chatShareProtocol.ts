@@ -1,3 +1,5 @@
+import { sanitizeChatUrl } from "./services/format";
+
 export const LX_ARTICLE_SHARE_TAG = "[LX:文章分享]";
 export const LX_MOMENT_SHARE_TAG = "[LX:动态分享]";
 export const LX_FRIEND_SHARE_TAG = "[LX:友链分享]";
@@ -70,6 +72,7 @@ export type ChatShareData =
 	| ChatMusicShareData;
 
 export function parseLxShareCard(raw: string): ChatShareData | null {
+	if (!raw?.includes("[LX:")) return null;
 	return (
 		parseLxArticleShare(raw) ??
 		parseLxMomentShare(raw) ??
@@ -103,14 +106,16 @@ export function cleanShareCoverUrl(raw: string): string {
 
 	// 优先匹配 Markdown 嵌入图片语法 ![alt](src)
 	const mdMatch = trimmed.match(/!\[.*?\]\((https?:\/\/[^\s)]+)\)/i);
-	if (mdMatch) return mdMatch[1].trim();
+	if (mdMatch) return sanitizeChatUrl(mdMatch[1], false);
 
 	// 匹配首个 http/https URL
 	const urlMatch = trimmed.match(/https?:\/\/[^\s]+/i);
-	if (urlMatch) return urlMatch[0].trim();
+	if (urlMatch) return sanitizeChatUrl(urlMatch[0], false);
 
-	// 本地站内相对路径 /assets/...
-	if (trimmed.startsWith("/")) return trimmed;
+	// 本地站内相对路径 /assets/...（拒绝协议相对 //evil.com）
+	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+		return sanitizeChatUrl(trimmed, true);
+	}
 
 	return "";
 }
@@ -153,13 +158,8 @@ export function parseLxArticleShare(raw: string): ChatArticleShareData | null {
 
 	const title = quotes[0] || "未命名文章";
 	const description = quotes[1] || "";
-	const rawUrl = quotes[2] || "";
-	if (
-		!rawUrl ||
-		(!rawUrl.startsWith("http://") &&
-			!rawUrl.startsWith("https://") &&
-			!rawUrl.startsWith("/"))
-	) {
+	const rawUrl = sanitizeChatUrl(quotes[2], true);
+	if (!rawUrl) {
 		return null;
 	}
 
@@ -190,13 +190,8 @@ export function parseLxMomentShare(raw: string): ChatMomentShareData | null {
 
 	const date = quotes[0] || "未知日期";
 	const content = quotes[1] || "";
-	const rawUrl = quotes[2] || "";
-	if (
-		!rawUrl ||
-		(!rawUrl.startsWith("http://") &&
-			!rawUrl.startsWith("https://") &&
-			!rawUrl.startsWith("/"))
-	) {
+	const rawUrl = sanitizeChatUrl(quotes[2], true);
+	if (!rawUrl) {
 		return null;
 	}
 
@@ -214,11 +209,7 @@ export function parseLxMomentShare(raw: string): ChatMomentShareData | null {
 }
 
 function isHttpOrRootPath(raw: string): boolean {
-	return (
-		raw.startsWith("http://") ||
-		raw.startsWith("https://") ||
-		raw.startsWith("/")
-	);
+	return Boolean(sanitizeChatUrl(raw, true));
 }
 
 /**
@@ -242,8 +233,7 @@ export function parseLxFriendShare(raw: string): ChatFriendShareData | null {
 				string,
 				unknown
 			>;
-			const url =
-				typeof parsed.url === "string" ? parsed.url.trim() : "";
+			const url = typeof parsed.url === "string" ? parsed.url.trim() : "";
 			if (url && isHttpOrRootPath(url)) {
 				const name =
 					typeof parsed.name === "string" && parsed.name.trim()
@@ -323,7 +313,12 @@ export function formatLxFriendShare(data: {
 	}
 	if (description) {
 		const encoded = encodeBase64UrlUtf8(
-			JSON.stringify({ name, desc: description, url, ...(avatar ? { avatar } : {}) }),
+			JSON.stringify({
+				name,
+				desc: description,
+				url,
+				...(avatar ? { avatar } : {}),
+			}),
 		);
 		lines.push(`<!--lx-friend:${encoded}-->`);
 	}
@@ -371,8 +366,8 @@ export function parseLxFcircleShare(raw: string): ChatFcircleShareData | null {
 					? cleanShareCoverUrl(avatarRaw) || undefined
 					: undefined;
 				const friendUrl =
-					typeof parsed.friendUrl === "string" && parsed.friendUrl.trim()
-						? parsed.friendUrl.trim()
+					typeof parsed.friendUrl === "string"
+						? sanitizeChatUrl(parsed.friendUrl, false) || undefined
 						: undefined;
 				const date =
 					typeof parsed.date === "string" && parsed.date.trim()
@@ -538,7 +533,10 @@ function encodeBase64UrlUtf8(text: string): string {
 	for (let i = 0; i < bytes.length; i += 1) {
 		binary += String.fromCharCode(bytes[i]);
 	}
-	return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+	return btoa(binary)
+		.replace(/\+/g, "-")
+		.replace(/\//g, "_")
+		.replace(/=+$/, "");
 }
 
 function decodeBase64UrlUtf8(encoded: string): string {
@@ -561,12 +559,14 @@ export function inferMusicSourcePageUrl(data: {
 	sourceId?: string;
 	id?: string;
 }): string {
-	const direct = (data.sourceUrl || data.url || "").trim();
-	if (/^https?:\/\//i.test(direct) && !direct.includes("/api/music/stream")) {
+	const direct = sanitizeChatUrl(data.sourceUrl || data.url, false);
+	if (direct && !direct.includes("/api/music/stream")) {
 		return direct;
 	}
 	const platform = (data.sourcePlatform || data.provider || "").toLowerCase();
-	const rawId = (data.sourceTrackId || data.sourceId || data.id || "").replace(/^[a-z_]+:/i, "").trim();
+	const rawId = (data.sourceTrackId || data.sourceId || data.id || "")
+		.replace(/^[a-z_]+:/i, "")
+		.trim();
 	if (!rawId) return "";
 	if (platform === "qq" || platform === "qqmusic" || platform === "tencent") {
 		return `https://y.qq.com/n/ryqq/songDetail/${encodeURIComponent(rawId)}`;
@@ -574,8 +574,10 @@ export function inferMusicSourcePageUrl(data: {
 	if (platform === "netease" || platform === "ncm") {
 		return `https://music.163.com/#/song?id=${encodeURIComponent(rawId)}`;
 	}
-	if (platform === "applemusic" && /^\d+$/.test(rawId)) return "https://music.apple.com/song/" + rawId;
-	if (platform === "spotify" && /^[a-zA-Z0-9]+$/.test(rawId)) return "https://open.spotify.com/track/" + rawId;
+	if (platform === "applemusic" && /^\d+$/.test(rawId))
+		return `https://music.apple.com/song/${rawId}`;
+	if (platform === "spotify" && /^[a-zA-Z0-9]+$/.test(rawId))
+		return `https://open.spotify.com/track/${rawId}`;
 	if (platform === "youtube" || platform === "yt") {
 		return `https://www.youtube.com/watch?v=${encodeURIComponent(rawId)}`;
 	}
@@ -619,14 +621,12 @@ export function parseLxMusicShare(raw: string): ChatMusicShareData | null {
 					: "";
 			if (title) {
 				const sharedAudioUrl =
-					typeof parsed.sharedAudioUrl === "string" &&
-					/^https?:\/\//i.test(parsed.sharedAudioUrl.trim())
-						? parsed.sharedAudioUrl.trim()
+					typeof parsed.sharedAudioUrl === "string"
+						? sanitizeChatUrl(parsed.sharedAudioUrl, false) || undefined
 						: undefined;
 				const sourceUrl =
-					typeof parsed.sourceUrl === "string" &&
-					/^https?:\/\//i.test(parsed.sourceUrl.trim())
-						? parsed.sourceUrl.trim()
+					typeof parsed.sourceUrl === "string"
+						? sanitizeChatUrl(parsed.sourceUrl, false) || undefined
 						: undefined;
 				const primaryUrl = sharedAudioUrl || sourceUrl || "";
 				const cover =
@@ -687,9 +687,13 @@ export function parseLxMusicShare(raw: string): ChatMusicShareData | null {
 	const headerLine = quotes[0].replace(/^🎵\s*/, "").trim();
 	const splitIdx = headerLine.lastIndexOf(" - ");
 	const title =
-		splitIdx > 0 ? headerLine.slice(0, splitIdx).trim() : headerLine || "未命名歌曲";
+		splitIdx > 0
+			? headerLine.slice(0, splitIdx).trim()
+			: headerLine || "未命名歌曲";
 	const artist =
-		splitIdx > 0 ? headerLine.slice(splitIdx + 3).trim() || "未知歌手" : "未知歌手";
+		splitIdx > 0
+			? headerLine.slice(splitIdx + 3).trim() || "未知歌手"
+			: "未知歌手";
 
 	let album: string | undefined;
 	let url = "";
@@ -822,12 +826,17 @@ export async function buildMusicSharePayload(params: {
 }): Promise<string> {
 	const { chatServerUrl, auth, track } = params;
 	const base = chatServerUrl.replace(/\/+$/, "");
-	if (!base || !auth?.token?.trim()) throw new Error("请重新连接聊天室后再分享");
+	if (!base || !auth?.token?.trim())
+		throw new Error("请重新连接聊天室后再分享");
 	let response: Response;
 	try {
-		response = await fetch(base + "/api/music/share", {
+		response = await fetch(`${base}/api/music/share`, {
 			method: "POST",
-			headers: { "Content-Type": "application/json", Authorization: "Bearer " + auth.token.trim(), "X-Auth-Kind": auth.kind },
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${auth.token.trim()}`,
+				"X-Auth-Kind": auth.kind,
+			},
 			body: JSON.stringify({ track }),
 			signal: AbortSignal.timeout(46_000),
 		});
@@ -835,10 +844,18 @@ export async function buildMusicSharePayload(params: {
 		throw new Error("暂时没能准备好音频");
 	}
 	const result = await response.json().catch(() => null);
-	if (!response.ok || !result?.ok) throw new Error(result?.error || "暂时没能准备好音频");
+	if (!response.ok || !result?.ok)
+		throw new Error(result?.error || "暂时没能准备好音频");
 	const url = new URL(result.sharedAudioUrl || "/", base);
-	if (url.origin !== new URL(base).origin || !/^\/api\/music\/shared\/[a-f0-9]{16}\.(?:mp3|m4a|flac|ogg|webm)$/i.test(url.pathname) ||
-		!(result.size > 0) || !(result.expiresAt > Date.now())) throw new Error("暂时没能生成可试听的分享链接");
+	if (
+		url.origin !== new URL(base).origin ||
+		!/^\/api\/music\/shared\/[a-f0-9]{16}\.(?:mp3|m4a|flac|ogg|webm)$/i.test(
+			url.pathname,
+		) ||
+		!(result.size > 0) ||
+		!(result.expiresAt > Date.now())
+	)
+		throw new Error("暂时没能生成可试听的分享链接");
 	return formatLxMusicShare({
 		...track,
 		sourceUrl: inferMusicSourcePageUrl(track),

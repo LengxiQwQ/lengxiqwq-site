@@ -466,10 +466,17 @@ function previewAvatar(
 
 let now = $state(Date.now());
 $effect(() => {
-	const timer = setInterval(() => {
-		now = Date.now();
-	}, 30000);
-	return () => clearInterval(timer);
+	const syncNow = () => {
+		if (!document.hidden) {
+			now = Date.now();
+		}
+	};
+	const timer = setInterval(syncNow, 30000);
+	document.addEventListener("visibilitychange", syncNow);
+	return () => {
+		clearInterval(timer);
+		document.removeEventListener("visibilitychange", syncNow);
+	};
 });
 
 function formatOfflineTime(ts?: number): string {
