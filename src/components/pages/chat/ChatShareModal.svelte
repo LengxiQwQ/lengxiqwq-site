@@ -937,7 +937,6 @@ function handlePickFcircle(item: FcirclePostItem) {
                     alt=""
                     width="80"
                     height="50"
-                    loading="lazy"
                     decoding="async"
                     class="w-full h-full object-cover"
                     loading={idx < 8 ? "eager" : "lazy"}
@@ -1044,7 +1043,6 @@ function handlePickFcircle(item: FcirclePostItem) {
                     alt=""
                     width="48"
                     height="48"
-                    loading="lazy"
                     decoding="async"
                     class="w-full h-full object-cover"
                     loading={idx < 8 ? "eager" : "lazy"}
@@ -1160,7 +1158,6 @@ function handlePickFcircle(item: FcirclePostItem) {
                     alt=""
                     width="48"
                     height="48"
-                    loading="lazy"
                     decoding="async"
                     class="w-full h-full object-cover"
                     loading={idx < 8 ? "eager" : "lazy"}
@@ -1268,7 +1265,6 @@ function handlePickFcircle(item: FcirclePostItem) {
                     alt=""
                     width="44"
                     height="44"
-                    loading="lazy"
                     decoding="async"
                     class="w-full h-full object-cover"
                     loading={idx < 8 ? "eager" : "lazy"}

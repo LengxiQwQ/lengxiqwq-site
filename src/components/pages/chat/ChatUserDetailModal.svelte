@@ -1267,31 +1267,33 @@ function previewAvatar(
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
-            {@const safeExtSiteUrl = sanitizeChatUrl(matchedSite?.siteUrl || seed.url, false)}
-            {@const safeExtChatUrl = sanitizeChatUrl(matchedSite?.chatUrl, false)}
-            {#if safeExtSiteUrl}
-              <a
-                href={safeExtSiteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-accent-text)] bg-(--primary)/10 hover:bg-(--primary)/20 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
-                title="访问对方网站主页"
-              >
-                <span>访问主页</span>
-                <span class="text-[10px] opacity-70">↗</span>
-              </a>
-            {/if}
-            {#if safeExtChatUrl && safeExtChatUrl !== safeExtSiteUrl}
-              <a
-                href={safeExtChatUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-meta-color)] hover:text-[var(--chat-accent-text)] bg-black/5 dark:bg-white/10 hover:bg-(--primary)/15 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
-                title="前往对方公开茶室"
-              >
-                <span>前往茶室</span>
-                <span class="text-[10px] opacity-70">↗</span>
-              </a>
+            {#if matchedSite?.siteUrl || seed.url || matchedSite?.chatUrl}
+              {@const safeExtSiteUrl = sanitizeChatUrl(matchedSite?.siteUrl || seed.url, false)}
+              {@const safeExtChatUrl = sanitizeChatUrl(matchedSite?.chatUrl, false)}
+              {#if safeExtSiteUrl}
+                <a
+                  href={safeExtSiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-accent-text)] bg-(--primary)/10 hover:bg-(--primary)/20 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
+                  title="访问对方网站主页"
+                >
+                  <span>访问主页</span>
+                  <span class="text-[10px] opacity-70">↗</span>
+                </a>
+              {/if}
+              {#if safeExtChatUrl && safeExtChatUrl !== safeExtSiteUrl}
+                <a
+                  href={safeExtChatUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-meta-color)] hover:text-[var(--chat-accent-text)] bg-black/5 dark:bg-white/10 hover:bg-(--primary)/15 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
+                  title="前往对方公开茶室"
+                >
+                  <span>前往茶室</span>
+                  <span class="text-[10px] opacity-70">↗</span>
+                </a>
+              {/if}
             {/if}
           </div>
         </div>
