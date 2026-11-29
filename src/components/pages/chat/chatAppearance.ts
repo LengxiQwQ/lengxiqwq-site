@@ -462,6 +462,8 @@ export function clearChatAppearanceFromDocument(): void {
 	root.removeAttribute("data-chat-bg");
 	root.removeAttribute("data-chat-density");
 	root.removeAttribute("data-chat-font-size");
+	root.removeAttribute("data-chat-theme");
+	root.removeAttribute("data-chat-layout");
 	root.style.removeProperty("--chat-hue");
 	root.style.removeProperty("--chat-bg-opacity");
 	root.style.removeProperty("--chat-bg-blur");

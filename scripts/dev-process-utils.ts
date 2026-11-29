@@ -157,6 +157,49 @@ export function releaseDevLock(pid?: number): void {
 }
 
 /**
+ * 检查指定 PID 是否确实是当前项目的 Astro / Node 开发进程
+ * 防止 Windows/OS 重启或异常退出后 PID 被其他系统/无关进程复用导致误报
+ */
+function isAstroNodeProcess(pid: number): boolean {
+	if (!isProcessAlive(pid)) return false;
+	try {
+		if (process.platform === "win32") {
+			const output = execSync(
+				`powershell -NoProfile -Command "$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' -ErrorAction SilentlyContinue; if ($p) { Write-Output ($p.Name + '||' + $p.CommandLine) }"`,
+				{
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "ignore"],
+					timeout: 3000,
+				},
+			).trim();
+			if (!output) return false;
+			const [name = "", cmdLine = ""] = output.split("||");
+			return /^node(\.exe)?$/i.test(name.trim()) && /\bastro\b/i.test(cmdLine);
+		}
+		const output = execSync(`ps -p ${pid} -o comm=,args=`, {
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+			timeout: 3000,
+		}).trim();
+		return /\bnode\b/i.test(output) && /\bastro\b/i.test(output);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * 安全清理陈旧的 Astro 原生锁文件 .astro/dev.json
+ */
+function releaseAstroLock(): void {
+	if (!fs.existsSync(ASTRO_LOCK_FILE)) return;
+	try {
+		fs.unlinkSync(ASTRO_LOCK_FILE);
+	} catch {
+		// 忽略删除异常
+	}
+}
+
+/**
  * 综合检测是否有 Astro 开发服务器正在运行
  * 检查顺序：
  * 1. 自定义 .dev.lock
@@ -169,23 +212,22 @@ export async function isDevServerRunning(
 	// 1. 优先检查自定义锁文件
 	const lock = readDevLock();
 	if (lock) {
-		const processAlive = isProcessAlive(lock.pid);
-		const portActive = await isPortOpenDualStack(
-			lock.port || expectedPort,
-			200,
-		);
-
-		if (processAlive || portActive) {
+		const port = lock.port || expectedPort;
+		const portActive = await isPortOpenDualStack(port, 200);
+		if (portActive || isAstroNodeProcess(lock.pid)) {
 			return {
 				running: true,
-				pid: lock.pid,
-				port: lock.port || expectedPort,
+				pid:
+					portActive && process.platform === "win32"
+						? (findPidByPortWindows(port) ?? lock.pid)
+						: lock.pid,
+				port,
 				startTime: lock.startTime,
 				reason: "active_lockfile",
 			};
 		}
 
-		// 锁文件对应的进程已死亡且端口未被占用，清理残留陈旧锁
+		// 锁文件对应的进程已死亡（或 PID 已被无关进程复用）且端口未被占用，清理残留陈旧锁
 		releaseDevLock();
 	}
 
@@ -195,21 +237,23 @@ export async function isDevServerRunning(
 			const raw = fs.readFileSync(ASTRO_LOCK_FILE, "utf8");
 			const data = JSON.parse(raw);
 			if (data && typeof data.pid === "number") {
-				const processAlive = isProcessAlive(data.pid);
-				const portActive = await isPortOpenDualStack(
-					data.port || expectedPort,
-					200,
-				);
-				if (processAlive || portActive) {
+				const port = data.port || expectedPort;
+				const portActive = await isPortOpenDualStack(port, 200);
+				if (portActive || isAstroNodeProcess(data.pid)) {
 					return {
 						running: true,
-						pid: data.pid,
-						port: data.port || expectedPort,
+						pid:
+							portActive && process.platform === "win32"
+								? (findPidByPortWindows(port) ?? data.pid)
+								: data.pid,
+						port,
 						startTime: data.startedAt,
 						reason: "astro_native_lockfile",
 					};
 				}
 			}
+			// 端口未监听且锁内 PID 已非 Astro 进程，自动清理陈旧锁文件
+			releaseAstroLock();
 		} catch {
 			// ignore JSON parse error
 		}

@@ -1,10 +1,5 @@
 <script lang="ts">
 import { tick } from "svelte";
-import {
-	countChatStatusCharacters,
-	fitsMatrixStatus,
-	MAX_CHAT_STATUS_CHARACTERS,
-} from "./chatStatus";
 import Icon from "@/components/common/Icon.svelte";
 import ChatAvatar from "./ChatAvatar.svelte";
 import ChatAvatarCropModal from "./ChatAvatarCropModal.svelte";
@@ -20,11 +15,19 @@ import {
 	requestNotificationPermission,
 } from "./chatPush";
 import {
+	countChatStatusCharacters,
+	fitsMatrixStatus,
+	MAX_CHAT_STATUS_CHARACTERS,
+} from "./chatStatus";
+import {
 	CHAT_STATUS_PRESETS,
 	type ChatDesktopNotificationMode,
 	type ChatProfileDraft,
 	type ChatSessionUser,
 } from "./chatTypes";
+import { tryUseChat } from "./stores/chatContext.svelte";
+
+const chatCtx = tryUseChat();
 
 type EditableField = "nickname" | "bio" | "url";
 
@@ -89,13 +92,15 @@ let customStatus = $state("");
 let composingStatus = $state(false);
 const customStatusId = $props.id();
 const trimmedCustomStatus = $derived(customStatus.trim());
-const customStatusLength = $derived(countChatStatusCharacters(trimmedCustomStatus));
+const customStatusLength = $derived(
+	countChatStatusCharacters(trimmedCustomStatus),
+);
 const customStatusFitsMatrix = $derived(fitsMatrixStatus(trimmedCustomStatus));
 const canSaveCustomStatus = $derived(
 	customStatusLength > 0 &&
-	customStatusLength <= MAX_CHAT_STATUS_CHARACTERS &&
-	customStatusFitsMatrix &&
-	!composingStatus
+		customStatusLength <= MAX_CHAT_STATUS_CHARACTERS &&
+		customStatusFitsMatrix &&
+		!composingStatus,
 );
 let avatarModalOpen = $state(false);
 let activeInputEl = $state<HTMLInputElement | null>(null);
@@ -236,7 +241,8 @@ function commitProfile(patch: Partial<ChatProfileDraft>) {
 	draftUrl = nextUrl;
 	draftNotifyEmail = nextNotifyEmail;
 
-	if (typeof patch.avatar === "string") draftAvatar = patch.avatar.trim().slice(0, 400);
+	if (typeof patch.avatar === "string")
+		draftAvatar = patch.avatar.trim().slice(0, 400);
 	onSave(patch);
 }
 
@@ -824,6 +830,47 @@ async function handleSelectNotificationMode(mode: ChatDesktopNotificationMode) {
                 <p class="chat-profile-push-notice text-[11px] text-(--content-meta) m-0">重新选择提醒档位，即可启用离开网页后仍能收到的浏览器推送。</p>
               {/if}
             </div>
+
+            {#if chatCtx}
+              <!-- 主题风格与界面布局壳切换 -->
+              <div class="chat-profile-setting-block">
+                <div class="chat-profile-setting-title text-xs font-medium text-(--btn-content)">
+                  <span>界面主题风格</span>
+                </div>
+                <div class="grid grid-cols-3 gap-0.5 rounded-lg border border-black/5 bg-black/5 p-0.5 dark:border-white/10 dark:bg-white/5">
+                  {#each chatCtx.theme.themePresets as preset (preset.id)}
+                    <button
+                      type="button"
+                      class="flex min-h-7 items-center justify-center rounded-md px-1.5 text-xs font-medium whitespace-nowrap transition-all border-none cursor-pointer
+                        {chatCtx.theme.themePreset === preset.id
+                          ? 'bg-[var(--primary)] text-white shadow-xs font-semibold'
+                          : 'bg-transparent text-(--btn-content) opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'}"
+                      aria-pressed={chatCtx.theme.themePreset === preset.id}
+                      onclick={() => chatCtx.theme.setThemePreset(preset.id)}
+                    >{preset.label}</button>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="chat-profile-setting-block">
+                <div class="chat-profile-setting-title text-xs font-medium text-(--btn-content)">
+                  <span>工作台布局</span>
+                </div>
+                <div class="grid grid-cols-2 gap-0.5 rounded-lg border border-black/5 bg-black/5 p-0.5 dark:border-white/10 dark:bg-white/5">
+                  {#each chatCtx.theme.layoutPresets as preset (preset.id)}
+                    <button
+                      type="button"
+                      class="flex min-h-7 items-center justify-center rounded-md px-1.5 text-xs font-medium whitespace-nowrap transition-all border-none cursor-pointer
+                        {chatCtx.theme.layoutPreset === preset.id
+                          ? 'bg-[var(--primary)] text-white shadow-xs font-semibold'
+                          : 'bg-transparent text-(--btn-content) opacity-75 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/5'}"
+                      aria-pressed={chatCtx.theme.layoutPreset === preset.id}
+                      onclick={() => chatCtx.theme.setLayoutPreset(preset.id)}
+                    >{preset.label}</button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
           </div>
         </section>
       </div>
