@@ -306,28 +306,39 @@ const compactHeaderPills = $derived.by(() => {
 	if (chatHeaderWidth <= 0 || (viewportWidth > 0 && viewportWidth < 768)) {
 		return false;
 	}
-	const pillCount =
-		(hasHeaderThreads ? 1 : 0) +
-		(hasHeaderMentions ? 1 : 0) +
-		(hasHeaderShares ? 1 : 0) +
-		(hasHeaderSharedMusic ? 1 : 0) +
-		(ENABLE_HEADER_MUSIC_NOTICES ? 1 : 0);
-	if (pillCount === 0 && !hasInterconnectPill) return false;
 	const wideDesktop = viewportWidth === 0 || viewportWidth >= 1024;
-	const hasSplitTrigger = viewportWidth > 0 && viewportWidth < 1100;
+	const hasSplitTrigger =
+		session.isSplitLayout || session.shouldCollapseLeftForInspector;
 	const leftEstimate =
 		(hasSplitTrigger ? 44 : 0) +
 		(wideDesktop ? 44 : 0) +
 		110 +
-		(hasInterconnectPill ? 116 : 0);
+		(hasInterconnectPill ? 110 : 0) +
+		90;
 	const rightEstimate =
 		(hasHeaderThreads ? 104 : 0) +
 		(hasHeaderMentions ? 92 : 0) +
 		(hasHeaderShares ? 104 : 0) +
 		(hasHeaderSharedMusic ? 104 : 0) +
-		(ENABLE_HEADER_MUSIC_NOTICES ? 104 : 0) +
-		92;
+		(ENABLE_HEADER_MUSIC_NOTICES ? 104 : 0);
 	return chatHeaderWidth < leftEstimate + rightEstimate + 48;
+});
+
+const hideHeaderStats = $derived.by(() => {
+	if (chatHeaderWidth <= 0 || (viewportWidth > 0 && viewportWidth < 768)) {
+		return false;
+	}
+	const hasSplitTrigger =
+		session.isSplitLayout || session.shouldCollapseLeftForInspector;
+	const compactLeftEstimate =
+		(hasSplitTrigger ? 44 : 0) + 156 + (hasInterconnectPill ? 54 : 0) + 40;
+	const compactRightEstimate =
+		(hasHeaderThreads ? 50 : 0) +
+		(hasHeaderMentions ? 38 : 0) +
+		(hasHeaderShares ? 38 : 0) +
+		(hasHeaderSharedMusic ? 38 : 0) +
+		(ENABLE_HEADER_MUSIC_NOTICES ? 38 : 0);
+	return chatHeaderWidth < compactLeftEstimate + compactRightEstimate + 36;
 });
 
 const mobileOnlineLabel = $derived(
@@ -1596,19 +1607,18 @@ onMount(() => {
             <line x1="10" y1="1" x2="10" y2="4" />
             <line x1="14" y1="1" x2="14" y2="4" />
           </svg>
-          <span class="chat-header-pill-label font-semibold text-sm text-[var(--deep-text)] dark:text-white/90">友站列表</span>
+          <span class="chat-header-pill-label font-semibold text-[13px] text-[var(--deep-text)] dark:text-white/90">友站列表</span>
           <span class="text-[11px] md:text-[10px] opacity-75 tabular-nums">{engine.effectiveInterconnectSites.length}</span>
         </button>
       </ChatTooltip>
     {/if}
-  </div>
 
-  <div class="chat-window-header-actions flex items-center gap-1.5 shrink-0">
-    <div class="chat-desktop-only relative shrink-0">
+    {#if !hideHeaderStats}
       <ChatTooltip text="茶室数据统计" position="bottom" disabled={!compactHeaderPills}>
         <button
           type="button"
-          class="chat-header-pill-btn chat-header-stats-btn"
+          class="chat-header-room-dropdown chat-header-stats-trigger chat-desktop-only"
+          class:active={session.centerViewMode === "stats"}
           aria-label="打开茶室数据统计"
           onclick={() => session.openStatsView(false)}
         >
@@ -1616,11 +1626,13 @@ onMount(() => {
             <path d="M3 16l4-5 4 3 5-7 5 4" />
             <path d="M3 20h18" />
           </svg>
-          <span class="chat-header-pill-label font-bold text-[var(--primary)]">数据统计</span>
+          <span class="chat-header-pill-label font-semibold text-[13px] text-[var(--deep-text)] dark:text-white/90">数据统计</span>
         </button>
       </ChatTooltip>
-    </div>
+    {/if}
+  </div>
 
+  <div class="chat-window-header-actions flex items-center gap-1.5 shrink-0">
     {#if hasHeaderThreads}
       <div class="chat-desktop-only relative shrink-0" bind:this={threadListWrapEl}>
         <ChatTooltip text="最近 7 天线程" position="bottom" disabled={!compactHeaderPills || showThreadListMenu}>

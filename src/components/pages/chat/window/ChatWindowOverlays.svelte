@@ -1,46 +1,28 @@
 <script lang="ts">
 import ChatAvatar from "../ChatAvatar.svelte";
-import ChatModal from "../ChatModal.svelte";
 import ChatStickerPicker from "../ChatStickerPicker.svelte";
 import { QUICK_REACTION_PRESETS } from "../chatReactions";
 import {
 	closeChatActionSheet,
 	fadeChatSheetBackdrop,
 } from "../chatSheetMotion";
-import type {
-	ChatMentionCandidate,
-	ChatMessageRecord,
-	ChatUserDetailSeed,
-} from "../chatTypes";
+import type { ChatMessageRecord } from "../chatTypes";
 import {
 	formatChatReplyPreview,
 	getChatAttachmentKind,
 } from "../stickerLoader";
 import { useChat } from "../stores/chatContext.svelte";
-import {
-	formatCandidateMentionName,
-	type MobileActionTarget,
-} from "./windowHelpers";
+import type { MobileActionTarget } from "./windowHelpers";
 
 interface Props {
 	isDraggingFiles: boolean;
 	onCenterWallpaperDrop: (e: DragEvent) => void;
 	mobileActionTarget: MobileActionTarget | null;
 	onCloseMobileActions: () => void;
-	activeThreadRootUid: string;
-	activeThreadInitialRoot: ChatMessageRecord | null;
-	threadJumpUid: string;
-	onCloseThread: () => void;
-	sourceModalMessage: ChatMessageRecord | null;
-	onCloseSourceModal: () => void;
-	mergedMentionCandidates: ChatMentionCandidate[];
-	userNameMap: Map<string, string>;
-	userProfileMap: Map<string, ChatUserDetailSeed>;
 	onStartReply: (msg: ChatMessageRecord) => void;
 	onStartEdit: (msg: ChatMessageRecord) => void;
 	onOpenThread: (msg: ChatMessageRecord) => void;
 	onViewSource: (msg: ChatMessageRecord) => void;
-	onJumpToMessage: (uid: string, smooth?: boolean) => void;
 }
 
 const {
@@ -48,62 +30,17 @@ const {
 	onCenterWallpaperDrop,
 	mobileActionTarget,
 	onCloseMobileActions,
-	activeThreadRootUid,
-	activeThreadInitialRoot,
-	threadJumpUid,
-	onCloseThread,
-	sourceModalMessage,
-	onCloseSourceModal,
-	mergedMentionCandidates,
-	userNameMap,
-	userProfileMap,
 	onStartReply,
 	onStartEdit,
 	onOpenThread,
 	onViewSource,
-	onJumpToMessage,
 }: Props = $props();
 
-const { config, session, room, music, engine } = useChat();
+const { config, session, room, engine } = useChat();
 
 let mobileActionDialog = $state<HTMLDialogElement | null>(null);
 let pressedActionBackdrop: HTMLButtonElement | null = null;
 let mobileShowMoreReactions = $state(false);
-
-let ChatThreadModalComp = $state<
-	typeof import("../ChatThreadModal.svelte").default | null
->(null);
-let ChatMessageSourceModalComp = $state<
-	typeof import("../ChatMessageSourceModal.svelte").default | null
->(null);
-
-$effect(() => {
-	if (activeThreadRootUid && !ChatThreadModalComp) {
-		void import("../ChatThreadModal.svelte")
-			.then((mod) => {
-				ChatThreadModalComp = mod.default;
-			})
-			.catch((err) => {
-				console.error("[chat] Failed to load ChatThreadModal:", err);
-				onCloseThread();
-				session.showNotice("话题串弹窗加载失败，请检查网络后重试", "error");
-			});
-	}
-});
-
-$effect(() => {
-	if (sourceModalMessage && !ChatMessageSourceModalComp) {
-		void import("../ChatMessageSourceModal.svelte")
-			.then((mod) => {
-				ChatMessageSourceModalComp = mod.default;
-			})
-			.catch((err) => {
-				console.error("[chat] Failed to load ChatMessageSourceModal:", err);
-				onCloseSourceModal();
-				session.showNotice("消息源弹窗加载失败，请检查网络后重试", "error");
-			});
-	}
-});
 
 $effect(() => {
 	if (!mobileActionTarget) {
@@ -503,73 +440,4 @@ function releaseMobileActions() {
       </div>
     </div>
   </dialog>
-{/if}
-
-{#if (activeThreadRootUid && !ChatThreadModalComp) || (sourceModalMessage && !ChatMessageSourceModalComp)}
-  <ChatModal
-    open={true}
-    title={sourceModalMessage && !ChatMessageSourceModalComp ? "查看消息源码" : "线程回复"}
-    mobile="full"
-    onClose={() => {
-      if (sourceModalMessage && !ChatMessageSourceModalComp) {
-        onCloseSourceModal();
-      } else {
-        onCloseThread();
-      }
-    }}
-  >
-    <div class="flex items-center justify-center gap-2 py-10 text-sm text-[var(--chat-meta-color)]" role="status">
-      <svg class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <span>正在加载...</span>
-    </div>
-  </ChatModal>
-{/if}
-
-{#if ChatThreadModalComp}
-  <ChatThreadModalComp
-    open={Boolean(activeThreadRootUid)}
-    roomId={room.currentRoom}
-    rootUid={activeThreadRootUid}
-    initialRootMessage={activeThreadInitialRoot}
-    targetMessageUid={threadJumpUid}
-    onJumpToMessage={(uid) => {
-      onCloseThread();
-      onJumpToMessage(uid, true);
-    }}
-    roomMessages={room.messages}
-    currentUser={session.currentUser}
-    mentionCandidates={mergedMentionCandidates}
-    formatMentionLabel={formatCandidateMentionName}
-    isInterconnectRoom={room.currentRoom === "interconnect"}
-    chatServerUrl={config.normalizedChatServer}
-    interconnectSites={engine.effectiveInterconnectSites}
-    stickerMap={room.stickerMap}
-    userNameMap={userNameMap}
-    userProfileMap={userProfileMap}
-    readReceipts={room.readReceipts}
-    clockOffsetMs={music.clockOffsetMs}
-    onClose={onCloseThread}
-    onSendMessage={(c, a, m, r, t) => engine.sendMessage(c, a, m, r, t)}
-    onEditMessage={(uid, c, m) => engine.editMessage(uid, c, m)}
-    onRecallMessage={(uid) => engine.recallMessage(uid)}
-    onDeleteMessage={(uid) => engine.deleteMessage(uid)}
-    onReaction={(uid, k) => engine.toggleReaction(uid, k)}
-    onVotePoll={(p, a) => engine.votePoll(p, a)}
-    onEndPoll={(p) => engine.endPoll(p)}
-    onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
-    onViewSource={onViewSource}
-    onRequireAuth={() => session.openAuthModal()}
-  />
-{/if}
-
-{#if ChatMessageSourceModalComp}
-  <ChatMessageSourceModalComp
-    open={Boolean(sourceModalMessage)}
-    message={sourceModalMessage}
-    roomId={room.currentRoom}
-    isInterconnectRoom={room.currentRoom === "interconnect"}
-    chatServerUrl={config.normalizedChatServer}
-    onClose={onCloseSourceModal}
-    onNotify={(msg, tone) => session.showNotice(msg, tone)}
-  />
 {/if}

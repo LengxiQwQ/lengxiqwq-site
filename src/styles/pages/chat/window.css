@@ -578,6 +578,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 .chat-interconnect-popover {
+	z-index: 50;
 	width: min(21.5rem, calc(100% - 1.5rem));
 }
 
@@ -756,8 +757,10 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	outline-offset: 3px;
 }
 
-.chat-header-interconnect-trigger {
-	gap: 0.42rem;
+.chat-header-interconnect-trigger,
+.chat-header-stats-trigger {
+	gap: 0.4rem;
+	flex-shrink: 0;
 }
 
 .chat-header-room-online {
@@ -795,9 +798,9 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	align-items: center;
 	flex-wrap: nowrap;
 	white-space: nowrap;
-	gap: 0.45rem;
-	padding: 0.3rem 0.65rem;
-	border-radius: 12px;
+	gap: 0.4rem;
+	padding: 0.27rem 0.59rem;
+	border-radius: 11px;
 	background: color-mix(in oklch, var(--card-bg) 62%, transparent);
 	border: 1px solid var(--chat-divider-color);
 	color: var(--deep-text);
@@ -864,9 +867,15 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 .chat-window-header.is-compact-pills .chat-header-pill-btn,
-.chat-window-header.is-compact-pills .chat-header-interconnect-trigger {
+.chat-window-header.is-compact-pills .chat-header-interconnect-trigger,
+.chat-window-header.is-compact-pills .chat-header-stats-trigger {
 	gap: 0.3rem;
-	padding-inline: 0.48rem;
+	padding-inline: 0.46rem;
+}
+
+.chat-window-header.is-compact-pills .chat-header-stats-trigger {
+	min-height: 1.6rem;
+	justify-content: center;
 }
 
 .chat-window-header.is-compact-pills .chat-header-pill-label {
@@ -1373,13 +1382,16 @@ html[data-wallpaper-mode="none"] .chat-scroll-bottom-btn {
 	align-items: center;
 	justify-content: space-between;
 	gap: 0.5rem;
-	padding: 0.32rem 1.125rem;
-	min-height: 2.125rem;
-	background: color-mix(in oklch, var(--primary) 7%, transparent);
+	padding: 0 1.125rem;
+	height: 2.25rem;
+	min-height: 2.25rem;
+	box-sizing: border-box;
+	background: color-mix(in oklab, var(--skin-surface) 86%, var(--skin-accent) 7%);
 	-webkit-backdrop-filter: blur(8px);
 	backdrop-filter: blur(8px);
-	border-bottom: 1px solid var(--chat-divider-color);
+	border-bottom: 1px solid var(--skin-line);
 	font-size: 0.75rem;
+	line-height: 1.25;
 	color: var(--skin-text);
 	z-index: 20;
 	margin-top: 0;

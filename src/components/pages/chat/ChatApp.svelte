@@ -89,10 +89,26 @@ const engine = new ChatEngine(config, theme, session, room, music);
 
 setChatContext({ config, theme, session, room, music, engine });
 
+const OWNER_ASSISTANT_ROOM: ChatRoomMeta = {
+	id: "assistant",
+	name: "冷汐的专属AI助理",
+	subtitle: "仅站长可见 · 私密对话与资料查询",
+	adminOnly: true,
+};
+
 const ActiveShell = $derived(resolveChatShell(theme.layoutPreset));
 
 $effect(() => {
-	room.rooms = rooms;
+	room.rooms = session.currentUser?.isAdmin
+		? [...rooms, OWNER_ASSISTANT_ROOM]
+		: rooms;
+});
+
+$effect(() => {
+	if (!session.currentUser?.isAdmin && room.currentRoom === "assistant") {
+		room.roomMessageCache.delete("assistant");
+		engine.selectRoom(rooms[0]?.id || "chat");
+	}
 });
 
 $effect(() => {
@@ -196,6 +212,17 @@ $effect(() => {
 });
 $effect(() => {
 	if (session.centerViewMode === "stats") engine.ensureModalLoaded("statsView");
+});
+$effect(() => {
+	const placement = session.inspectorPlacement;
+	if (placement === "split" || placement === "center") {
+		engine.ensureModalLoaded("inspector");
+	} else if (placement === "modal") {
+		engine.ensureModalLoaded("threadModal");
+	}
+});
+$effect(() => {
+	if (session.sourceModalMessage) engine.ensureModalLoaded("sourceModal");
 });
 
 $effect(() => {

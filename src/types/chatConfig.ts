@@ -46,6 +46,7 @@ export interface ChatRoomMeta {
 	subtitle: string;
 	avatar?: string;
 	matrixRoomName?: string;
+	adminOnly?: boolean;
 }
 
 /**

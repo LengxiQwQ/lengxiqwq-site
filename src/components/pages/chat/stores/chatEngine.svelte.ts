@@ -51,6 +51,7 @@ import { isMentionedForUser, normalizeServerUrl } from "../services/format";
 import {
 	fetchInterconnectSites,
 	invalidateUserDetailCache,
+	isExternalMatrixIdentity,
 	mergeInterconnectSites,
 	saveMemberBadges,
 	stripSiteSuffix,
@@ -134,6 +135,15 @@ export class ChatEngine {
 		| null = $state(null);
 	ChatStatsModalComp: typeof import("../ChatStatsModal.svelte").default | null =
 		$state(null);
+	ChatInspectorPanelComp:
+		| typeof import("../ChatInspectorPanel.svelte").default
+		| null = $state(null);
+	ChatThreadModalComp:
+		| typeof import("../ChatThreadModal.svelte").default
+		| null = $state(null);
+	ChatMessageSourceModalComp:
+		| typeof import("../ChatMessageSourceModal.svelte").default
+		| null = $state(null);
 
 	pendingOpenPlayerTab = false;
 	hasAppMounted = false;
@@ -196,6 +206,212 @@ export class ChatEngine {
 		this.session = session;
 		this.room = room;
 		this.music = music;
+	}
+
+	private _mergedMentionCandidates: ChatMentionCandidate[] = $derived.by(() => {
+		const allowExternal = this.room.currentRoom === "interconnect";
+		const map = new Map<string, ChatMentionCandidate>();
+		if (this.session.currentUser?.isAdmin) {
+			map.set("room", {
+				userKey: "room",
+				authType: "waline",
+				name: "全体成员",
+				avatar: "",
+				badge: "全员提醒",
+				badgeType: "host",
+				isAdmin: false,
+				online: true,
+				lastSeenAt: 0,
+			});
+		}
+		for (const m of this.room.mentionMembers) {
+			if (!m.userKey || m.userKey === this.session.currentUser?.userKey)
+				continue;
+			if (isExternalMatrixIdentity(m) && !allowExternal) continue;
+			map.set(m.userKey, m);
+		}
+		for (const m of this.room.onlineMembers) {
+			if (!m.userKey || m.userKey === this.session.currentUser?.userKey)
+				continue;
+			if (isExternalMatrixIdentity(m) && !allowExternal) continue;
+			const prev = map.get(m.userKey);
+			map.set(m.userKey, {
+				userKey: m.userKey,
+				authType: m.authType,
+				name: m.name,
+				avatar: m.avatar,
+				url: m.url,
+				site: m.site,
+				siteUrl: m.siteUrl,
+				badge: m.badge,
+				badgeType: m.badgeType,
+				isAdmin: m.isAdmin,
+				online: true,
+				connectedAt: m.connectedAt,
+				isFocused: m.isFocused,
+				presenceMode: m.presenceMode,
+				lastSeenAt: prev?.lastSeenAt ?? 0,
+			});
+		}
+		return Array.from(map.values()).sort((a, b) => {
+			if (a.userKey === "room") return -1;
+			if (b.userKey === "room") return 1;
+			const aGroup = !a.online ? 2 : a.isFocused === false ? 1 : 0;
+			const bGroup = !b.online ? 2 : b.isFocused === false ? 1 : 0;
+			if (aGroup !== bGroup) return aGroup - bGroup;
+			if (aGroup <= 1) {
+				const aTime = a.connectedAt || 0;
+				const bTime = b.connectedAt || 0;
+				return bTime - aTime || a.name.localeCompare(b.name, "zh-CN");
+			}
+			const aTime = a.lastSeenAt || 0;
+			const bTime = b.lastSeenAt || 0;
+			return bTime - aTime || a.name.localeCompare(b.name, "zh-CN");
+		});
+	});
+
+	private _userDirectoryMaps: {
+		userProfileMap: Map<string, ChatUserDetailSeed>;
+		userNameMap: Map<string, string>;
+	} = $derived.by(() => {
+		const profileMap = new Map<string, ChatUserDetailSeed>();
+		const nameMap = new Map<string, string>();
+		const mergeSeed = (
+			seed: ChatUserDetailSeed & { matrixSender?: string },
+		) => {
+			if (!seed.userKey) return;
+			const prev = profileMap.get(seed.userKey) as
+				| (ChatUserDetailSeed & { matrixSender?: string })
+				| undefined;
+			const merged: ChatUserDetailSeed & { matrixSender?: string } = {
+				userKey: seed.userKey,
+				name: seed.name || prev?.name || "",
+				avatar: seed.avatar || prev?.avatar,
+				url: seed.url || prev?.url,
+				site: seed.site || prev?.site,
+				siteUrl: seed.siteUrl || prev?.siteUrl,
+				matrixSender: seed.matrixSender || prev?.matrixSender,
+				badge: seed.badge || prev?.badge,
+				badgeType: seed.badgeType || prev?.badgeType,
+				isAdmin: seed.isAdmin ?? prev?.isAdmin,
+				authType: seed.authType || prev?.authType,
+			};
+			profileMap.set(seed.userKey, merged);
+			if (seed.userKey.startsWith("matrix:")) {
+				profileMap.set(seed.userKey.slice(7), merged);
+			} else if (seed.userKey.startsWith("@") && seed.userKey.includes(":")) {
+				profileMap.set(`matrix:${seed.userKey}`, merged);
+			}
+		};
+		const mergeName = (key?: string, name?: string) => {
+			if (!key || !name) return;
+			nameMap.set(key, name);
+		};
+
+		if (this.session.currentUser?.userKey && this.session.currentUser?.name) {
+			mergeName(
+				this.session.currentUser.userKey,
+				this.session.currentUser.name,
+			);
+		}
+		for (const m of this.room.messages) {
+			if (m.userKey && m.name) {
+				mergeName(m.userKey, m.name);
+				mergeSeed({
+					userKey: m.userKey,
+					name: m.name,
+					avatar: m.avatar,
+					url: m.url,
+					site: m.site,
+					siteUrl: m.siteUrl,
+					matrixSender: m.matrixSender,
+					badge: m.badge,
+					badgeType: m.badgeType,
+					isAdmin: m.isAdmin,
+					authType:
+						m.source === "matrix" ||
+						m.userKey.startsWith("matrix:") ||
+						m.userKey.startsWith("@")
+							? undefined
+							: m.userKey.startsWith("waline:")
+								? "waline"
+								: "guest",
+				});
+			}
+		}
+		for (const m of this.room.mentionMembers) {
+			if (m.userKey && m.name) {
+				mergeName(m.userKey, m.name);
+				mergeSeed({
+					userKey: m.userKey,
+					name: m.name,
+					avatar: m.avatar,
+					url: m.url,
+					site: m.site,
+					siteUrl: m.siteUrl,
+					isAdmin: m.isAdmin,
+				});
+			}
+		}
+		for (const m of this.room.onlineMembers) {
+			if (m.userKey && m.name) {
+				mergeName(m.userKey, m.name);
+				mergeSeed({
+					userKey: m.userKey,
+					name: m.name,
+					avatar: m.avatar,
+					url: m.url,
+					site: m.site,
+					siteUrl: m.siteUrl,
+					matrixSender: m.matrixSender,
+					badge: m.badge,
+					badgeType: m.badgeType,
+					isAdmin: m.isAdmin,
+					authType: m.authType,
+				});
+			}
+		}
+		for (const m of this.room.roomOnlineMembers) {
+			if (m.userKey && m.name) {
+				mergeName(m.userKey, m.name);
+				mergeSeed({
+					userKey: m.userKey,
+					name: m.name,
+					avatar: m.avatar,
+					url: m.url,
+					site: m.site,
+					siteUrl: m.siteUrl,
+					matrixSender: m.matrixSender,
+					badge: m.badge,
+					badgeType: m.badgeType,
+					isAdmin: m.isAdmin,
+					authType: m.authType,
+				});
+			}
+		}
+		if (this.session.currentUser?.userKey && this.session.currentUser?.name) {
+			mergeSeed({
+				userKey: this.session.currentUser.userKey,
+				name: this.session.currentUser.name,
+				avatar: this.session.currentUser.avatar,
+				url: this.session.currentUser.url,
+				isAdmin: this.session.currentUser.isAdmin,
+				authType: this.session.currentUser.authType,
+			});
+		}
+		return { userProfileMap: profileMap, userNameMap: nameMap };
+	});
+
+	get mergedMentionCandidates(): ChatMentionCandidate[] {
+		return this._mergedMentionCandidates;
+	}
+
+	get userProfileMap(): Map<string, ChatUserDetailSeed> {
+		return this._userDirectoryMaps.userProfileMap;
+	}
+
+	get userNameMap(): Map<string, string> {
+		return this._userDirectoryMaps.userNameMap;
 	}
 
 	get effectiveInterconnectSites(): InterconnectSite[] {
@@ -270,7 +486,10 @@ export class ChatEngine {
 			| "userDetail"
 			| "roomInfo"
 			| "statsModal"
-			| "statsView",
+			| "statsView"
+			| "inspector"
+			| "threadModal"
+			| "sourceModal",
 	): void {
 		if (kind === "auth" && !this.ChatAuthModalComp) {
 			void import("../ChatAuthModal.svelte")
@@ -363,6 +582,67 @@ export class ChatEngine {
 						"error",
 					);
 				});
+		} else if (kind === "inspector") {
+			if (!this.ChatInspectorPanelComp) {
+				void import("../ChatInspectorPanel.svelte")
+					.then((mod) => {
+						this.ChatInspectorPanelComp = mod.default;
+					})
+					.catch((err) => {
+						console.error("[chat] Failed to load ChatInspectorPanel:", err);
+						this.session.closeInspector();
+						this.session.showNotice(
+							"侧边面板加载失败，请检查网络后重试",
+							"error",
+						);
+					});
+			}
+			if (!this.ChatThreadModalComp) {
+				void import("../ChatThreadModal.svelte")
+					.then((mod) => {
+						if (!this.isUnmounted && !this.ChatThreadModalComp) {
+							this.ChatThreadModalComp = mod.default;
+						}
+					})
+					.catch(() => {});
+			}
+		} else if (kind === "threadModal") {
+			if (!this.ChatThreadModalComp) {
+				void import("../ChatThreadModal.svelte")
+					.then((mod) => {
+						this.ChatThreadModalComp = mod.default;
+					})
+					.catch((err) => {
+						console.error("[chat] Failed to load ChatThreadModal:", err);
+						this.session.closeInspector();
+						this.session.showNotice(
+							"话题串弹窗加载失败，请检查网络后重试",
+							"error",
+						);
+					});
+			}
+			if (!this.ChatInspectorPanelComp) {
+				void import("../ChatInspectorPanel.svelte")
+					.then((mod) => {
+						if (!this.isUnmounted && !this.ChatInspectorPanelComp) {
+							this.ChatInspectorPanelComp = mod.default;
+						}
+					})
+					.catch(() => {});
+			}
+		} else if (kind === "sourceModal" && !this.ChatMessageSourceModalComp) {
+			void import("../ChatMessageSourceModal.svelte")
+				.then((mod) => {
+					this.ChatMessageSourceModalComp = mod.default;
+				})
+				.catch((err) => {
+					console.error("[chat] Failed to load ChatMessageSourceModal:", err);
+					this.session.closeSourceModal();
+					this.session.showNotice(
+						"消息源弹窗加载失败，请检查网络后重试",
+						"error",
+					);
+				});
 		}
 	}
 
@@ -400,6 +680,20 @@ export class ChatEngine {
 			.then((mod) => {
 				if (!this.isUnmounted && !this.ChatStatsModalComp) {
 					this.ChatStatsModalComp = mod.default;
+				}
+			})
+			.catch(() => {});
+		void import("../ChatInspectorPanel.svelte")
+			.then((mod) => {
+				if (!this.isUnmounted && !this.ChatInspectorPanelComp) {
+					this.ChatInspectorPanelComp = mod.default;
+				}
+			})
+			.catch(() => {});
+		void import("../ChatThreadModal.svelte")
+			.then((mod) => {
+				if (!this.isUnmounted && !this.ChatThreadModalComp) {
+					this.ChatThreadModalComp = mod.default;
 				}
 			})
 			.catch(() => {});
@@ -668,7 +962,18 @@ export class ChatEngine {
 		const { session, room, music } = this;
 		switch (packet.type) {
 			case "room:init": {
-				if (packet.roomId !== room.currentRoom) break;
+				if (packet.roomId !== room.currentRoom) {
+					if (
+						room.currentRoom === "assistant" &&
+						packet.roomId &&
+						packet.roomId !== "assistant"
+					) {
+						room.roomMessageCache.delete("assistant");
+						room.currentRoom = packet.roomId;
+					} else {
+						break;
+					}
+				}
 				session.currentUser = packet.self;
 				if (packet.self) {
 					persistStoredChatUser(packet.self);
@@ -890,7 +1195,14 @@ export class ChatEngine {
 					room.serverUnreadUserCount = 0;
 					room.recentMentions = [];
 					room.roomInitSeq += 1;
-				} else if (!packet.roomId || packet.roomId === room.currentRoom) {
+				}
+				if (!packet.user?.isAdmin && room.currentRoom === "assistant") {
+					room.roomMessageCache.delete("assistant");
+					this.selectRoom("chat");
+				} else if (
+					packet.user &&
+					(!packet.roomId || packet.roomId === room.currentRoom)
+				) {
 					if (Array.isArray(packet.recentMentions)) {
 						room.recentMentions = packet.recentMentions;
 					}
@@ -989,6 +1301,14 @@ export class ChatEngine {
 							packet.message.userKey !== session.currentUser?.userKey
 						) {
 							session.statsUnreadCount += 1;
+						}
+						if (
+							session.inspectorPlacement === "center" &&
+							!packet.message.threadRootUid &&
+							packet.message.kind !== "system" &&
+							packet.message.userKey !== session.currentUser?.userKey
+						) {
+							session.inspectorUnreadMainCount += 1;
 						}
 						if (
 							packet.message.kind !== "system" &&
@@ -1761,6 +2081,10 @@ export class ChatEngine {
 		session.showInterconnect = false;
 		session.centerViewMode = "chat";
 		session.splitRoomOpen = false;
+		if (roomId !== room.currentRoom) {
+			session.closeInspector();
+			session.closeSourceModal();
+		}
 		if (room.roomUnreadUids[roomId]?.length) {
 			const nextUnread = { ...room.roomUnreadUids };
 			delete nextUnread[roomId];

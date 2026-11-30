@@ -1072,6 +1072,18 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 	.chat-dialog-card.chat-room-info-dialog.chat-dialog-card--fill-md {
 		height: min(44rem, calc(100vh - 3.5rem));
 	}
+
+	.chat-dialog-card.chat-thread-dialog.chat-dialog-card--fill-md {
+		width: min(44rem, 100%);
+		height: min(82dvh, 58rem);
+		max-height: calc(100dvh - 3rem);
+	}
+
+	.chat-dialog-card.chat-thread-dialog .chat-thread-modal-body {
+		flex: 1 1 0%;
+		height: auto;
+		min-height: 0;
+	}
 }
 
 .chat-user-detail-subcard {
@@ -2153,25 +2165,157 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	color: #94a3b8;
 }
 
-/* ─── 线程回复弹窗（Matrix m.thread）────────────────────────── */
+/* ─── 线程回复弹窗与右侧分栏面板（Matrix m.thread）──────────────── */
 .chat-thread-modal-body {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	flex: 0 1 auto;
-	height: min(72vh, 36rem);
+	height: min(78dvh, 52rem);
 	max-height: 100%;
 	min-height: 0;
 	overflow: hidden;
 }
 
+.chat-thread-panel-body {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.chat-thread-panel-body .chat-thread-scroll {
+	padding: 0.75rem 0.9rem;
+}
+
+:is(.chat-thread-panel-body, .chat-thread-modal-body) .chat-share-popover {
+	width: min(26rem, calc(100% - 1rem));
+}
+
+:is(.chat-thread-panel-body, .chat-thread-modal-body) .chat-sticker-popover {
+	width: min(36rem, calc(100% - 1rem));
+}
+
+@media (min-width: 768px) {
+	.chat-thread-modal-body .chat-input-box {
+		min-height: 4rem;
+		max-height: 28dvh;
+	}
+}
+
+.chat-thread-panel-body .chat-thread-composer {
+	padding: 0.6rem 0.85rem 0.75rem;
+	background: var(--skin-surface);
+	border-top: 1px solid var(--skin-line);
+	transition: border-color 160ms ease;
+}
+
+.chat-thread-panel-body .chat-thread-composer:focus-within {
+	border-top-color: var(--skin-accent);
+}
+
+html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page .chat-thread-panel-body .chat-thread-composer {
+	background: var(--skin-surface);
+}
+
+.chat-thread-sticky-root {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 15;
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+	width: 100%;
+	height: 2.25rem;
+	min-height: 2.25rem;
+	box-sizing: border-box;
+	padding: 0 1.125rem;
+	border: none;
+	border-bottom: 1px solid var(--skin-line);
+	background: color-mix(in oklab, var(--skin-surface) 86%, var(--skin-accent) 7%);
+	-webkit-backdrop-filter: blur(8px);
+	backdrop-filter: blur(8px);
+	font-size: 0.75rem;
+	line-height: 1.25;
+	color: var(--skin-text);
+	cursor: pointer;
+	transition: background-color 140ms ease;
+}
+
+.chat-thread-sticky-root:hover {
+	background: color-mix(in oklab, var(--skin-surface) 80%, var(--skin-accent) 13%);
+}
+
+.chat-inspector-header {
+	position: relative;
+	z-index: 30;
+	padding-inline: 0.875rem !important;
+	background: color-mix(in oklab, var(--skin-surface) 92%, transparent) !important;
+	-webkit-backdrop-filter: blur(10px) !important;
+	backdrop-filter: blur(10px) !important;
+}
+
+.chat-inspector-title-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.65rem;
+	height: 1.65rem;
+	border-radius: 0.5rem;
+	background: color-mix(in oklab, var(--skin-accent) 13%, transparent);
+	color: var(--skin-accent);
+}
+
+.chat-inspector-mode-btn {
+	align-items: center;
+	gap: 0.3rem;
+	height: 1.75rem;
+	padding: 0 0.6rem;
+	border-radius: 9999px;
+	border: 1px solid var(--skin-line);
+	background: var(--btn-regular-bg);
+	color: var(--skin-text-dim);
+	font-size: 0.72rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition:
+		color 140ms ease,
+		background-color 140ms ease,
+		border-color 140ms ease;
+}
+
+.chat-inspector-mode-btn:hover {
+	color: var(--skin-accent);
+	background: var(--btn-regular-bg-hover);
+	border-color: color-mix(in oklab, var(--skin-accent) 38%, var(--skin-line));
+}
+
 .chat-thread-scroll {
 	flex: 1;
 	min-height: 0;
+	overflow-x: hidden;
 	overflow-y: auto;
+	overscroll-behavior-y: contain;
+	scroll-behavior: auto;
+	will-change: scroll-position;
+	scrollbar-gutter: stable;
 	padding: 0.75rem 1rem;
+}
+
+.chat-thread-scroll-content {
 	display: flex;
 	flex-direction: column;
 	gap: 0.5rem;
+}
+
+.chat-thread-msg-row {
+	display: flow-root;
+	contain: layout style;
 }
 
 .chat-thread-root-card {
@@ -2272,9 +2416,9 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	padding: 0.45rem 0.75rem;
 	align-content: safe center;
 	border-radius: 0.75rem;
-	border: 1px solid var(--chat-divider-color);
-	background: rgba(0, 0, 0, 0.03);
-	color: var(--deep-text);
+	border: 1px solid var(--skin-line);
+	background: var(--skin-input-bg);
+	color: var(--skin-text);
 	font-size: 0.84rem;
 	line-height: 1.45;
 	outline: none;
@@ -2291,17 +2435,17 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 .chat-thread-textarea:focus {
-	border-color: var(--primary);
-	background: var(--card-bg);
+	border-color: var(--skin-accent);
+	background: var(--skin-input-bg);
 }
 
 html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) :is(#chat-page, #chat-modal-layer) .chat-thread-textarea {
-	background: rgba(255, 255, 255, 0.06);
-	color: rgba(255, 255, 255, 0.92);
+	background: var(--skin-input-bg);
+	color: var(--skin-text);
 }
 
 html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) :is(#chat-page, #chat-modal-layer) .chat-thread-textarea:focus {
-	background: rgba(255, 255, 255, 0.09);
+	background: var(--skin-input-bg);
 }
 
 .chat-thread-send-btn {
@@ -2310,11 +2454,12 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	padding: 0 1rem;
 	border-radius: 0.75rem;
 	border: none;
-	background: var(--primary);
-	color: #fff;
+	background: var(--skin-accent);
+	color: var(--skin-on-accent);
 	font-size: 0.8rem;
 	font-weight: 600;
 	cursor: pointer;
+	box-shadow: 0 2px 6px -1px color-mix(in oklab, var(--skin-accent) 35%, transparent);
 	transition: opacity 140ms ease, transform 140ms ease;
 }
 

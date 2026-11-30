@@ -1,13 +1,19 @@
 <script module lang="ts">
-const bubbleResizeCallbacks = new WeakMap<Element, () => void>();
+const bubbleResizeCallbacks = new WeakMap<
+	Element,
+	(entry?: ResizeObserverEntry) => void
+>();
 let sharedBubbleResizeObserver: ResizeObserver | null = null;
 
-function observeBubbleResize(node: Element, cb: () => void): void {
+function observeBubbleResize(
+	node: Element,
+	cb: (entry?: ResizeObserverEntry) => void,
+): void {
 	if (typeof ResizeObserver === "undefined") return;
 	if (!sharedBubbleResizeObserver) {
 		sharedBubbleResizeObserver = new ResizeObserver((entries) => {
 			for (const entry of entries) {
-				bubbleResizeCallbacks.get(entry.target)?.();
+				bubbleResizeCallbacks.get(entry.target)?.(entry);
 			}
 		});
 	}
@@ -85,6 +91,7 @@ interface Props {
 	showTime?: boolean;
 	isMentionedMe?: boolean;
 	isHighlighted?: boolean;
+	isThreadActive?: boolean;
 	currentUserKey?: string;
 	isAdmin?: boolean;
 	isPinned?: boolean;
@@ -106,6 +113,7 @@ interface Props {
 	onDelete?: (msgUid: string) => void;
 	onReply?: (message: ChatMessageRecord) => void;
 	onOpenThread?: (message: ChatMessageRecord) => void;
+	onCloseThread?: () => void;
 	onOpenThreadByUid?: (rootUid: string) => void;
 	onViewSource?: (message: ChatMessageRecord) => void;
 	onEdit?: (message: ChatMessageRecord) => void;
@@ -147,6 +155,7 @@ const {
 	showTime = true,
 	isMentionedMe = false,
 	isHighlighted = false,
+	isThreadActive = false,
 	currentUserKey = "",
 	isAdmin = false,
 	isPinned = false,
@@ -168,6 +177,7 @@ const {
 	onDelete,
 	onReply,
 	onOpenThread,
+	onCloseThread,
 	onOpenThreadByUid,
 	onViewSource,
 	onEdit,
@@ -252,17 +262,26 @@ let bubbleRadiusCap = $state(18);
 
 function trackBubbleBox(node: HTMLElement, active: boolean) {
 	let observing = false;
-	const sync = () => {
-		const rect = node.getBoundingClientRect();
-		const w = Math.round(rect.width * 100) / 100;
-		const h = Math.round(rect.height * 100) / 100;
-		const radiusCap =
-			Number.parseFloat(
-				getComputedStyle(node).getPropertyValue("--skin-bubble-radius"),
-			) || 18;
+	let cachedThemeKey = "";
+	let cachedRadiusCap = 18;
+	const sync = (entry?: ResizeObserverEntry) => {
+		const box = entry?.borderBoxSize?.[0];
+		const rawW = box ? box.inlineSize : node.getBoundingClientRect().width;
+		const rawH = box ? box.blockSize : node.getBoundingClientRect().height;
+		const w = Math.round(rawW * 100) / 100;
+		const h = Math.round(rawH * 100) / 100;
+		const rootDataset = document.documentElement.dataset;
+		const themeKey = `${rootDataset.chatTheme ?? ""}:${rootDataset.chatDensity ?? ""}`;
+		if (cachedThemeKey !== themeKey) {
+			cachedThemeKey = themeKey;
+			cachedRadiusCap =
+				Number.parseFloat(
+					getComputedStyle(node).getPropertyValue("--skin-bubble-radius"),
+				) || 18;
+		}
 		if (w !== bubbleW) bubbleW = w;
 		if (h !== bubbleH) bubbleH = h;
-		if (radiusCap !== bubbleRadiusCap) bubbleRadiusCap = radiusCap;
+		if (cachedRadiusCap !== bubbleRadiusCap) bubbleRadiusCap = cachedRadiusCap;
 	};
 	const start = () => {
 		sync();
@@ -1378,8 +1397,9 @@ onDestroy(() => {
 
 {#snippet renderThreadSummary(alignEnd: boolean)}
   {@const effectiveSummary = !inThreadView ? (threadSummary ?? message.threadSummary ?? null) : null}
-  {#if effectiveSummary && effectiveSummary.count > 0 && (onOpenThread || isPrivilegedRecall)}
-    {@const latest = effectiveSummary.latestReply}
+  {@const hasReplies = Boolean(effectiveSummary && effectiveSummary.count > 0)}
+  {#if !inThreadView && ((hasReplies && (onOpenThread || isPrivilegedRecall)) || (isThreadActive && !isPrivilegedRecall && onOpenThread))}
+    {@const latest = effectiveSummary?.latestReply}
     {@const latestPreview = latest
       ? formatChatReplyPreview(latest.content, stickerMap, getChatReplyAttachmentKind(latest))
       : ""}
@@ -1388,9 +1408,16 @@ onDestroy(() => {
         type="button"
         disabled={isPrivilegedRecall}
         class="chat-thread-summary-pill"
+        class:is-active={isThreadActive}
+        aria-pressed={isThreadActive}
         onclick={(e) => {
           e.stopPropagation();
-          if (!isPrivilegedRecall) onOpenThread?.(message);
+          if (isPrivilegedRecall) return;
+          if (isThreadActive && onCloseThread) {
+            onCloseThread();
+          } else {
+            onOpenThread?.(message);
+          }
         }}
       >
         <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1398,7 +1425,7 @@ onDestroy(() => {
           <path d="M8 9h8" />
           <path d="M8 13h5" />
         </svg>
-        {#if effectiveSummary.participants && effectiveSummary.participants.length > 0}
+        {#if hasReplies && effectiveSummary?.participants && effectiveSummary.participants.length > 0}
           <span class="inline-flex items-center -space-x-1 shrink-0">
             {#each effectiveSummary.participants.slice(0, 3) as p (p.userKey || p.name)}
               {@const cleanParticipantName = stripSiteSuffix(p.name) || p.name}
@@ -1414,17 +1441,24 @@ onDestroy(() => {
           </span>
         {/if}
         <span class="font-semibold text-[var(--primary)] shrink-0">
-          {effectiveSummary.count} 条线程回复
+          {hasReplies ? `${effectiveSummary?.count} 条线程回复` : "线程回复"}
         </span>
-        {#if latestPreview}
+        {#if hasReplies && latestPreview}
           {@const cleanLatestName = latest?.name ? (stripSiteSuffix(latest.name) || latest.name) : ""}
           <span class="chat-thread-summary-preview truncate">
             {cleanLatestName ? `${cleanLatestName}：` : ""}{latestPreview}
           </span>
         {/if}
-        {#if !isPrivilegedRecall}<svg class="w-3 h-3 shrink-0 opacity-55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="m9 18 6-6-6-6" />
-        </svg>{/if}
+        {#if isThreadActive && !isPrivilegedRecall}
+          <span class="chat-thread-active-tag shrink-0">
+            <span class="chat-thread-active-dot" aria-hidden="true"></span>
+            <span>查看中</span>
+          </span>
+        {:else if !isPrivilegedRecall}
+          <svg class="w-3 h-3 shrink-0 opacity-55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        {/if}
       </button>
     </div>
   {/if}

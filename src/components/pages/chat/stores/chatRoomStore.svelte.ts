@@ -201,6 +201,7 @@ export class ChatRoomStore {
 	matrixRoomNames: Record<string, string> = $state({
 		interconnect: "互联聊天室",
 		chat: "闲聊",
+		assistant: "冷汐的专属AI助理",
 	});
 	roomMetaByRoom: Record<string, ChatRoomMetaInfo> = $state({});
 	activeThreads: ChatActiveThreadItem[] = $state([]);

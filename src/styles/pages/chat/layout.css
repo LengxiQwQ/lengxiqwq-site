@@ -252,19 +252,36 @@ html[data-chat-page] .chat-panel {
 	--panel-bg-blur: var(--chat-bg-right-blur, 0px);
 }
 
-.chat-panel-center {
+.chat-panel.chat-center-workspace {
 	background: var(--skin-surface) !important;
+	flex-direction: row;
 	flex: 1;
 	min-width: 0;
-}
-
-.chat-panel-center-inner {
+	min-height: 0;
 	--panel-bg-fit: var(--chat-bg-center-fit, cover);
 	--panel-bg-opacity: var(--chat-bg-center-opacity, 0.2);
 	--panel-bg-scale: var(--chat-bg-center-scale, 1);
 	--panel-bg-x: var(--chat-bg-center-x, 0%);
 	--panel-bg-y: var(--chat-bg-center-y, 0%);
 	--panel-bg-blur: var(--chat-bg-center-blur, 0px);
+}
+
+.chat-panel-center {
+	background: transparent;
+	flex: 1;
+	min-width: 0;
+}
+
+.chat-panel-center-inner,
+.chat-panel-inspector {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	background: transparent;
+	border-radius: 0;
+	border: 0;
+	box-shadow: none;
+	overflow: hidden;
 }
 
 /* 聊天室四栏独立壁纸层与纹理层（含 container-type 以支持自由移出边界裁剪） */
@@ -312,8 +329,8 @@ html[data-chat-page] .chat-panel {
 
 html[data-chat-bg-left-mode="sticker"] .chat-panel-left > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
 html[data-chat-bg-left-fit="contain"] .chat-panel-left > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
-html[data-chat-bg-center-mode="sticker"] .chat-panel-center-inner > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
-html[data-chat-bg-center-fit="contain"] .chat-panel-center-inner > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
+html[data-chat-bg-center-mode="sticker"] .chat-center-workspace > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
+html[data-chat-bg-center-fit="contain"] .chat-center-workspace > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
 html[data-chat-bg-right-mode="sticker"] .chat-panel-right > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
 html[data-chat-bg-right-fit="contain"] .chat-panel-right > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
 html[data-chat-bg-input-mode="sticker"] .chat-input-dock > .chat-panel-bg-layer > .chat-panel-bg-img[data-has-ratio="true"],
@@ -334,7 +351,7 @@ html[data-chat-page]:not([data-chat-bg="wallpaper"]) .chat-panel-bg-img {
 }
 
 /* 聊天室背景纹理（叠于壁纸遮罩之上、内容之下，壁纸关闭时同样清晰可见） */
-html[data-chat-page][data-chat-bg="dots"] .chat-panel-center-inner .chat-panel-bg-scrim {
+html[data-chat-page][data-chat-bg="dots"] .chat-center-workspace > .chat-panel-bg-layer > .chat-panel-bg-scrim {
 	background-image: radial-gradient(
 		circle,
 		color-mix(in oklab, var(--skin-accent) 26%, transparent) 1.35px,
@@ -343,7 +360,7 @@ html[data-chat-page][data-chat-bg="dots"] .chat-panel-center-inner .chat-panel-b
 	background-size: 18px 18px;
 }
 
-html[data-chat-page][data-chat-bg="glow"] .chat-panel-center-inner .chat-panel-bg-scrim {
+html[data-chat-page][data-chat-bg="glow"] .chat-center-workspace > .chat-panel-bg-layer > .chat-panel-bg-scrim {
 	background-image:
 		radial-gradient(
 			68% 52% at 16% 12%,

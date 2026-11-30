@@ -1,5 +1,5 @@
 <script lang="ts">
-import { tick } from "svelte";
+import { onDestroy, tick } from "svelte";
 import ChatInterconnectPopover from "../ChatInterconnectPopover.svelte";
 import ChatModal from "../ChatModal.svelte";
 import ChatWindow from "../ChatWindow.svelte";
@@ -14,6 +14,11 @@ import {
 	describeVersionDifference,
 	describeVersionDuration,
 } from "../stores/chatMusicStore.svelte";
+import {
+	MAX_INSPECTOR_SPLIT_RATIO,
+	MIN_INSPECTOR_SPLIT_RATIO,
+} from "../stores/chatSession.svelte";
+import { formatCandidateMentionName } from "../window/windowHelpers";
 
 interface Props {
 	forceSplitLayout?: boolean;
@@ -24,14 +29,208 @@ const { forceSplitLayout = false }: Props = $props();
 const { config, theme, session, room, music, engine } = useChat();
 
 const isEffectiveSplit = $derived(
-	!session.isMobileLayout && (forceSplitLayout || session.isSplitLayout),
+	!session.isMobileLayout &&
+		(forceSplitLayout ||
+			session.isSplitLayout ||
+			session.shouldCollapseLeftForInspector),
 );
 
 let stageEl: HTMLDivElement | null = $state(null);
+let centerPanelEl: HTMLDivElement | null = $state(null);
+let inspectorPanelEl: HTMLDivElement | null = $state(null);
+let resizerEl: HTMLDivElement | null = $state(null);
+let resizerBadgeEl: HTMLSpanElement | null = $state(null);
 let rightPanelEl: HTMLDivElement | null = $state(null);
 let roomPanelEl: HTMLDivElement | undefined = $state(undefined);
 let splitRoomTrigger: HTMLButtonElement | undefined;
 let previousMobileDrawer: "none" | "room" | "music" = "none";
+
+const MIN_CENTER_SPLIT_PX = 360;
+const MIN_INSPECTOR_SPLIT_PX = 280;
+let resizeFrameId: number | null = null;
+let pendingResizeRatio: number | null = null;
+let activeResizeCleanup: ((cancelled: boolean) => void) | null = null;
+
+function clampRatioForWidth(ratio: number, combinedWidth: number): number {
+	const safeRatio = Number.isFinite(ratio)
+		? ratio
+		: session.inspectorSplitRatio;
+	const baseClamped = Math.min(
+		MAX_INSPECTOR_SPLIT_RATIO,
+		Math.max(MIN_INSPECTOR_SPLIT_RATIO, safeRatio),
+	);
+	if (combinedWidth <= MIN_CENTER_SPLIT_PX + MIN_INSPECTOR_SPLIT_PX) {
+		return baseClamped;
+	}
+	const minForScreen = Math.max(
+		MIN_INSPECTOR_SPLIT_RATIO,
+		MIN_INSPECTOR_SPLIT_PX / combinedWidth,
+	);
+	const maxForScreen = Math.min(
+		MAX_INSPECTOR_SPLIT_RATIO,
+		1 - MIN_CENTER_SPLIT_PX / combinedWidth,
+	);
+	if (minForScreen > maxForScreen) return baseClamped;
+	return Math.min(maxForScreen, Math.max(minForScreen, baseClamped));
+}
+
+function applySplitRatioToDom(ratio: number) {
+	const inspectorGrow = (ratio * 100).toFixed(3);
+	const centerGrow = ((1 - ratio) * 100).toFixed(3);
+	if (centerPanelEl) centerPanelEl.style.flexGrow = centerGrow;
+	if (inspectorPanelEl) inspectorPanelEl.style.flexGrow = inspectorGrow;
+	const sidePct = Math.round(ratio * 100);
+	const mainPct = 100 - sidePct;
+	resizerEl?.setAttribute("aria-valuenow", String(sidePct));
+	if (resizerBadgeEl) {
+		resizerBadgeEl.textContent = `${mainPct}% : ${sidePct}%`;
+	}
+}
+
+function cancelScheduledInspectorResize() {
+	if (resizeFrameId !== null) {
+		cancelAnimationFrame(resizeFrameId);
+		resizeFrameId = null;
+	}
+	pendingResizeRatio = null;
+}
+
+function stopActiveInspectorResize(cancelled = false) {
+	if (activeResizeCleanup) {
+		activeResizeCleanup(cancelled);
+		return;
+	}
+	cancelScheduledInspectorResize();
+	session.isInspectorResizing = false;
+}
+
+function startInspectorResize(
+	event: PointerEvent & { currentTarget: HTMLDivElement },
+) {
+	if (event.button !== 0 || !centerPanelEl || !inspectorPanelEl) return;
+	const combinedWidth =
+		centerPanelEl.getBoundingClientRect().width +
+		inspectorPanelEl.getBoundingClientRect().width;
+	const startInspectorWidth = inspectorPanelEl.getBoundingClientRect().width;
+	if (combinedWidth <= 0) return;
+
+	event.preventDefault();
+	stopActiveInspectorResize(true);
+
+	const target = event.currentTarget;
+	const pointerId = event.pointerId;
+	const startX = event.clientX;
+	const startRatio = clampRatioForWidth(
+		startInspectorWidth / combinedWidth,
+		combinedWidth,
+	);
+	let currentRatio = startRatio;
+
+	try {
+		target.setPointerCapture(pointerId);
+	} catch {
+		// Ignore capture failures on synthetic or unsupported pointers
+	}
+
+	session.isInspectorResizing = true;
+
+	const flushResizeFrame = () => {
+		resizeFrameId = null;
+		if (pendingResizeRatio === null) return;
+		currentRatio = pendingResizeRatio;
+		pendingResizeRatio = null;
+		applySplitRatioToDom(currentRatio);
+	};
+
+	const onPointerMove = (moveEvent: PointerEvent) => {
+		if (moveEvent.pointerId !== pointerId) return;
+		const dx = moveEvent.clientX - startX;
+		const rawRatio = (startInspectorWidth - dx) / combinedWidth;
+		pendingResizeRatio = clampRatioForWidth(rawRatio, combinedWidth);
+		if (resizeFrameId === null) {
+			resizeFrameId = requestAnimationFrame(flushResizeFrame);
+		}
+	};
+
+	const finish = (cancelled: boolean) => {
+		window.removeEventListener("pointermove", onPointerMove);
+		window.removeEventListener("pointerup", onPointerUp);
+		window.removeEventListener("pointercancel", onPointerCancel);
+		window.removeEventListener("blur", onWindowBlur);
+		window.removeEventListener("keydown", onWindowKeydown, true);
+		try {
+			if (target.hasPointerCapture(pointerId)) {
+				target.releasePointerCapture(pointerId);
+			}
+		} catch {
+			// Ignore capture release failures
+		}
+		activeResizeCleanup = null;
+		const finalRatio = pendingResizeRatio ?? currentRatio;
+		cancelScheduledInspectorResize();
+		session.isInspectorResizing = false;
+		if (cancelled) {
+			applySplitRatioToDom(session.inspectorSplitRatio);
+		} else {
+			applySplitRatioToDom(finalRatio);
+			session.setInspectorSplitRatio(finalRatio, true);
+		}
+	};
+
+	const onPointerUp = (upEvent: PointerEvent) => {
+		if (upEvent.pointerId !== pointerId) return;
+		finish(false);
+	};
+
+	const onPointerCancel = (cancelEvent: PointerEvent) => {
+		if (cancelEvent.pointerId !== pointerId) return;
+		finish(true);
+	};
+
+	const onWindowBlur = () => {
+		finish(true);
+	};
+
+	const onWindowKeydown = (keyEvent: KeyboardEvent) => {
+		if (keyEvent.key === "Escape") {
+			keyEvent.preventDefault();
+			finish(true);
+		}
+	};
+
+	activeResizeCleanup = finish;
+	window.addEventListener("pointermove", onPointerMove);
+	window.addEventListener("pointerup", onPointerUp);
+	window.addEventListener("pointercancel", onPointerCancel);
+	window.addEventListener("blur", onWindowBlur);
+	window.addEventListener("keydown", onWindowKeydown, true);
+}
+
+function handleResizerKeydown(event: KeyboardEvent) {
+	const combinedWidth =
+		centerPanelEl && inspectorPanelEl
+			? centerPanelEl.getBoundingClientRect().width +
+				inspectorPanelEl.getBoundingClientRect().width
+			: 0;
+	if (event.key === "ArrowLeft") {
+		event.preventDefault();
+		const next = clampRatioForWidth(
+			session.inspectorSplitRatio + 0.02,
+			combinedWidth,
+		);
+		session.setInspectorSplitRatio(next, true);
+	} else if (event.key === "ArrowRight") {
+		event.preventDefault();
+		const next = clampRatioForWidth(
+			session.inspectorSplitRatio - 0.02,
+			combinedWidth,
+		);
+		session.setInspectorSplitRatio(next, true);
+	} else if (event.key === "Home" || event.key === "Enter") {
+		event.preventDefault();
+		session.resetInspectorSplitRatio();
+	}
+}
 
 $effect.pre(() => {
 	const next = session.mobileDrawer;
@@ -78,6 +277,25 @@ $effect(() => {
 
 $effect(() => {
 	if (!isEffectiveSplit) session.splitRoomOpen = false;
+});
+
+$effect(() => {
+	if (
+		session.inspectorPlacement !== "center" &&
+		session.inspectorUnreadMainCount > 0
+	) {
+		session.inspectorUnreadMainCount = 0;
+	}
+});
+
+$effect(() => {
+	if (session.inspectorPlacement !== "split") {
+		stopActiveInspectorResize(true);
+	}
+});
+
+onDestroy(() => {
+	stopActiveInspectorResize(true);
 });
 
 function closeSplitRoom(restoreFocus = false) {
@@ -255,6 +473,8 @@ function placeGlobalToast(node: HTMLDivElement) {
     bind:this={stageEl}
     bind:contentRect={session.stageContentRect}
     data-chat-split-layout={isEffectiveSplit ? "" : undefined}
+    data-chat-inspector-split={session.inspectorPlacement === "split" ? "" : undefined}
+    data-chat-inspector-resizing={session.isInspectorResizing ? "" : undefined}
   >
     {#if session.mobileDrawer !== "none"}
       <button
@@ -342,67 +562,128 @@ function placeGlobalToast(node: HTMLDivElement) {
       />
     </div>
 
-    <div
-      class="chat-panel-center relative flex flex-col min-w-0 min-h-0 mobile-active"
-      inert={session.isMobileLayout && session.mobileDrawer !== "none"}
-    >
-      <div class="chat-panel chat-panel-center-inner flex-1 min-h-0 w-full">
-        <div class="chat-panel-bg-layer" aria-hidden="true">
-          {#if theme.panelBgReady && theme.effectivePanelBgUrls.center}
-            <img
-              src={theme.effectivePanelBgUrls.center}
-              alt=""
-              loading="eager"
-              fetchpriority="low"
-              decoding="async"
-              class="chat-panel-bg-img"
-              use:trackBgImgAspectRatio={theme.effectivePanelBgUrls.center}
-              style:display={theme.failedPanelBg.center ? "none" : undefined}
-              onerror={() => theme.markPanelBgFailed("center")}
-            />
-          {/if}
-          <div class="chat-panel-bg-scrim"></div>
-        </div>
-        <div class="flex-1 min-h-0 flex flex-col" class:hidden={session.centerViewMode === "stats"}>
-          <ChatWindow
-            splitRoomPanelId={session.roomPanelId}
-            splitRoomOpen={isEffectiveSplit && session.splitRoomOpen}
-            onToggleSplitRoom={toggleSplitRoom}
+    <div class="chat-panel chat-center-workspace relative flex-1 min-w-0 min-h-0">
+      <div class="chat-panel-bg-layer" aria-hidden="true">
+        {#if theme.panelBgReady && theme.effectivePanelBgUrls.center}
+          <img
+            src={theme.effectivePanelBgUrls.center}
+            alt=""
+            loading="eager"
+            fetchpriority="low"
+            decoding="async"
+            class="chat-panel-bg-img"
+            use:trackBgImgAspectRatio={theme.effectivePanelBgUrls.center}
+            style:display={theme.failedPanelBg.center ? "none" : undefined}
+            onerror={() => theme.markPanelBgFailed("center")}
           />
-        </div>
-
-        {#if session.centerViewMode === "stats"}
-          <div class="relative z-1 flex-1 min-h-0 flex flex-col">
-            {#if engine.ChatStatsViewComp}
-              <engine.ChatStatsViewComp
-                active={true}
-                layoutMode="center"
-                initialRoom={room.currentRoom === "chat" ? "chat" : "interconnect"}
-                initialRange="all"
-                chatServerUrl={config.normalizedChatServer}
-                interconnectSites={engine.effectiveInterconnectSites}
-                stickerMap={room.stickerMap}
-                showBackButton={true}
-                unreadChatCount={session.statsUnreadCount}
-                onBackToChat={() => session.closeStatsView()}
-                onChangeLayoutMode={(mode) => session.handleStatsLayoutModeChange(mode)}
-                onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
-              />
-            {:else}
-              <div class="flex-1 min-h-0 flex items-center justify-center gap-2 text-sm text-[var(--chat-meta-color)]" role="status">
-                <svg class="w-5 h-5 animate-spin text-(--primary)" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                <span>正在载入数据看板...</span>
-              </div>
-            {/if}
-          </div>
         {/if}
+        <div class="chat-panel-bg-scrim"></div>
       </div>
 
-      <ChatInterconnectPopover
-        open={session.showInterconnect}
-        sites={engine.effectiveInterconnectSites}
-        onClose={() => (session.showInterconnect = false)}
-      />
+      <div
+        bind:this={centerPanelEl}
+        class="chat-panel-center relative flex flex-col min-w-0 min-h-0 mobile-active"
+        style:flex-grow={session.inspectorPlacement === "split"
+          ? ((1 - session.inspectorSplitRatio) * 100).toFixed(3)
+          : undefined}
+        inert={session.isMobileLayout && session.mobileDrawer !== "none"}
+      >
+        <div class="chat-panel-center-inner flex-1 min-h-0 w-full">
+          <div
+            class="flex-1 min-h-0 flex flex-col"
+            class:hidden={session.centerViewMode === "stats" || session.inspectorPlacement === "center"}
+          >
+            <ChatWindow
+              splitRoomPanelId={session.roomPanelId}
+              splitRoomOpen={isEffectiveSplit && session.splitRoomOpen}
+              onToggleSplitRoom={toggleSplitRoom}
+            />
+          </div>
+
+          {#if session.centerViewMode === "stats"}
+            <div class="relative z-1 flex-1 min-h-0 flex flex-col">
+              {#if engine.ChatStatsViewComp}
+                <engine.ChatStatsViewComp
+                  active={true}
+                  layoutMode="center"
+                  initialRoom={room.currentRoom === "chat" ? "chat" : "interconnect"}
+                  initialRange="all"
+                  chatServerUrl={config.normalizedChatServer}
+                  interconnectSites={engine.effectiveInterconnectSites}
+                  stickerMap={room.stickerMap}
+                  showBackButton={true}
+                  unreadChatCount={session.statsUnreadCount}
+                  onBackToChat={() => session.closeStatsView()}
+                  onChangeLayoutMode={(mode) => session.handleStatsLayoutModeChange(mode)}
+                  onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
+                />
+              {:else}
+                <div class="flex-1 min-h-0 flex items-center justify-center gap-2 text-sm text-[var(--chat-meta-color)]" role="status">
+                  <svg class="w-5 h-5 animate-spin text-(--primary)" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  <span>正在载入数据看板...</span>
+                </div>
+              {/if}
+            </div>
+          {:else if session.inspectorPlacement === "center"}
+            <div class="relative z-1 flex-1 min-h-0 flex flex-col">
+              {#if engine.ChatInspectorPanelComp}
+                <engine.ChatInspectorPanelComp placement="center" />
+              {:else}
+                <div class="flex-1 min-h-0 flex items-center justify-center gap-2 text-sm text-[var(--chat-meta-color)]" role="status">
+                  <svg class="w-5 h-5 animate-spin text-(--primary)" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  <span>正在载入线程面板...</span>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+
+        <ChatInterconnectPopover
+          open={session.showInterconnect}
+          sites={engine.effectiveInterconnectSites}
+          onClose={() => (session.showInterconnect = false)}
+        />
+      </div>
+
+      {#if session.inspectorPlacement === "split"}
+        <div
+          bind:this={resizerEl}
+          class="chat-inspector-resizer cursor-col-resize"
+          class:is-resizing={session.isInspectorResizing}
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          aria-label="调整主线聊天与侧边面板宽度比例（双击恢复 6:4）"
+          aria-valuemin={Math.round(MIN_INSPECTOR_SPLIT_RATIO * 100)}
+          aria-valuemax={Math.round(MAX_INSPECTOR_SPLIT_RATIO * 100)}
+          aria-valuenow={Math.round(session.inspectorSplitRatio * 100)}
+          onpointerdown={startInspectorResize}
+          ondblclick={() => session.resetInspectorSplitRatio()}
+          onkeydown={handleResizerKeydown}
+        >
+          <span class="chat-inspector-resizer-handle" aria-hidden="true"></span>
+          {#if session.isInspectorResizing}
+            {@const sidePct = Math.round(session.inspectorSplitRatio * 100)}
+            {@const mainPct = 100 - sidePct}
+            <span bind:this={resizerBadgeEl} class="chat-inspector-resizer-badge" aria-hidden="true">{mainPct}% : {sidePct}%</span>
+          {/if}
+        </div>
+
+        <div
+          bind:this={inspectorPanelEl}
+          class="chat-panel-inspector"
+          style:flex-grow={(session.inspectorSplitRatio * 100).toFixed(3)}
+        >
+          {#if engine.ChatInspectorPanelComp}
+            <engine.ChatInspectorPanelComp placement="split" />
+          {:else}
+            <div class="relative z-1 flex-1 min-h-0 flex items-center justify-center gap-2 text-xs text-[var(--chat-meta-color)]" role="status">
+              <svg class="w-5 h-5 animate-spin text-(--primary)" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span>正在载入线程面板...</span>
+            </div>
+          {/if}
+        </div>
+      {/if}
     </div>
 
     <div
@@ -460,16 +741,19 @@ function placeGlobalToast(node: HTMLDivElement) {
         </div>
       {/if}
     </div>
+    {#if session.isInspectorResizing}
+      <div class="chat-inspector-drag-shield" aria-hidden="true"></div>
+    {/if}
   </div>
 
-  {#if (session.showProfileModal && !engine.ChatProfileModalComp) || (session.showUserDetailModal && !engine.ChatUserDetailModalComp) || (session.showAuthModal && !engine.ChatAuthModalComp) || (session.showPollCreateModal && !engine.ChatPollCreateModalComp) || (session.showRoomInfoModal && !engine.ChatRoomInfoModalComp) || (session.showStatsModal && !engine.ChatStatsModalComp)}
+  {#if (session.showProfileModal && !engine.ChatProfileModalComp) || (session.showUserDetailModal && !engine.ChatUserDetailModalComp) || (session.showAuthModal && !engine.ChatAuthModalComp) || (session.showPollCreateModal && !engine.ChatPollCreateModalComp) || (session.showRoomInfoModal && !engine.ChatRoomInfoModalComp) || (session.showStatsModal && !engine.ChatStatsModalComp) || (session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp) || (session.sourceModalMessage && !engine.ChatMessageSourceModalComp)}
     <ChatModal
       open={true}
-      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "编辑资料" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : "成员名片"}
-      size={session.showUserDetailModal || session.showStatsModal ? "lg" : session.showProfileModal ? "md" : session.showRoomInfoModal ? "md" : "sm"}
+      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "编辑资料" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : "成员名片"}
+      size={session.showUserDetailModal || session.showStatsModal ? "lg" : session.showProfileModal || session.showRoomInfoModal || session.inspectorPlacement === "modal" ? "md" : "sm"}
       mobile="full"
-      fillHeightOnDesktop={session.showUserDetailModal || session.showRoomInfoModal || session.showStatsModal}
-      dialogClass={session.showUserDetailModal ? "chat-user-detail-dialog" : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : ""}
+      fillHeightOnDesktop={session.showUserDetailModal || session.showRoomInfoModal || session.showStatsModal || session.inspectorPlacement === "modal"}
+      dialogClass={session.showUserDetailModal ? "chat-user-detail-dialog" : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
       topPriority={session.showAuthModal || session.showUserDetailModal}
       onClose={() => {
         session.showAuthModal = false;
@@ -478,6 +762,12 @@ function placeGlobalToast(node: HTMLDivElement) {
         session.showUserDetailModal = false;
         session.showRoomInfoModal = false;
         session.showStatsModal = false;
+        if (session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp) {
+          session.closeInspector();
+        }
+        if (session.sourceModalMessage && !engine.ChatMessageSourceModalComp) {
+          session.closeSourceModal();
+        }
       }}
     >
       <div class="flex-1 min-h-0 flex items-center justify-center gap-2 py-10 text-sm text-[var(--chat-meta-color)]" role="status">
@@ -721,6 +1011,56 @@ function placeGlobalToast(node: HTMLDivElement) {
         session.statsOpenedFromRoomInfo = false;
       }}
       onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
+    />
+  {/if}
+
+  {#if engine.ChatThreadModalComp}
+    <engine.ChatThreadModalComp
+      open={session.inspectorPlacement === "modal" && Boolean(session.activeThreadRootUid)}
+      roomId={session.activeThreadRoute?.roomId || room.currentRoom}
+      rootUid={session.activeThreadRootUid}
+      initialRootMessage={session.activeThreadRoute?.initialRoot ?? null}
+      targetMessageUid={session.activeThreadRoute?.jumpUid ?? ""}
+      onJumpToMessage={(uid) => {
+        session.closeInspector();
+        session.targetMessageUid = uid;
+      }}
+      onSwitchToPanel={() => session.setThreadDisplayMode("panel")}
+      roomMessages={room.messages}
+      currentUser={session.currentUser}
+      mentionCandidates={engine.mergedMentionCandidates}
+      formatMentionLabel={formatCandidateMentionName}
+      isInterconnectRoom={room.currentRoom === "interconnect"}
+      chatServerUrl={config.normalizedChatServer}
+      interconnectSites={engine.effectiveInterconnectSites}
+      stickerMap={room.stickerMap}
+      userNameMap={engine.userNameMap}
+      userProfileMap={engine.userProfileMap}
+      readReceipts={room.readReceipts}
+      clockOffsetMs={music.clockOffsetMs}
+      onClose={() => session.closeInspector()}
+      onSendMessage={(c, a, m, r, t) => engine.sendMessage(c, a, m, r, t)}
+      onEditMessage={(uid, c, m) => engine.editMessage(uid, c, m)}
+      onRecallMessage={(uid) => engine.recallMessage(uid)}
+      onDeleteMessage={(uid) => engine.deleteMessage(uid)}
+      onReaction={(uid, k) => engine.toggleReaction(uid, k)}
+      onVotePoll={(p, a) => engine.votePoll(p, a)}
+      onEndPoll={(p) => engine.endPoll(p)}
+      onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
+      onViewSource={(msg) => session.openSourceModal(msg)}
+      onRequireAuth={() => session.openAuthModal()}
+    />
+  {/if}
+
+  {#if engine.ChatMessageSourceModalComp}
+    <engine.ChatMessageSourceModalComp
+      open={Boolean(session.sourceModalMessage)}
+      message={session.sourceModalMessage}
+      roomId={room.currentRoom}
+      isInterconnectRoom={room.currentRoom === "interconnect"}
+      chatServerUrl={config.normalizedChatServer}
+      onClose={() => session.closeSourceModal()}
+      onNotify={(msg, tone) => session.showNotice(msg, tone)}
     />
   {/if}
 

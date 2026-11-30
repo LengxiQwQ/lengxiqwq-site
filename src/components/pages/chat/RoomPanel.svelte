@@ -171,7 +171,11 @@ const interconnectRooms = $derived(
 );
 
 const siteRooms = $derived(
-	rooms.filter((room) => !INTERCONNECT_ROOM_IDS.has(room.id)),
+	rooms.filter(
+		(room) =>
+			!INTERCONNECT_ROOM_IDS.has(room.id) &&
+			(!room.adminOnly || isCurrentUserAdmin),
+	),
 );
 
 const offlineMembers = $derived.by(() => {
@@ -591,7 +595,12 @@ function formatOfflineTime(ts?: number): string {
         <span class="chat-room-thumbnail w-9 h-9 md:w-8 md:h-8 rounded-lg flex items-center justify-center bg-black/5 dark:bg-white/10 font-mono text-sm font-bold opacity-70 shrink-0">#</span>
       {/if}
       <div class="flex-1 min-w-0 flex flex-col">
-        <span class="chat-room-item-name truncate leading-tight">#{room.name}</span>
+        <div class="flex items-center gap-1 min-w-0">
+          <span class="chat-room-item-name truncate leading-tight">#{room.name}</span>
+          {#if room.adminOnly}
+            <span class="shrink-0 rounded px-1 py-0.2 text-[10px] font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300">私密</span>
+          {/if}
+        </div>
         {#if room.subtitle}
           <span class="text-[12px] md:text-[0.65rem] text-[var(--chat-meta-color)] font-normal truncate leading-tight mt-0.5">
             {room.subtitle}

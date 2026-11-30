@@ -151,6 +151,7 @@ let windowStart = $state(0);
 let windowEnd = $state(0);
 let estimatedImageWidth = $state(224);
 let rootFontSize = $state(16);
+let syncTimelineConstraints: (() => void) | null = null;
 
 const measuredMsgHeights = new Map<string, number>();
 const expandedActivity = new SvelteSet<string>();
@@ -992,7 +993,7 @@ function detachFromBottom() {
 function snapScrollToBottom() {
 	if (!messageContainer?.clientHeight) return;
 	const { scrollHeight, clientHeight, scrollTop } = messageContainer;
-	if (scrollHeight - clientHeight - scrollTop > BOTTOM_SCROLL_TOLERANCE) {
+	if (scrollHeight - clientHeight - scrollTop > 1) {
 		setScrollTopProgrammatically(scrollHeight);
 	} else {
 		const maxScroll = Math.max(0, scrollHeight - clientHeight);
@@ -1205,9 +1206,8 @@ function handleMessageScroll() {
 		viewportHeightChanged || (lastScrollHeight > 0 && sh !== lastScrollHeight);
 	const movedUpward = st < prevObservedScrollTop - 0.5;
 	const movedDownward = st > prevObservedScrollTop + 0.5;
-	const clampedByViewport =
-		viewportHeightChanged &&
-		ch > lastClientHeight &&
+	const clampedByLayout =
+		layoutChanged &&
 		prevObservedScrollTop > maxScroll &&
 		gap <= BOTTOM_SCROLL_TOLERANCE &&
 		!isSmoothScrolling;
@@ -1226,6 +1226,15 @@ function handleMessageScroll() {
 	}
 
 	if (
+		followsLayoutAtBottom &&
+		!isUserTouching &&
+		(session.isInspectorResizing ||
+			(layoutChanged && (!movedUpward || clampedByLayout)))
+	) {
+		return;
+	}
+
+	if (
 		(movedUpward || movedDownward) &&
 		(!layoutChanged || isUserTouching) &&
 		!timelineJump &&
@@ -1235,15 +1244,6 @@ function handleMessageScroll() {
 	) {
 		checkingHistoryAfterScroll = true;
 		updateHistoryAfterManualScroll();
-	}
-
-	if (
-		layoutChanged &&
-		followsLayoutAtBottom &&
-		(!movedUpward || clampedByViewport) &&
-		!isUserTouching
-	) {
-		return;
 	}
 
 	isActivelyScrolling = true;
@@ -1262,13 +1262,7 @@ function handleMessageScroll() {
 	}
 
 	const reachedBottom = gap <= BOTTOM_SCROLL_TOLERANCE && scrollDeviation === 0;
-	if (
-		reachedBottom &&
-		movedDownward &&
-		!timelineJump &&
-		!isSmoothScrolling &&
-		isChatPaneFocused()
-	) {
+	if (reachedBottom && movedDownward && !timelineJump && !isSmoothScrolling) {
 		suppressStickyScrollUntil = 0;
 		reachedBottomByUser = true;
 		isStickyAtBottom = true;
@@ -1678,7 +1672,7 @@ onMount(() => {
 	setChatLightboxSourceProvider(collectChatImageSources);
 
 	const updateImageConstraints = () => {
-		if (!messageContentEl?.clientWidth) return;
+		if (session.isInspectorResizing || !messageContentEl?.clientWidth) return;
 		const style = getComputedStyle(messageContentEl);
 		const bubbleWidth =
 			messageContentEl.clientWidth *
@@ -1689,7 +1683,10 @@ onMount(() => {
 		const padding = Number.parseFloat(
 			style.getPropertyValue("--chat-message-bubble-padding-x"),
 		);
-		const maxImageWidth = Math.max(1, bubbleWidth - 2 * padding - 2);
+		const maxImageWidth = Math.max(
+			1,
+			Math.round(bubbleWidth - 2 * padding - 2),
+		);
 		const rem = Number.parseFloat(
 			getComputedStyle(document.documentElement).fontSize,
 		);
@@ -1703,17 +1700,20 @@ onMount(() => {
 	void scrollToBottom();
 
 	const followBottomAfterLayout = () => {
-		updateImageConstraints();
+		if (!session.isInspectorResizing) {
+			updateImageConstraints();
+		}
 		if (
 			followsLayoutAtBottom &&
 			!isUserTouching &&
-			!isActivelyScrolling &&
+			(!isActivelyScrolling || session.isInspectorResizing) &&
 			!isSmoothScrolling &&
 			!isShiftingWindow
 		) {
 			snapScrollToBottom();
 		}
 	};
+	syncTimelineConstraints = followBottomAfterLayout;
 
 	const resizeObserver =
 		typeof ResizeObserver !== "undefined"
@@ -1844,6 +1844,7 @@ onMount(() => {
 	});
 
 	return () => {
+		syncTimelineConstraints = null;
 		resizeObserver?.disconnect();
 		messageContainer?.removeEventListener("load", handleMediaLoad, true);
 		messageContainer?.removeEventListener(
@@ -1881,6 +1882,15 @@ onMount(() => {
 		}
 		setChatLightboxSourceProvider(null);
 	};
+});
+
+let wasInspectorResizing = false;
+$effect(() => {
+	const resizing = session.isInspectorResizing;
+	if (wasInspectorResizing && !resizing) {
+		syncTimelineConstraints?.();
+	}
+	wasInspectorResizing = resizing;
 });
 
 $effect(() => {
@@ -2815,6 +2825,13 @@ $effect(() => {
                   showTime={showTime}
                   isMentionedMe={isMentionedToMe(msg)}
                   isHighlighted={highlightedMsgUid === msg.msgUid}
+                  isThreadActive={Boolean(
+                    session.inspectorPlacement === "split" &&
+                      session.activeThreadRootUid &&
+                      (msg.msgUid === session.activeThreadRootUid ||
+                        (msg.matrixEventId &&
+                          msg.matrixEventId === session.activeThreadRootUid)),
+                  )}
                   currentUserKey={session.currentUser?.userKey}
                   isAdmin={isCurrentUserAdmin}
                   isPinned={pinnedUidSet.has(msg.msgUid)}
@@ -2835,6 +2852,7 @@ $effect(() => {
                   onDelete={handleMsgDelete}
                   onReply={msg.kind === "user" ? onStartReply : undefined}
                   onOpenThread={msg.kind === "user" ? onOpenThread : undefined}
+                  onCloseThread={() => session.closeInspector()}
                   onOpenThreadByUid={handleMsgOpenThreadByUid}
                   onViewSource={onViewSource}
                   onEdit={onStartEdit}

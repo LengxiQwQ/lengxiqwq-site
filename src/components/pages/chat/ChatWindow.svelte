@@ -3,17 +3,12 @@ import { onMount, tick } from "svelte";
 import { saveDevPanelWallpaperPreview } from "./chatAppearance";
 import {
 	type ChatActiveThreadItem,
-	type ChatMentionCandidate,
 	type ChatMessageRecord,
 	type ChatThreadSummary,
-	type ChatUserDetailSeed,
 	RECENT_CHAT_WINDOW_MS,
 } from "./chatTypes";
 import { isMentionedForUser } from "./services/format";
-import {
-	getLocalSiteChatBadge,
-	isExternalMatrixIdentity,
-} from "./services/identity";
+import { getLocalSiteChatBadge } from "./services/identity";
 import { getChatAttachmentKind } from "./stickerLoader";
 import { useChat } from "./stores/chatContext.svelte";
 import ChatComposer from "./window/ChatComposer.svelte";
@@ -46,10 +41,6 @@ let locatingUid = $state("");
 
 let replyingTo = $state<ChatMessageRecord | null>(null);
 let editingMessage = $state<ChatMessageRecord | null>(null);
-let sourceModalMessage = $state<ChatMessageRecord | null>(null);
-let activeThreadRootUid = $state("");
-let activeThreadInitialRoot = $state<ChatMessageRecord | null>(null);
-let threadJumpUid = $state("");
 let mobileActionTarget = $state<MobileActionTarget | null>(null);
 
 let isDraggingFiles = $state(false);
@@ -254,236 +245,7 @@ const mentionsToMe = $derived.by<ChatMessageRecord[]>(() => {
 	);
 });
 
-const mergedMentionCandidates = $derived.by<ChatMentionCandidate[]>(() => {
-	const allowExternal = room.currentRoom === "interconnect";
-	const map = new Map<string, ChatMentionCandidate>();
-	if (session.currentUser?.isAdmin) {
-		map.set("room", {
-			userKey: "room",
-			authType: "waline",
-			name: "全体成员",
-			avatar: "",
-			badge: "全员提醒",
-			badgeType: "host",
-			isAdmin: false,
-			online: true,
-			lastSeenAt: 0,
-		});
-	}
-	for (const m of room.mentionMembers) {
-		if (!m.userKey || m.userKey === session.currentUser?.userKey) continue;
-		if (isExternalMatrixIdentity(m) && !allowExternal) continue;
-		map.set(m.userKey, m);
-	}
-	for (const m of room.onlineMembers) {
-		if (!m.userKey || m.userKey === session.currentUser?.userKey) continue;
-		if (isExternalMatrixIdentity(m) && !allowExternal) continue;
-		const prev = map.get(m.userKey);
-		map.set(m.userKey, {
-			userKey: m.userKey,
-			authType: m.authType,
-			name: m.name,
-			avatar: m.avatar,
-			url: m.url,
-			site: m.site,
-			siteUrl: m.siteUrl,
-			badge: m.badge,
-			badgeType: m.badgeType,
-			isAdmin: m.isAdmin,
-			online: true,
-			connectedAt: m.connectedAt,
-			isFocused: m.isFocused,
-			presenceMode: m.presenceMode,
-			lastSeenAt: prev?.lastSeenAt ?? 0,
-		});
-	}
-	return Array.from(map.values()).sort((a, b) => {
-		if (a.userKey === "room") return -1;
-		if (b.userKey === "room") return 1;
-		const aGroup = !a.online ? 2 : a.isFocused === false ? 1 : 0;
-		const bGroup = !b.online ? 2 : b.isFocused === false ? 1 : 0;
-		if (aGroup !== bGroup) return aGroup - bGroup;
-		if (aGroup <= 1) {
-			const aTime = a.connectedAt || 0;
-			const bTime = b.connectedAt || 0;
-			return bTime - aTime || a.name.localeCompare(b.name, "zh-CN");
-		}
-		const aTime = a.lastSeenAt || 0;
-		const bTime = b.lastSeenAt || 0;
-		return bTime - aTime || a.name.localeCompare(b.name, "zh-CN");
-	});
-});
-
-let userProfileMap = $state.raw<Map<string, ChatUserDetailSeed>>(new Map());
-let userNameMap = $state.raw<Map<string, string>>(new Map());
-let profileCacheRoomTag = "";
-const seenProfileMsgUids = new Set<string>();
-const cachedProfileMap = new Map<string, ChatUserDetailSeed>();
-const cachedNameMap = new Map<string, string>();
-
-$effect(() => {
-	const tag = `${room.currentRoom}:${room.roomInitSeq}`;
-	let profileChanged = false;
-	let nameChanged = false;
-
-	if (profileCacheRoomTag !== tag) {
-		profileCacheRoomTag = tag;
-		seenProfileMsgUids.clear();
-		cachedProfileMap.clear();
-		cachedNameMap.clear();
-		profileChanged = true;
-		nameChanged = true;
-	}
-
-	const mergeSeed = (seed: ChatUserDetailSeed & { matrixSender?: string }) => {
-		if (!seed.userKey) return;
-		const prev = cachedProfileMap.get(seed.userKey) as
-			| (ChatUserDetailSeed & { matrixSender?: string })
-			| undefined;
-		const merged: ChatUserDetailSeed & { matrixSender?: string } = {
-			userKey: seed.userKey,
-			name: seed.name || prev?.name || "",
-			avatar: seed.avatar || prev?.avatar,
-			url: seed.url || prev?.url,
-			site: seed.site || prev?.site,
-			siteUrl: seed.siteUrl || prev?.siteUrl,
-			matrixSender: seed.matrixSender || prev?.matrixSender,
-			badge: seed.badge || prev?.badge,
-			badgeType: seed.badgeType || prev?.badgeType,
-			isAdmin: seed.isAdmin ?? prev?.isAdmin,
-			authType: seed.authType || prev?.authType,
-		};
-		if (
-			prev &&
-			prev.name === merged.name &&
-			prev.avatar === merged.avatar &&
-			prev.url === merged.url &&
-			prev.site === merged.site &&
-			prev.siteUrl === merged.siteUrl &&
-			prev.matrixSender === merged.matrixSender &&
-			prev.badge === merged.badge &&
-			prev.badgeType === merged.badgeType &&
-			prev.isAdmin === merged.isAdmin &&
-			prev.authType === merged.authType
-		) {
-			return;
-		}
-		cachedProfileMap.set(seed.userKey, merged);
-		if (seed.userKey.startsWith("matrix:")) {
-			cachedProfileMap.set(seed.userKey.slice(7), merged);
-		} else if (seed.userKey.startsWith("@") && seed.userKey.includes(":")) {
-			cachedProfileMap.set(`matrix:${seed.userKey}`, merged);
-		}
-		profileChanged = true;
-	};
-
-	const mergeName = (key?: string, name?: string) => {
-		if (!key || !name) return;
-		if (cachedNameMap.get(key) === name) return;
-		cachedNameMap.set(key, name);
-		nameChanged = true;
-	};
-
-	if (session.currentUser?.userKey && session.currentUser?.name) {
-		mergeName(session.currentUser.userKey, session.currentUser.name);
-	}
-	for (const m of room.messages) {
-		if (seenProfileMsgUids.has(m.msgUid)) continue;
-		seenProfileMsgUids.add(m.msgUid);
-		if (m.userKey && m.name) {
-			mergeName(m.userKey, m.name);
-			mergeSeed({
-				userKey: m.userKey,
-				name: m.name,
-				avatar: m.avatar,
-				url: m.url,
-				site: m.site,
-				siteUrl: m.siteUrl,
-				matrixSender: m.matrixSender,
-				badge: m.badge,
-				badgeType: m.badgeType,
-				isAdmin: m.isAdmin,
-				authType:
-					m.source === "matrix" ||
-					m.userKey.startsWith("matrix:") ||
-					m.userKey.startsWith("@")
-						? undefined
-						: m.userKey.startsWith("waline:")
-							? "waline"
-							: "guest",
-			});
-		}
-	}
-	for (const m of room.mentionMembers) {
-		if (m.userKey && m.name) {
-			mergeName(m.userKey, m.name);
-			mergeSeed({
-				userKey: m.userKey,
-				name: m.name,
-				avatar: m.avatar,
-				url: m.url,
-				site: m.site,
-				siteUrl: m.siteUrl,
-				isAdmin: m.isAdmin,
-			});
-		}
-	}
-	for (const m of room.onlineMembers) {
-		if (m.userKey && m.name) {
-			mergeName(m.userKey, m.name);
-			mergeSeed({
-				userKey: m.userKey,
-				name: m.name,
-				avatar: m.avatar,
-				url: m.url,
-				site: m.site,
-				siteUrl: m.siteUrl,
-				matrixSender: m.matrixSender,
-				badge: m.badge,
-				badgeType: m.badgeType,
-				isAdmin: m.isAdmin,
-				authType: m.authType,
-			});
-		}
-	}
-	for (const m of room.roomOnlineMembers) {
-		if (m.userKey && m.name) {
-			mergeName(m.userKey, m.name);
-			mergeSeed({
-				userKey: m.userKey,
-				name: m.name,
-				avatar: m.avatar,
-				url: m.url,
-				site: m.site,
-				siteUrl: m.siteUrl,
-				matrixSender: m.matrixSender,
-				badge: m.badge,
-				badgeType: m.badgeType,
-				isAdmin: m.isAdmin,
-				authType: m.authType,
-			});
-		}
-	}
-	if (session.currentUser?.userKey && session.currentUser?.name) {
-		mergeSeed({
-			userKey: session.currentUser.userKey,
-			name: session.currentUser.name,
-			avatar: session.currentUser.avatar,
-			url: session.currentUser.url,
-			isAdmin: session.currentUser.isAdmin,
-			authType: session.currentUser.authType,
-		});
-	}
-
-	if (profileChanged) {
-		userProfileMap = new Map(cachedProfileMap);
-	}
-	if (nameChanged) {
-		userNameMap = new Map(cachedNameMap);
-	}
-});
-
-// 房间切换或消息撤回时同步清理回复、线程弹窗和移动端操作表
+// 房间切换或消息撤回时同步清理回复和移动端操作表
 $effect(() => {
 	const currentRoomId = room.currentRoom;
 	const msgs = room.messages;
@@ -492,10 +254,6 @@ $effect(() => {
 		lastRoomId = currentRoomId;
 		replyingTo = null;
 		editingMessage = null;
-		sourceModalMessage = null;
-		activeThreadRootUid = "";
-		activeThreadInitialRoot = null;
-		threadJumpUid = "";
 		mobileActionTarget = null;
 		headerRef?.resetForRoom();
 	}
@@ -540,7 +298,6 @@ function handleStartEdit(msg: ChatMessageRecord) {
 }
 
 function handleOpenThread(message: ChatMessageRecord) {
-	threadJumpUid = "";
 	const rootUid = message.threadRootUid || message.msgUid;
 	const rootMsg = message.threadRootUid
 		? (room.messages.find(
@@ -549,8 +306,7 @@ function handleOpenThread(message: ChatMessageRecord) {
 					m.matrixEventId === message.threadRootUid,
 			) ?? null)
 		: message;
-	activeThreadRootUid = rootUid;
-	activeThreadInitialRoot = rootMsg;
+	session.openThreadInspector(room.currentRoom, rootUid, rootMsg, "");
 	headerRef?.closeAllHeaderMenus();
 }
 
@@ -559,14 +315,13 @@ function handleOpenThreadByUid(
 	knownRoot?: ChatMessageRecord | null,
 ) {
 	if (!rootUid) return;
-	threadJumpUid = "";
-	activeThreadRootUid = rootUid;
-	activeThreadInitialRoot =
+	const rootMsg =
 		knownRoot ??
 		room.messages.find(
 			(m) => m.msgUid === rootUid || m.matrixEventId === rootUid,
 		) ??
 		null;
+	session.openThreadInspector(room.currentRoom, rootUid, rootMsg, "");
 	headerRef?.closeAllHeaderMenus();
 }
 
@@ -575,14 +330,12 @@ function handleOpenThreadWithJump(
 	rootMsg: ChatMessageRecord | null,
 	jumpUid: string,
 ) {
-	activeThreadRootUid = rootUid;
-	activeThreadInitialRoot = rootMsg;
-	threadJumpUid = jumpUid;
+	session.openThreadInspector(room.currentRoom, rootUid, rootMsg, jumpUid);
 	headerRef?.closeAllHeaderMenus();
 }
 
 function handleViewSource(message: ChatMessageRecord) {
-	sourceModalMessage = message;
+	session.openSourceModal(message);
 }
 
 function handleOpenMobileActions(
@@ -755,26 +508,10 @@ onMount(() => {
     onCloseMobileActions={() => {
       mobileActionTarget = null;
     }}
-    {activeThreadRootUid}
-    {activeThreadInitialRoot}
-    {threadJumpUid}
-    onCloseThread={() => {
-      activeThreadRootUid = "";
-      activeThreadInitialRoot = null;
-      threadJumpUid = "";
-    }}
-    {sourceModalMessage}
-    onCloseSourceModal={() => {
-      sourceModalMessage = null;
-    }}
-    {mergedMentionCandidates}
-    {userNameMap}
-    {userProfileMap}
     onStartReply={handleStartReply}
     onStartEdit={handleStartEdit}
     onOpenThread={handleOpenThread}
     onViewSource={handleViewSource}
-    onJumpToMessage={(uid, smooth) => void timelineRef?.jumpToMessage(uid, smooth)}
   />
 
   <div class="chat-header-stack" bind:clientHeight={chatHeaderStackHeight}>
@@ -786,7 +523,7 @@ onMount(() => {
       {mergedActiveThreads}
       {mentionsToMe}
       {unreadMentionUids}
-      {mergedMentionCandidates}
+      mergedMentionCandidates={engine.mergedMentionCandidates}
       {nowMs}
       onOpenThreadByUid={handleOpenThreadByUid}
       onLocateFeedMessage={(msg) => void timelineRef?.locateFeedMessage(msg)}
@@ -803,8 +540,8 @@ onMount(() => {
     {chatHeaderStackHeight}
     {liveThreadSummaryMap}
     {loadedMainRootIds}
-    {userProfileMap}
-    {userNameMap}
+    userProfileMap={engine.userProfileMap}
+    userNameMap={engine.userNameMap}
     {nowMs}
     bind:unreadMentionUids
     bind:locatingUid
@@ -823,7 +560,7 @@ onMount(() => {
 
   <ChatComposer
     bind:this={composerRef}
-    {mergedMentionCandidates}
+    mergedMentionCandidates={engine.mergedMentionCandidates}
     {localSiteName}
     {replyingTo}
     {editingMessage}

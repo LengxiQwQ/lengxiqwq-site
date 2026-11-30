@@ -17,6 +17,7 @@ import {
 import { formatSwipeBackdropAlpha } from "../chatSwipeDismiss";
 import type {
 	ChatDesktopNotificationMode,
+	ChatMessageRecord,
 	ChatSessionUser,
 	ChatUserDetailSeed,
 	ConnectionState,
@@ -26,12 +27,51 @@ import { readInitialCachedUser, resolveInitialAuth } from "../services/auth";
 import { getOrCreateVisitorId } from "../services/format";
 
 export type StatsDisplayMode = "center" | "modal";
+export type ThreadDisplayMode = "panel" | "modal";
+export type ChatInspectorPlacement = "none" | "split" | "center" | "modal";
+export type ChatInspectorThreadRoute = {
+	kind: "thread";
+	roomId: string;
+	rootUid: string;
+	initialRoot: ChatMessageRecord | null;
+	jumpUid: string;
+};
+/** 通用侧边扩展栏路由（当前接入线程回复，后续扩展搜索、媒体/附件浏览等） */
+export type ChatInspectorRoute = ChatInspectorThreadRoute;
 export type ChatNoticeTone = "default" | "error" | "success" | "share";
 export type ChatAuthToken = { kind: "waline" | "guest"; token: string };
 
 const STATS_MODE_STORAGE_KEY = "fireflyChatStatsMode";
+const THREAD_MODE_STORAGE_KEY = "fireflyChatThreadMode";
+const INSPECTOR_RATIO_STORAGE_KEY = "fireflyChatInspectorRatio";
 const NOTIFICATION_MODE_STORAGE_KEY = "fireflyChatDesktopNotificationMode";
 const NOTIFICATION_STORAGE_KEY = "fireflyChatDesktopNotification";
+
+export const DEFAULT_INSPECTOR_SPLIT_RATIO = 0.4;
+export const MIN_INSPECTOR_SPLIT_RATIO = 0.25;
+export const MAX_INSPECTOR_SPLIT_RATIO = 0.62;
+
+function clampInspectorRatio(value: number): number {
+	if (!Number.isFinite(value)) return DEFAULT_INSPECTOR_SPLIT_RATIO;
+	return Math.min(
+		MAX_INSPECTOR_SPLIT_RATIO,
+		Math.max(MIN_INSPECTOR_SPLIT_RATIO, Math.round(value * 10000) / 10000),
+	);
+}
+
+function loadStoredInspectorRatio(): number {
+	if (typeof window === "undefined") return DEFAULT_INSPECTOR_SPLIT_RATIO;
+	try {
+		const raw = localStorage.getItem(INSPECTOR_RATIO_STORAGE_KEY);
+		if (raw !== null) {
+			const parsed = Number(raw);
+			if (Number.isFinite(parsed)) return clampInspectorRatio(parsed);
+		}
+	} catch {
+		// Ignore
+	}
+	return DEFAULT_INSPECTOR_SPLIT_RATIO;
+}
 
 function loadStoredStatsDisplayMode(): StatsDisplayMode {
 	if (typeof window === "undefined") return "center";
@@ -42,6 +82,17 @@ function loadStoredStatsDisplayMode(): StatsDisplayMode {
 		// Ignore
 	}
 	return "center";
+}
+
+function loadStoredThreadDisplayMode(): ThreadDisplayMode {
+	if (typeof window === "undefined") return "panel";
+	try {
+		const raw = localStorage.getItem(THREAD_MODE_STORAGE_KEY);
+		if (raw === "panel" || raw === "modal") return raw;
+	} catch {
+		// Ignore
+	}
+	return "panel";
 }
 
 function cleanDocumentTitle(title: string): string {
@@ -70,6 +121,7 @@ export function pushTestStorageKey(userKey: string): string {
 
 export class ChatSessionStore {
 	readonly splitLayoutBreakpoint: number = 1100;
+	readonly inspectorFourColumnBreakpoint: number = 1480;
 	readonly roomPanelId: string = "chat-room-panel";
 
 	// Auth & session
@@ -126,6 +178,12 @@ export class ChatSessionStore {
 	statsDisplayMode: StatsDisplayMode = $state(loadStoredStatsDisplayMode());
 	statsModeExplicitInSession = false;
 	statsUnreadCount: number = $state(0);
+	threadDisplayMode: ThreadDisplayMode = $state(loadStoredThreadDisplayMode());
+	inspectorStack: ChatInspectorRoute[] = $state([]);
+	inspectorUnreadMainCount: number = $state(0);
+	inspectorSplitRatio: number = $state(loadStoredInspectorRatio());
+	isInspectorResizing: boolean = $state(false);
+	sourceModalMessage: ChatMessageRecord | null = $state(null);
 	userDetailSeed: ChatUserDetailSeed | null = $state(null);
 	externalPlaylistRequest:
 		| { playlistId: string; seq: number; summary?: Partial<PlaylistSummary> }
@@ -178,10 +236,56 @@ export class ChatSessionStore {
 		);
 	}
 
+	get currentInspector(): ChatInspectorRoute | null {
+		return this.inspectorStack.at(-1) ?? null;
+	}
+
+	get canInspectorGoBack(): boolean {
+		return this.inspectorStack.length > 1;
+	}
+
+	get activeThreadRoute(): ChatInspectorThreadRoute | null {
+		const top = this.currentInspector;
+		return top?.kind === "thread" ? top : null;
+	}
+
+	get activeThreadRootUid(): string {
+		return this.activeThreadRoute?.rootUid ?? "";
+	}
+
+	get inspectorPlacement(): ChatInspectorPlacement {
+		const route = this.currentInspector;
+		if (!route) return "none";
+		if (this.isMobileLayout) return "modal";
+		if (route.kind === "thread" && this.threadDisplayMode === "modal") {
+			return "modal";
+		}
+		const stageWidth =
+			this.stageContentRect?.width ??
+			(typeof window !== "undefined" ? window.innerWidth : 1280);
+		if (
+			stageWidth < this.splitLayoutBreakpoint ||
+			(this.isTabletLayout && stageWidth < 1200)
+		) {
+			return "center";
+		}
+		return "split";
+	}
+
+	get shouldCollapseLeftForInspector(): boolean {
+		if (this.inspectorPlacement !== "split") return false;
+		const stageWidth =
+			this.stageContentRect?.width ??
+			(typeof window !== "undefined" ? window.innerWidth : 1280);
+		return stageWidth < this.inspectorFourColumnBreakpoint;
+	}
+
 	get isChatPaneActive(): boolean {
 		return (
 			this.mobileDrawer === "none" &&
-			!(this.isSplitLayout && this.splitRoomOpen)
+			!this.splitRoomOpen &&
+			this.centerViewMode === "chat" &&
+			this.inspectorPlacement !== "center"
 		);
 	}
 
@@ -281,8 +385,94 @@ export class ChatSessionStore {
 		this.showRoomInfoModal = false;
 		this.showStatsModal = false;
 		this.centerViewMode = "chat";
+		if (this.inspectorPlacement === "center") {
+			this.closeInspector();
+		}
 		this.splitRoomOpen = false;
 		this.showAuthModal = true;
+	}
+
+	openThreadInspector(
+		roomId: string,
+		rootUid: string,
+		initialRoot: ChatMessageRecord | null = null,
+		jumpUid = "",
+		push = false,
+	): void {
+		if (!rootUid) return;
+		const nextRoute: ChatInspectorThreadRoute = {
+			kind: "thread",
+			roomId,
+			rootUid,
+			initialRoot,
+			jumpUid,
+		};
+		this.centerViewMode = "chat";
+		this.mobileDrawer = "none";
+		this.splitRoomOpen = false;
+		this.inspectorUnreadMainCount = 0;
+		if (push && this.inspectorStack.length > 0) {
+			const top = this.inspectorStack.at(-1);
+			if (top?.kind === "thread" && top.rootUid === rootUid) {
+				this.inspectorStack = [...this.inspectorStack.slice(0, -1), nextRoute];
+				return;
+			}
+			this.inspectorStack = [...this.inspectorStack, nextRoute];
+			return;
+		}
+		this.inspectorStack = [nextRoute];
+	}
+
+	popInspector(): void {
+		this.inspectorUnreadMainCount = 0;
+		if (this.inspectorStack.length <= 1) {
+			this.inspectorStack = [];
+			return;
+		}
+		this.inspectorStack = this.inspectorStack.slice(0, -1);
+	}
+
+	closeInspector(): void {
+		this.inspectorUnreadMainCount = 0;
+		if (this.inspectorStack.length > 0) {
+			this.inspectorStack = [];
+		}
+	}
+
+	setThreadDisplayMode(nextMode: ThreadDisplayMode): void {
+		this.threadDisplayMode = nextMode;
+		this.inspectorUnreadMainCount = 0;
+		if (typeof window !== "undefined") {
+			try {
+				localStorage.setItem(THREAD_MODE_STORAGE_KEY, nextMode);
+			} catch {
+				// Ignore
+			}
+		}
+	}
+
+	setInspectorSplitRatio(ratio: number, persist = true): void {
+		const next = clampInspectorRatio(ratio);
+		this.inspectorSplitRatio = next;
+		if (persist && typeof window !== "undefined") {
+			try {
+				localStorage.setItem(INSPECTOR_RATIO_STORAGE_KEY, String(next));
+			} catch {
+				// Ignore
+			}
+		}
+	}
+
+	resetInspectorSplitRatio(): void {
+		this.setInspectorSplitRatio(DEFAULT_INSPECTOR_SPLIT_RATIO, true);
+	}
+
+	openSourceModal(message: ChatMessageRecord): void {
+		this.sourceModalMessage = message;
+	}
+
+	closeSourceModal(): void {
+		this.sourceModalMessage = null;
 	}
 
 	openStatsView(fromRoomInfo = false): void {
@@ -297,6 +487,9 @@ export class ChatSessionStore {
 			this.statsUnreadCount = 0;
 			this.showStatsModal = true;
 			return;
+		}
+		if (this.inspectorPlacement === "center") {
+			this.closeInspector();
 		}
 		this.showStatsModal = false;
 		if (fromRoomInfo) this.showRoomInfoModal = false;
@@ -319,6 +512,9 @@ export class ChatSessionStore {
 			this.statsUnreadCount = 0;
 			this.showStatsModal = true;
 		} else {
+			if (this.inspectorPlacement === "center") {
+				this.closeInspector();
+			}
 			this.showStatsModal = false;
 			this.statsUnreadCount = 0;
 			this.centerViewMode = "stats";

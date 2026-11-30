@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onDestroy, untrack } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
+import AiAssistantAdminPanel from "./AiAssistantAdminPanel.svelte";
 import ChatAvatar, { hasAvatarLoadFailed } from "./ChatAvatar.svelte";
 import ChatModal from "./ChatModal.svelte";
 import {
@@ -1225,6 +1226,17 @@ function previewAvatar(
       <!-- 2. 站长专属：身份头衔管理（仅在本站显示） -->
       {#if currentUser?.isAdmin}
         {@render badgeManagerCard("🍵 互联茶友", "tag", true, matchedSite?.color)}
+        {#key seed.userKey + ":" + (seed.matrixId || matrixUserId)}
+          <AiAssistantAdminPanel
+            open={open}
+            isAdmin={Boolean(currentUser?.isAdmin)}
+            chatServerUrl={chatServerUrl}
+            walineToken={walineToken || readStoredWalineToken()}
+            userKey={seed.userKey}
+            matrixId={seed.matrixId}
+            displayName={cleanName}
+          />
+        {/key}
       {/if}
 
       <!-- 3. 🍵 归属互联茶室 / 博客卡片 -->
@@ -1977,6 +1989,20 @@ function previewAvatar(
               </button>
             </div>
           </div>
+        {/if}
+
+        {#if currentUser?.isAdmin && profile && seed}
+          {#key seed.userKey + ":" + (seed.matrixId || "")}
+            <AiAssistantAdminPanel
+              open={open}
+              isAdmin={Boolean(currentUser?.isAdmin)}
+              chatServerUrl={chatServerUrl}
+              walineToken={walineToken || readStoredWalineToken()}
+              userKey={seed.userKey}
+              matrixId={seed.matrixId}
+              displayName={stripSiteSuffix(profile.name) || profile.name}
+            />
+          {/key}
         {/if}
 
         <!-- 2x2 互动与活跃统计 -->

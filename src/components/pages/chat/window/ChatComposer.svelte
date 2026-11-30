@@ -1,3 +1,16 @@
+<script module lang="ts">
+import type { ChatDraft } from "../chatMentions";
+import type { ImageAttachment } from "../chatTypes";
+
+interface ThreadComposerDraftEntry {
+	draft: ChatDraft;
+	pendingImages: ImageAttachment[];
+	pendingImageSources: Map<string, { file: File; prefer: "waline" | "chat" }>;
+}
+
+const threadComposerDrafts = new Map<string, ThreadComposerDraftEntry>();
+</script>
+
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import ChatAvatar from "../ChatAvatar.svelte";
@@ -18,7 +31,6 @@ import {
 	saveChatImageQuality,
 } from "../chatImageCompress";
 import {
-	type ChatDraft,
 	deleteChatMentionBeforeCaret,
 	getChatMentionQuery,
 	insertChatMention,
@@ -30,7 +42,6 @@ import type {
 	ChatMentionCandidate,
 	ChatMentionEntity,
 	ChatMessageRecord,
-	ImageAttachment,
 } from "../chatTypes";
 import {
 	ensureLottieLibrary,
@@ -52,20 +63,24 @@ import { formatCandidateMentionName, formatOfflineTime } from "./windowHelpers";
 
 interface Props {
 	mergedMentionCandidates: ChatMentionCandidate[];
-	localSiteName: string;
+	localSiteName?: string;
 	replyingTo: ChatMessageRecord | null;
 	editingMessage: ChatMessageRecord | null;
+	threadRootUid?: string;
+	threadRoomId?: string;
 	onClearReply: () => void;
 	onClearEdit: () => void;
-	onDidSend: () => void;
-	onResetOuterDrag: () => void;
+	onDidSend?: () => void;
+	onResetOuterDrag?: () => void;
 }
 
 const {
 	mergedMentionCandidates,
-	localSiteName,
+	localSiteName = "",
 	replyingTo,
 	editingMessage,
+	threadRootUid = "",
+	threadRoomId = "",
 	onClearReply,
 	onClearEdit,
 	onDidSend,
@@ -102,18 +117,20 @@ let lastTypingSentAt = 0;
 let inputDragCounter = 0;
 let mentionSavedRange: Range | null = null;
 let lastMentionSeq = 0;
-let lastDraftRoomId = "";
 let pendingImageSources = new Map<
 	string,
 	{ file: File; prefer: "waline" | "chat" }
 >();
+
+const isThreadMode = $derived(Boolean(threadRootUid));
+const effectiveRoomId = $derived(threadRoomId || room.currentRoom);
 
 const hasPendingImage = $derived(
 	pendingImages.some((att) => att.type === "image"),
 );
 
 const inputBgUrl = $derived(
-	theme.panelBgReady ? theme.effectivePanelBgUrls.input : "",
+	!isThreadMode && theme.panelBgReady ? theme.effectivePanelBgUrls.input : "",
 );
 
 const filteredMentionCandidates = $derived.by<ChatMentionCandidate[]>(() => {
@@ -147,6 +164,7 @@ const repeatedMentionLabels = $derived.by(() => {
 });
 
 const displayTypingUsers = $derived.by<string[]>(() => {
+	if (isThreadMode) return [];
 	const myName = session.currentUser?.name?.trim();
 	return (room.typingUsers || []).filter(
 		(name) => name && name.trim() !== myName,
@@ -236,7 +254,51 @@ function placeCaretAfter(node: Node): void {
 	sel.addRange(range);
 }
 
+function loadScopeDraft(scopeRoomId: string, scopeThreadUid: string): void {
+	if (scopeThreadUid) {
+		const cached = threadComposerDrafts.get(`${scopeRoomId}:${scopeThreadUid}`);
+		if (cached) {
+			pendingImages = [...cached.pendingImages];
+			pendingImageSources = new Map(cached.pendingImageSources);
+			uploadNote = describePendingImages();
+			uploadError = "";
+			if (cached.draft.content || cached.draft.mentionEntities.length > 0) {
+				setInputDraft(cached.draft, false);
+			} else if (inputEl && !editingMessage) {
+				clearInput();
+			}
+		} else {
+			pendingImages = [];
+			pendingImageSources = new Map();
+			uploadNote = "";
+			uploadError = "";
+			if (inputEl && !editingMessage) clearInput();
+		}
+		return;
+	}
+	loadRoomDraft(scopeRoomId);
+}
+
+function saveThreadDraft(scopeKey: string): void {
+	if (!scopeKey || editingMessage || !inputEl) return;
+	const draft = readChatComposer(inputEl);
+	if (
+		draft.content.trim() ||
+		draft.mentionEntities.length > 0 ||
+		pendingImages.length > 0
+	) {
+		threadComposerDrafts.set(scopeKey, {
+			draft,
+			pendingImages: [...pendingImages],
+			pendingImageSources: new Map(pendingImageSources),
+		});
+	} else {
+		threadComposerDrafts.delete(scopeKey);
+	}
+}
+
 function triggerTyping(): void {
+	if (isThreadMode) return;
 	const now = Date.now();
 	if (now - lastTypingSentAt > 2500) {
 		lastTypingSentAt = now;
@@ -274,14 +336,20 @@ function syncInputState(): void {
 		) {
 			inputEl.innerHTML = "";
 		}
-		if (typingTimer) clearTimeout(typingTimer);
-		engine.sendTyping(false);
-		lastTypingSentAt = 0;
+		if (!isThreadMode) {
+			if (typingTimer) clearTimeout(typingTimer);
+			engine.sendTyping(false);
+			lastTypingSentAt = 0;
+		}
 	} else {
 		delete inputEl.dataset.empty;
 		triggerTyping();
 	}
-	saveRoomDraft(room.currentRoom, draft);
+	if (isThreadMode) {
+		saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+	} else {
+		saveRoomDraft(room.currentRoom, draft);
+	}
 	syncMentionTrigger();
 }
 
@@ -540,6 +608,9 @@ export async function processImageFiles(
 			});
 			uploadNote = describePendingImages();
 		}
+		if (isThreadMode) {
+			saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+		}
 	} catch (err) {
 		uploadError = err instanceof Error ? err.message : "图片上传失败";
 	} finally {
@@ -603,6 +674,9 @@ export async function processMediaFiles(
 				uploadNote = describePendingImages();
 			}
 		}
+		if (isThreadMode) {
+			saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+		}
 	} catch (err) {
 		uploadError = err instanceof Error ? err.message : "附件上传失败";
 	} finally {
@@ -620,6 +694,9 @@ function removePendingImage(index: number) {
 	}
 	pendingImages = pendingImages.filter((_, i) => i !== index);
 	uploadNote = describePendingImages();
+	if (isThreadMode) {
+		saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+	}
 }
 
 async function handleSend() {
@@ -634,15 +711,17 @@ async function handleSend() {
 		return;
 	}
 
-	if (typingTimer) clearTimeout(typingTimer);
-	engine.sendTyping(false);
-	lastTypingSentAt = 0;
+	if (!isThreadMode) {
+		if (typingTimer) clearTimeout(typingTimer);
+		engine.sendTyping(false);
+		lastTypingSentAt = 0;
+	}
 
 	if (editingMessage) {
 		engine.editMessage(editingMessage.msgUid, trimmed, mentionEntities);
 		onClearEdit();
 		clearInput();
-		loadRoomDraft(room.currentRoom);
+		loadScopeDraft(effectiveRoomId, threadRootUid);
 		pendingImages = [];
 		pendingImageSources = new Map();
 		uploadNote = "";
@@ -677,10 +756,15 @@ async function handleSend() {
 		attachments,
 		mentionEntities,
 		replyToUid || undefined,
+		threadRootUid || undefined,
 	);
-	onDidSend();
+	onDidSend?.();
 	clearInput();
-	clearRoomDraft(room.currentRoom);
+	if (isThreadMode) {
+		threadComposerDrafts.delete(`${effectiveRoomId}:${threadRootUid}`);
+	} else {
+		clearRoomDraft(room.currentRoom);
+	}
 	pendingImages = [];
 	pendingImageSources = new Map();
 	isPreviewingMarkdown = false;
@@ -698,8 +782,14 @@ function handleShareBlogContent(payload: string) {
 		return;
 	}
 	const replyToUid = replyingTo?.msgUid || "";
-	engine.sendMessage(payload, [], [], replyToUid || undefined);
-	onDidSend();
+	engine.sendMessage(
+		payload,
+		[],
+		[],
+		replyToUid || undefined,
+		threadRootUid || undefined,
+	);
+	onDidSend?.();
 	onClearReply();
 }
 
@@ -754,20 +844,29 @@ function handleKeydown(e: KeyboardEvent) {
 	}
 
 	if (e.key === "Escape") {
+		if (activePopover !== "none") {
+			e.preventDefault();
+			e.stopPropagation();
+			activePopover = "none";
+			return;
+		}
 		if (isPreviewingMarkdown) {
 			e.preventDefault();
+			e.stopPropagation();
 			isPreviewingMarkdown = false;
 			return;
 		}
 		if (editingMessage) {
 			e.preventDefault();
+			e.stopPropagation();
 			onClearEdit();
 			clearInput();
-			loadRoomDraft(room.currentRoom);
+			loadScopeDraft(effectiveRoomId, threadRootUid);
 			return;
 		}
 		if (replyingTo) {
 			e.preventDefault();
+			e.stopPropagation();
 			onClearReply();
 			return;
 		}
@@ -812,17 +911,17 @@ function handlePaste(e: ClipboardEvent) {
 }
 
 function handleInputBgDragEnter(e: DragEvent) {
-	if (!import.meta.env.DEV) return;
+	if (isThreadMode || !import.meta.env.DEV) return;
 	if (!e.dataTransfer?.types?.includes("Files")) return;
 	e.preventDefault();
 	e.stopPropagation();
 	inputDragCounter += 1;
 	inputDragActive = true;
-	onResetOuterDrag();
+	onResetOuterDrag?.();
 }
 
 function handleInputBgDragOver(e: DragEvent) {
-	if (!import.meta.env.DEV) return;
+	if (isThreadMode || !import.meta.env.DEV) return;
 	if (!e.dataTransfer?.types?.includes("Files")) return;
 	e.preventDefault();
 	e.stopPropagation();
@@ -830,11 +929,11 @@ function handleInputBgDragOver(e: DragEvent) {
 		e.dataTransfer.dropEffect = "copy";
 	}
 	inputDragActive = true;
-	onResetOuterDrag();
+	onResetOuterDrag?.();
 }
 
 function handleInputBgDragLeave(e: DragEvent) {
-	if (!import.meta.env.DEV) return;
+	if (isThreadMode || !import.meta.env.DEV) return;
 	e.preventDefault();
 	e.stopPropagation();
 	inputDragCounter = Math.max(0, inputDragCounter - 1);
@@ -844,12 +943,12 @@ function handleInputBgDragLeave(e: DragEvent) {
 }
 
 async function handleInputBgDrop(e: DragEvent) {
-	if (!import.meta.env.DEV) return;
+	if (isThreadMode || !import.meta.env.DEV) return;
 	e.preventDefault();
 	e.stopPropagation();
 	inputDragCounter = 0;
 	inputDragActive = false;
-	onResetOuterDrag();
+	onResetOuterDrag?.();
 	const files = Array.from(e.dataTransfer?.files || []);
 	const imageFile = files.find((f) => f.type.startsWith("image/"));
 	if (!imageFile) {
@@ -862,6 +961,7 @@ async function handleInputBgDrop(e: DragEvent) {
 
 $effect(() => {
 	const ev = session.mentionEvent;
+	if (isThreadMode) return;
 	if (ev && ev.seq !== lastMentionSeq) {
 		lastMentionSeq = ev.seq;
 		const userKey = ev.userKey;
@@ -877,15 +977,46 @@ $effect(() => {
 	}
 });
 
+let lastDraftScopeKey = "";
 $effect(() => {
-	const currentRId = room.currentRoom;
+	const scopeRoomId = effectiveRoomId;
+	const scopeThreadUid = threadRootUid;
+	const scopeKey = scopeThreadUid
+		? `thread:${scopeRoomId}:${scopeThreadUid}`
+		: `room:${scopeRoomId}`;
 	const el = inputEl;
-	if (el && currentRId !== lastDraftRoomId) {
-		lastDraftRoomId = currentRId;
+	if (!el) return;
+	if (scopeKey !== lastDraftScopeKey) {
+		if (lastDraftScopeKey.startsWith("thread:")) {
+			saveThreadDraft(lastDraftScopeKey.slice("thread:".length));
+		}
+		lastDraftScopeKey = scopeKey;
 		if (!editingMessage) {
-			loadRoomDraft(currentRId);
+			loadScopeDraft(scopeRoomId, scopeThreadUid);
 		}
 	}
+});
+
+$effect(() => {
+	if (!isThreadMode || (activePopover === "none" && !mentionMenuOpen)) return;
+	const handleOutsidePointer = (e: PointerEvent) => {
+		const target = e.target;
+		if (target instanceof Node && !dockEl?.contains(target)) {
+			closePopovers();
+		}
+	};
+	const handleDocEscape = (e: KeyboardEvent) => {
+		if (e.key === "Escape") {
+			e.stopPropagation();
+			closePopovers();
+		}
+	};
+	document.addEventListener("pointerdown", handleOutsidePointer);
+	document.addEventListener("keydown", handleDocEscape);
+	return () => {
+		document.removeEventListener("pointerdown", handleOutsidePointer);
+		document.removeEventListener("keydown", handleDocEscape);
+	};
 });
 
 onMount(() => {
@@ -1126,7 +1257,7 @@ onMount(() => {
           onclick={() => {
             onClearEdit();
             clearInput();
-            loadRoomDraft(room.currentRoom);
+            loadScopeDraft(effectiveRoomId, threadRootUid);
           }}
         >
           ×
@@ -1292,9 +1423,13 @@ onMount(() => {
       aria-multiline="true"
       tabindex="0"
       data-empty={!inputText.trim() ? "true" : undefined}
-      data-placeholder={session.currentUser
-        ? `以 ${session.currentUser.name} 的身份在 #${room.activeMeta.name} 说点什么...`
-        : `在 #${room.activeMeta.name} 中说点什么（发送前需先登录）...`}
+      data-placeholder={isThreadMode
+        ? session.currentUser
+          ? "在此线程中回复，输入 @ 可选人..."
+          : "在线程中回复（发送前需先登录）..."
+        : session.currentUser
+          ? `以 ${session.currentUser.name} 的身份在 #${room.activeMeta.name} 说点什么...`
+          : `在 #${room.activeMeta.name} 中说点什么（发送前需先登录）...`}
       class="chat-input-box custom-scrollbar {isPreviewingMarkdown ? 'hidden' : ''}"
       oninput={syncInputState}
       onclick={syncInputState}
@@ -1414,27 +1549,29 @@ onMount(() => {
           </button>
         </ChatTooltip>
 
-        <ChatTooltip text="发起投票">
-          <button
-            type="button"
-            class="chat-tool-btn"
-            aria-label="发起投票"
-            onclick={() => {
-              if (!session.currentUser) {
-                session.openAuthModal();
-                return;
-              }
-              session.showPollCreateModal = true;
-            }}
-          >
-            <svg class="w-5 h-5 md:w-[1.15rem] md:h-[1.15rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 3v18h18" />
-              <rect x="7" y="10" width="3" height="8" rx="1" />
-              <rect x="13" y="5" width="3" height="13" rx="1" />
-              <rect x="19" y="13" width="3" height="5" rx="1" />
-            </svg>
-          </button>
-        </ChatTooltip>
+        {#if !isThreadMode}
+          <ChatTooltip text="发起投票">
+            <button
+              type="button"
+              class="chat-tool-btn"
+              aria-label="发起投票"
+              onclick={() => {
+                if (!session.currentUser) {
+                  session.openAuthModal();
+                  return;
+                }
+                session.showPollCreateModal = true;
+              }}
+            >
+              <svg class="w-5 h-5 md:w-[1.15rem] md:h-[1.15rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 3v18h18" />
+                <rect x="7" y="10" width="3" height="8" rx="1" />
+                <rect x="13" y="5" width="3" height="13" rx="1" />
+                <rect x="19" y="13" width="3" height="5" rx="1" />
+              </svg>
+            </button>
+          </ChatTooltip>
+        {/if}
 
         <ChatTooltip text={isPreviewingMarkdown ? "切回编辑 (Ctrl+P)" : "预览 Markdown (Ctrl+P)"}>
           <button
@@ -1459,13 +1596,15 @@ onMount(() => {
       </div>
 
       <div class="flex items-center gap-1.5 md:gap-2 shrink-0">
-        <span class="hidden xl:inline text-[0.6875rem] text-[var(--chat-meta-color)] select-none">
-          {#if session.currentUser}
-            Enter 发送 · Shift+Enter 换行 · 支持 Markdown 与粘贴图片
-          {:else}
-            发送消息前需先登录或填写访客信息
-          {/if}
-        </span>
+        {#if !isThreadMode}
+          <span class="hidden xl:inline text-[0.6875rem] text-[var(--chat-meta-color)] select-none">
+            {#if session.currentUser}
+              Enter 发送 · Shift+Enter 换行 · 支持 Markdown 与粘贴图片
+            {:else}
+              发送消息前需先登录或填写访客信息
+            {/if}
+          </span>
+        {/if}
         <button
           type="button"
           class="chat-send-btn h-9.5! md:h-8! px-4.5! md:px-4! text-[13.5px]! md:text-xs! rounded-xl! md:rounded-lg! shrink-0"
