@@ -35,7 +35,7 @@ function defaultErrorMessage(status: number): string {
 	if (status === 401) return "登录状态已失效，请重新登录后重试。";
 	if (status === 403) return "当前账号没有管理权限。";
 	if (status === 409) return "配置已被其他操作更新，请先加载最新版本。";
-	if (status === 503) return "汐铃管理服务暂不可用，请稍后重试。";
+	if (status === 503) return "AI 管理服务暂不可用，请稍后重试。";
 	return "请求失败，请检查网络后重试。";
 }
 

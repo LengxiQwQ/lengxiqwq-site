@@ -9,6 +9,8 @@ interface Props {
 	userName: string;
 	chatServerUrl: string;
 	auth?: { kind: "waline" | "guest"; token: string } | null;
+	topPriority?: boolean;
+	allowUrlInput?: boolean;
 	onApplyAvatar: (avatarUrl: string) => void;
 	onResetDefault: () => void;
 	onClose: () => void;
@@ -29,6 +31,8 @@ const {
 	userName = "",
 	chatServerUrl = "",
 	auth = null,
+	topPriority = true,
+	allowUrlInput = true,
 	onApplyAvatar,
 	onResetDefault,
 	onClose,
@@ -338,18 +342,21 @@ const previewAvatarUrl = $derived.by(() => {
 
 const isConfirmDisabled = $derived(
 	isUploading ||
-		(!objectUrl && urlInput.trim() === (currentAvatar || "").trim()),
+		(allowUrlInput
+			? !objectUrl && urlInput.trim() === (currentAvatar || "").trim()
+			: !objectUrl),
 );
 </script>
 
 <ChatModal
   {open}
   title="更换头像"
-  subtitle="点击或拖拽上传本地图片裁剪，或在下方直接输入图片链接"
+  subtitle={allowUrlInput ? "点击或拖拽上传本地图片裁剪，或在下方直接输入图片链接" : "点击或拖拽上传本地图片并裁剪"}
   ariaLabel="更换头像"
   size="sm"
   dialogClass="chat-avatar-modal-dialog"
   mobile="compact"
+  {topPriority}
   preserveBehind={true}
   hideBackButton={true}
   onClose={() => {
@@ -463,30 +470,32 @@ const isConfirmDisabled = $derived(
       </div>
 
       <!-- 图片链接直填区 -->
-      <div class="w-full space-y-1.5 pt-2.5 border-t border-(--chat-divider-color)">
-        <label for="avatar-modal-url-input" class="block text-xs font-medium text-[var(--chat-meta-color)]">
-          或直接输入图片链接（https://...）
-        </label>
-        <input
-          id="avatar-modal-url-input"
-          type="url"
-          maxlength={400}
-          disabled={isUploading}
-          bind:value={urlInput}
-          placeholder="输入图片链接，留空即恢复默认"
-          class="chat-auth-input"
-          oninput={() => {
-            if (objectUrl) clearLocalCrop();
-            errorText = "";
-          }}
-          onkeydown={(e) => {
-            if (e.key === "Enter" && !e.isComposing) {
-              e.preventDefault();
-              void handleConfirm();
-            }
-          }}
-        />
-      </div>
+      {#if allowUrlInput}
+        <div class="w-full space-y-1.5 pt-2.5 border-t border-(--chat-divider-color)">
+          <label for="avatar-modal-url-input" class="block text-xs font-medium text-[var(--chat-meta-color)]">
+            或直接输入图片链接（https://...）
+          </label>
+          <input
+            id="avatar-modal-url-input"
+            type="url"
+            maxlength={400}
+            disabled={isUploading}
+            bind:value={urlInput}
+            placeholder="输入图片链接，留空即恢复默认"
+            class="chat-auth-input"
+            oninput={() => {
+              if (objectUrl) clearLocalCrop();
+              errorText = "";
+            }}
+            onkeydown={(e) => {
+              if (e.key === "Enter" && !e.isComposing) {
+                e.preventDefault();
+                void handleConfirm();
+              }
+            }}
+          />
+        </div>
+      {/if}
 
       {#if errorText}
         <p class="m-0 text-xs text-red-500 dark:text-red-400 text-center" role="alert">

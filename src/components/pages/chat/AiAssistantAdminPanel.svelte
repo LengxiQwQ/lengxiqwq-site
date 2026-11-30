@@ -807,7 +807,7 @@ const secondaryButtonClass =
 {#if isAdmin && identityVerified && matchedBotId}
 	<section
 		class="rounded-xl border border-amber-500/25 bg-(--btn-regular-bg) p-3.5 sm:p-4 space-y-3.5"
-		aria-label="汐铃站长管理"
+		aria-label="AI 助手站长管理"
 		style="--chat-meta-color: color-mix(in oklab, var(--deep-text) 82%, var(--card-bg));"
 	>
 		<header class="flex items-start justify-between gap-3">
@@ -845,7 +845,7 @@ const secondaryButtonClass =
 				</button>
 			</div>
 		{:else if dashboardLoading && !dashboard}
-			<div class="space-y-3" aria-busy="true" aria-label="正在加载汐铃管理数据">
+			<div class="space-y-3" aria-busy="true" aria-label="正在加载 AI 管理数据">
 				<div class="h-9 rounded-lg bg-black/5 animate-pulse dark:bg-white/5"></div>
 				<div class="h-24 rounded-lg bg-black/5 animate-pulse dark:bg-white/5"></div>
 				<div class="h-16 rounded-lg bg-black/5 animate-pulse dark:bg-white/5"></div>
@@ -979,13 +979,13 @@ const secondaryButtonClass =
 						<div class="flex min-w-0 items-center gap-3 rounded-lg border border-black/5 bg-black/3 p-2.5 dark:border-white/10 dark:bg-white/5 sm:col-span-2">
 							<ChatAvatar
 								src={previewAvatarUrl}
-								name={settingsDraft.profile.nickname || displayName || "汐铃"}
-								alt="汐铃头像预览"
+								name={settingsDraft.profile.nickname || displayName || "AI 助手"}
+								alt="AI 助手头像预览"
 								size="md"
 								ring
 							/>
 							<div class="min-w-0 flex-1">
-								<p class="m-0 text-xs font-semibold text-[var(--deep-text)]">汐铃头像</p>
+								<p class="m-0 text-xs font-semibold text-[var(--deep-text)]">AI 助手头像</p>
 								<p class="m-0 mt-0.5 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">选择本地图片并裁剪；此处只更新草稿，保存设置后才会同步。</p>
 							</div>
 							<div class="flex shrink-0 flex-wrap justify-end gap-1.5">
@@ -1024,7 +1024,7 @@ const secondaryButtonClass =
 							<code class="block break-all border-t border-[var(--chat-divider-color)]/70 px-2.5 py-2 text-[10px] text-[var(--chat-meta-color)]">{settingsDraft.profile.avatarUrl || "未设置"}</code>
 						</details>
 						<label class="block min-w-0 space-y-1 sm:col-span-2">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">汐铃服务简介 <span class="font-normal">（最多 1000 字；不代表 Matrix 官方个人简介）</span></span>
+							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">服务简介 <span class="font-normal">（最多 1000 字；不代表 Matrix 官方个人简介）</span></span>
 							<textarea class={fieldClass + " min-h-16 resize-y"} maxlength="1000" bind:value={settingsDraft.profile.bio} disabled={busyAction !== null}></textarea>
 						</label>
 						<label class="block min-w-0 space-y-1 sm:col-span-2">
@@ -1175,10 +1175,12 @@ const secondaryButtonClass =
 
 		<ChatAvatarCropModal
 			open={open && avatarPickerOpen}
-			currentAvatar=""
-			userName={settingsDraft?.profile.nickname || displayName || "汐铃"}
+			currentAvatar={previewAvatarUrl}
+			userName={settingsDraft?.profile.nickname || displayName || "AI 助手"}
 			{chatServerUrl}
 			auth={avatarUploadAuth}
+			topPriority={true}
+			allowUrlInput={false}
 			onApplyAvatar={(url) => void handleAvatarUploaded(url)}
 			onResetDefault={clearAvatarDraft}
 			onClose={() => {
@@ -1192,7 +1194,7 @@ const secondaryButtonClass =
 				<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">Matrix 昵称 / 头像同步</h4>
 					<span class="text-[11px] font-semibold {dashboard.configuration.profileSync.state === 'failed' ? 'text-red-600 dark:text-red-300' : dashboard.configuration.profileSync.state === 'synced' ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--chat-meta-color)]'}">{profileSyncLabel(dashboard.configuration.profileSync.state)}</span>
 				</div>
-				<p class="m-0 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">配置更新时间 {formatUtc(dashboard.configuration.updatedAt)}。汐铃服务简介是本站服务字段，不修改 Matrix 官方个人简介；昵称和头像的实际同步状态以服务端返回为准。</p>
+				<p class="m-0 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">配置更新时间 {formatUtc(dashboard.configuration.updatedAt)}。服务简介是本站服务字段，不修改 Matrix 官方个人简介；昵称和头像的实际同步状态以服务端返回为准。</p>
 				{#if dashboard.configuration.profileSync.error}
 					<p class="m-0 rounded-lg bg-red-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-red-700 dark:text-red-300" role="status">{dashboard.configuration.profileSync.error}</p>
 				{/if}
