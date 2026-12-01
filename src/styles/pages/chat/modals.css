@@ -1170,6 +1170,10 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	.chat-dialog-card.chat-avatar-modal-dialog {
 		width: min(23.5rem, 100%);
 	}
+
+	.chat-dialog-card.chat-status-modal-dialog {
+		width: min(26rem, calc(100vw - 2rem));
+	}
 }
 
 /* iPad 竖屏（768px–1023px）充分利用视口宽高，避免双栏过窄 */
@@ -1189,8 +1193,12 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 @media (min-width: 768px) {
 
-	.chat-modal-backdrop:has(> .chat-avatar-modal-dialog) {
+	.chat-modal-backdrop:has(> :is(.chat-avatar-modal-dialog, .chat-status-modal-dialog)) {
 		background: rgb(15 23 42 / 0.2);
+	}
+
+	.chat-status-modal-dialog .chat-profile-status-chips {
+		max-height: min(16rem, 42dvh);
 	}
 
 	.chat-profile-status-chips {
@@ -1736,13 +1744,13 @@ button:hover > .chat-detail-row-action {
 }
 
 @media (width < 768px) {
-	.chat-modal-backdrop:has(> .chat-avatar-modal-dialog) {
+	.chat-modal-backdrop:has(> :is(.chat-avatar-modal-dialog, .chat-status-modal-dialog)) {
 		align-items: center;
 		padding: 16px;
 		background: rgb(8 13 23 / 0.28);
 	}
 
-	.chat-modal-backdrop .chat-dialog-card.chat-avatar-modal-dialog {
+	.chat-modal-backdrop .chat-dialog-card:is(.chat-avatar-modal-dialog, .chat-status-modal-dialog) {
 		width: min(22.5rem, 100%);
 		max-height: calc(100dvh - 32px);
 		border-radius: 16px;

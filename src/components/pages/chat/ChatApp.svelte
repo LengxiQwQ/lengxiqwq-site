@@ -91,8 +91,8 @@ setChatContext({ config, theme, session, room, music, engine });
 
 const OWNER_ASSISTANT_ROOM: ChatRoomMeta = {
 	id: "assistant",
-	name: "冷汐的专属AI助理",
-	subtitle: "仅站长可见 · 私密对话与资料查询",
+	name: "冷汐的 AI 小助理",
+	subtitle: "AI 对话与资料查询",
 	adminOnly: true,
 };
 

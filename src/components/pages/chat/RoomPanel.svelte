@@ -99,8 +99,6 @@ $effect(() => {
 /** 互联房间（跨站联邦聊天）的房间 id */
 const INTERCONNECT_ROOM_IDS = new Set(["interconnect"]);
 const localSiteName = $derived(getLocalSiteChatBadge(interconnectSites));
-/** 互联房间内是否在成员副标题中显示在线/自定义状态（保留逻辑以便后续按需开启） */
-const SHOW_STATUS_IN_INTERCONNECT = false;
 
 const isCurrentInterconnect = $derived(INTERCONNECT_ROOM_IDS.has(currentRoom));
 
@@ -174,7 +172,15 @@ const siteRooms = $derived(
 	rooms.filter(
 		(room) =>
 			!INTERCONNECT_ROOM_IDS.has(room.id) &&
+			room.id !== "assistant" &&
 			(!room.adminOnly || isCurrentUserAdmin),
+	),
+);
+
+const featureRooms = $derived(
+	rooms.filter(
+		(room) =>
+			room.id === "assistant" && (!room.adminOnly || isCurrentUserAdmin),
 	),
 );
 
@@ -425,8 +431,12 @@ function formatOnlineLine(
 			: targetRoomId === "chat"
 				? "闲聊"
 				: targetRoomId);
+	const candidateStatus =
+		currentUser && member.userKey === currentUser.userKey
+			? (currentUser.status ?? member.status)
+			: member.status;
 	const rawStatus =
-		includeCustomStatus && member.status ? member.status.trim() : "";
+		includeCustomStatus && candidateStatus ? candidateStatus.trim() : "";
 	const status =
 		rawStatus && rawStatus !== "在线" && rawStatus !== "离开"
 			? rawStatus
@@ -565,6 +575,14 @@ function formatOfflineTime(ts?: number): string {
         {/each}
       </div>
     {/if}
+    {#if featureRooms.length > 0}
+      <div class="chat-section-title {interconnectRooms.length > 0 || siteRooms.length > 0 ? 'mt-1.5' : ''}">功能</div>
+      <div class="flex flex-col gap-1 mt-0.5">
+        {#each featureRooms as room (room.id)}
+          {@render roomItem(room)}
+        {/each}
+      </div>
+    {/if}
   </div>
 
   {#snippet roomItem(room: ChatRoomMeta)}
@@ -596,8 +614,8 @@ function formatOfflineTime(ts?: number): string {
       {/if}
       <div class="flex-1 min-w-0 flex flex-col">
         <div class="flex items-center gap-1 min-w-0">
-          <span class="chat-room-item-name truncate leading-tight">#{room.name}</span>
-          {#if room.adminOnly}
+          <span class="chat-room-item-name truncate leading-tight">{room.id === "assistant" ? room.name : `#${room.name}`}</span>
+          {#if room.adminOnly && room.id !== "assistant"}
             <span class="shrink-0 rounded px-1 py-0.2 text-[10px] font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300">私密</span>
           {/if}
         </div>
@@ -782,20 +800,16 @@ function formatOfflineTime(ts?: number): string {
     {@const displayName = origin ? origin.cleanName : (stripSiteSuffix(member.name) || member.name)}
     {@const siteName = origin?.chatBadge || origin?.siteName || origin?.host || "外部站点"}
     {@const offlineTime = isOnline ? "" : formatOfflineTime((member as ChatMentionCandidate).lastSeenAt)}
+    {@const rawExtStatus = isExternal && isOnline && member.status ? member.status.trim() : ""}
+    {@const extStatus = rawExtStatus && rawExtStatus !== "在线" && rawExtStatus !== "离开" ? rawExtStatus : (isFallbackOnline || isFocused ? "在线" : "离开")}
     {@const subtitle = isCurrentInterconnect
       ? (isExternal
           ? (isOnline
-              ? (SHOW_STATUS_IN_INTERCONNECT
-                  ? (member.status && member.status !== "在线" && member.status !== "离开"
-                      ? `${member.status.trim()} · 来自：${siteName}`
-                      : isFallbackOnline || isFocused
-                        ? `来自：${siteName}`
-                        : `离开 · 来自：${siteName}`)
-                  : `来自：${siteName}`)
-              : (offlineTime === "离线" ? `来自：${siteName}` : `来自：${siteName} · ${offlineTime}`))
+              ? `${extStatus} · ${siteName}`
+              : `${offlineTime} · ${siteName}`)
           : (isOnline
-              ? formatOnlineLine(member as ChatOnlineMember, isFocused, false)
-              : (offlineTime === "离线" ? `来自：${localSiteName}` : `来自：${localSiteName} · ${offlineTime}`)))
+              ? formatOnlineLine(member as ChatOnlineMember, isFocused)
+              : `${offlineTime} · ${localSiteName}`))
       : (isOnline
           ? formatOnlineLine(member as ChatOnlineMember, isFocused)
           : offlineTime)}

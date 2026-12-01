@@ -759,12 +759,27 @@ function matchSiteByHostname(
 	return undefined;
 }
 
+const GENERIC_SITE_LABELS = new Set([
+	"互联茶友",
+	"茶友",
+	"站长",
+	"访客",
+	"认证",
+	"外部站点",
+]);
+
+function isSelfHost(host: string): boolean {
+	const clean = host.trim().toLowerCase();
+	return clean === "lengxiqwq.com" || clean.endsWith(".lengxiqwq.com");
+}
+
 function matchSiteByHint(
 	hint: string,
 	sites: InterconnectSite[],
 ): InterconnectSite | undefined {
-	const clean = hint.trim().toLowerCase();
-	if (!clean) return undefined;
+	const trimmed = hint.trim();
+	const clean = trimmed.toLowerCase();
+	if (!clean || GENERIC_SITE_LABELS.has(trimmed)) return undefined;
 	for (const s of sites) {
 		if (s.isSelf) continue;
 		const name = (s.name || "").trim().toLowerCase();
@@ -876,21 +891,13 @@ export function resolveExternalOrigin(
 	const host = hostMatch ? hostMatch[1].toLowerCase() : "";
 
 	let matchedSite: InterconnectSite | undefined;
-	const genericBadges = new Set([
-		"互联茶友",
-		"茶友",
-		"站长",
-		"访客",
-		"认证",
-		"外部站点",
-	]);
 	const rawExplicitSite = (member.site || "").trim();
-	const explicitSite = genericBadges.has(rawExplicitSite)
+	const explicitSite = GENERIC_SITE_LABELS.has(rawExplicitSite)
 		? ""
 		: rawExplicitSite;
 	const explicitSiteUrl = (member.siteUrl || "").trim();
 	const explicitBadge =
-		member.badge && !genericBadges.has(member.badge.trim())
+		member.badge && !GENERIC_SITE_LABELS.has(member.badge.trim())
 			? member.badge.trim()
 			: "";
 
@@ -913,13 +920,16 @@ export function resolveExternalOrigin(
 		matchedSite = matchSiteByHint(explicitBadge, sites);
 	}
 
-	const hasExplicitRelaySite = Boolean(
-		explicitSite ||
-			explicitSiteUrl ||
-			relaySiteKey ||
+	const explicitSiteHost = extractCleanHostname(explicitSiteUrl);
+	const memberUrlHost = !member.url?.includes("matrix.to/")
+		? extractCleanHostname(member.url)
+		: "";
+	const hasForeignRelayHint = Boolean(
+		relaySiteKey ||
+			(explicitSiteHost && !isSelfHost(explicitSiteHost)) ||
 			baseUserKey.toLowerCase().includes("@aiprate:matrix.rainzt.cn"),
 	);
-	if (!matchedSite && hasExplicitRelaySite) {
+	if (!matchedSite && (hasForeignRelayHint || explicitSite || explicitBadge)) {
 		const isAiovtueRelay =
 			relaySiteKey.toLowerCase() === "aiovtue" ||
 			explicitSite.toLowerCase() === "aiovtue" ||
@@ -930,10 +940,26 @@ export function resolveExternalOrigin(
 		}
 	}
 
-	if (!matchedSite && !hasExplicitRelaySite && host) {
-		if (host === "lengxiqwq.com" || host.endsWith(".lengxiqwq.com")) {
-			matchedSite = sites.find((s) => s.isSelf);
-		} else {
+	if (!matchedSite && !hasForeignRelayHint) {
+		const selfSite =
+			sites.find((s) => s.isSelf) ||
+			defaultInterconnectSites.find((s) => s.isSelf);
+		const selfLabels = new Set(
+			[selfSite?.name, selfSite?.chatName, selfSite?.badge, "本站", "lengxiqwq"]
+				.filter((v): v is string => Boolean(v?.trim()))
+				.map((v) => v.trim().toLowerCase()),
+		);
+		if (
+			isSelfHost(host) ||
+			isSelfHost(explicitSiteHost) ||
+			isSelfHost(memberUrlHost) ||
+			(explicitSite &&
+				(selfLabels.has(explicitSite.toLowerCase()) ||
+					isSelfHost(extractCleanHostname(explicitSite)))) ||
+			(explicitBadge && selfLabels.has(explicitBadge.toLowerCase()))
+		) {
+			matchedSite = selfSite;
+		} else if (host) {
 			matchedSite = matchSiteByHostname(host, sites);
 		}
 	}
