@@ -416,7 +416,7 @@ async function copyMatrixId() {
 >
   {#if currentUser}
     <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
-      <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(22rem,56%)_minmax(17rem,44%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar">
+      <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(0,56%)_minmax(0,44%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar">
         <!-- 左栏（主栏）：身份名片、全部公开资料与账号信息 -->
         <div class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 sm:p-5 flex flex-col gap-4 border-b md:border-b-0 md:border-r border-(--chat-divider-color)">
           <!-- 1. 身份名片（头像 + 昵称 + 状态） -->
@@ -1083,9 +1083,6 @@ async function copyMatrixId() {
                     >
                       窗口显示
                     </button>
-                  </div>
-                  <div class="text-[11px] text-(--content-meta) leading-relaxed">
-                    线程内临时切换分栏或窗口仅对当次有效，下次打开恢复此处设置
                   </div>
                 </div>
               </div>

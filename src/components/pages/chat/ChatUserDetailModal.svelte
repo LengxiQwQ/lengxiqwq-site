@@ -1200,7 +1200,7 @@ function previewAvatar(
           </svg>
           <span class="text-xs font-bold text-[var(--deep-text)] truncate">身份头衔管理</span>
           {#if isLocalOnlyHint}
-            <span class="text-[10px] text-[var(--chat-meta-color)] truncate">· 仅在本站显示</span>
+            <span class="text-[11px] text-[var(--chat-meta-color)] truncate">· 仅在本站显示</span>
           {/if}
         </div>
         <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0 font-medium tabular-nums">
@@ -1215,18 +1215,18 @@ function previewAvatar(
             <span class="chat-role-badge chat-role-badge--{fixedBadgeType}">
               {fixedBadgeLabel}
             </span>
-            <span class="text-[10px] text-[var(--chat-meta-color)] opacity-75">不可修改</span>
+            <span class="text-[11px] text-[var(--chat-meta-color)] opacity-75">不可修改</span>
           </div>
         </div>
       {/if}
 
       <div class="space-y-2">
-        <div class="text-[11px] font-medium text-[var(--chat-meta-color)] flex items-center justify-between">
+        <div class="text-xs font-medium text-[var(--chat-meta-color)] flex items-center justify-between">
           <span>自定义头衔（最多 3 个）</span>
           {#if managedBadges.length < 3}
             <button
               type="button"
-              class="text-(--primary) hover:underline flex items-center gap-0.5 text-[11px] font-medium bg-transparent border-none cursor-pointer p-0"
+              class="text-(--primary) hover:underline flex items-center gap-0.5 text-xs font-medium bg-transparent border-none cursor-pointer p-0"
               onclick={handleAddBadge}
             >
               <span>+ 添加头衔</span>
@@ -1235,7 +1235,7 @@ function previewAvatar(
         </div>
 
         {#if managedBadges.length === 0}
-          <div class="text-[11px] text-[var(--chat-meta-color)] opacity-75 py-4 text-center bg-black/5 dark:bg-white/5 rounded-lg">
+          <div class="text-xs text-[var(--chat-meta-color)] opacity-75 py-4 text-center bg-black/5 dark:bg-white/5 rounded-lg">
             暂未添加自定义头衔，点击右上角“+ 添加头衔”即可配置。
           </div>
         {:else}
@@ -1248,7 +1248,7 @@ function previewAvatar(
                     bind:value={managedBadges[idx].text}
                     maxlength={20}
                     placeholder="输入头衔（最多 20 字）"
-                    class="chat-auth-input text-xs py-1 px-2.5 h-8 flex-1 min-w-0"
+                    class="chat-auth-input text-[13px]! py-1 px-2.5 h-8 flex-1 min-w-0"
                     oninput={() => { managedDirty = true; }}
                   />
                   <button
@@ -1360,7 +1360,7 @@ function previewAvatar(
     {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
 
     {#snippet aiBadgeManager()}
-      {@render badgeManagerCard("🤖 AI 助手", "accent", true)}
+      {@render badgeManagerCard("", "accent", true)}
     {/snippet}
 
     {#key seed.userKey + ":" + verifiedAiBotId}
@@ -1412,7 +1412,7 @@ function previewAvatar(
     {@const extFullId = matrixUserId || seed.userKey}
 
     <div
-      class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
+      class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16.5rem,38%)_minmax(0,62%)] lg:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
       onscroll={(e) => handleExternalScrollNearBottom(e.currentTarget)}
     >
       <!-- 左栏：互联成员身份、归属茶室、足迹与 @ 操作 -->
@@ -1636,9 +1636,9 @@ function previewAvatar(
 
       <!-- 右栏：最近发言 / 站长头衔管理 -->
       <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
-        <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-(--chat-divider-color)">
+        <div class="shrink-0 sticky top-0 z-10 bg-[var(--skin-surface)] backdrop-blur-md md:static flex items-center justify-between gap-2 px-3 py-2 md:px-4 md:py-2.5 border-b border-(--chat-divider-color)">
           {#if currentUser?.isAdmin}
-            <div class="chat-detail-tabs" role="tablist" aria-label="茶友详情标签页">
+            <div class="chat-detail-tabs w-full md:w-auto min-w-0" role="tablist" aria-label="茶友详情标签页">
               <button
                 type="button"
                 role="tab"
@@ -1749,7 +1749,7 @@ function previewAvatar(
     {@const visits = seed.totalVisits || seed.visitCount || 1}
     {@const isReturning = visits > 1}
 
-    <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar">
+    <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16.5rem,38%)_minmax(0,62%)] lg:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar">
       <!-- 左栏：旁观访客名片与简明说明 -->
       <div class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-3 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
         <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-3">
@@ -1943,7 +1943,7 @@ function previewAvatar(
 
     <div
       bind:this={bodyContainerEl}
-      class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
+      class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16.5rem,38%)_minmax(0,62%)] lg:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
       onscroll={(e) => handleScrollNearBottom(e.currentTarget)}
     >
       <!-- 左栏：名片核心、互动四格统计与操作 -->
@@ -2174,8 +2174,8 @@ function previewAvatar(
 
       <!-- 右栏：最近发言 / 点过的歌 / 歌单 / 头衔管理 -->
       <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
-        <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-(--chat-divider-color)">
-          <div class="chat-detail-tabs min-w-0" role="tablist" aria-label="成员详情分类">
+        <div class="shrink-0 sticky top-0 z-10 bg-[var(--skin-surface)] backdrop-blur-md md:static flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 px-3 py-2 md:px-4 md:py-2.5 border-b border-(--chat-divider-color)">
+          <div class="chat-detail-tabs w-full lg:w-auto min-w-0" role="tablist" aria-label="成员详情分类">
             <button
               type="button"
               role="tab"
@@ -2232,12 +2232,12 @@ function previewAvatar(
           </div>
 
           {#if localDetailTab === "tracks"}
-            <div class="inline-flex items-center gap-0.5 rounded-lg bg-(--btn-regular-bg) p-0.5 shrink-0" role="tablist" aria-label="点歌视图切换">
+            <div class="grid grid-cols-2 w-full lg:inline-flex lg:w-auto items-center gap-0.5 rounded-lg bg-(--btn-regular-bg) p-0.5 shrink-0" role="tablist" aria-label="点歌视图切换">
               <button
                 type="button"
                 role="tab"
                 aria-selected={trackTab === "recent"}
-                class="px-2 py-0.5 rounded-md text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'recent' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+                class="px-2.5 py-1 lg:py-0.5 rounded-md text-xs lg:text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'recent' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
                 onclick={() => handleSwitchTrackTab("recent")}
               >
                 按时间
@@ -2246,7 +2246,7 @@ function previewAvatar(
                 type="button"
                 role="tab"
                 aria-selected={trackTab === "top"}
-                class="px-2 py-0.5 rounded-md text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'top' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+                class="px-2.5 py-1 lg:py-0.5 rounded-md text-xs lg:text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'top' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
                 onclick={() => handleSwitchTrackTab("top")}
               >
                 按次数

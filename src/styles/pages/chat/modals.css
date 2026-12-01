@@ -1170,6 +1170,24 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	.chat-dialog-card.chat-avatar-modal-dialog {
 		width: min(23.5rem, 100%);
 	}
+}
+
+/* iPad 竖屏（768px–1023px）充分利用视口宽高，避免双栏过窄 */
+@media (min-width: 768px) and (max-width: 1023px) {
+	.chat-dialog-card.chat-user-detail-dialog,
+	.chat-dialog-card.chat-user-detail-dialog--ai {
+		width: calc(100vw - 2rem);
+		height: min(50rem, 88dvh);
+		max-height: min(50rem, 88dvh);
+	}
+
+	.chat-dialog-card.chat-profile-dialog {
+		width: calc(100vw - 2rem);
+		max-height: min(50rem, 88dvh);
+	}
+}
+
+@media (min-width: 768px) {
 
 	.chat-modal-backdrop:has(> .chat-avatar-modal-dialog) {
 		background: rgb(15 23 42 / 0.2);
@@ -1529,6 +1547,22 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	font-weight: 600;
 }
 
+@media (max-width: 767px) {
+	.chat-detail-tabs {
+		width: 100%;
+		gap: 0.25rem;
+	}
+
+	.chat-detail-tab {
+		flex: 1 1 auto;
+		min-width: max-content;
+		justify-content: center;
+		padding: 0.5rem 0.55rem;
+		min-height: 2.25rem;
+		font-size: 0.8125rem;
+	}
+}
+
 .chat-detail-row-action {
 	display: inline-flex;
 	align-items: center;
@@ -1567,6 +1601,16 @@ button:hover > .chat-detail-row-action {
 	padding: 0.65rem 1rem;
 	border-top: 1px solid var(--chat-divider-color);
 	background: var(--skin-surface);
+}
+
+@media (max-width: 767px) {
+	.chat-admin-sticky-footer {
+		position: sticky;
+		bottom: 0;
+		z-index: 10;
+		padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+		backdrop-filter: blur(10px);
+	}
 }
 
 .chat-profile-status-chips {

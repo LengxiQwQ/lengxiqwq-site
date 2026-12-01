@@ -886,7 +886,7 @@ const secondaryButtonClass =
 
 {#if isAdmin && identityVerified && matchedBotId}
 	<div
-		class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(19rem,34%)_minmax(0,66%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
+		class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16rem,34%)_minmax(0,66%)] lg:grid-cols-[minmax(19rem,34%)_minmax(0,66%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
 		aria-label="AI 助手名片与站长工作台"
 	>
 		<!-- 左栏：身份状态卡 + 今日额度 + @ 快捷操作 -->
@@ -929,7 +929,6 @@ const secondaryButtonClass =
 						<div class="flex items-start justify-between gap-2">
 							<div class="flex items-center gap-1.5 flex-wrap min-w-0">
 								<span class="text-base font-bold text-[var(--deep-text)] truncate">{resolvedBotName}</span>
-								<span class="chat-role-badge chat-role-badge--accent">AI 助手</span>
 								{#each customBadges as b, idx (`${b.text}:${idx}`)}
 									<span class="chat-role-badge chat-role-badge--{b.color}">{b.text}</span>
 								{/each}
@@ -977,11 +976,11 @@ const secondaryButtonClass =
 					</div>
 				{:else if dashboard}
 					{#if dashboard.configuration.profileSync.state === 'failed' || dashboard.configuration.profileSync.error}
-						<p class="m-0 rounded-lg bg-red-500/8 px-2.5 py-1.5 text-xs leading-relaxed text-red-600 dark:text-red-300" role="status">
+						<p class="m-0 rounded-lg bg-red-500/8 px-2.5 py-1.5 text-[11px] leading-relaxed text-red-600 dark:text-red-300" role="status">
 							{dashboard.configuration.profileSync.error || "资料同步失败，请稍后重试。"}
 						</p>
 					{:else if dashboard.configuration.profileSync.state === 'pending'}
-						<p class="m-0 rounded-lg bg-black/5 dark:bg-white/6 px-2.5 py-1.5 text-xs text-[var(--chat-meta-color)]" role="status">
+						<p class="m-0 rounded-lg bg-black/5 dark:bg-white/6 px-2.5 py-1.5 text-[11px] text-[var(--chat-meta-color)]" role="status">
 							资料正在同步中…
 						</p>
 					{/if}
@@ -1026,7 +1025,7 @@ const secondaryButtonClass =
 
 					{#if settingsDraft}
 						<div class="pt-2.5 border-t border-(--chat-divider-color)/60 flex items-center justify-between gap-2">
-							<span class="text-[13px] font-medium text-[var(--deep-text)]">暂停接收新任务</span>
+							<span class="text-xs font-medium text-[var(--deep-text)]">暂停接收新任务</span>
 							<button
 								type="button"
 								role="switch"
@@ -1058,13 +1057,13 @@ const secondaryButtonClass =
 					...(quota.minuteRequests ? [{ label: "每分请求", metric: quota.minuteRequests }] : []),
 				]}
 				<div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-2.5">
-					<div class="text-[13px] font-semibold text-[var(--deep-text)]">今日额度</div>
+					<div class="text-xs font-bold text-[var(--deep-text)]">今日额度</div>
 
 					<div class="space-y-2">
 						{#each quotaRows as row (row.label)}
 							{@const pct = computeMetricPercent(row.metric)}
 							<div class="space-y-1">
-								<div class="flex items-center justify-between gap-2 text-xs">
+								<div class="flex items-center justify-between gap-2 text-[11px]">
 									<span class="text-[var(--chat-meta-color)]">{row.label}</span>
 									<span class="font-medium text-[var(--deep-text)] tabular-nums">{formatMetricCompact(row.metric)}</span>
 								</div>
@@ -1101,8 +1100,8 @@ const secondaryButtonClass =
 		<!-- 右栏：4+1 扁平管理工作台 + 常驻底部保存条 -->
 		<div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
 			<!-- 顶部 Tab 条 -->
-			<div class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-(--chat-divider-color)">
-				<div class="chat-detail-tabs min-w-0" role="tablist" aria-label="AI 助手管理标签页">
+			<div class="shrink-0 sticky top-0 z-10 bg-[var(--skin-surface)] backdrop-blur-md md:static flex items-center justify-between gap-2 px-3 py-2 md:px-4 md:py-2.5 border-b border-(--chat-divider-color)">
+				<div class="chat-detail-tabs w-full md:w-auto min-w-0" role="tablist" aria-label="AI 助手管理标签页">
 					<button
 						type="button"
 						role="tab"
@@ -1213,7 +1212,7 @@ const secondaryButtonClass =
 					<div class="space-y-4">
 						<!-- 卡片 1：基础资料 -->
 						<section class="rounded-xl bg-(--btn-regular-bg) p-4 border border-black/5 dark:border-white/10 space-y-3.5">
-							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">基础资料</h4>
+							<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">基础资料</h4>
 							<label class="block min-w-0 space-y-1.5">
 								<span class="block text-xs font-medium text-[var(--chat-meta-color)]">昵称</span>
 								<input
@@ -1257,7 +1256,7 @@ const secondaryButtonClass =
 
 						<!-- 卡片 2：人设与风格 -->
 						<section class="rounded-xl bg-(--btn-regular-bg) p-4 border border-black/5 dark:border-white/10 space-y-3.5">
-							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">人设与风格</h4>
+							<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">人设与风格</h4>
 							<label class="block min-w-0 space-y-1.5">
 								<div class="flex items-center justify-between gap-2">
 									<span class="text-xs font-medium text-[var(--chat-meta-color)]">人设说明</span>
@@ -1328,7 +1327,7 @@ const secondaryButtonClass =
 							</div>
 
 							<div class="pt-3 border-t border-(--chat-divider-color)/60 flex items-center justify-between gap-2">
-								<span class="text-[13px] font-medium text-[var(--deep-text)]">允许使用颜文字</span>
+								<span class="text-xs font-medium text-[var(--deep-text)]">允许使用颜文字</span>
 								<button
 									type="button"
 									role="switch"
@@ -1351,10 +1350,10 @@ const secondaryButtonClass =
 					<div class="space-y-4">
 						<!-- 功能开关 -->
 						<section class="space-y-2.5">
-							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">功能开关</h4>
+							<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">功能开关</h4>
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
 								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
-									<span class="text-[13px] font-medium text-[var(--deep-text)]">文章查询</span>
+									<span class="text-xs font-medium text-[var(--deep-text)]">文章查询</span>
 									<button
 										type="button"
 										role="switch"
@@ -1373,7 +1372,7 @@ const secondaryButtonClass =
 								</div>
 
 								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
-									<span class="text-[13px] font-medium text-[var(--deep-text)]">聊天总结</span>
+									<span class="text-xs font-medium text-[var(--deep-text)]">聊天总结</span>
 									<button
 										type="button"
 										role="switch"
@@ -1392,7 +1391,7 @@ const secondaryButtonClass =
 								</div>
 
 								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
-									<span class="text-[13px] font-medium text-[var(--deep-text)]">成员资料查询</span>
+									<span class="text-xs font-medium text-[var(--deep-text)]">成员资料查询</span>
 									<button
 										type="button"
 										role="switch"
@@ -1411,7 +1410,7 @@ const secondaryButtonClass =
 								</div>
 
 								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
-									<span class="text-[13px] font-medium text-[var(--deep-text)]">站内 #闲聊</span>
+									<span class="text-xs font-medium text-[var(--deep-text)]">站内 #闲聊</span>
 									<button
 										type="button"
 										role="switch"
@@ -1430,7 +1429,7 @@ const secondaryButtonClass =
 								</div>
 
 								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
-									<span class="text-[13px] font-medium text-[var(--deep-text)]">非加密 Matrix 私聊</span>
+									<span class="text-xs font-medium text-[var(--deep-text)]">非加密 Matrix 私聊</span>
 									<button
 										type="button"
 										role="switch"
@@ -1449,7 +1448,7 @@ const secondaryButtonClass =
 								</div>
 
 								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
-									<span class="text-[13px] font-medium text-[var(--deep-text)]">评论区自动回复</span>
+									<span class="text-xs font-medium text-[var(--deep-text)]">评论区自动回复</span>
 									<button
 										type="button"
 										role="switch"
@@ -1471,10 +1470,10 @@ const secondaryButtonClass =
 
 						<!-- 访问范围 -->
 						<section class="space-y-2.5">
-							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">访问范围</h4>
+							<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">访问范围</h4>
 							<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-3 dark:border-white/10">
 								<div class="flex items-center justify-between gap-2">
-									<span class="text-[13px] font-medium text-[var(--deep-text)]">允许所有成员使用</span>
+									<span class="text-xs font-medium text-[var(--deep-text)]">允许所有成员使用</span>
 									<button
 										type="button"
 										role="switch"
@@ -1499,7 +1498,7 @@ const secondaryButtonClass =
 											<span class="text-[11px] text-[var(--chat-meta-color)]">每行一个</span>
 										</div>
 										<textarea
-											class={fieldClass + " min-h-20 resize-y font-mono text-xs!"}
+											class={fieldClass + " min-h-20 resize-y font-mono"}
 											bind:value={allowedUsersText}
 											disabled={busyAction !== null}
 										></textarea>
@@ -1510,7 +1509,7 @@ const secondaryButtonClass =
 											<span class="text-[11px] text-[var(--chat-meta-color)]">每行一个</span>
 										</div>
 										<textarea
-											class={fieldClass + " min-h-20 resize-y font-mono text-xs!"}
+											class={fieldClass + " min-h-20 resize-y font-mono"}
 											bind:value={roomIdsText}
 											disabled={busyAction !== null}
 										></textarea>
@@ -1521,7 +1520,7 @@ const secondaryButtonClass =
 
 						<!-- 上下文与输出预算 -->
 						<section class="space-y-2.5">
-							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">上下文与输出预算</h4>
+							<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">上下文与输出预算</h4>
 							<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-3 dark:border-white/10">
 								<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 									<label class="block min-w-0 space-y-1.5">
@@ -1568,7 +1567,7 @@ const secondaryButtonClass =
 				{:else if activeTab === "preview"}
 					<div class="space-y-3.5">
 						<label class="block space-y-1.5">
-							<span class="text-[13px] font-semibold text-[var(--deep-text)]">测试输入</span>
+							<span class="text-xs font-bold text-[var(--deep-text)]">测试输入</span>
 							<textarea
 								class={fieldClass + " min-h-24 resize-y leading-relaxed"}
 								maxlength="6000"
@@ -1604,9 +1603,9 @@ const secondaryButtonClass =
 
 						{#if previewResult}
 							<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-4 space-y-2.5 dark:border-white/10" aria-live="polite">
-								<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--chat-meta-color)]">
+								<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--chat-meta-color)]">
 									<div class="flex items-center gap-2">
-										<span class="text-[13px] font-semibold text-[var(--deep-text)]">{resolvedBotName}</span>
+										<span class="text-xs font-semibold text-[var(--deep-text)]">{resolvedBotName}</span>
 										{#if previewOutdated}
 											<span class="rounded-md bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
 												草稿已更新
@@ -1633,7 +1632,7 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "tasks"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'tasks' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'tasks' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
 								onclick={() => (runtimeSubTab = "tasks")}
 							>
 								<span>最近任务</span>
@@ -1643,7 +1642,7 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "breakdown"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'breakdown' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'breakdown' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
 								onclick={() => (runtimeSubTab = "breakdown")}
 							>
 								<span>今日明细</span>
@@ -1652,7 +1651,7 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "messages"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'messages' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'messages' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
 								onclick={() => (runtimeSubTab = "messages")}
 							>
 								<span>最近发言</span>
@@ -1677,7 +1676,7 @@ const secondaryButtonClass =
 										<li class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-2 dark:border-white/10">
 											<div class="flex items-center justify-between gap-2">
 												<div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-													<span class="text-[13px] font-semibold text-[var(--deep-text)]">{formatOperationName(task.operation)}</span>
+													<span class="text-xs font-semibold text-[var(--deep-text)]">{formatOperationName(task.operation)}</span>
 													<span class="rounded-md px-2 py-0.5 text-[11px] font-medium {taskStatusBadgeClass(task.status)}">
 														{formatTaskStatus(task.status)}
 													</span>
@@ -1693,7 +1692,7 @@ const secondaryButtonClass =
 													{/if}
 												</div>
 												<div class="flex items-center gap-2 shrink-0">
-													<span class="text-xs text-[var(--chat-meta-color)] tabular-nums">
+													<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
 														{formatLocalTime(task.createdAt)}
 													</span>
 													{#if taskCanCancel(task)}
@@ -1709,7 +1708,7 @@ const secondaryButtonClass =
 												</div>
 											</div>
 
-											<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--chat-meta-color)] tabular-nums">
+											<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--chat-meta-color)] tabular-nums">
 												<span>耗时 {formatElapsed(task.elapsedMs)}</span>
 												<span aria-hidden="true">·</span>
 												<span>Token {formatCount(task.usage.inputTokens)} / {formatCount(task.usage.outputTokens)}</span>
@@ -1737,10 +1736,10 @@ const secondaryButtonClass =
 								<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) divide-y divide-(--chat-divider-color)/60 dark:border-white/10">
 									{#each dashboard.runtime.quota.breakdown as item (item.source + ":" + item.operation)}
 										<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-											<span class="text-[13px] font-medium text-[var(--deep-text)]">
+											<span class="text-xs font-medium text-[var(--deep-text)]">
 												{formatBreakdownOperation(item.source, item.operation)}
 											</span>
-											<span class="text-xs text-[var(--chat-meta-color)] tabular-nums">
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
 												{formatCount(item.invocations)} 次任务 · {formatCount(item.apiRequests)} 次 API · {formatCount(item.inputTokens)} / {formatCount(item.outputTokens)} tokens
 											</span>
 										</div>
@@ -1760,7 +1759,7 @@ const secondaryButtonClass =
 												<div class="text-[13px] leading-relaxed text-[var(--deep-text)] break-words line-clamp-3">
 													{formatMessageSummary(msg)}
 												</div>
-												<div class="text-[11.5px] text-[var(--chat-meta-color)] tabular-nums">
+												<div class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
 													{formatMessageTime(msg.createdAt)}
 												</div>
 											</div>
