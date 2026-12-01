@@ -27,6 +27,12 @@ export interface MobileActionTarget {
 	canEdit: boolean;
 	canDelete: boolean;
 	isPinned: boolean;
+	sourceRect?: {
+		left: number;
+		top: number;
+		width: number;
+		height: number;
+	} | null;
 }
 
 export const LAST_SEEN_PREFIX: string = "lengxi_chat_last_seen:";

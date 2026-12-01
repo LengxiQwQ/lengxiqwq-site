@@ -3,6 +3,7 @@ export interface AiAssistantSettings {
 		nickname: string;
 		avatarUrl: string;
 		bio: string;
+		status?: string;
 	};
 	aliases: string[];
 	persona: {

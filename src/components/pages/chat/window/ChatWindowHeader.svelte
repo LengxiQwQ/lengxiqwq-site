@@ -1684,7 +1684,7 @@ onMount(() => {
         class="chat-mobile-header-action relative"
         class:is-active={session.showInterconnect}
         aria-label="更多聊天室选项"
-        aria-expanded={showMobileMoreMenu || (threadInMore && showThreadListMenu) || (mentionsInMore && showMentionHistory) || (sharesInMore && showShareHistory) || (musicSharesInMore && showSharedMusicMenu) || (ENABLE_HEADER_MUSIC_NOTICES && musicNoticesInMore && showMusicNoticeMenu)}
+        aria-expanded={showMobileMoreMenu || (threadInMore && showThreadListMenu) || (mentionsInMore && showMentionHistory) || (sharesInMore && showShareHistory) || (musicSharesInMore && !privateMusic.isPlaying && showSharedMusicMenu) || (ENABLE_HEADER_MUSIC_NOTICES && musicNoticesInMore && showMusicNoticeMenu)}
         data-floating-panel-no-expanded
         bind:this={mobileMoreTrigger}
         onclick={toggleMobileMoreMenu}
@@ -1879,7 +1879,7 @@ onMount(() => {
       {:else if sharesInMore && showShareHistory}
         {@render headerShareList(mobileMoreTrigger)}
       {:else if (musicSharesInMore || (mobileHeaderEndWidth > 0 && (privateMusic.isPlaying || Boolean(activePrivateTrack)))) && showSharedMusicMenu}
-        {@render headerSharedMusicList(mobileMoreTrigger)}
+        {@render headerSharedMusicList(privateMusic.isPlaying && mobilePrivateMusicTrigger ? mobilePrivateMusicTrigger : mobileMoreTrigger)}
       {:else if ENABLE_HEADER_MUSIC_NOTICES && musicNoticesInMore && showMusicNoticeMenu}
         {@render headerMusicNoticeList(mobileMoreTrigger)}
       {/if}

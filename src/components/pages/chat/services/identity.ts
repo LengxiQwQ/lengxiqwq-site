@@ -312,7 +312,7 @@ export async function fetchUserDetailProfile(
 	userKey: string,
 	tracksLimit = 50,
 	walineToken = "",
-	messagesLimit = 30,
+	messagesLimit = 20,
 ): Promise<ChatUserDetailProfile | null> {
 	const base = normalizeServerUrl(chatServerUrl);
 	const cleanKey = userKey.trim();
@@ -349,7 +349,7 @@ export async function fetchUserDetailMessages(
 	userKey: string,
 	beforeTs: number,
 	beforeId: number,
-	limit = 30,
+	limit = 20,
 ): Promise<ChatUserMessagesPage | null> {
 	const base = normalizeServerUrl(chatServerUrl);
 	const cleanKey = userKey.trim();

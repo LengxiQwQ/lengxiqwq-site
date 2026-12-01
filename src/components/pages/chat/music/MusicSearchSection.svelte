@@ -7,6 +7,8 @@ import { useMusicPanel } from "./musicPanelState.svelte";
 
 const mp = useMusicPanel();
 const { config, session } = mp.chat;
+
+let searchScrollEl: HTMLDivElement | null = $state(null);
 </script>
 
 <!-- Tab 2：歌曲 / 歌手搜索与待播队列 -->
@@ -84,7 +86,10 @@ const { config, session } = mp.chat;
   </div>
 </div>
 
-<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-3 space-y-3">
+<div
+  bind:this={searchScrollEl}
+  class="chat-virtual-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-3 space-y-3"
+>
   <div>
     {#if mp.searchFallbackNotice}
       <div class="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-center justify-between gap-2 mb-2">
@@ -233,5 +238,5 @@ const { config, session } = mp.chat;
 
   <div class="border-t border-[var(--chat-divider-color)]"></div>
 
-  <MusicQueueSection variant="search" />
+  <MusicQueueSection variant="search" scrollContainer={searchScrollEl} />
 </div>

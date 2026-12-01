@@ -91,6 +91,7 @@ const { config, theme, session, room, engine } = useChat();
 
 let inputEl: HTMLDivElement | null = $state(null);
 let mediaFileInputEl: HTMLInputElement | null = $state(null);
+let galleryFileInputEl: HTMLInputElement | null = $state(null);
 let dockEl: HTMLDivElement | null = $state(null);
 let shareTriggerEl = $state<HTMLButtonElement | null>(null);
 
@@ -101,6 +102,7 @@ let isUploadingImage = $state(false);
 let isUploadingMedia = $state(false);
 let isSendingAttachments = $state(false);
 let isPreviewingMarkdown = $state(false);
+let isAndroidDevice = $state(false);
 let uploadError = $state("");
 let uploadNote = $state("");
 let imageQuality = $state<ChatImageQuality>("compressed");
@@ -635,6 +637,9 @@ export async function processMediaFiles(
 		if (mediaFileInputEl) {
 			mediaFileInputEl.value = "";
 		}
+		if (galleryFileInputEl) {
+			galleryFileInputEl.value = "";
+		}
 		return;
 	}
 
@@ -683,6 +688,9 @@ export async function processMediaFiles(
 		isUploadingMedia = false;
 		if (mediaFileInputEl) {
 			mediaFileInputEl.value = "";
+		}
+		if (galleryFileInputEl) {
+			galleryFileInputEl.value = "";
 		}
 	}
 }
@@ -1031,6 +1039,7 @@ $effect(() => {
 
 onMount(() => {
 	imageQuality = loadChatImageQuality();
+	isAndroidDevice = /Android/i.test(navigator.userAgent);
 	const spriteImg = new Image();
 	spriteImg.src = LOTTIE_SPRITE_URL;
 	const idleLottieTimer = window.setTimeout(() => {
@@ -1472,7 +1481,7 @@ onMount(() => {
     ></div>
 
     <div class="chat-input-toolbar flex items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5 md:gap-1 shrink-0">
+      <div class="flex items-center gap-0.5 sm:gap-1.5 md:gap-1 shrink-0">
         <ChatTooltip text="表情与贴纸" align="left">
           <button
             type="button"
@@ -1498,35 +1507,74 @@ onMount(() => {
           </button>
         </ChatTooltip>
 
-        <input
-          bind:this={mediaFileInputEl}
-          type="file"
-          multiple
-          class="hidden"
-          onchange={(e) => {
-            if (e.currentTarget.files) {
-              void processMediaFiles(e.currentTarget.files);
-            }
-          }}
-        />
+        {#if isAndroidDevice}
+          <ChatTooltip text="从相册选择图片或视频" class="md:hidden!">
+            <label
+              class="chat-tool-btn relative cursor-pointer {isUploadingImage || isUploadingMedia ? 'opacity-50 pointer-events-none' : ''}"
+              aria-label="从相册选择图片或视频"
+              onclick={(e) => {
+                if (isUploadingImage || isUploadingMedia) {
+                  e.preventDefault();
+                  return;
+                }
+                if (!session.currentUser) {
+                  e.preventDefault();
+                  session.openAuthModal();
+                }
+              }}
+            >
+              <input
+                bind:this={galleryFileInputEl}
+                type="file"
+                accept="image/*,video/*"
+                multiple
+                disabled={isUploadingImage || isUploadingMedia}
+                class="sr-only"
+                onchange={(e) => {
+                  if (e.currentTarget.files) {
+                    void processMediaFiles(e.currentTarget.files);
+                  }
+                }}
+              />
+              <svg class="w-5 h-5 md:w-[1.15rem] md:h-[1.15rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
+            </label>
+          </ChatTooltip>
+        {/if}
         <ChatTooltip text="发送图片或附件">
-          <button
-            type="button"
-            class="chat-tool-btn"
+          <label
+            class="chat-tool-btn relative cursor-pointer {isUploadingImage || isUploadingMedia ? 'opacity-50 pointer-events-none' : ''}"
             aria-label="发送图片或附件"
-            disabled={isUploadingImage || isUploadingMedia}
-            onclick={() => {
-              if (!session.currentUser) {
-                session.openAuthModal();
+            onclick={(e) => {
+              if (isUploadingImage || isUploadingMedia) {
+                e.preventDefault();
                 return;
               }
-              mediaFileInputEl?.click();
+              if (!session.currentUser) {
+                e.preventDefault();
+                session.openAuthModal();
+              }
             }}
           >
+            <input
+              bind:this={mediaFileInputEl}
+              type="file"
+              multiple
+              disabled={isUploadingImage || isUploadingMedia}
+              class="sr-only"
+              onchange={(e) => {
+                if (e.currentTarget.files) {
+                  void processMediaFiles(e.currentTarget.files);
+                }
+              }}
+            />
             <svg class="w-5 h-5 md:w-[1.15rem] md:h-[1.15rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
             </svg>
-          </button>
+          </label>
         </ChatTooltip>
 
         <ChatTooltip text="分享文章、说说、友链与朋友圈">
@@ -1624,7 +1672,7 @@ onMount(() => {
         {/if}
         <button
           type="button"
-          class="chat-send-btn h-9.5! md:h-8! px-4.5! md:px-4! text-[13.5px]! md:text-xs! rounded-xl! md:rounded-lg! shrink-0"
+          class="chat-send-btn h-9.5! md:h-8! px-3.5! sm:px-4.5! md:px-4! text-[13.5px]! md:text-xs! rounded-xl! md:rounded-lg! shrink-0"
           disabled={isUploadingImage || isUploadingMedia || isSendingAttachments}
           onclick={() => void handleSend()}
         >

@@ -722,9 +722,18 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 			font-size: var(--mobile-type-body) !important;
 		}
 
-		.chat-dialog-content :is(.chat-header-pill-btn, .chat-queue-toggle-btn, .chat-detail-row-action, .chat-dialog-secondary-action) {
+		.chat-dialog-content :is(.chat-header-pill-btn, .chat-queue-toggle-btn, .chat-detail-row-action, .chat-dialog-secondary-action, .chat-member-card-primary-btn) {
 			font-size: var(--mobile-type-label) !important;
 		}
+	}
+
+	.chat-dialog-content .chat-role-badge {
+		font-size: 12px !important;
+		padding: 0.14rem 0.45rem !important;
+	}
+
+	.chat-dialog-content .chat-member-card-primary-btn {
+		min-block-size: 40px;
 	}
 
 	.chat-dialog-content :is(.chat-sheet-primary, .chat-activity-user-name) {
@@ -1203,7 +1212,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 	.chat-profile-status-chips {
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 
 	.chat-profile-row-value,
@@ -1621,27 +1630,55 @@ button:hover > .chat-detail-row-action {
 	}
 }
 
+.chat-status-dropdown {
+	position: fixed;
+	z-index: 10020;
+	width: min(336px, calc(100vw - 24px));
+	border-radius: 12px;
+	border: 1px solid var(--chat-divider-color);
+	background: var(--skin-surface);
+	box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.18), 0 4px 12px -2px rgba(0, 0, 0, 0.08);
+	color: var(--skin-text);
+	overflow: hidden;
+	animation: chat-popover-in 140ms var(--ease-decelerate);
+}
+
+html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-status-dropdown {
+	box-shadow: 0 16px 38px -6px rgba(0, 0, 0, 0.45), 0 4px 14px -2px rgba(0, 0, 0, 0.25);
+}
+
+.chat-status-dropdown .chat-profile-inline-input {
+	height: 2rem;
+	line-height: 2rem;
+}
+
 .chat-profile-status-chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.375rem;
-	max-height: 10.5rem;
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+	max-height: 13rem;
 	overflow-y: auto;
-	padding-right: 0.125rem;
+	overscroll-behavior: contain;
+	padding-right: 2px;
 }
 
 .chat-profile-status-chip {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	padding: 0.28rem 0.625rem;
-	border-radius: 9999px;
+	min-width: 0;
+	min-height: 32px;
+	padding: 0.28rem 0.4rem;
+	border-radius: 8px;
 	border: 1px solid var(--skin-line);
 	background: var(--skin-rail);
 	color: var(--skin-text-dim);
 	font-size: 0.75rem;
 	font-weight: 500;
 	line-height: 1.25;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	cursor: pointer;
 	transition: all 140ms ease;
 }
@@ -1797,16 +1834,16 @@ button:hover > .chat-detail-row-action {
 	}
 
 	.chat-profile-dialog .chat-dialog-header h3 {
-		font-size: 17px;
+		font-size: 16px;
 		font-weight: 700;
 	}
 
 	.chat-profile-dialog .chat-dialog-header p {
-		font-size: 12.5px;
+		font-size: 12px;
 	}
 
 	.chat-profile-dialog .chat-settings-section-title {
-		font-size: 14px;
+		font-size: 13px;
 		font-weight: 600;
 		color: var(--skin-text-dim);
 	}
@@ -1840,7 +1877,7 @@ button:hover > .chat-detail-row-action {
 	}
 
 	.chat-profile-status-pill {
-		font-size: 13.5px;
+		font-size: 12.5px;
 		padding: 5px 11px;
 	}
 
@@ -1855,18 +1892,32 @@ button:hover > .chat-detail-row-action {
 	.chat-profile-status-chips {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 7px;
-		max-height: 13rem;
+		gap: 6px;
+		max-height: 13.5rem;
 	}
 
 	.chat-profile-status-chip {
 		min-block-size: 36px;
-		padding-inline: 8px;
-		font-size: 13px;
+		border-radius: 8px;
+		padding-inline: 6px;
+		font-size: 12.5px;
 		min-width: 0;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	.chat-dialog-content .chat-status-dropdown .chat-profile-inline-input {
+		height: 38px;
+		min-block-size: 38px;
+		padding: 0 12px;
+		font-size: 16px;
+		font-size-adjust: ic-width 0.875;
+	}
+
+	.chat-status-dropdown .chat-send-btn {
+		min-block-size: 38px;
+		height: 38px !important;
 	}
 
 	.chat-profile-row {
@@ -1886,7 +1937,7 @@ button:hover > .chat-detail-row-action {
 	.chat-profile-row-label {
 		width: 4.5rem;
 		flex-shrink: 0;
-		font-size: 14px;
+		font-size: 13px;
 		color: var(--skin-text-dim);
 	}
 
@@ -1905,7 +1956,7 @@ button:hover > .chat-detail-row-action {
 	.chat-profile-row-link,
 	.chat-profile-row-placeholder {
 		flex: 1;
-		font-size: 15.5px;
+		font-size: 14px;
 		line-height: 1.45;
 		white-space: normal;
 		overflow-wrap: anywhere;
@@ -1922,7 +1973,9 @@ button:hover > .chat-detail-row-action {
 		height: 42px;
 		padding: 0 12px;
 		line-height: 1.35;
-		font-size-adjust: none;
+		font-size: 16px;
+		/* 视觉字号约 14px，保留 WebKit 聚焦判断用的 16px 防止 iOS 自动放大 */
+		font-size-adjust: ic-width 0.875;
 	}
 
 	.chat-profile-pencil-btn {
@@ -1956,13 +2009,13 @@ button:hover > .chat-detail-row-action {
 	}
 
 	.chat-profile-setting-title {
-		font-size: 15px !important;
+		font-size: 14px !important;
 		font-weight: 600;
 		line-height: 1.35;
 	}
 
 	.chat-profile-setting-desc {
-		font-size: 13px !important;
+		font-size: 12px !important;
 		line-height: 1.45;
 	}
 
@@ -1991,7 +2044,7 @@ button:hover > .chat-detail-row-action {
 
 	.chat-profile-dialog .chat-profile-notification-option {
 		min-block-size: 38px;
-		font-size: 13.5px;
+		font-size: 12.5px;
 		padding-block: 5px;
 		padding-inline: 6px;
 		gap: 5px;
@@ -2016,7 +2069,7 @@ button:hover > .chat-detail-row-action {
 	}
 
 	.chat-dialog-content .chat-profile-push-notice {
-		font-size: 12.5px;
+		font-size: 12px;
 		padding: 4px 2px 0;
 		line-height: 1.45;
 	}
@@ -2048,13 +2101,49 @@ button:hover > .chat-detail-row-action {
 	.chat-profile-dialog .chat-profile-secondary-actions .btn-regular {
 		min-block-size: 42px;
 		justify-content: center;
-		font-size: 14px;
+		font-size: 13.5px;
 	}
 
 	.chat-profile-dialog .chat-profile-done-btn {
 		width: 100%;
 		min-block-size: 44px;
-		font-size: 15px !important;
+		font-size: 14px !important;
+	}
+
+	/* ─── AI 助手管理面板手机端统一字号与防 iOS 聚焦放大 ─────────────── */
+	.chat-ai-admin-panel :is(.chat-ai-field-input, input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select) {
+		font-size: 16px !important;
+		/* 视觉字号约 14px，保留 WebKit 聚焦判断用的 16px 防止 iOS 自动放大 */
+		font-size-adjust: ic-width 0.875;
+		line-height: 1.45;
+	}
+
+	.chat-ai-admin-panel h4 {
+		font-size: 14px !important;
+		line-height: 1.35;
+	}
+
+	.chat-ai-admin-panel :is(dt, dd, summary, .text-xs) {
+		font-size: 13px;
+		line-height: 1.45;
+	}
+
+	.chat-ai-admin-panel .font-mono {
+		font-size: 13px;
+	}
+
+	.chat-ai-admin-panel :is(.text-\[10px\], .text-\[11px\]) {
+		font-size: 12px;
+		line-height: 1.4;
+	}
+
+	.chat-ai-admin-panel .chat-btn-ghost {
+		font-size: 13.5px;
+		min-block-size: 38px;
+	}
+
+	.chat-ai-admin-panel .chat-detail-tab {
+		font-size: 13px;
 	}
 }
 

@@ -38,7 +38,6 @@ export const CHAT_STATUS_PRESETS = [
 	"充电中",
 	"元气满满",
 	"emo中",
-	"勿扰中",
 ] as const;
 
 export type ChatStatusPreset = (typeof CHAT_STATUS_PRESETS)[number];

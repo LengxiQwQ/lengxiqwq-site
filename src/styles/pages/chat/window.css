@@ -255,7 +255,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 @media (max-width: 767px) {
 	.chat-input-box {
-		min-height: 2.65rem;
+		min-height: 3.6rem;
 		max-height: 45dvh;
 		resize: none;
 		padding: 0.55rem 0.95rem 0.2rem;

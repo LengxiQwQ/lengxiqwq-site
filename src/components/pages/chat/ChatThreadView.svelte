@@ -28,6 +28,8 @@ import {
 	type StickerItem,
 } from "./stickerLoader";
 import ChatComposer from "./window/ChatComposer.svelte";
+import ChatWindowOverlays from "./window/ChatWindowOverlays.svelte";
+import type { MobileActionTarget } from "./window/windowHelpers";
 
 interface Props {
 	active: boolean;
@@ -111,6 +113,24 @@ let loading = $state(false);
 let loadError = $state("");
 let replyingTarget = $state<ChatMessageRecord | null>(null);
 let editingTarget = $state<ChatMessageRecord | null>(null);
+let mobileActionTarget = $state<MobileActionTarget | null>(null);
+
+function handleOpenMobileActions(
+	message: ChatMessageRecord,
+	meta: Omit<MobileActionTarget, "message">,
+) {
+	mobileActionTarget = { message, ...meta };
+}
+
+$effect(() => {
+	void rootUid;
+	if (!active) {
+		mobileActionTarget = null;
+	}
+	return () => {
+		mobileActionTarget = null;
+	};
+});
 let listEl = $state<HTMLDivElement | null>(null);
 let listContentEl = $state<HTMLDivElement | null>(null);
 let rootCardEl = $state<HTMLDivElement | null>(null);
@@ -607,6 +627,7 @@ const rootPreviewText = $derived.by(() => {
 
     <div
       bind:this={listEl}
+      data-chat-message-scroll
       class="chat-thread-scroll custom-scrollbar"
       data-chat-pinned-bottom={isStickyAtBottom ? "" : undefined}
       onscroll={handleThreadScroll}
@@ -668,6 +689,7 @@ const rootPreviewText = $derived.by(() => {
             onEndPoll={onEndPoll}
             onOpenUserProfile={onOpenUserProfile}
             onViewSource={onViewSource}
+            onOpenMobileActions={handleOpenMobileActions}
           />
         </div>
       {:else if !loading}
@@ -767,6 +789,7 @@ const rootPreviewText = $derived.by(() => {
               onEndPoll={onEndPoll}
               onOpenUserProfile={onOpenUserProfile}
               onViewSource={onViewSource}
+              onOpenMobileActions={handleOpenMobileActions}
             />
           </div>
         {/each}
@@ -800,5 +823,18 @@ const rootPreviewText = $derived.by(() => {
         snapThreadToBottom();
       });
     }}
+  />
+
+  <ChatWindowOverlays
+    isDraggingFiles={false}
+    onCenterWallpaperDrop={() => {}}
+    {mobileActionTarget}
+    inThreadView={true}
+    onCloseMobileActions={() => {
+      mobileActionTarget = null;
+    }}
+    onStartReply={handleStartReplyInThread}
+    onStartEdit={handleStartEditInThread}
+    onViewSource={(msg) => onViewSource?.(msg)}
   />
 </div>

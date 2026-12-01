@@ -150,19 +150,55 @@ function isExternalMember(member: {
 	return isExternalMatrixIdentity(member);
 }
 
+function compareSiteOnlineMembers(
+	a: ChatOnlineMember,
+	b: ChatOnlineMember,
+): number {
+	return (
+		Number(Boolean(b.isAdmin)) - Number(Boolean(a.isAdmin)) ||
+		Number(isLocalMatrixAccountKey(b.userKey)) -
+			Number(isLocalMatrixAccountKey(a.userKey)) ||
+		Number(Boolean(currentUser?.userKey && b.userKey === currentUser.userKey)) -
+			Number(
+				Boolean(currentUser?.userKey && a.userKey === currentUser.userKey),
+			) ||
+		Number(b.roomId === currentRoom) - Number(a.roomId === currentRoom) ||
+		Number(b.isFocused !== false) - Number(a.isFocused !== false) ||
+		Number(b.authType === "waline" || b.userKey.startsWith("waline:")) -
+			Number(a.authType === "waline" || a.userKey.startsWith("waline:")) ||
+		a.name.localeCompare(b.name, "zh-CN")
+	);
+}
+
+function compareExternalOnlineMembers(
+	a: ChatOnlineMember,
+	b: ChatOnlineMember,
+): number {
+	return (
+		Number(b.isFocused !== false) - Number(a.isFocused !== false) ||
+		a.name.localeCompare(b.name, "zh-CN")
+	);
+}
+
 /** 互联茶室模式：本站在线成员（全站通用） */
 const siteOnlineMembers = $derived(
-	onlineMembers.filter((m) => !isExternalMember(m)),
+	onlineMembers
+		.filter((m) => !isExternalMember(m))
+		.sort(compareSiteOnlineMembers),
 );
 
 /** 互联茶室模式：其他网站/外部在线成员 */
 const externalOnlineMembers = $derived(
-	onlineMembers.filter((m) => isExternalMember(m)),
+	onlineMembers
+		.filter((m) => isExternalMember(m))
+		.sort(compareExternalOnlineMembers),
 );
 
 /** 本站普通房间模式：纯净本站在线成员（彻底排除外部互联成员，包含全站在线成员） */
 const normalOnlineMembers = $derived(
-	onlineMembers.filter((m) => !isExternalMember(m)),
+	onlineMembers
+		.filter((m) => !isExternalMember(m))
+		.sort(compareSiteOnlineMembers),
 );
 
 const interconnectRooms = $derived(
@@ -232,26 +268,6 @@ let offlineSectionOffset = $state(0);
 let offlineRowPitch = $state(OFFLINE_ROW_H);
 let memberScrollRaf: number | null = null;
 
-let spectatorScrollTop = $state(0);
-let spectatorViewportH = $state(320);
-const SPECTATOR_ROW_H = 46;
-const VIRTUAL_SPECTATOR_THRESHOLD = 10;
-const spectatorWindowMemo = createVirtualWindowMemo<ChatSpectatorRecord>();
-let spectatorScrollRaf: number | null = null;
-
-function handleSpectatorScroll(e: Event) {
-	const el = e.currentTarget as HTMLElement | null;
-	if (!el) return;
-	if (spectatorScrollRaf !== null) return;
-	spectatorScrollRaf = requestAnimationFrame(() => {
-		spectatorScrollRaf = null;
-		spectatorScrollTop = el.scrollTop;
-		if (el.clientHeight > 0) {
-			spectatorViewportH = el.clientHeight;
-		}
-	});
-}
-
 function measureOfflineOffset() {
 	if (!offlineListEl) return;
 	offlineSectionOffset = offlineListEl.offsetTop;
@@ -298,10 +314,6 @@ onMount(() => {
 		if (memberScrollRaf !== null) {
 			window.cancelAnimationFrame(memberScrollRaf);
 			memberScrollRaf = null;
-		}
-		if (spectatorScrollRaf !== null) {
-			window.cancelAnimationFrame(spectatorScrollRaf);
-			spectatorScrollRaf = null;
 		}
 	};
 });
@@ -359,31 +371,6 @@ const offlineVirtual = $derived.by(() => {
 		start,
 		topSpacerPx: start * rowH,
 		bottomSpacerPx: Math.max(0, (len - end) * rowH),
-	}));
-});
-
-const spectatorVirtual = $derived.by(() => {
-	const list = spectatorHistory;
-	const len = list.length;
-	if (len <= VIRTUAL_SPECTATOR_THRESHOLD) {
-		return spectatorWindowMemo(list, `${len}:0:${len}`, () => ({
-			items: list,
-			start: 0,
-			topSpacerPx: 0,
-			bottomSpacerPx: 0,
-		}));
-	}
-	const rawStart = Math.floor(spectatorScrollTop / SPECTATOR_ROW_H) - 6;
-	const STEP = 4;
-	const start = Math.max(0, Math.floor(rawStart / STEP) * STEP);
-	const visibleCount =
-		Math.ceil(spectatorViewportH / SPECTATOR_ROW_H) + 12 + STEP;
-	const end = Math.min(len, start + visibleCount);
-	return spectatorWindowMemo(list, `${len}:${start}:${end}`, () => ({
-		items: list.slice(start, end),
-		start,
-		topSpacerPx: start * SPECTATOR_ROW_H,
-		bottomSpacerPx: Math.max(0, (len - end) * SPECTATOR_ROW_H),
 	}));
 });
 
@@ -996,7 +983,7 @@ function formatOfflineTime(ts?: number): string {
     {@const muted = obs ? obs.isMuted !== false : false}
     {#if obs}
       {#if isCurrentUserAdmin}
-        <div class="chat-virtual-row chat-user-item group justify-between w-full text-left">
+        <div class="chat-user-item group justify-between w-full text-left">
           {@render observerItemInner(displayName, subtitle, isFocused, muted, true, obs, () =>
             onOpenUserProfile?.({
               userKey: obs.userKey,
@@ -1044,7 +1031,7 @@ function formatOfflineTime(ts?: number): string {
     {#if isCurrentUserAdmin}
     <button
       type="button"
-      class="chat-virtual-row chat-user-item group justify-between w-full text-left border-none bg-transparent cursor-pointer opacity-70 hover:opacity-100 transition-opacity"
+      class="chat-user-item group justify-between w-full text-left border-none bg-transparent cursor-pointer opacity-70 hover:opacity-100 transition-opacity"
       aria-label="查看历史旁观者名片"
       onclick={() =>
         onOpenUserProfile?.({
@@ -1214,7 +1201,7 @@ function formatOfflineTime(ts?: number): string {
       mobile="full"
       onClose={() => (showSpectatorModal = false)}
     >
-      <div class="p-3 space-y-3 overflow-y-auto custom-scrollbar flex-1 min-h-0 md:max-h-[65vh]" style="overflow-anchor: none;" onscroll={handleSpectatorScroll}>
+      <div class="p-3 space-y-3 overflow-y-auto overscroll-contain custom-scrollbar flex-1 min-h-0 md:max-h-[65vh]">
         <section>
           <div class="chat-section-title flex items-center justify-between pr-1">
             <span>当前在线旁观</span>
@@ -1243,18 +1230,10 @@ function formatOfflineTime(ts?: number): string {
             </span>
           </div>
           {#if spectatorHistory.length > 0}
-            <div class="mt-1">
-              {#if spectatorVirtual.topSpacerPx > 0}
-                <div style="height: {spectatorVirtual.topSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
-              {/if}
-              <div class="space-y-1" style="contain: layout style;">
-                {#each spectatorVirtual.items as item (item.id + '_' + item.connectedAt)}
-                  {@render spectatorHistoryItem(item)}
-                {/each}
-              </div>
-              {#if spectatorVirtual.bottomSpacerPx > 0}
-                <div style="height: {spectatorVirtual.bottomSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
-              {/if}
+            <div class="mt-1 space-y-1">
+              {#each spectatorHistory as item (item.id + '_' + item.connectedAt)}
+                {@render spectatorHistoryItem(item)}
+              {/each}
             </div>
           {:else}
             <div class="px-2 py-4 text-center text-xs text-[var(--chat-meta-color)]">

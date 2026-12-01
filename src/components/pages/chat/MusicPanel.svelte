@@ -78,16 +78,42 @@ $effect(() => {
 	mp.syncEnqueuingAndSwitching();
 });
 
-// 智能默认队列标签：无点播且有轮播时默认展示轮播，有点播时优先展示点播
 $effect(() => {
-	if (mp.hasUserManuallySwitchedQueueTab) return;
+	mp.syncRotationExtraQueue();
+});
+
+// 点播优先防打扰切换：首次加载无点播且有轮播时默认展示轮播；自己点歌必切到点播；
+// 别人点歌仅在 0 → >0 且用户未手动切轮播、未向下翻看轮播列表时自动切换；点播播完归零不自动切回轮播
+let hasInitializedQueueTab = false;
+let prevRequestQueueLen = 0;
+
+$effect(() => {
 	const qLen = mp.queue.length;
 	const rLen = mp.rotationQueue.length;
-	if (qLen === 0 && rLen > 0) {
-		mp.queueTab = "rotation";
-	} else if (qLen > 0) {
-		mp.queueTab = "request";
+	if (!hasInitializedQueueTab && (qLen > 0 || rLen > 0)) {
+		hasInitializedQueueTab = true;
+		if (!untrack(() => mp.hasUserManuallySwitchedQueueTab)) {
+			mp.queueTab = qLen > 0 ? "request" : "rotation";
+		}
+	} else if (qLen > prevRequestQueueLen) {
+		const myUserKey = untrack(() => chat.session.currentUser?.userKey);
+		const addedByMe = Boolean(
+			myUserKey &&
+				mp.queue
+					.slice(prevRequestQueueLen)
+					.some((item) => item.requesterKey === myUserKey),
+		);
+		if (addedByMe) {
+			mp.queueTab = "request";
+		} else if (
+			prevRequestQueueLen === 0 &&
+			!untrack(() => mp.hasUserManuallySwitchedQueueTab) &&
+			!untrack(() => mp.isUserBrowsingRotation)
+		) {
+			mp.queueTab = "request";
+		}
 	}
+	prevRequestQueueLen = qLen;
 });
 
 $effect(() => {

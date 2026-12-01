@@ -23,14 +23,22 @@ import type {
 } from "./aiAssistantAdminTypes";
 import ChatAvatar from "./ChatAvatar.svelte";
 import ChatAvatarCropModal from "./ChatAvatarCropModal.svelte";
+import { positionChatFloating } from "./chatFloating";
 import { mxcToHttp } from "./chatReactions";
-import type {
-	ChatCustomBadge,
-	ChatUserRecentMessage,
-	ChatUserRequestedTrackItem,
+import {
+	countChatStatusCharacters,
+	fitsMatrixStatus,
+	MAX_CHAT_STATUS_CHARACTERS,
+} from "./chatStatus";
+import {
+	CHAT_STATUS_PRESETS,
+	type ChatCustomBadge,
+	type ChatUserRecentMessage,
+	type ChatUserRequestedTrackItem,
 } from "./chatTypes";
 import type { ChatMusicTrack } from "./musicTypes";
 import { readStoredWalineToken } from "./services/auth";
+import { stripSiteSuffix } from "./services/identity";
 
 type AdminTab = "persona" | "behavior" | "preview" | "runtime" | "badges";
 type RuntimeSubTab = "tasks" | "actions" | "tracks" | "breakdown" | "messages";
@@ -126,6 +134,21 @@ let avatarUploadError = $state("");
 let avatarUploadNotice = $state("");
 let activeTab = $state<AdminTab>("persona");
 let runtimeSubTab = $state<RuntimeSubTab>("tasks");
+let statusDropdownOpen = $state(false);
+let statusTriggerEl = $state<HTMLButtonElement | null>(null);
+let statusMenuEl = $state<HTMLDivElement | null>(null);
+let customStatusInput = $state("");
+let composingStatus = $state(false);
+const aiStatusInputId = $props.id();
+const trimmedAiStatus = $derived(customStatusInput.trim());
+const aiStatusLength = $derived(countChatStatusCharacters(trimmedAiStatus));
+const aiStatusFitsMatrix = $derived(fitsMatrixStatus(trimmedAiStatus));
+const canApplyAiStatus = $derived(
+	aiStatusLength > 0 &&
+		aiStatusLength <= MAX_CHAT_STATUS_CHARACTERS &&
+		aiStatusFitsMatrix &&
+		!composingStatus,
+);
 let botIdCopied = $state(false);
 let copyBotIdTimer: number | null = null;
 let scopeVersion = 0;
@@ -157,12 +180,10 @@ const previewAvatarUrl = $derived.by(() =>
 	mxcToHttp(settingsDraft?.profile.avatarUrl ?? "", chatServerUrl),
 );
 const resolvedAvatarUrl = $derived(previewAvatarUrl || avatarUrl || "");
-const resolvedBotName = $derived(
-	settingsDraft?.profile.nickname.trim() ||
-		displayName ||
-		matchedBotId ||
-		"AI 助手",
-);
+const resolvedBotName = $derived.by(() => {
+	const raw = settingsDraft?.profile.nickname.trim() || displayName.trim();
+	return stripSiteSuffix(raw) || raw || matchedBotId || "AI 助手";
+});
 const avatarUploadAuth = $derived.by(() => ({
 	kind: "waline" as const,
 	token: walineToken.trim() || readStoredWalineToken(),
@@ -185,8 +206,11 @@ function buildSettingsFromDraft(): AiAssistantSettings {
 	return {
 		profile: {
 			...draft.profile,
-			nickname: draft.profile.nickname.trim(),
+			nickname:
+				stripSiteSuffix(draft.profile.nickname.trim()) ||
+				draft.profile.nickname.trim(),
 			avatarUrl: draft.profile.avatarUrl.trim(),
+			status: (draft.profile.status ?? "").trim(),
 		},
 		aliases: parseLines(aliasesText),
 		persona: {
@@ -217,6 +241,9 @@ function setDraftFromDashboard(next: AiAssistantAdminDashboard) {
 	avatarUploadNotice = "";
 	avatarUploadError = "";
 	const settings = structuredClone(next.configuration.settings);
+	settings.profile.nickname =
+		stripSiteSuffix(settings.profile.nickname) || settings.profile.nickname;
+	settings.profile.status = (settings.profile.status ?? "").trim();
 	settings.persona.extraSystemInstructions =
 		settings.persona.extraSystemInstructions ?? "";
 	settings.behavior.siteChatEnabled =
@@ -276,7 +303,68 @@ function resetPanelState() {
 	avatarUploadNotice = "";
 	activeTab = "persona";
 	runtimeSubTab = "tasks";
+	statusDropdownOpen = false;
+	customStatusInput = "";
+	composingStatus = false;
 	botIdCopied = false;
+}
+
+$effect(() => {
+	if (!open || !statusDropdownOpen) return;
+
+	const handlePointerDown = (event: PointerEvent) => {
+		const target = event.target;
+		if (!(target instanceof Node)) return;
+		if (statusMenuEl?.contains(target) || statusTriggerEl?.contains(target)) {
+			return;
+		}
+		statusDropdownOpen = false;
+	};
+
+	const handleKeydown = (event: KeyboardEvent) => {
+		if (event.isComposing || event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		statusDropdownOpen = false;
+		statusTriggerEl?.focus({ preventScroll: true });
+	};
+
+	document.addEventListener("pointerdown", handlePointerDown, {
+		capture: true,
+	});
+	document.addEventListener("keydown", handleKeydown, { capture: true });
+	return () => {
+		document.removeEventListener("pointerdown", handlePointerDown, {
+			capture: true,
+		});
+		document.removeEventListener("keydown", handleKeydown, { capture: true });
+	};
+});
+
+function toggleAiStatusDropdown() {
+	if (!settingsDraft || busyAction !== null) return;
+	if (!statusDropdownOpen) {
+		customStatusInput = (settingsDraft.profile.status ?? "").trim();
+		composingStatus = false;
+	}
+	statusDropdownOpen = !statusDropdownOpen;
+}
+
+function selectAiStatus(nextStatus: string) {
+	if (!settingsDraft) return;
+	const clean = nextStatus.trim();
+	settingsDraft.profile.status =
+		(settingsDraft.profile.status ?? "").trim() === clean && clean !== ""
+			? ""
+			: clean;
+	statusDropdownOpen = false;
+}
+
+function applyCustomAiStatus(event: SubmitEvent) {
+	event.preventDefault();
+	if (!settingsDraft || !canApplyAiStatus) return;
+	settingsDraft.profile.status = trimmedAiStatus;
+	statusDropdownOpen = false;
 }
 
 $effect(() => {
@@ -960,30 +1048,6 @@ function formatActionToolName(tool: string): string {
 	return labels[tool] ?? tool;
 }
 
-function serviceStatusMeta(
-	runtime: AiAssistantAdminDashboard["runtime"],
-	tasks: AiAssistantAdminDashboard["tasks"],
-): { label: string; dotClass: string } {
-	if (!runtime.healthy) {
-		return { label: "异常", dotClass: "bg-red-500" };
-	}
-	if (runtime.paused) {
-		return { label: "已暂停", dotClass: "bg-amber-500" };
-	}
-	if (
-		tasks.some(
-			(item) =>
-				item.status === "running" && item.phase === "waiting_for_provider",
-		)
-	) {
-		return { label: "等待限流", dotClass: "bg-amber-500" };
-	}
-	if (runtime.queue.running > 0) {
-		return { label: "处理中", dotClass: "bg-sky-500 animate-pulse" };
-	}
-	return { label: "可用", dotClass: "bg-emerald-500" };
-}
-
 function taskCanCancel(task: AiAssistantAdminTaskSummary): boolean {
 	return task.status === "queued" || task.status === "running";
 }
@@ -1020,16 +1084,16 @@ function formatTaskSource(
 }
 
 const fieldClass =
-	"w-full min-w-0 rounded-lg border border-black/10 bg-(--card-bg) px-3 py-2 text-[13px] text-[var(--deep-text)] placeholder:text-[var(--chat-meta-color)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/50 disabled:opacity-60 dark:border-white/10";
+	"chat-ai-field-input w-full min-w-0 rounded-lg border border-black/10 bg-(--card-bg) px-3 py-2 text-[13px] text-[var(--deep-text)] placeholder:text-[var(--chat-meta-color)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/50 disabled:opacity-60 dark:border-white/10";
 const actionButtonClass =
-	"chat-send-btn min-h-8 rounded-lg! px-3.5! py-1.5! text-xs! font-medium transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50";
+	"chat-send-btn chat-member-card-primary-btn min-h-8 rounded-lg! px-3.5! py-1.5! text-xs! font-medium transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50";
 const secondaryButtonClass =
 	"chat-btn-ghost min-h-8 rounded-lg border border-black/10 bg-black/3 px-3 py-1.5 text-xs font-medium text-[var(--deep-text)] transition-colors hover:bg-black/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 cursor-pointer";
 </script>
 
 {#if isAdmin && identityVerified && matchedBotId}
 	<div
-		class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16rem,34%)_minmax(0,66%)] lg:grid-cols-[minmax(19rem,34%)_minmax(0,66%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
+		class="chat-ai-admin-panel flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16rem,34%)_minmax(0,66%)] lg:grid-cols-[minmax(19rem,34%)_minmax(0,66%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
 		aria-label="AI 助手名片与站长工作台"
 	>
 		<!-- 左栏：身份状态卡 + 今日额度 + @ 快捷操作 -->
@@ -1071,7 +1135,7 @@ const secondaryButtonClass =
 					<div class="min-w-0 flex-1 space-y-1">
 						<div class="flex items-start justify-between gap-2">
 							<div class="flex items-center gap-1.5 flex-wrap min-w-0">
-								<span class="text-base font-bold text-[var(--deep-text)] truncate">{resolvedBotName}</span>
+								<span class="text-[17px] md:text-base font-bold text-[var(--deep-text)] truncate">{resolvedBotName}</span>
 								{#each customBadges as b, idx (`${b.text}:${idx}`)}
 									<span class="chat-role-badge chat-role-badge--{b.color}">{b.text}</span>
 								{/each}
@@ -1090,15 +1154,43 @@ const secondaryButtonClass =
 							</button>
 						</div>
 
-						{#if dashboard}
-							{@const statusMeta = serviceStatusMeta(dashboard.runtime, dashboard.tasks)}
-							<div class="flex items-center gap-1.5 text-xs text-[var(--chat-meta-color)]">
-								<span class="size-2 rounded-full shrink-0 {statusMeta.dotClass}"></span>
-								<span class="font-medium text-[var(--deep-text)]/85">{statusMeta.label}</span>
+						{#if settingsDraft}
+							{@const draftStatusText = (settingsDraft.profile.status ?? "").trim()}
+							<div class="flex items-center gap-2 flex-wrap">
+								<button
+									bind:this={statusTriggerEl}
+									type="button"
+									class="chat-profile-status-pill max-w-full min-w-0 {draftStatusText ? 'is-active' : ''}"
+									aria-expanded={statusDropdownOpen}
+									aria-haspopup="dialog"
+									disabled={busyAction !== null}
+									onclick={toggleAiStatusDropdown}
+								>
+									{#if settingsDraft.behavior.paused}
+										<span class="size-2 rounded-full bg-neutral-400 shrink-0" aria-hidden="true"></span>
+									{:else}
+										<span class="chat-profile-status-dot" aria-hidden="true"></span>
+									{/if}
+									<span class="min-w-0 truncate">
+										{draftStatusText || (settingsDraft.behavior.paused ? "离线 · 设置状态" : "在线 · 设置状态")}
+									</span>
+									<svg
+										class="size-3 opacity-70 transition-transform duration-150 {statusDropdownOpen ? 'rotate-180' : ''}"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2.2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path d="m6 9 6 6 6-6" />
+									</svg>
+								</button>
 							</div>
 						{:else}
 							<div class="text-xs text-[var(--chat-meta-color)] truncate">
-								{statusText || (isOnline ? (isAway ? "离开" : "在线") : "服务托管中")}
+								{statusText || (isOnline ? (isAway ? "离开" : "在线") : "离线")}
 							</div>
 						{/if}
 					</div>
@@ -1174,12 +1266,12 @@ const secondaryButtonClass =
 
 					{#if settingsDraft}
 						<div class="pt-2.5 border-t border-(--chat-divider-color)/60 flex items-center justify-between gap-2">
-							<span class="text-xs font-medium text-[var(--deep-text)]">暂停接收新任务</span>
+							<span class="text-xs font-medium text-[var(--deep-text)]">启用 AI 助手</span>
 							<button
 								type="button"
 								role="switch"
-								aria-checked={settingsDraft.behavior.paused}
-								aria-label="切换暂停接收新任务"
+								aria-checked={!settingsDraft.behavior.paused}
+								aria-label="切换启用 AI 助手"
 								disabled={busyAction !== null}
 								class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
 								onclick={() => {
@@ -1187,7 +1279,7 @@ const secondaryButtonClass =
 									settingsDraft.behavior.paused = !settingsDraft.behavior.paused;
 								}}
 							>
-								<span class="chat-switch-track {settingsDraft.behavior.paused ? 'checked' : ''}" aria-hidden="true">
+								<span class="chat-switch-track {!settingsDraft.behavior.paused ? 'checked' : ''}" aria-hidden="true">
 									<span class="chat-switch-thumb"></span>
 								</span>
 							</button>
@@ -1251,8 +1343,8 @@ const secondaryButtonClass =
 					type="button"
 					disabled={!canMention}
 					class={canMention
-						? "chat-send-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
-						: "chat-dialog-secondary-action flex-1 h-9 rounded-xl text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 opacity-55 cursor-not-allowed border-none select-none truncate px-3"}
+						? "chat-send-btn chat-member-card-primary-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
+						: "chat-dialog-secondary-action chat-member-card-primary-btn flex-1 h-9 rounded-xl text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 opacity-55 cursor-not-allowed border-none select-none truncate px-3"}
 					onclick={() => {
 						if (!canMention) return;
 						onMention?.(resolvedBotName);
@@ -1289,15 +1381,6 @@ const secondaryButtonClass =
 					<button
 						type="button"
 						role="tab"
-						aria-selected={activeTab === "preview"}
-						class="chat-detail-tab {activeTab === 'preview' ? 'is-active' : ''}"
-						onclick={() => (activeTab = "preview")}
-					>
-						试聊预览
-					</button>
-					<button
-						type="button"
-						role="tab"
 						aria-selected={activeTab === "runtime"}
 						class="chat-detail-tab {activeTab === 'runtime' ? 'is-active' : ''}"
 						onclick={() => (activeTab = "runtime")}
@@ -1306,6 +1389,15 @@ const secondaryButtonClass =
 						{#if dashboard && dashboard.tasks.length > 0}
 							<span class="opacity-80 tabular-nums text-[11px]">{dashboard.tasks.length}</span>
 						{/if}
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === "preview"}
+						class="chat-detail-tab {activeTab === 'preview' ? 'is-active' : ''}"
+						onclick={() => (activeTab = "preview")}
+					>
+						试聊预览
 					</button>
 					{#if badgeManager}
 						<button
@@ -1382,7 +1474,10 @@ const secondaryButtonClass =
 							<div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3.5 items-stretch">
 								<div class="flex flex-col gap-3 min-w-0">
 									<label class="block min-w-0 space-y-1.5">
-										<span class="block text-xs font-medium text-[var(--chat-meta-color)]">昵称</span>
+										<div class="flex items-center justify-between gap-2">
+											<span class="text-xs font-medium text-[var(--chat-meta-color)]">昵称</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)]">站外自动附加「 · 冷汐的杂货铺」</span>
+										</div>
 										<input
 											class={fieldClass}
 											type="text"
@@ -2324,6 +2419,95 @@ const secondaryButtonClass =
 			{/if}
 		</div>
 	</div>
+
+	{#if open && statusDropdownOpen && settingsDraft}
+		{@const activeAiStatus = (settingsDraft.profile.status ?? "").trim()}
+		<div
+			bind:this={statusMenuEl}
+			data-chat-floating
+			data-no-sheet-drag
+			use:positionChatFloating={{
+				reference: statusTriggerEl,
+				placement: "bottom-start",
+				strategy: "fixed",
+				gap: 6,
+				fitViewport: true,
+				forceOpen: true,
+			}}
+			class="chat-status-dropdown"
+			role="dialog"
+			aria-label="设置 AI 在线状态"
+		>
+			<div class="p-3 space-y-2.5">
+				<form class="space-y-1.5" onsubmit={applyCustomAiStatus}>
+					<div class="flex items-center justify-between gap-2">
+						<label for={aiStatusInputId} class="text-xs font-medium text-[var(--chat-meta-color)]">
+							自定义状态
+						</label>
+						{#if activeAiStatus}
+							<button
+								type="button"
+								class="chat-dialog-inline-action text-xs font-medium text-(--primary) bg-transparent border-none cursor-pointer p-0 hover:underline"
+								onclick={() => {
+									if (settingsDraft) settingsDraft.profile.status = "";
+									statusDropdownOpen = false;
+								}}
+							>
+								清除状态
+							</button>
+						{/if}
+					</div>
+					<div class="flex min-w-0 items-center gap-1.5">
+						<input
+							id={aiStatusInputId}
+							type="text"
+							class="chat-auth-input chat-profile-inline-input min-w-0 flex-1"
+							bind:value={customStatusInput}
+							placeholder="输入 AI 当前状态…"
+							aria-describedby={aiStatusInputId + "-length"}
+							aria-invalid={aiStatusLength > MAX_CHAT_STATUS_CHARACTERS || !aiStatusFitsMatrix}
+							oncompositionstart={() => (composingStatus = true)}
+							oncompositionend={() => (composingStatus = false)}
+							onkeydown={(event) => {
+								if (event.key === "Enter" && (event.isComposing || composingStatus)) event.preventDefault();
+							}}
+						/>
+						<button
+							type="submit"
+							class="chat-send-btn h-8! px-3.5! rounded-lg! text-xs! font-medium shrink-0 disabled:cursor-default disabled:opacity-50"
+							disabled={!canApplyAiStatus}
+						>
+							应用
+						</button>
+					</div>
+					<p id={aiStatusInputId + "-length"} class="m-0 text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+						{aiStatusLength} / {MAX_CHAT_STATUS_CHARACTERS}
+						{#if aiStatusLength > MAX_CHAT_STATUS_CHARACTERS}
+							· 最多 {MAX_CHAT_STATUS_CHARACTERS} 个字符
+						{:else if !aiStatusFitsMatrix}
+							· 复杂表情占用空间较多，请缩短状态
+						{/if}
+					</p>
+				</form>
+
+				<div class="space-y-1.5">
+					<div class="text-xs font-medium text-[var(--chat-meta-color)]">预设状态</div>
+					<div class="chat-profile-status-chips custom-scrollbar">
+						{#each CHAT_STATUS_PRESETS as preset (preset)}
+							<button
+								type="button"
+								class="chat-profile-status-chip {activeAiStatus === preset ? 'is-selected' : ''}"
+								aria-pressed={activeAiStatus === preset}
+								onclick={() => selectAiStatus(preset)}
+							>
+								{preset}
+							</button>
+						{/each}
+					</div>
+				</div>
+			</div>
+		</div>
+	{/if}
 
 	<ChatAvatarCropModal
 		open={open && avatarPickerOpen}

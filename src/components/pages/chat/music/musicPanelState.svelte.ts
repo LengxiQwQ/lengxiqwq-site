@@ -33,7 +33,7 @@ import {
 } from "../playlistClient";
 import { type AudioStatus, RoomAudioPlayer } from "../roomAudioPlayer";
 import { readStoredGuestToken } from "../services/auth";
-import { fetchMusicHistory } from "../services/musicApi";
+import { fetchMusicHistory, fetchMusicRotation } from "../services/musicApi";
 import type { ChatContextValue } from "../stores/chatContext.svelte";
 import type { SingleLineLyricTiming } from "../stores/chatMusicStore.svelte";
 import {
@@ -197,6 +197,11 @@ export class MusicPanelController {
 	isRotationHistoryLoadingMore: boolean = $state(false);
 	selectedRequesterKey: string = $state("");
 	showRequesterFilter: boolean = $state(false);
+	extraRotationQueue: RotationQueueItem[] = $state([]);
+	isRotationLoadingMore: boolean = $state(false);
+	rotationQueueLoadError: string = $state("");
+	rotationResetSeq: number = $state(0);
+	isUserBrowsingRotation: boolean = $state(false);
 
 	// Private internals
 	private lyricRequest: AbortController | undefined;
@@ -220,6 +225,10 @@ export class MusicPanelController {
 	};
 	private favSparkleTimers = new Set<number>();
 	private rotationRequestSeq = 0;
+	private rotationLoadSeq = 0;
+	private lastRotationSyncKeys: string[] = [];
+	private lastRotationSyncTotal = 0;
+	private lastRotationSyncRoom = "";
 	private playlistDetailRequestSeq = 0;
 	private lastPlayUid = "";
 	private lastHandledPlayUid: string | undefined = undefined;
@@ -297,6 +306,20 @@ export class MusicPanelController {
 		return (
 			this.chat.music.musicState?.rotationDeckTotal ?? this.rotationQueue.length
 		);
+	}
+
+	get displayedRotationQueue(): RotationQueueItem[] {
+		const base = this.rotationQueue;
+		if (this.extraRotationQueue.length === 0) return base;
+		const seen = new Set(base.map((item) => item.entryId ?? item.id));
+		const extra = this.extraRotationQueue.filter(
+			(item) => !seen.has(item.entryId ?? item.id),
+		);
+		return extra.length > 0 ? [...base, ...extra] : base;
+	}
+
+	get rotationHasMore(): boolean {
+		return this.displayedRotationQueue.length < this.rotationDeckTotal;
 	}
 
 	get rotationPoolTotal(): number {
@@ -1540,6 +1563,16 @@ export class MusicPanelController {
 			this.chat.session.openAuthModal();
 			return;
 		}
+		const targetKey = item.entryId ?? item.id;
+		if (
+			this.extraRotationQueue.some(
+				(entry) => (entry.entryId ?? entry.id) === targetKey,
+			)
+		) {
+			this.extraRotationQueue = this.extraRotationQueue.filter(
+				(entry) => (entry.entryId ?? entry.id) !== targetKey,
+			);
+		}
 		this.chat.engine.removeRotationTrack(item);
 	}
 
@@ -1562,6 +1595,60 @@ export class MusicPanelController {
 			this.shufflingRotationTimer = null;
 		}, 650);
 		this.chat.engine.shuffleRotation();
+		this.resetExtraRotationQueue(true);
+	}
+
+	resetExtraRotationQueue(scrollToTop = false): void {
+		this.rotationLoadSeq++;
+		this.extraRotationQueue = [];
+		this.isRotationLoadingMore = false;
+		this.rotationQueueLoadError = "";
+		if (scrollToTop) {
+			this.rotationResetSeq++;
+			this.isUserBrowsingRotation = false;
+		}
+	}
+
+	async loadMoreRotationQueue(): Promise<void> {
+		if (this.isRotationLoadingMore || !this.rotationHasMore) return;
+		this.isRotationLoadingMore = true;
+		this.rotationQueueLoadError = "";
+		const seq = ++this.rotationLoadSeq;
+		const offset = this.displayedRotationQueue.length;
+
+		try {
+			const res = await fetchMusicRotation(this.chatServerUrl, {
+				roomId: this.roomId,
+				offset,
+				limit: 30,
+			});
+			if (seq !== this.rotationLoadSeq) return;
+
+			if (res?.ok && Array.isArray(res.items)) {
+				const existingKeys = new Set(
+					this.displayedRotationQueue.map((item) => item.entryId ?? item.id),
+				);
+				const newItems: RotationQueueItem[] = [];
+				for (const item of res.items) {
+					const key = item.entryId ?? item.id;
+					if (!existingKeys.has(key)) {
+						existingKeys.add(key);
+						newItems.push(item);
+					}
+				}
+				if (newItems.length > 0) {
+					this.extraRotationQueue = [...this.extraRotationQueue, ...newItems];
+				}
+			}
+		} catch {
+			if (seq === this.rotationLoadSeq) {
+				this.rotationQueueLoadError = "加载更多轮播失败，点击重试";
+			}
+		} finally {
+			if (seq === this.rotationLoadSeq) {
+				this.isRotationLoadingMore = false;
+			}
+		}
 	}
 
 	isTrackCurrent(song: ChatMusicTrack): boolean {
@@ -2896,6 +2983,59 @@ export class MusicPanelController {
 	}
 
 	// ─── Reactive Sync Helpers (called by MusicPanel.svelte $effects) ────────
+
+	syncRotationExtraQueue(): void {
+		const roomKey = `${this.chatServerUrl}|${this.roomId}`;
+		const base = this.rotationQueue;
+		const total = this.rotationDeckTotal;
+		const baseKeys = base.map((item) => item.entryId ?? item.id);
+		const extra = untrack(() => this.extraRotationQueue);
+
+		const roomChanged =
+			this.lastRotationSyncRoom !== "" && roomKey !== this.lastRotationSyncRoom;
+		let intersection = 0;
+		if (this.lastRotationSyncKeys.length > 0 && baseKeys.length > 0) {
+			const prevSet = new Set(this.lastRotationSyncKeys);
+			for (const key of baseKeys) {
+				if (prevSet.has(key)) intersection++;
+			}
+		}
+
+		const reshuffledOrReplaced =
+			extra.length > 0 &&
+			(total > this.lastRotationSyncTotal ||
+				(this.lastRotationSyncKeys.length > 0 &&
+					baseKeys.length > 0 &&
+					intersection === 0));
+
+		if (
+			roomChanged ||
+			base.length === 0 ||
+			total <= base.length ||
+			reshuffledOrReplaced
+		) {
+			if (
+				extra.length > 0 ||
+				untrack(() => this.isRotationLoadingMore) ||
+				untrack(() => this.rotationQueueLoadError) !== ""
+			) {
+				this.resetExtraRotationQueue(roomChanged || reshuffledOrReplaced);
+			}
+		} else if (extra.length > 0) {
+			const baseKeySet = new Set(baseKeys);
+			const maxExtra = Math.max(0, total - base.length);
+			const filtered = extra
+				.filter((item) => !baseKeySet.has(item.entryId ?? item.id))
+				.slice(0, maxExtra);
+			if (filtered.length !== extra.length) {
+				this.extraRotationQueue = filtered;
+			}
+		}
+
+		this.lastRotationSyncRoom = roomKey;
+		this.lastRotationSyncKeys = baseKeys;
+		this.lastRotationSyncTotal = total;
+	}
 
 	syncAudioElement(element: HTMLAudioElement | null): (() => void) | undefined {
 		if (!element) return undefined;

@@ -263,6 +263,13 @@
 		height: 40px;
 	}
 
+	@media (width < 430px) {
+		.chat-input-toolbar .chat-tool-btn {
+			width: 36px;
+			height: 36px;
+		}
+	}
+
 	.chat-mobile-stage {
 		position: relative;
 		padding: 0 !important;
@@ -842,8 +849,8 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	padding: 0;
 	margin: 0;
 	background: rgba(15, 23, 42, 0.42);
-	-webkit-backdrop-filter: blur(2px);
-	backdrop-filter: blur(2px);
+	-webkit-backdrop-filter: blur(4px);
+	backdrop-filter: blur(4px);
 	cursor: pointer;
 	animation: chat-backdrop-in 150ms ease-out;
 }
@@ -852,6 +859,28 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	from {
 		opacity: 0;
 		transform: translate3d(0, 28px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+@keyframes chat-sheet-preview-pop {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 10px, 0) scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+@keyframes chat-sheet-controls-in {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 8px, 0);
 	}
 	to {
 		opacity: 1;
@@ -875,9 +904,19 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	animation: chat-sheet-up 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.chat-mobile-sheet-bubble-preview {
+	animation: chat-sheet-preview-pop 240ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+}
+
+.chat-mobile-sheet-controls {
+	animation: chat-sheet-controls-in 220ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.chat-mobile-action-sheet-backdrop,
-	.chat-mobile-action-sheet {
+	.chat-mobile-action-sheet,
+	.chat-mobile-sheet-bubble-preview,
+	.chat-mobile-sheet-controls {
 		animation: none;
 	}
 }
@@ -886,7 +925,9 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	height: 2.875rem;
+	flex: 0 0 auto;
+	width: 2.625rem;
+	height: 2.625rem;
 	border-radius: 12px;
 	border: 1px solid var(--skin-line);
 	background: var(--skin-rail);
@@ -1194,23 +1235,23 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 	.chat-pinned-banner {
 		margin-top: -1px;
-		min-height: 2.125rem;
+		min-height: 2.5rem;
 		height: auto;
-		padding: 0.28rem 0.75rem;
+		padding: 0.25rem 0.65rem;
 		font-size: 0.75rem;
 		line-height: 1.25;
 		gap: 0.4rem;
 	}
 
 	.chat-pinned-action-btn {
-		width: 26px;
-		height: 26px;
-		border-radius: 6px;
+		width: 38px;
+		height: 32px;
+		border-radius: 8px;
 	}
 
 	.chat-pinned-action-icon {
-		width: 14px;
-		height: 14px;
+		width: 17px;
+		height: 17px;
 		stroke-width: 2.2;
 	}
 
@@ -1535,11 +1576,28 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 
 	/* 空白背景与非消息正文控件禁止系统长按呼出菜单 */
 	html[data-chat-page] :is(#chat-page, #chat-modal-layer),
-	html[data-chat-page] #chat-page [data-chat-message-scroll] {
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) [data-chat-message-scroll] {
 		-webkit-touch-callout: none;
 	}
 
-	/* 手机端短按消息展开操作菜单，长按消息正文保留原生选中复制 */
+	/* 触屏端消息流气泡禁止系统长按选字与放大镜；输入框、源码与操作菜单解锁后保留原生选中复制 */
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-msg-bubble-wrap {
+		transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+		transform-origin: center;
+	}
+
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-msg-bubble-wrap.is-long-pressing {
+		transform: scale(0.972);
+	}
+
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) [data-chat-message-scroll] .chat-msg-bubble-wrap,
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) [data-chat-message-scroll] .chat-msg-bubble-wrap *,
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) [data-chat-message-scroll] [data-msg-uid] .select-text {
+		-webkit-touch-callout: none !important;
+		-webkit-user-select: none !important;
+		user-select: none !important;
+	}
+
 	html[data-chat-page] :is(#chat-page, #chat-modal-layer) :is(
 		input,
 		textarea,
@@ -1552,16 +1610,34 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 		.chat-thread-textarea *,
 		.chat-json-pre,
 		.chat-json-pre *,
-		.chat-source-meta-id,
+		.chat-source-meta-id
+	) {
+		-webkit-touch-callout: default;
+		-webkit-user-select: text;
+		user-select: text;
+	}
+
+	/* 刚长按呼出操作菜单时先锁定气泡预览区，避免同一手指位置立刻触发原生选字复制 */
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-mobile-sheet-bubble-preview:not(.is-selectable),
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-mobile-sheet-bubble-preview:not(.is-selectable) * {
+		pointer-events: none !important;
+		-webkit-touch-callout: none !important;
+		-webkit-user-select: none !important;
+		user-select: none !important;
+	}
+
+	/* 手指抬起解锁后，才允许对菜单内的气泡正文自由长按/拖选复制 */
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-mobile-sheet-bubble-preview.is-selectable :is(
+		.chat-bubble,
 		.chat-bubble .chat-md-body,
 		.chat-bubble .chat-md-body *,
 		.chat-bubble .chat-md-pre-wrap,
 		.chat-bubble .chat-md-pre-wrap *,
 		.chat-bubble .chat-reply-quote-text
 	) {
-		-webkit-touch-callout: default;
-		-webkit-user-select: text;
-		user-select: text;
+		-webkit-touch-callout: default !important;
+		-webkit-user-select: text !important;
+		user-select: text !important;
 	}
 
 	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(

@@ -4,17 +4,157 @@ import type { QueueEntry, RotationQueueItem } from "../chatTypes";
 import type { ChatMusicTrack } from "../musicTypes";
 import { formatClockSeconds } from "../services/format";
 import { stripSiteSuffix } from "../services/identity";
+import { createVirtualWindowMemo } from "../virtualWindow";
 import { resolveMusicThumbUrl } from "./musicHelpers";
 import { useMusicPanel } from "./musicPanelState.svelte";
 
 interface Props {
 	variant?: "player" | "search";
+	scrollContainer?: HTMLDivElement | null;
 }
 
-const { variant = "player" }: Props = $props();
+const { variant = "player", scrollContainer = null }: Props = $props();
 
 const mp = useMusicPanel();
 const { session, music, engine } = mp.chat;
+
+const VIRTUAL_ROTATION_THRESHOLD = 12;
+const VIRTUAL_ROTATION_OVERSCAN = 6;
+const VIRTUAL_ROTATION_STEP = 4;
+const rotationWindowMemo = createVirtualWindowMemo<RotationQueueItem>();
+
+let rotationScrollEl: HTMLDivElement | null = $state(null);
+let rotationListHostEl: HTMLDivElement | null = $state(null);
+let rotationScrollTop = $state(0);
+let rotationViewportH = $state(320);
+let lastRotationLoadCheck = Number.NEGATIVE_INFINITY;
+
+function maybeLoadMoreRotation(el: HTMLElement): void {
+	const now = performance.now();
+	if (now - lastRotationLoadCheck >= 150) {
+		lastRotationLoadCheck = now;
+		const { scrollTop, scrollHeight, clientHeight } = el;
+		if (scrollHeight - (scrollTop + clientHeight) < 260) {
+			void mp.loadMoreRotationQueue();
+		}
+	}
+}
+
+$effect(() => {
+	if (variant !== "player") return;
+	const el = rotationScrollEl;
+	if (!el) {
+		rotationScrollTop = 0;
+		mp.isUserBrowsingRotation = false;
+		return;
+	}
+	if (el.clientHeight > 0) rotationViewportH = el.clientHeight;
+	const observer = new ResizeObserver(() => {
+		if (el.clientHeight > 0) rotationViewportH = el.clientHeight;
+	});
+	observer.observe(el);
+	return () => observer.disconnect();
+});
+
+$effect(() => {
+	if (variant !== "search" || mp.queueTab !== "rotation") {
+		if (variant === "search") {
+			rotationScrollTop = 0;
+			mp.isUserBrowsingRotation = false;
+		}
+		return;
+	}
+	const el = scrollContainer;
+	if (!el) return;
+
+	const syncFromContainer = () => {
+		if (el.clientHeight > 0) rotationViewportH = el.clientHeight;
+		const offsetTop = rotationListHostEl
+			? Math.max(
+					0,
+					rotationListHostEl.getBoundingClientRect().top -
+						el.getBoundingClientRect().top +
+						el.scrollTop,
+				)
+			: 0;
+		const relTop = Math.max(0, el.scrollTop - offsetTop);
+		rotationScrollTop = relTop;
+		mp.isUserBrowsingRotation = relTop > 40;
+		maybeLoadMoreRotation(el);
+	};
+
+	syncFromContainer();
+	el.addEventListener("scroll", syncFromContainer, { passive: true });
+	const observer = new ResizeObserver(syncFromContainer);
+	observer.observe(el);
+	return () => {
+		el.removeEventListener("scroll", syncFromContainer);
+		observer.disconnect();
+	};
+});
+
+$effect(() => {
+	void mp.rotationResetSeq;
+	rotationScrollTop = 0;
+	mp.isUserBrowsingRotation = false;
+	if (variant === "player") {
+		rotationScrollEl?.scrollTo({ top: 0 });
+	} else if (scrollContainer && rotationListHostEl) {
+		const offsetTop = Math.max(
+			0,
+			rotationListHostEl.getBoundingClientRect().top -
+				scrollContainer.getBoundingClientRect().top +
+				scrollContainer.scrollTop,
+		);
+		if (scrollContainer.scrollTop > offsetTop) {
+			scrollContainer.scrollTo({ top: offsetTop });
+		}
+	}
+});
+
+function handleRotationScroll(): void {
+	if (!rotationScrollEl) return;
+	rotationScrollTop = rotationScrollEl.scrollTop;
+	mp.isUserBrowsingRotation = rotationScrollTop > 40;
+	maybeLoadMoreRotation(rotationScrollEl);
+}
+
+const rotationVirtual = $derived.by(() => {
+	const list = mp.displayedRotationQueue;
+	const len = list.length;
+	const rowH = Math.max(48, mp.playlistRowHeight);
+	if (len <= VIRTUAL_ROTATION_THRESHOLD) {
+		return rotationWindowMemo(list, `${len}:0:${len}:${rowH}`, () => ({
+			items: list,
+			start: 0,
+			topSpacerPx: 0,
+			bottomSpacerPx: 0,
+		}));
+	}
+	const viewH = Math.max(200, rotationViewportH);
+	const rawStart =
+		Math.floor(rotationScrollTop / rowH) - VIRTUAL_ROTATION_OVERSCAN;
+	const steppedStart = Math.max(
+		0,
+		Math.floor(rawStart / VIRTUAL_ROTATION_STEP) * VIRTUAL_ROTATION_STEP,
+	);
+	const visibleCount =
+		Math.ceil(viewH / rowH) +
+		VIRTUAL_ROTATION_OVERSCAN * 2 +
+		VIRTUAL_ROTATION_STEP;
+	const start = steppedStart;
+	const end = Math.min(len, start + visibleCount);
+	return rotationWindowMemo(list, `${len}:${start}:${end}:${rowH}`, () => ({
+		items: list.slice(start, end),
+		start,
+		topSpacerPx: start * rowH,
+		bottomSpacerPx: Math.max(0, (len - end) * rowH),
+	}));
+});
+
+const rotationBadgeCount = $derived(
+	mp.rotationPoolTotal || mp.rotationDeckTotal,
+);
 </script>
 
 {#snippet queuedPlayButton(item: QueueEntry)}
@@ -128,7 +268,7 @@ const { session, music, engine } = mp.chat;
   {@const action = music.rotationAction?.entryId === (item.entryId ?? item.id) ? music.rotationAction : undefined}
   {@const isCurrent = item.entryId ? mp.currentPlay?.track.id === item.id : mp.isTrackCurrent(toTrack)}
   <div
-    class="flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+    class="min-h-[52px] flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
     oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, toTrack)}
     onpointerdown={(event) => mp.handleTrackRowPointerDown(event, toTrack)}
     onpointermove={(event) => mp.handleTrackRowPointerMove(event)}
@@ -266,41 +406,106 @@ const { session, music, engine } = mp.chat;
   {/if}
 {/snippet}
 
+{#snippet rotationListContent()}
+  {#if rotationVirtual.topSpacerPx > 0}
+    <div style="height: {rotationVirtual.topSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
+  {/if}
+  <div class="space-y-1" style="contain: layout style;">
+    {#each rotationVirtual.items as rItem (rItem.entryId ?? rItem.id)}
+      {@render rotationTrackRow(rItem)}
+    {/each}
+  </div>
+  {#if rotationVirtual.bottomSpacerPx > 0}
+    <div style="height: {rotationVirtual.bottomSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
+  {/if}
+
+  {#if mp.isRotationLoadingMore}
+    <div class="py-2.5 flex items-center justify-center gap-2 text-xs text-[var(--chat-meta-color)]">
+      <svg class="w-3.5 h-3.5 animate-spin text-(--primary)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+      </svg>
+      <span>正在加载更多轮播...</span>
+    </div>
+  {:else if mp.rotationQueueLoadError}
+    <div class="py-2 text-center">
+      <button
+        type="button"
+        class="text-xs text-red-500 hover:underline bg-transparent border-none p-0 cursor-pointer"
+        onclick={() => void mp.loadMoreRotationQueue()}
+      >
+        {mp.rotationQueueLoadError}
+      </button>
+    </div>
+  {:else if !mp.rotationHasMore && mp.displayedRotationQueue.length >= 20}
+    <div class="py-2 text-center text-[11px] text-[var(--chat-meta-color)]/70">
+      已加载全部 {mp.displayedRotationQueue.length} 首轮播预告
+    </div>
+  {/if}
+{/snippet}
+
 {#if variant === "player"}
   <div
     class="min-h-0 flex flex-col border-t border-[var(--chat-divider-color)] pt-2 {mp.playerPaneMode === 'lyrics' ? 'pb-1.5' : 'pb-2'} transition-[max-height] duration-200"
     style={mp.playerPaneMode === "lyrics"
       ? "flex: 0 0 auto;"
       : mp.playerPaneMode === "split"
-        ? (mp.queueTab === "request" ? mp.queue.length === 0 : mp.rotationQueue.length === 0)
+        ? (mp.queueTab === "request" ? mp.queue.length === 0 : mp.displayedRotationQueue.length === 0)
           ? "flex: 0 0 auto;"
           : "flex: 0 1 auto; max-height: 42%;"
         : "flex: 1 1 0%;"}
   >
-    <div class="flex items-center justify-between {mp.playerPaneMode === 'lyrics' ? 'mb-0' : 'mb-1.5'} shrink-0 px-0.5">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <div class="inline-flex items-center p-0.5 rounded-lg bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 text-[12px]">
-          <button
-            type="button"
-            class="px-2.5 py-0.5 rounded-md transition-all cursor-pointer {mp.queueTab === 'request' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs font-semibold' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-            onclick={() => {
-              mp.selectQueueTab("request");
-              if (mp.playerPaneMode === "lyrics") mp.playerPaneMode = "split";
-            }}
-          >
-            点播
-          </button>
-          <button
-            type="button"
-            class="px-2.5 py-0.5 rounded-md transition-all cursor-pointer {mp.queueTab === 'rotation' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs font-semibold' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-            onclick={() => {
-              mp.selectQueueTab("rotation");
-              if (mp.playerPaneMode === "lyrics") mp.playerPaneMode = "split";
-            }}
-          >
-            轮播
-          </button>
-        </div>
+    <div class="flex items-center justify-between gap-2 {mp.playerPaneMode === 'lyrics' ? 'mb-0' : 'mb-1.5'} shrink-0 px-0.5">
+      <div class="inline-flex items-center p-0.5 rounded-lg bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 text-[12px] shrink-0">
+        <button
+          type="button"
+          class="inline-flex items-center px-2.5 py-0.5 rounded-md font-medium transition-colors cursor-pointer {mp.queueTab === 'request' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+          onclick={() => {
+            mp.selectQueueTab("request");
+            if (mp.playerPaneMode === "lyrics") mp.playerPaneMode = "split";
+          }}
+        >
+          点播{#if mp.queue.length > 0}<span class="tabular-nums">：{mp.queue.length} 首</span>{/if}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center px-2.5 py-0.5 rounded-md font-medium transition-colors cursor-pointer {mp.queueTab === 'rotation' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+          onclick={() => {
+            mp.selectQueueTab("rotation");
+            if (mp.playerPaneMode === "lyrics") mp.playerPaneMode = "split";
+          }}
+        >
+          轮播{#if rotationBadgeCount > 0}<span class="tabular-nums">：{rotationBadgeCount} 首</span>{/if}
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        {#if mp.queueTab === "rotation" && mp.rotationQueue.length > 0}
+          <ChatTooltip text="重新洗牌轮播队列">
+            <button
+              type="button"
+              disabled={mp.isShufflingRotation}
+              class="chat-queue-icon-btn w-7! h-7! shrink-0 aspect-square disabled:opacity-40 disabled:cursor-not-allowed!"
+              aria-label="重新洗牌轮播队列"
+              onclick={() => mp.triggerShuffleRotation()}
+            >
+              <svg
+                class="w-3.5 h-3.5 {mp.isShufflingRotation ? 'animate-spin' : ''}"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.1"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+              </svg>
+            </button>
+          </ChatTooltip>
+        {:else if mp.queueTab === "request" && mp.queue.length > 0}
+          <span class="text-[11px] text-[var(--chat-meta-color)]">优先播放</span>
+        {/if}
 
         <ChatTooltip text={mp.playerPaneModeLabel}>
           <button
@@ -331,45 +536,12 @@ const { session, music, engine } = mp.chat;
           </button>
         </ChatTooltip>
       </div>
-
-      {#if mp.queueTab === "rotation"}
-        <div class="flex items-center gap-1.5">
-          <span class="text-[11px] text-[var(--chat-meta-color)]">洗牌顺序播放</span>
-          {#if mp.rotationQueue.length > 0}
-            <ChatTooltip text="重新洗牌轮播队列">
-              <button
-                type="button"
-                disabled={mp.isShufflingRotation}
-                class="chat-queue-icon-btn w-7! h-7! shrink-0 aspect-square disabled:opacity-40 disabled:cursor-not-allowed!"
-                aria-label="重新洗牌轮播队列"
-                onclick={() => mp.triggerShuffleRotation()}
-              >
-                <svg
-                  class="w-3.5 h-3.5 {mp.isShufflingRotation ? 'animate-spin' : ''}"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="23 4 23 10 17 10" />
-                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                </svg>
-              </button>
-            </ChatTooltip>
-          {/if}
-        </div>
-      {:else if mp.queue.length > 0}
-        <span class="text-[11px] text-[var(--chat-meta-color)]">优先播放点播</span>
-      {/if}
     </div>
 
     {#if mp.playerPaneMode !== "lyrics"}
       {#if mp.queueTab === "request"}
         {#if mp.queue.length === 0}
-          <div class="{mp.playerPaneMode === 'queue' ? 'flex-1' : ''} flex flex-col items-center justify-center gap-1 text-center px-3 pt-2 pb-5">
+          <div class="{mp.playerPaneMode === 'queue' ? 'flex-1' : 'min-h-[96px]'} flex flex-col items-center justify-center gap-1.5 text-center px-3 py-4">
             {#if mp.currentPlay?.isFallback}
               <span class="text-[13.5px] xl:text-[12px] font-medium text-[var(--deep-text)]">
                 正在歌单轮播
@@ -380,10 +552,10 @@ const { session, music, engine } = mp.chat;
               {#if mp.rotationQueue.length > 0}
                 <button
                   type="button"
-                  class="mt-1 text-[11.5px] text-(--primary) hover:underline cursor-pointer bg-transparent border-none p-0 inline-flex items-center gap-1"
+                  class="mt-1 px-3 py-1 text-[12px] rounded-lg font-medium transition-all border border-[var(--primary)]/35 bg-[var(--primary)]/10 text-(--primary) hover:bg-[var(--primary)]/20 cursor-pointer active:scale-95 inline-flex items-center gap-1"
                   onclick={() => mp.selectQueueTab("rotation")}
                 >
-                  查看轮播预告 &rarr;
+                  查看轮播预告
                 </button>
               {/if}
             {:else}
@@ -393,10 +565,18 @@ const { session, music, engine } = mp.chat;
               {#if mp.rotationQueue.length > 0}
                 <button
                   type="button"
-                  class="mt-1 text-[11.5px] text-(--primary) hover:underline cursor-pointer bg-transparent border-none p-0 inline-flex items-center gap-1"
+                  class="mt-1 px-3 py-1 text-[12px] rounded-lg font-medium transition-all border border-[var(--primary)]/35 bg-[var(--primary)]/10 text-(--primary) hover:bg-[var(--primary)]/20 cursor-pointer active:scale-95 inline-flex items-center gap-1"
                   onclick={() => mp.selectQueueTab("rotation")}
                 >
-                  查看轮播预告 &rarr;
+                  查看轮播预告
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="mt-1 px-3 py-1 text-[12px] rounded-lg font-medium transition-all border border-[var(--primary)]/35 bg-[var(--primary)]/10 text-(--primary) hover:bg-[var(--primary)]/20 cursor-pointer active:scale-95 inline-flex items-center gap-1"
+                  onclick={() => mp.switchMusicTab("search")}
+                >
+                  去点歌
                 </button>
               {/if}
             {/if}
@@ -409,8 +589,8 @@ const { session, music, engine } = mp.chat;
           </div>
         {/if}
       {:else}
-        {#if mp.rotationQueue.length === 0}
-          <div class="{mp.playerPaneMode === 'queue' ? 'flex-1' : ''} flex flex-col items-center justify-center gap-1.5 text-center px-3 pt-3 pb-5">
+        {#if mp.displayedRotationQueue.length === 0}
+          <div class="{mp.playerPaneMode === 'queue' ? 'flex-1' : 'min-h-[96px]'} flex flex-col items-center justify-center gap-1.5 text-center px-3 py-4">
             <span class="text-[13px] xl:text-[12px] text-[var(--chat-meta-color)]">
               {mp.rotationEmptyMessage}
             </span>
@@ -427,10 +607,12 @@ const { session, music, engine } = mp.chat;
             </button>
           </div>
         {:else}
-          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1">
-            {#each mp.rotationQueue as rItem (rItem.entryId ?? rItem.id)}
-              {@render rotationTrackRow(rItem)}
-            {/each}
+          <div
+            bind:this={rotationScrollEl}
+            class="chat-virtual-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar"
+            onscroll={handleRotationScroll}
+          >
+            {@render rotationListContent()}
           </div>
         {/if}
       {/if}
@@ -442,68 +624,63 @@ const { session, music, engine } = mp.chat;
       <div class="inline-flex items-center p-0.5 rounded-lg bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 text-[12px]">
         <button
           type="button"
-          class="px-2.5 py-0.5 rounded-md transition-all cursor-pointer {mp.queueTab === 'request' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs font-semibold' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+          class="inline-flex items-center px-2.5 py-0.5 rounded-md font-medium transition-colors cursor-pointer {mp.queueTab === 'request' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
           onclick={() => mp.selectQueueTab("request")}
         >
-          点播
+          点播{#if mp.queue.length > 0}<span class="tabular-nums">：{mp.queue.length} 首</span>{/if}
         </button>
         <button
           type="button"
-          class="px-2.5 py-0.5 rounded-md transition-all cursor-pointer {mp.queueTab === 'rotation' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs font-semibold' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+          class="inline-flex items-center px-2.5 py-0.5 rounded-md font-medium transition-colors cursor-pointer {mp.queueTab === 'rotation' ? 'bg-white dark:bg-neutral-800 text-[var(--deep-text)] shadow-xs' : 'text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
           onclick={() => mp.selectQueueTab("rotation")}
         >
-          轮播
+          轮播{#if rotationBadgeCount > 0}<span class="tabular-nums">：{rotationBadgeCount} 首</span>{/if}
         </button>
       </div>
 
       {#if mp.queueTab === "rotation"}
-        <div class="flex items-center gap-1.5">
-          <span class="text-[11px] text-[var(--chat-meta-color)]">洗牌顺序播放</span>
-          {#if mp.rotationQueue.length > 0}
-            <ChatTooltip text="重新洗牌轮播队列">
-              <button
-                type="button"
-                disabled={mp.isShufflingRotation}
-                class="chat-queue-icon-btn w-7! h-7! shrink-0 aspect-square disabled:opacity-40 disabled:cursor-not-allowed!"
-                aria-label="重新洗牌轮播队列"
-                onclick={() => mp.triggerShuffleRotation()}
+        {#if mp.rotationQueue.length > 0}
+          <ChatTooltip text="重新洗牌轮播队列">
+            <button
+              type="button"
+              disabled={mp.isShufflingRotation}
+              class="chat-queue-icon-btn w-7! h-7! shrink-0 aspect-square disabled:opacity-40 disabled:cursor-not-allowed!"
+              aria-label="重新洗牌轮播队列"
+              onclick={() => mp.triggerShuffleRotation()}
+            >
+              <svg
+                class="w-3.5 h-3.5 {mp.isShufflingRotation ? 'animate-spin' : ''}"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.1"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
               >
-                <svg
-                  class="w-3.5 h-3.5 {mp.isShufflingRotation ? 'animate-spin' : ''}"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="23 4 23 10 17 10" />
-                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                </svg>
-              </button>
-            </ChatTooltip>
-          {/if}
-        </div>
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+              </svg>
+            </button>
+          </ChatTooltip>
+        {/if}
       {:else if mp.queue.length > 0}
-        <span class="text-[11px] text-[var(--chat-meta-color)]">优先播放点播</span>
+        <span class="text-[11px] text-[var(--chat-meta-color)]">优先播放</span>
       {/if}
     </div>
 
     {#if mp.queueTab === "request"}
       {#if mp.queue.length === 0}
-        <div class="text-center py-4 text-[13px] xl:text-[12px] text-[var(--chat-meta-color)]">
-          暂无点播歌曲，点播为空时将顺序轮播
+        <div class="min-h-[88px] flex flex-col items-center justify-center gap-1.5 text-center px-3 py-4 text-[13px] xl:text-[12px] text-[var(--chat-meta-color)]">
+          <span>暂无点播歌曲，点播为空时将顺序轮播</span>
           {#if mp.rotationQueue.length > 0}
-            <div class="mt-1">
-              <button
-                type="button"
-                class="text-[12px] text-(--primary) hover:underline cursor-pointer bg-transparent border-none p-0 inline-flex items-center gap-1"
-                onclick={() => mp.selectQueueTab("rotation")}
-              >
-                查看轮播预告 &rarr;
-              </button>
-            </div>
+            <button
+              type="button"
+              class="mt-1 px-3 py-1 text-[12px] rounded-lg font-medium transition-all border border-[var(--primary)]/35 bg-[var(--primary)]/10 text-(--primary) hover:bg-[var(--primary)]/20 cursor-pointer active:scale-95 inline-flex items-center gap-1"
+              onclick={() => mp.selectQueueTab("rotation")}
+            >
+              查看轮播预告
+            </button>
           {/if}
         </div>
       {:else}
@@ -514,28 +691,24 @@ const { session, music, engine } = mp.chat;
         </div>
       {/if}
     {:else}
-      {#if mp.rotationQueue.length === 0}
-        <div class="text-center py-4 text-[13px] xl:text-[12px] text-[var(--chat-meta-color)]">
-          {mp.rotationEmptyMessage}
-          <div class="mt-1.5">
-            <button
-              type="button"
-              class="px-3 py-1 text-[12px] rounded-lg font-medium transition-all {!session.currentUser || mp.isWalineLoggedIn
-                ? 'border border-[var(--primary)]/35 bg-[var(--primary)]/10 text-(--primary) hover:bg-[var(--primary)]/20 cursor-pointer active:scale-95'
-                : 'border border-[var(--chat-divider-color)] bg-transparent text-[var(--chat-meta-color)] opacity-40 cursor-not-allowed!'}"
-              aria-disabled={session.currentUser && !mp.isWalineLoggedIn ? "true" : undefined}
-              aria-label="设置轮播歌单"
-              onclick={() => mp.openRotationSettings()}
-            >
-              设置轮播歌单
-            </button>
-          </div>
+      {#if mp.displayedRotationQueue.length === 0}
+        <div class="min-h-[88px] flex flex-col items-center justify-center gap-1.5 text-center px-3 py-4 text-[13px] xl:text-[12px] text-[var(--chat-meta-color)]">
+          <span>{mp.rotationEmptyMessage}</span>
+          <button
+            type="button"
+            class="mt-1 px-3 py-1 text-[12px] rounded-lg font-medium transition-all {!session.currentUser || mp.isWalineLoggedIn
+              ? 'border border-[var(--primary)]/35 bg-[var(--primary)]/10 text-(--primary) hover:bg-[var(--primary)]/20 cursor-pointer active:scale-95'
+              : 'border border-[var(--chat-divider-color)] bg-transparent text-[var(--chat-meta-color)] opacity-40 cursor-not-allowed!'}"
+            aria-disabled={session.currentUser && !mp.isWalineLoggedIn ? "true" : undefined}
+            aria-label="设置轮播歌单"
+            onclick={() => mp.openRotationSettings()}
+          >
+            设置轮播歌单
+          </button>
         </div>
       {:else}
-        <div class="space-y-1">
-          {#each mp.rotationQueue as rItem (rItem.entryId ?? rItem.id)}
-            {@render rotationTrackRow(rItem)}
-          {/each}
+        <div bind:this={rotationListHostEl}>
+          {@render rotationListContent()}
         </div>
       {/if}
     {/if}

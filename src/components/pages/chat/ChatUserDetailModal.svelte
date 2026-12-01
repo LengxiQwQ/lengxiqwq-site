@@ -72,7 +72,7 @@ interface Props {
 }
 
 const TRACK_PAGE_SIZE = 50;
-const MESSAGE_PAGE_SIZE = 30;
+const MESSAGE_PAGE_SIZE = 20;
 
 const {
 	open,
@@ -1609,7 +1609,7 @@ function previewAvatar(
             </button>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
+                <span class="text-[18px] md:text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
                   {cleanName}
                 </span>
                 {#if (remoteProfile?.customBadges ?? seed.customBadges)?.length}
@@ -1776,8 +1776,8 @@ function previewAvatar(
             type="button"
             disabled={!canMentionExternal}
             class={canMentionExternal
-              ? "chat-send-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
-              : "chat-dialog-secondary-action flex-1 h-9 rounded-xl text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 opacity-55 cursor-not-allowed border-none select-none truncate px-3"}
+              ? "chat-send-btn chat-member-card-primary-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
+              : "chat-dialog-secondary-action chat-member-card-primary-btn flex-1 h-9 rounded-xl text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 opacity-55 cursor-not-allowed border-none select-none truncate px-3"}
             aria-label={canMentionExternal
               ? `在聊天中提及 ${cleanName}`
               : !currentUser
@@ -2042,7 +2042,7 @@ function previewAvatar(
             </button>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
+                <span class="text-[18px] md:text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
                   {seed.name || (isOnline ? "旁观者" : "历史访客")}
                 </span>
                 <span class="chat-role-badge chat-role-badge--tag">{isOnline ? "👁️ 旁观访客" : "🕒 历史访客"}</span>
@@ -2198,6 +2198,8 @@ function previewAvatar(
     {@const profileIsFocused = liveProfileOnline ? liveProfileOnline.isFocused !== false : (profile.isFocused !== false)}
     {@const profilePresenceMode = liveProfileOnline?.presenceMode ?? profile.presenceMode}
     {@const profileIsFallback = profileIsOnline && profilePresenceMode === "fallback"}
+    {@const customStatusText = cleanCustomStatus(profile.status)}
+    {@const showBasePresence = !profileIsOnline || !customStatusText || (!profileIsFallback && !profileIsFocused)}
 
     <div
       bind:this={bodyContainerEl}
@@ -2231,19 +2233,19 @@ function previewAvatar(
               {#if profileIsOnline}
                 <span
                   title={profileIsFallback ? "在线" : profileIsFocused ? "在线" : "离开"}
-                  class="chat-online-dot {profileIsFallback ? 'chat-online-dot--fallback' : profileIsFocused ? '' : 'chat-online-dot--away'} w-3! h-3! absolute bottom-0 right-0 border-2 border-white dark:border-neutral-900 pointer-events-none"
+                  class="chat-online-dot {profileIsFallback ? 'chat-online-dot--fallback' : profileIsFocused ? '' : 'chat-online-dot--away'} w-3! h-3! absolute -bottom-0.5 -right-0.5 border-2 border-white dark:border-neutral-900 pointer-events-none"
                 ></span>
               {:else}
                 <span
                   title="离线"
-                  class="absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-neutral-900 bg-neutral-400 pointer-events-none"
+                  class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-neutral-900 bg-neutral-400 pointer-events-none"
                 ></span>
               {/if}
             </button>
 
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                <span class="text-base font-bold text-[var(--deep-text)] truncate">
+                <span class="text-[18px] md:text-base font-bold text-[var(--deep-text)] truncate">
                   {localDisplayName}
                 </span>
                 <span class="chat-role-badge chat-role-badge--{profile.badgeType}">
@@ -2258,11 +2260,15 @@ function previewAvatar(
                 {/if}
               </div>
               <div class="text-[11px] text-[var(--chat-meta-color)] mt-1 truncate flex items-center gap-1.5 flex-wrap">
-                <span>{profileIsOnline ? (profileIsFallback || profileIsFocused ? "在线" : "离开") : formatLastSeen(profile.lastSeenAt)}</span>
+                {#if showBasePresence}
+                  <span>{profileIsOnline ? (profileIsFallback || profileIsFocused ? "在线" : "离开") : formatLastSeen(profile.lastSeenAt)}</span>
+                {/if}
 
-                {#if cleanCustomStatus(profile.status)}
-                  <span class="opacity-40 select-none">·</span>
-                  <span>{cleanCustomStatus(profile.status)}</span>
+                {#if customStatusText}
+                  {#if showBasePresence}
+                    <span class="opacity-40 select-none">·</span>
+                  {/if}
+                  <span>{customStatusText}</span>
                 {/if}
 
                 {#if profile.location}
@@ -2395,7 +2401,7 @@ function previewAvatar(
           {#if isSelf}
             <button
               type="button"
-              class="chat-send-btn flex-1 h-9! rounded-xl! text-xs!"
+              class="chat-send-btn chat-member-card-primary-btn flex-1 h-9! rounded-xl! text-xs!"
               onclick={() => {
                 onClose();
                 onEditSelf();
@@ -2412,7 +2418,7 @@ function previewAvatar(
             <button
               type="button"
               disabled={mentionDisabled}
-              class="{mentionDisabled ? 'chat-dialog-secondary-action bg-black/5 dark:bg-white/5 text-[var(--chat-meta-color)] opacity-50 cursor-not-allowed select-none' : 'chat-send-btn'} flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
+              class="{mentionDisabled ? 'chat-dialog-secondary-action bg-black/5 dark:bg-white/5 text-[var(--chat-meta-color)] opacity-50 cursor-not-allowed select-none' : 'chat-send-btn'} chat-member-card-primary-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
               aria-label={mentionDisabled ? "仅可在互联茶室中提及站外茶友" : `在聊天中 @${mentionDisplayName}`}
               onclick={() => {
                 if (mentionDisabled) return;

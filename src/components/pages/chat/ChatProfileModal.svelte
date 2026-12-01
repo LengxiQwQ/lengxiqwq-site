@@ -10,6 +10,7 @@ import {
 	resolveCurrentUserEmail,
 	sanitizeChatUrl,
 } from "./chatClient";
+import { positionChatFloating } from "./chatFloating";
 import {
 	chatPushUnavailableReason,
 	requestNotificationPermission,
@@ -108,6 +109,8 @@ const canSaveCustomStatus = $derived(
 );
 let avatarModalOpen = $state(false);
 let activeInputEl = $state<HTMLInputElement | null>(null);
+let statusTriggerEl = $state<HTMLButtonElement | null>(null);
+let statusMenuEl = $state<HTMLDivElement | null>(null);
 let wasOpen = false;
 let matrixCopied = $state(false);
 let matrixCopyTimer: number | null = null;
@@ -225,6 +228,38 @@ $effect(() => {
 
 	document.addEventListener("keydown", handleKeydown, { capture: true });
 	return () => {
+		document.removeEventListener("keydown", handleKeydown, { capture: true });
+	};
+});
+
+$effect(() => {
+	if (!open || !statusPickerOpen || avatarModalOpen) return;
+
+	const handlePointerDown = (event: PointerEvent) => {
+		const target = event.target;
+		if (!(target instanceof Node)) return;
+		if (statusMenuEl?.contains(target) || statusTriggerEl?.contains(target)) {
+			return;
+		}
+		statusPickerOpen = false;
+	};
+
+	const handleKeydown = (event: KeyboardEvent) => {
+		if (event.isComposing || event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		statusPickerOpen = false;
+		statusTriggerEl?.focus({ preventScroll: true });
+	};
+
+	document.addEventListener("pointerdown", handlePointerDown, {
+		capture: true,
+	});
+	document.addEventListener("keydown", handleKeydown, { capture: true });
+	return () => {
+		document.removeEventListener("pointerdown", handlePointerDown, {
+			capture: true,
+		});
 		document.removeEventListener("keydown", handleKeydown, { capture: true });
 	};
 });
@@ -462,7 +497,7 @@ async function copyMatrixId() {
                     </div>
                   {:else}
                     <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                      <span class="chat-sheet-primary text-base font-bold text-[var(--deep-text)] truncate">
+                      <span class="text-[17px] md:text-base font-bold text-[var(--deep-text)] truncate">
                         {draftNickname || currentUser.name}
                       </span>
                       <button
@@ -487,9 +522,11 @@ async function copyMatrixId() {
 
                 <div class="flex items-center gap-2 flex-wrap">
                   <button
+                    bind:this={statusTriggerEl}
                     type="button"
                     class="chat-profile-status-pill max-w-full min-w-0 {draftStatus ? 'is-active' : ''}"
                     aria-expanded={statusPickerOpen}
+                    aria-haspopup="dialog"
                     onclick={toggleStatusPicker}
                   >
                     <span class="chat-profile-status-dot" aria-hidden="true"></span>
@@ -694,7 +731,7 @@ async function copyMatrixId() {
                 <div class="chat-profile-row">
                   <span class="chat-profile-row-label">Matrix</span>
                   <div class="chat-profile-row-value-wrap">
-                    <span class="chat-profile-row-value font-mono text-xs! truncate">
+                    <span class="chat-profile-row-value font-mono text-[13px]! md:text-xs! truncate">
                       {selfMatrixId}
                     </span>
                     <button
@@ -887,7 +924,7 @@ async function copyMatrixId() {
                 </div>
 
                 {#if !isNotificationSupported}
-                  <p class="chat-profile-push-notice text-[11px] text-(--content-meta) m-0">{notificationUnavailable}</p>
+                  <p class="chat-profile-push-notice is-warning text-[11px] text-amber-700 dark:text-amber-400 leading-tight m-0">{notificationUnavailable}</p>
                 {:else if !isPushPermissionDenied && notificationNeedsMigration}
                   <p class="chat-profile-push-notice text-[11px] text-(--content-meta) m-0">重新选择提醒档位，即可启用离开网页后仍能收到的浏览器推送。</p>
                 {/if}
@@ -1046,83 +1083,90 @@ async function copyMatrixId() {
       {/if}
     </div>
 
-    <ChatModal
-      open={open && statusPickerOpen}
-      title="设置在线状态"
-      ariaLabel="设置在线状态"
-      size="sm"
-      mobile="compact"
-      dialogClass="chat-status-modal-dialog"
-      topPriority={true}
-      preserveBehind={true}
-      onClose={() => (statusPickerOpen = false)}
-    >
-      <div class="p-4 space-y-3">
-        <form class="space-y-1.5" onsubmit={saveCustomStatus}>
-          <div class="flex items-center justify-between gap-2">
-            <label for={customStatusId} class="text-xs font-medium text-[var(--chat-meta-color)]">
-              自定义状态
-            </label>
-            {#if draftStatus}
+    {#if open && statusPickerOpen}
+      <div
+        bind:this={statusMenuEl}
+        data-chat-floating
+        data-no-sheet-drag
+        use:positionChatFloating={{
+          reference: statusTriggerEl,
+          placement: "bottom-start",
+          strategy: "fixed",
+          gap: 6,
+          fitViewport: true,
+          forceOpen: true,
+        }}
+        class="chat-status-dropdown"
+        role="dialog"
+        aria-label="设置在线状态"
+      >
+        <div class="p-3 space-y-2.5">
+          <form class="space-y-1.5" onsubmit={saveCustomStatus}>
+            <div class="flex items-center justify-between gap-2">
+              <label for={customStatusId} class="text-xs font-medium text-[var(--chat-meta-color)]">
+                自定义状态
+              </label>
+              {#if draftStatus}
+                <button
+                  type="button"
+                  class="chat-dialog-inline-action text-xs font-medium text-(--primary) bg-transparent border-none cursor-pointer p-0 hover:underline"
+                  onclick={() => handleStatusSelect("")}
+                >
+                  清除状态
+                </button>
+              {/if}
+            </div>
+            <div class="flex min-w-0 items-center gap-1.5">
+              <input
+                id={customStatusId}
+                type="text"
+                class="chat-auth-input chat-profile-inline-input min-w-0 flex-1"
+                bind:value={customStatus}
+                placeholder="输入当前心情或状态…"
+                aria-describedby={customStatusId + "-length"}
+                aria-invalid={customStatusLength > MAX_CHAT_STATUS_CHARACTERS || !customStatusFitsMatrix}
+                oncompositionstart={() => (composingStatus = true)}
+                oncompositionend={() => (composingStatus = false)}
+                onkeydown={(event) => {
+                  if (event.key === "Enter" && (event.isComposing || composingStatus)) event.preventDefault();
+                }}
+              />
               <button
-                type="button"
-                class="chat-dialog-inline-action text-xs font-medium text-(--primary) bg-transparent border-none cursor-pointer p-0 hover:underline"
-                onclick={() => handleStatusSelect("")}
+                type="submit"
+                class="chat-send-btn h-8! px-3.5! rounded-lg! text-xs! font-medium shrink-0 disabled:cursor-default disabled:opacity-50"
+                disabled={!canSaveCustomStatus}
               >
-                清除状态
+                保存
               </button>
-            {/if}
-          </div>
-          <div class="flex min-w-0 items-center gap-1.5">
-            <input
-              id={customStatusId}
-              type="text"
-              class="chat-auth-input chat-profile-inline-input min-w-0 flex-1"
-              bind:value={customStatus}
-              placeholder="输入当前心情或状态…"
-              aria-describedby={customStatusId + "-length"}
-              aria-invalid={customStatusLength > MAX_CHAT_STATUS_CHARACTERS || !customStatusFitsMatrix}
-              oncompositionstart={() => (composingStatus = true)}
-              oncompositionend={() => (composingStatus = false)}
-              onkeydown={(event) => {
-                if (event.key === "Enter" && (event.isComposing || composingStatus)) event.preventDefault();
-              }}
-            />
-            <button
-              type="submit"
-              class="chat-send-btn h-8! px-3.5! rounded-lg! text-xs! font-medium shrink-0 disabled:cursor-default disabled:opacity-50"
-              disabled={!canSaveCustomStatus}
-            >
-              保存
-            </button>
-          </div>
-          <p id={customStatusId + "-length"} class="m-0 text-[11px] text-[var(--chat-meta-color)] tabular-nums">
-            {customStatusLength} / {MAX_CHAT_STATUS_CHARACTERS}
-            {#if customStatusLength > MAX_CHAT_STATUS_CHARACTERS}
-              · 最多 {MAX_CHAT_STATUS_CHARACTERS} 个字符
-            {:else if !customStatusFitsMatrix}
-              · 复杂表情占用空间较多，请缩短状态
-            {/if}
-          </p>
-        </form>
+            </div>
+            <p id={customStatusId + "-length"} class="m-0 text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+              {customStatusLength} / {MAX_CHAT_STATUS_CHARACTERS}
+              {#if customStatusLength > MAX_CHAT_STATUS_CHARACTERS}
+                · 最多 {MAX_CHAT_STATUS_CHARACTERS} 个字符
+              {:else if !customStatusFitsMatrix}
+                · 复杂表情占用空间较多，请缩短状态
+              {/if}
+            </p>
+          </form>
 
-        <div class="space-y-1.5">
-          <div class="text-xs font-medium text-[var(--chat-meta-color)]">预设状态</div>
-          <div class="chat-profile-status-chips custom-scrollbar">
-            {#each CHAT_STATUS_PRESETS as preset (preset)}
-              <button
-                type="button"
-                class="chat-profile-status-chip {draftStatus === preset ? 'is-selected' : ''}"
-                aria-pressed={draftStatus === preset}
-                onclick={() => handleStatusSelect(preset)}
-              >
-                {preset}
-              </button>
-            {/each}
+          <div class="space-y-1.5">
+            <div class="text-xs font-medium text-[var(--chat-meta-color)]">预设状态</div>
+            <div class="chat-profile-status-chips custom-scrollbar">
+              {#each CHAT_STATUS_PRESETS as preset (preset)}
+                <button
+                  type="button"
+                  class="chat-profile-status-chip {draftStatus === preset ? 'is-selected' : ''}"
+                  aria-pressed={draftStatus === preset}
+                  onclick={() => handleStatusSelect(preset)}
+                >
+                  {preset}
+                </button>
+              {/each}
+            </div>
           </div>
         </div>
       </div>
-    </ChatModal>
+    {/if}
 
     <ChatAvatarCropModal
       open={open && avatarModalOpen}

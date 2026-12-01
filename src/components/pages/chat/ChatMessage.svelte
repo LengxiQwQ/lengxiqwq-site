@@ -97,6 +97,7 @@ interface Props {
 	isPinned?: boolean;
 	isInterconnectRoom?: boolean;
 	inThreadView?: boolean;
+	previewOnly?: boolean;
 	threadSummary?: ChatThreadSummary | null;
 	orphanThreadRootUid?: string;
 	canRecall?: boolean;
@@ -143,6 +144,12 @@ interface Props {
 			canEdit: boolean;
 			canDelete: boolean;
 			isPinned: boolean;
+			sourceRect?: {
+				left: number;
+				top: number;
+				width: number;
+				height: number;
+			} | null;
 		},
 	) => void;
 }
@@ -161,6 +168,7 @@ const {
 	isPinned = false,
 	isInterconnectRoom = false,
 	inThreadView = false,
+	previewOnly = false,
 	threadSummary = null,
 	orphanThreadRootUid = "",
 	canRecall = false,
@@ -773,14 +781,20 @@ function resolveReactionUsers(users: string[]): ReactionUserItem[] {
 	return list;
 }
 
+let bubbleWrapEl: HTMLDivElement | null = $state(null);
+let isLongPressingBubble = $state(false);
+let bubblePressFeedbackTimer: number | null = null;
+let bubblePressTimer: number | null = null;
+let suppressNextBubbleClick = false;
+let suppressClickResetTimer: number | null = null;
+let pendingRowTap = false;
 let pointerStartPos: {
 	id: number;
 	x: number;
 	y: number;
 	startedAt: number;
-	hadSelection: boolean;
+	canTapOpen: boolean;
 } | null = null;
-let pendingBubbleClick = false;
 
 let showActivityModal = $state(false);
 let activityModalTab = $state<string>("read");
@@ -876,17 +890,39 @@ function handleReactionClick(e: MouseEvent, emoji: string) {
 	onReaction?.(message.msgUid, emoji);
 }
 
+function clearBubblePressTimer() {
+	if (bubblePressFeedbackTimer !== null) {
+		window.clearTimeout(bubblePressFeedbackTimer);
+		bubblePressFeedbackTimer = null;
+	}
+	isLongPressingBubble = false;
+	if (bubblePressTimer !== null) {
+		window.clearTimeout(bubblePressTimer);
+		bubblePressTimer = null;
+	}
+}
+
 function cancelBubblePress() {
+	clearBubblePressTimer();
 	pointerStartPos = null;
-	pendingBubbleClick = false;
 }
 
 $effect(() => cancelBubblePress);
 
-function isBubbleActionTarget(target: EventTarget | null) {
+function isMessageTapActionTarget(target: EventTarget | null) {
 	return (
 		target instanceof Element &&
-		!target.closest("a, button, video, audio, input, textarea, [data-chat-image], .chat-msg-floating-actions")
+		!target.closest(
+			".chat-msg-bubble-wrap, a, button, video, audio, input, textarea, img, [data-chat-image], .chat-msg-floating-actions, .chat-reaction-pills, .chat-read-receipts",
+		)
+	);
+}
+
+function isBubbleLongPressTarget(target: EventTarget | null) {
+	return (
+		target instanceof Element &&
+		Boolean(target.closest(".chat-msg-bubble-wrap")) &&
+		!target.closest("input, textarea, .chat-msg-floating-actions")
 	);
 }
 
@@ -898,13 +934,18 @@ function isMobileActionMode() {
 	);
 }
 
-function hasNonEmptySelection() {
-	if (typeof window === "undefined") return false;
-	return Boolean(window.getSelection()?.toString().trim());
-}
-
 function triggerMobileActions() {
 	if (isPrivilegedRecall || !onOpenMobileActions) return;
+	const rect = bubbleWrapEl?.getBoundingClientRect();
+	const sourceRect =
+		rect && rect.width > 0 && rect.height > 0
+			? {
+					left: rect.left,
+					top: rect.top,
+					width: rect.width,
+					height: rect.height,
+				}
+			: null;
 	onOpenMobileActions(message, {
 		isSelf,
 		senderDisplayName: senderDisplayName || message.name || "用户",
@@ -912,32 +953,11 @@ function triggerMobileActions() {
 		canEdit: Boolean(canEdit && !message.replyTo?.isRecalled),
 		canDelete,
 		isPinned,
+		sourceRect,
 	});
 }
 
-const MOBILE_TAP_MAX_DURATION_MS = 350;
-
-function handleBubblePointerDown(e: PointerEvent) {
-	if (!e.isPrimary) return;
-	cancelBubblePress();
-	if (
-		isPrivilegedRecall ||
-		!onOpenMobileActions ||
-		e.button !== 0 ||
-		!isBubbleActionTarget(e.target) ||
-		(e.pointerType === "mouse" &&
-			!window.matchMedia("(width < 768px), (pointer: coarse)").matches)
-	) {
-		return;
-	}
-	pointerStartPos = {
-		id: e.pointerId,
-		x: e.clientX,
-		y: e.clientY,
-		startedAt: performance.now(),
-		hadSelection: hasNonEmptySelection(),
-	};
-}
+const MOBILE_LONG_PRESS_MS = 320;
 
 function isSameBubblePress(e: PointerEvent) {
 	return (
@@ -947,50 +967,115 @@ function isSameBubblePress(e: PointerEvent) {
 	);
 }
 
-function handleBubblePointerMove(e: PointerEvent) {
-	if (pointerStartPos?.id === e.pointerId && !isSameBubblePress(e)) cancelBubblePress();
+function handleMessagePointerDown(e: PointerEvent) {
+	if (!e.isPrimary) return;
+	cancelBubblePress();
+	pendingRowTap = false;
+	if (isPrivilegedRecall || !isMobileActionMode() || e.button !== 0) {
+		return;
+	}
+	const canTapOpen = isMessageTapActionTarget(e.target);
+	const canLongPress = isBubbleLongPressTarget(e.target);
+	if (!canTapOpen && !canLongPress) return;
+	pointerStartPos = {
+		id: e.pointerId,
+		x: e.clientX,
+		y: e.clientY,
+		startedAt: performance.now(),
+		canTapOpen,
+	};
+	if (canLongPress) {
+		bubblePressFeedbackTimer = window.setTimeout(() => {
+			bubblePressFeedbackTimer = null;
+			isLongPressingBubble = true;
+		}, 75);
+		bubblePressTimer = window.setTimeout(() => {
+			clearBubblePressTimer();
+			pointerStartPos = null;
+			pendingRowTap = false;
+			suppressNextBubbleClick = true;
+			if (suppressClickResetTimer !== null) {
+				window.clearTimeout(suppressClickResetTimer);
+			}
+			suppressClickResetTimer = window.setTimeout(() => {
+				suppressNextBubbleClick = false;
+				suppressClickResetTimer = null;
+			}, 450);
+			if (
+				typeof navigator !== "undefined" &&
+				typeof navigator.vibrate === "function"
+			) {
+				try {
+					navigator.vibrate(12);
+				} catch {}
+			}
+			triggerMobileActions();
+		}, MOBILE_LONG_PRESS_MS);
+	}
+}
+
+function handleMessagePointerMove(e: PointerEvent) {
+	if (pointerStartPos?.id === e.pointerId && !isSameBubblePress(e)) {
+		cancelBubblePress();
+	}
 }
 
 function handleBubblePointerLeave(e: PointerEvent) {
-	if (e.pointerType === "mouse" && pointerStartPos?.id === e.pointerId) cancelBubblePress();
+	if (e.pointerType === "mouse" && pointerStartPos?.id === e.pointerId) {
+		cancelBubblePress();
+	}
 }
 
-function handleBubblePointerUp(e: PointerEvent) {
-	if (!pointerStartPos || pointerStartPos.id !== e.pointerId) return;
-	const isShortTap =
-		!pointerStartPos.hadSelection &&
+function handleMessagePointerUp(e: PointerEvent) {
+	if (
+		pointerStartPos?.id === e.pointerId &&
+		pointerStartPos.canTapOpen &&
 		isSameBubblePress(e) &&
-		performance.now() - pointerStartPos.startedAt < MOBILE_TAP_MAX_DURATION_MS &&
-		!hasNonEmptySelection();
+		performance.now() - pointerStartPos.startedAt < MOBILE_LONG_PRESS_MS
+	) {
+		pendingRowTap = true;
+	}
 	cancelBubblePress();
-	if (isShortTap) pendingBubbleClick = true;
 }
 
 function handleBubbleContextMenu(e: MouseEvent) {
 	if (isPrivilegedRecall) return;
 	if (!isMobileActionMode()) return;
-	if (
-		e.target instanceof Element &&
-		e.target.closest("img.chat-sticker-large, .chat-sticker-inline, .chat-sticker-only-wrap")
-	) {
-		e.preventDefault();
-		e.stopPropagation();
-	}
+	e.preventDefault();
+	e.stopPropagation();
 }
 
-function handleBubbleClick(e: MouseEvent) {
-	const isTap = pendingBubbleClick;
-	pendingBubbleClick = false;
+function handleBubbleClickCapture(e: MouseEvent) {
+	if (!suppressNextBubbleClick) return;
+	suppressNextBubbleClick = false;
+	pendingRowTap = false;
+	if (suppressClickResetTimer !== null) {
+		window.clearTimeout(suppressClickResetTimer);
+		suppressClickResetTimer = null;
+	}
+	e.preventDefault();
+	e.stopPropagation();
+}
+
+function handleMessageClick(e: MouseEvent) {
+	const shouldOpen = pendingRowTap;
+	pendingRowTap = false;
 	if (
-		isTap &&
+		shouldOpen &&
 		!e.defaultPrevented &&
-		isBubbleActionTarget(e.target) &&
-		!hasNonEmptySelection()
+		isMobileActionMode() &&
+		isMessageTapActionTarget(e.target)
 	) {
 		triggerMobileActions();
 	}
 }
+
 onDestroy(() => {
+	cancelBubblePress();
+	if (suppressClickResetTimer !== null) {
+		window.clearTimeout(suppressClickResetTimer);
+		suppressClickResetTimer = null;
+	}
 	if (copyTimer !== null) {
 		window.clearTimeout(copyTimer);
 		copyTimer = null;
@@ -1488,7 +1573,7 @@ onDestroy(() => {
 
 {#snippet renderReactions(alignEnd: boolean)}
   {@const reactionEntries = Object.entries(message.reactions || {}).filter(([_, users]) => Array.isArray(users) && users.length > 0)}
-  {#if reactionEntries.length > 0}
+  {#if !previewOnly && reactionEntries.length > 0}
     <div class="chat-reaction-pills {alignEnd ? 'justify-end' : 'justify-start'}">
       {#each reactionEntries as [emoji, users] (emoji)}
         {@const isMine = Boolean(currentUserKey && users.includes(currentUserKey))}
@@ -1838,12 +1923,22 @@ onDestroy(() => {
     </div>
   </div>
 {:else if isSelf}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (This click completes a pointer gesture. Nested message controls keep their own keyboard handling.) -->
   <div
     data-msg-uid={message.msgUid}
     class="flex flex-row-reverse items-start gap-2.5 my-1 group {grouped ? 'chat-message-grouped' : ''} {hasNextInGroup ? 'chat-message-has-next' : ''} {isHighlighted ? 'chat-msg-jump-highlight' : ''} {isPrivilegedRecall ? 'chat-message-recalled-preserved' : ''}"
     onpointerenter={() => { if (!isPrivilegedRecall) actionsMounted = true; }}
     onfocusin={() => { if (!isPrivilegedRecall) actionsMounted = true; }}
-    onpointerleave={() => { if (!showQuickReaction && !showMoreActions && !showReactionPicker) actionsMounted = false; }}
+    onpointerleave={(e) => {
+      if (!showQuickReaction && !showMoreActions && !showReactionPicker) actionsMounted = false;
+      if (!previewOnly) handleBubblePointerLeave(e);
+    }}
+    onpointerdown={previewOnly ? undefined : handleMessagePointerDown}
+    onpointermove={previewOnly ? undefined : handleMessagePointerMove}
+    onpointerup={previewOnly ? undefined : handleMessagePointerUp}
+    onpointercancel={previewOnly ? undefined : cancelBubblePress}
+    onclickcapture={previewOnly ? undefined : handleBubbleClickCapture}
+    onclick={previewOnly ? undefined : handleMessageClick}
   >
     {#if grouped}
       <div class="chat-avatar-spacer shrink-0" aria-hidden="true"></div>
@@ -1892,19 +1987,13 @@ onDestroy(() => {
 
       {@render renderOrphanThreadChip(true)}
 
-      <!-- svelte-ignore a11y_click_events_have_key_events (This click completes a pointer gesture. Nested message controls keep their own keyboard handling.) -->
       <div
-        class="relative max-w-full chat-msg-bubble-wrap"
-        data-mobile-actions={onOpenMobileActions ? "" : undefined}
-        onpointerdown={handleBubblePointerDown}
-        onpointermove={handleBubblePointerMove}
-        onpointerup={handleBubblePointerUp}
-        onpointerleave={handleBubblePointerLeave}
-        onpointercancel={cancelBubblePress}
-        oncontextmenu={handleBubbleContextMenu}
-        onclick={handleBubbleClick}
+        bind:this={bubbleWrapEl}
+        class="relative max-w-full chat-msg-bubble-wrap {isLongPressingBubble ? 'is-long-pressing' : ''}"
+        data-mobile-actions={!previewOnly && onOpenMobileActions ? "" : undefined}
+        oncontextmenu={previewOnly ? undefined : handleBubbleContextMenu}
       >
-        {#if (!isPrivilegedRecall && (actionsMounted || showQuickReaction || showMoreActions || showReactionPicker)) || mediaRetries.size > 0}
+        {#if !previewOnly && ((!isPrivilegedRecall && (actionsMounted || showQuickReaction || showMoreActions || showReactionPicker)) || mediaRetries.size > 0)}
           {@render renderFloatingActions(true)}
         {/if}
 
@@ -1994,12 +2083,22 @@ onDestroy(() => {
     </div>
   </div>
 {:else}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (This click completes a pointer gesture. Nested message controls keep their own keyboard handling.) -->
   <div
     data-msg-uid={message.msgUid}
     class="flex items-start gap-2.5 my-1 group {grouped ? 'chat-message-grouped' : ''} {hasNextInGroup ? 'chat-message-has-next' : ''} {isHighlighted ? 'chat-msg-jump-highlight' : ''} {isPrivilegedRecall ? 'chat-message-recalled-preserved' : ''}"
     onpointerenter={() => { if (!isPrivilegedRecall) actionsMounted = true; }}
     onfocusin={() => { if (!isPrivilegedRecall) actionsMounted = true; }}
-    onpointerleave={() => { if (!showQuickReaction && !showMoreActions && !showReactionPicker) actionsMounted = false; }}
+    onpointerleave={(e) => {
+      if (!showQuickReaction && !showMoreActions && !showReactionPicker) actionsMounted = false;
+      if (!previewOnly) handleBubblePointerLeave(e);
+    }}
+    onpointerdown={previewOnly ? undefined : handleMessagePointerDown}
+    onpointermove={previewOnly ? undefined : handleMessagePointerMove}
+    onpointerup={previewOnly ? undefined : handleMessagePointerUp}
+    onpointercancel={previewOnly ? undefined : cancelBubblePress}
+    onclickcapture={previewOnly ? undefined : handleBubbleClickCapture}
+    onclick={previewOnly ? undefined : handleMessageClick}
   >
     {#if grouped}
       <div class="chat-avatar-spacer shrink-0" aria-hidden="true"></div>
@@ -2053,19 +2152,13 @@ onDestroy(() => {
 
       {@render renderOrphanThreadChip(false)}
 
-      <!-- svelte-ignore a11y_click_events_have_key_events (This click completes a pointer gesture. Nested message controls keep their own keyboard handling.) -->
       <div
-        class="relative max-w-full chat-msg-bubble-wrap"
-        data-mobile-actions={onOpenMobileActions ? "" : undefined}
-        onpointerdown={handleBubblePointerDown}
-        onpointermove={handleBubblePointerMove}
-        onpointerup={handleBubblePointerUp}
-        onpointerleave={handleBubblePointerLeave}
-        onpointercancel={cancelBubblePress}
-        oncontextmenu={handleBubbleContextMenu}
-        onclick={handleBubbleClick}
+        bind:this={bubbleWrapEl}
+        class="relative max-w-full chat-msg-bubble-wrap {isLongPressingBubble ? 'is-long-pressing' : ''}"
+        data-mobile-actions={!previewOnly && onOpenMobileActions ? "" : undefined}
+        oncontextmenu={previewOnly ? undefined : handleBubbleContextMenu}
       >
-        {#if (!isPrivilegedRecall && (actionsMounted || showQuickReaction || showMoreActions || showReactionPicker)) || mediaRetries.size > 0}
+        {#if !previewOnly && ((!isPrivilegedRecall && (actionsMounted || showQuickReaction || showMoreActions || showReactionPicker)) || mediaRetries.size > 0)}
           {@render renderFloatingActions(false)}
         {/if}
 

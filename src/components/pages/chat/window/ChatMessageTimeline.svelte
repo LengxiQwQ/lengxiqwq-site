@@ -2606,7 +2606,7 @@ $effect(() => {
           </button>
           <button
             type="button"
-            class="w-5 h-5 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] cursor-pointer shrink-0 text-xs"
+            class="w-8 h-8 md:w-6 md:h-6 -mr-1.5 md:mr-0 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 text-base md:text-xs leading-none"
             aria-label="关闭提醒"
             onclick={dismissAlertBanner}
           >
@@ -2656,7 +2656,7 @@ $effect(() => {
           </button>
           <button
             type="button"
-            class="w-5 h-5 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] cursor-pointer shrink-0 text-xs"
+            class="w-8 h-8 md:w-6 md:h-6 -mr-1.5 md:mr-0 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 text-base md:text-xs leading-none"
             aria-label="忽略未读提示"
             onclick={dismissUnreadBar}
           >
