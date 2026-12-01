@@ -25,8 +25,6 @@ export interface MobilePlaybackStatus {
 	elapsedSec: number;
 	durationSec: number;
 	canDirectSkip: boolean;
-	isSoloCoolingDown: boolean;
-	soloCooldownRemainSec: number;
 	hasVotedSkip: boolean;
 	volume?: number;
 	currentLyric?: string;
@@ -128,8 +126,6 @@ export class ChatMusicStore {
 		elapsedSec: 0,
 		durationSec: 0,
 		canDirectSkip: false,
-		isSoloCoolingDown: false,
-		soloCooldownRemainSec: 0,
 		hasVotedSkip: false,
 		volume: 0.8,
 		currentLyric: "",
@@ -184,12 +180,6 @@ export class ChatMusicStore {
 		}
 		if (target.canDirectSkip !== status.canDirectSkip) {
 			target.canDirectSkip = status.canDirectSkip;
-		}
-		if (target.isSoloCoolingDown !== status.isSoloCoolingDown) {
-			target.isSoloCoolingDown = status.isSoloCoolingDown;
-		}
-		if (target.soloCooldownRemainSec !== status.soloCooldownRemainSec) {
-			target.soloCooldownRemainSec = status.soloCooldownRemainSec;
 		}
 		if (target.hasVotedSkip !== status.hasVotedSkip) {
 			target.hasVotedSkip = status.hasVotedSkip;

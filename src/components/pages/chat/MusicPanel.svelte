@@ -78,12 +78,6 @@ $effect(() => {
 	mp.syncEnqueuingAndSwitching();
 });
 
-$effect(() => {
-	void chat.music.musicState?.soloCooldownUntil;
-	void chat.music.clockOffsetMs;
-	mp.refreshSoloCooldown();
-});
-
 // 智能默认队列标签：无点播且有轮播时默认展示轮播，有点播时优先展示点播
 $effect(() => {
 	if (mp.hasUserManuallySwitchedQueueTab) return;
@@ -130,46 +124,6 @@ $effect(() => {
 	if (mp.activeTab === "playlist") {
 		void mp.loadPlaylists();
 	}
-});
-
-// 仅在歌单标签可见时限制并发预载歌单详情
-$effect(() => {
-	if (mp.activeTab !== "playlist" || !mp.chatServerUrl) return;
-	const ids = [
-		...new Set(
-			[...mp.featuredPlaylists, ...mp.myPlaylists, ...mp.membersPlaylists]
-				.map((playlist) => playlist.id)
-				.filter(Boolean),
-		),
-	];
-	const requestRoom = mp.roomId;
-	const requestServer = mp.chatServerUrl;
-	const auth = mp.personalPlaylistAuth;
-	let cancelled = false;
-	let next = 0;
-	async function preload() {
-		while (!cancelled && next < ids.length) {
-			const id = ids[next++];
-			if (
-				!id ||
-				mp.activeTab !== "playlist" ||
-				mp.roomId !== requestRoom ||
-				mp.chatServerUrl !== requestServer
-			) {
-				return;
-			}
-			try {
-				await mp.getOrFetchPlaylistDetail(id, auth);
-			} catch {
-				// 点击时仍可正常重试
-			}
-		}
-	}
-	void preload();
-	void preload();
-	return () => {
-		cancelled = true;
-	};
 });
 
 $effect(() => {

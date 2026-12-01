@@ -89,7 +89,6 @@ export class MusicPanelController {
 	roomElapsed: number = $state(0);
 	localDuration: number = $state(0);
 	coverLoadFailed: boolean = $state(false);
-	soloCooldownRemainSec: number = $state(0);
 
 	// Lyrics
 	lyrics: LyricLine[] = $state([]);
@@ -211,7 +210,15 @@ export class MusicPanelController {
 	private trackLongPressTimer: ReturnType<typeof setTimeout> | null = null;
 	private trackLongPressStart = { x: 0, y: 0 };
 	private lyricFetchSeq = 0;
-	private historyReqSeq = 0;
+	private lastLoadedLyricUrl = "";
+	private lyricLoadFailed = false;
+	private lyricRetryTimer: number | null = null;
+	private historyReqSeqs: Record<"all" | "request" | "rotation", number> = {
+		all: 0,
+		request: 0,
+		rotation: 0,
+	};
+	private favSparkleTimers = new Set<number>();
 	private rotationRequestSeq = 0;
 	private playlistDetailRequestSeq = 0;
 	private lastPlayUid = "";
@@ -355,7 +362,8 @@ export class MusicPanelController {
 					(votingDisabled ||
 						this.isAdmin ||
 						this.isOwnRequest ||
-						this.chat.music.musicAudience.listeningCount <= 2)))
+						(this.chat.music.musicAudience.skipAudienceCount ??
+							this.chat.music.musicAudience.listeningCount) <= 2)))
 		);
 	}
 
@@ -917,19 +925,6 @@ export class MusicPanelController {
 		return clamped;
 	}
 
-	refreshSoloCooldown(): void {
-		const until = this.chat.music.musicState?.soloCooldownUntil ?? 0;
-		if (!until) {
-			this.soloCooldownRemainSec = 0;
-			return;
-		}
-		const serverNow = Date.now() + this.chat.music.clockOffsetMs;
-		this.soloCooldownRemainSec = Math.max(
-			0,
-			Math.ceil((until - serverNow) / 1000),
-		);
-	}
-
 	updateMediaSessionMetadata(): void {
 		if (
 			typeof navigator === "undefined" ||
@@ -1083,45 +1078,91 @@ export class MusicPanelController {
 
 	// ─── Lyrics ──────────────────────────────────────────────────────────────
 
-	async loadLyricsForUrl(lrcUrl?: string): Promise<void> {
+	private clearLyricRetryTimer(): void {
+		if (this.lyricRetryTimer !== null) {
+			window.clearTimeout(this.lyricRetryTimer);
+			this.lyricRetryTimer = null;
+		}
+	}
+
+	async loadLyricsForUrl(lrcUrl?: string, attempt = 0): Promise<void> {
+		this.clearLyricRetryTimer();
 		this.lyricRequest?.abort();
 		this.lyricFetchSeq += 1;
 		const reqId = this.lyricFetchSeq;
 		this.activeLyricIndex = -1;
+		const cleanUrl = (lrcUrl || "").trim();
+		this.lastLoadedLyricUrl = cleanUrl;
+		this.lyricLoadFailed = false;
 
-		if (!lrcUrl) {
+		if (!cleanUrl) {
 			this.lyrics = [];
 			this.lyricsStatus = "empty";
 			return;
 		}
 
-		const cached = this.lyricsCache.get(lrcUrl);
-		if (cached) {
+		const cached = this.lyricsCache.get(cleanUrl);
+		if (cached && cached.length > 0) {
+			this.lyricsCache.delete(cleanUrl);
+			this.lyricsCache.set(cleanUrl, cached);
 			this.lyrics = cached;
-			this.lyricsStatus = cached.length > 0 ? "ready" : "empty";
+			this.lyricsStatus = "ready";
 			this.syncLyricIndex(this.roomElapsed, true);
 			return;
 		}
 
-		this.lyricsStatus = "loading";
-		this.lyrics = [];
+		if (attempt === 0) {
+			this.lyricsStatus = "loading";
+			this.lyrics = [];
+		}
 
 		const request = new AbortController();
 		this.lyricRequest = request;
 		try {
-			const resp = await fetch(lrcUrl, { signal: request.signal });
+			const resp = await fetch(cleanUrl, { signal: request.signal });
+			if (reqId !== this.lyricFetchSeq) return;
+			if (resp.status === 404) {
+				this.lyrics = [];
+				this.lyricsStatus = "empty";
+				this.lyricLoadFailed = false;
+				return;
+			}
 			if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 			const text = await resp.text();
 			if (reqId !== this.lyricFetchSeq) return;
 			const parsed = parseLrc(text);
-			this.lyricsCache.set(lrcUrl, parsed);
+			if (parsed.length > 0) {
+				if (this.lyricsCache.has(cleanUrl)) {
+					this.lyricsCache.delete(cleanUrl);
+				} else if (this.lyricsCache.size >= 128) {
+					const oldest = this.lyricsCache.keys().next().value;
+					if (oldest !== undefined) this.lyricsCache.delete(oldest);
+				}
+				this.lyricsCache.set(cleanUrl, parsed);
+			}
 			this.lyrics = parsed;
 			this.lyricsStatus = parsed.length > 0 ? "ready" : "empty";
+			this.lyricLoadFailed = false;
 			this.syncLyricIndex(this.roomElapsed, true);
 		} catch {
 			if (request.signal.aborted || reqId !== this.lyricFetchSeq) return;
+			const retryDelays = [1500, 3500, 7000];
+			if (attempt < retryDelays.length) {
+				this.lyricRetryTimer = window.setTimeout(() => {
+					this.lyricRetryTimer = null;
+					if (
+						reqId !== this.lyricFetchSeq ||
+						this.lastLoadedLyricUrl !== cleanUrl
+					) {
+						return;
+					}
+					void this.loadLyricsForUrl(cleanUrl, attempt + 1);
+				}, retryDelays[attempt]);
+				return;
+			}
 			this.lyrics = [];
 			this.lyricsStatus = "empty";
+			this.lyricLoadFailed = true;
 		} finally {
 			if (this.lyricRequest === request) this.lyricRequest = undefined;
 		}
@@ -1271,7 +1312,8 @@ export class MusicPanelController {
 					this.isFavAnimating = true;
 				}
 				this.favSparkleTrackIds = nextSparkles;
-				setTimeout(() => {
+				const sparkleTimer = window.setTimeout(() => {
+					this.favSparkleTimers.delete(sparkleTimer);
 					const resetSparkles = new Set(this.favSparkleTrackIds);
 					if (trackId) resetSparkles.delete(trackId);
 					if (taKey) resetSparkles.delete(taKey);
@@ -1279,6 +1321,7 @@ export class MusicPanelController {
 					this.favSparkleTrackIds = resetSparkles;
 					this.isFavAnimating = false;
 				}, 700);
+				this.favSparkleTimers.add(sparkleTimer);
 			} else {
 				if (track.id) nextIds.delete(track.id);
 				if (res.track?.id) nextIds.delete(res.track.id);
@@ -2744,7 +2787,7 @@ export class MusicPanelController {
 			else this.isRotationHistoryLoading = true;
 		}
 
-		const seq = ++this.historyReqSeq;
+		const seq = ++this.historyReqSeqs[tab];
 		const currentList =
 			tab === "all"
 				? this.pagedAllHistory
@@ -2764,7 +2807,7 @@ export class MusicPanelController {
 				limit: 100,
 			});
 
-			if (seq !== this.historyReqSeq) return;
+			if (seq !== this.historyReqSeqs[tab]) return;
 
 			if (res?.ok && Array.isArray(res.items)) {
 				if (tab === "all") {
@@ -2820,7 +2863,7 @@ export class MusicPanelController {
 		} catch (err) {
 			console.warn("[MusicPanel] 加载历史记录失败:", err);
 		} finally {
-			if (seq === this.historyReqSeq) {
+			if (seq === this.historyReqSeqs[tab]) {
 				if (tab === "all") {
 					this.isAllHistoryLoading = false;
 					this.isAllHistoryLoadingMore = false;
@@ -2898,28 +2941,37 @@ export class MusicPanelController {
 		const active = this.currentPlay;
 		void this.listenIntent;
 		void this.roomId;
-		if (!this.player) return;
 		const controller = this.player;
 		const next = this.chat.music.musicState?.next ?? null;
 		const loudness = this.volume;
-		untrack(() => {
-			controller.setVolume(loudness);
-			controller.setTrack(active);
-			controller.preloadNext(next);
-		});
+		if (controller) {
+			untrack(() => {
+				controller.setVolume(loudness);
+				controller.setTrack(active);
+				controller.preloadNext(next);
+			});
+		}
 		if (!active) {
+			this.lastPlayUid = "";
+			this.lastLoadedLyricUrl = "";
+			this.lyricLoadFailed = false;
 			this.roomElapsed = 0;
 			this.localDuration = 0;
-			void this.loadLyricsForUrl();
+			untrack(() => {
+				void this.loadLyricsForUrl();
+			});
 			return;
 		}
+		const nextLrcUrl = active.track.lrcUrl || active.track.lrc || "";
 		if (active.uid !== this.lastPlayUid) {
 			this.lastPlayUid = active.uid;
 			this.coverLoadFailed = false;
 			this.localDuration = active.durationSec;
-			this.roomElapsed = this.computeExpectedElapsed();
+			this.roomElapsed = untrack(() => this.computeExpectedElapsed());
 			this.lastUserScrollAt = 0;
-			void this.loadLyricsForUrl(active.track.lrcUrl || active.track.lrc);
+			untrack(() => {
+				void this.loadLyricsForUrl(nextLrcUrl);
+			});
 			const autoListen =
 				this.pendingAutoUnmuteTrackId &&
 				(this.pendingAutoUnmuteTrackId === active.track.id ||
@@ -2928,10 +2980,18 @@ export class MusicPanelController {
 				active.requesterKey === this.chat.session.currentUser?.userKey;
 			if (autoListen) {
 				this.pendingAutoUnmuteTrackId = "";
-				this.startOrResumeAudio();
+				untrack(() => {
+					this.startOrResumeAudio();
+				});
 			}
+		} else if (nextLrcUrl && nextLrcUrl !== this.lastLoadedLyricUrl) {
+			untrack(() => {
+				void this.loadLyricsForUrl(nextLrcUrl);
+			});
 		}
-		this.updateMediaSessionMetadata();
+		untrack(() => {
+			this.updateMediaSessionMetadata();
+		});
 	}
 
 	syncUserFavorites(): (() => void) | undefined {
@@ -2990,9 +3050,7 @@ export class MusicPanelController {
 		})
 			.then((res) => {
 				if (cancelled || !res) return;
-				if (res.isFavorited) {
-					this.isCurrentFavorited = true;
-				}
+				this.isCurrentFavorited = Boolean(res.isFavorited);
 				this.currentFavCount = Number(res.favCount) || 0;
 			})
 			.catch(() => {});
@@ -3124,8 +3182,6 @@ export class MusicPanelController {
 			elapsedSec: Math.floor(this.roomElapsed),
 			durationSec: this.effectiveDuration,
 			canDirectSkip: this.canDirectSkip,
-			isSoloCoolingDown: false,
-			soloCooldownRemainSec: this.soloCooldownRemainSec,
 			hasVotedSkip: this.hasVotedSkip,
 			volume: this.volume,
 			currentLyric: this.currentLyricText,
@@ -3146,7 +3202,6 @@ export class MusicPanelController {
 
 		const syncRoomClock = () => {
 			if (document.hidden) return;
-			this.refreshSoloCooldown();
 			const currentPlay = this.currentPlay;
 			if (!currentPlay) return;
 
@@ -3172,8 +3227,25 @@ export class MusicPanelController {
 			}
 			this.syncLyricIndex(this.roomElapsed);
 		};
+		const retryLyricsIfNeeded = () => {
+			const play = this.currentPlay;
+			if (!play) return;
+			if (
+				this.lyricLoadFailed ||
+				(this.lyricsStatus === "idle" && this.lyrics.length === 0)
+			) {
+				void this.loadLyricsForUrl(play.track.lrcUrl || play.track.lrc);
+			}
+		};
+		const handleVisibilitySync = () => {
+			syncRoomClock();
+			if (!document.hidden) {
+				retryLyricsIfNeeded();
+			}
+		};
 		const roomClock = window.setInterval(syncRoomClock, 250);
-		document.addEventListener("visibilitychange", syncRoomClock);
+		document.addEventListener("visibilitychange", handleVisibilitySync);
+		window.addEventListener("online", retryLyricsIfNeeded);
 
 		const handlePointerDown = (e: PointerEvent) => {
 			const target = e.target as HTMLElement | null;
@@ -3217,10 +3289,12 @@ export class MusicPanelController {
 
 		return () => {
 			compactQuery.removeEventListener("change", syncCompactHeader);
+			this.clearLyricRetryTimer();
 			this.lyricRequest?.abort();
 			document.removeEventListener("pointerdown", handlePointerDown);
 			document.removeEventListener("keydown", handleKeydown);
-			document.removeEventListener("visibilitychange", syncRoomClock);
+			document.removeEventListener("visibilitychange", handleVisibilitySync);
+			window.removeEventListener("online", retryLyricsIfNeeded);
 			window.clearInterval(roomClock);
 			this.searchAbortController?.abort();
 			this.searchAbortController = null;
@@ -3243,7 +3317,15 @@ export class MusicPanelController {
 				window.clearTimeout(this.shufflingRotationTimer);
 				this.shufflingRotationTimer = null;
 			}
-			if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+			for (const timer of this.favSparkleTimers) {
+				window.clearTimeout(timer);
+			}
+			this.favSparkleTimers.clear();
+			if (
+				!privateMusic.ownsMediaSession &&
+				typeof navigator !== "undefined" &&
+				"mediaSession" in navigator
+			) {
 				navigator.mediaSession.playbackState = "none";
 				this.unregisterMediaSessionHandlers();
 			}

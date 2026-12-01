@@ -85,8 +85,6 @@ function handleVolumeKeyDown(e: KeyboardEvent) {
       elapsedSec={mp.roomElapsed}
       durationSec={mp.effectiveDuration}
       canDirectSkip={mp.canDirectSkip}
-      isSoloCoolingDown={false}
-      soloCooldownRemainSec={mp.soloCooldownRemainSec}
       hasVotedSkip={mp.hasVotedSkip}
       voteCount={music.musicState?.voteCount ?? 0}
       voteThreshold={music.musicState?.voteThreshold ?? 2}

@@ -872,6 +872,7 @@ export class ChatEngine {
 		this.room.isRoomReady = false;
 		this.lastMarkedServerReadAt = 0;
 		this.lastMarkedServerReadUid = "";
+		this.lastListenPacket = "";
 		const storedLastRead = this.room.readUserLastSeen(
 			roomId,
 			this.session.currentUser?.userKey || "",
@@ -916,6 +917,11 @@ export class ChatEngine {
 				type: "room:register_fallback",
 				tracks: this.config.musicTracks,
 			});
+			if (this.lastListeningState) {
+				const listenKey = `${roomId}:true`;
+				this.sendPacket({ type: "music:listen", listening: true });
+				this.lastListenPacket = listenKey;
+			}
 		});
 
 		socket.addEventListener("message", (event) => {
@@ -2020,7 +2026,6 @@ export class ChatEngine {
 			voteCount: packet.voteCount,
 			voteThreshold: packet.voteThreshold,
 			skipVoteNames: packet.skipVoteNames ?? [],
-			soloCooldownUntil: packet.soloCooldownUntil,
 			serverTime: packet.serverTime,
 		};
 	}
@@ -3171,7 +3176,7 @@ export class ChatEngine {
 				console.warn("Unable to send song request", error);
 			}
 			finish(false);
-			reportUnsent("连接暂时不可用，请重试");
+			reportUnsent("聊天室连接已断开，这首歌还没加入队列，请重连后再试");
 			recordMusicEvent("enqueue-not-sent", requestId, { room: targetRoom });
 		});
 	}

@@ -649,7 +649,7 @@ export function toEnqueueableTrack(
 	};
 	if (item.sourceTrackId && ["qq", "netease", "kugou", "youtube"].includes(platform)) {
 		const sourceId = platform === "kugou" ? item.sourceTrackId.toUpperCase() : item.sourceTrackId;
-		return { ...original, id: platform + ":" + sourceId, provider: platform, sourceId };
+		return { ...original, id: `${platform}:${sourceId}`, provider: platform, sourceId };
 	}
 	if (item.matchedTrack?.id) {
 		return {

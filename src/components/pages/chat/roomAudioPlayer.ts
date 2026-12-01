@@ -182,12 +182,23 @@ export class RoomAudioPlayer {
 			"error",
 			() => {
 				this.isSeekingInternal = false;
-				if (!this.active) return;
+				if (!this.active || !this.isCurrentAudioSrcValid()) return;
 				const play = this.play;
 				if (!play) return;
+				const currentNorm = this.normalizeUrl(
+					this.audio.currentSrc || this.audio.src,
+				);
+				const proxy = play.track.proxyUrl;
+				const proxyNorm = this.normalizeUrl(proxy);
+				if (
+					this.activeTransport === "proxy" &&
+					proxyNorm &&
+					currentNorm !== proxyNorm
+				) {
+					return;
+				}
 				clearTimeout(this.waitingTimer);
 				this.waitingTimer = undefined;
-				const proxy = play.track.proxyUrl;
 				// 熔断保护：当前 direct 失败时，在当前歌曲生命周期内降级走 proxy，并记录时间戳
 				if (proxy && this.activeTransport !== "proxy") {
 					this.activeTransport = "proxy";
@@ -578,16 +589,29 @@ export class RoomAudioPlayer {
 				this.audio.src = targetUrl;
 			}
 			const scheduled = this.play;
+			const unlockGen = this.generation;
 			this.audio.muted = true;
 			void this.audio
 				.play()
 				.then(() => {
-					if (this.play === scheduled && this.intent && this.callbacks.now() < scheduled.startedAt) {
+					if (
+						!this.intent ||
+						this.play !== scheduled ||
+						this.callbacks.now() < scheduled.startedAt
+					) {
 						this.audio.pause();
 					}
-					this.audio.muted = false;
+					if (
+						this.intent &&
+						this.play === scheduled &&
+						unlockGen === this.generation &&
+						this.callbacks.now() >= scheduled.startedAt
+					) {
+						this.audio.muted = false;
+					}
 				})
 				.catch(() => {
+					if (!this.intent || unlockGen !== this.generation) return;
 					this.audio.muted = false;
 				});
 		}

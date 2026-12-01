@@ -605,7 +605,10 @@ class PrivateMusicController {
 			directUrl?: string;
 			durationSec?: number;
 		} | null;
-		if (!resp.ok || !json?.ok) throw new Error(json?.error || "试听暂时不可用");
+		if (!resp.ok || !json?.ok)
+			throw new Error(
+				json?.error || "未能取得这首歌的试听音频，请重试或直接点歌",
+			);
 		if (json.durationSec && !this.durationSec && this.activeTrackKey === key) {
 			this.durationSec = json.durationSec;
 		}
@@ -635,18 +638,28 @@ class PrivateMusicController {
 		try {
 			const resp = await fetch(url, { signal: controller.signal });
 			if (!resp.ok) {
-				if (this.lyricAbort === controller) this.lyricsStatus = "empty";
+				if (this.lyricAbort === controller) {
+					this.lyricsStatus = resp.status === 404 ? "empty" : "idle";
+				}
 				return;
 			}
 			const text = await resp.text();
 			if (this.lyricAbort !== controller) return;
 			const parsed = parseCardLrc(text);
-			cardLyricsCache.set(url, parsed);
+			if (parsed.length > 0) {
+				if (cardLyricsCache.has(url)) {
+					cardLyricsCache.delete(url);
+				} else if (cardLyricsCache.size >= 128) {
+					const oldest = cardLyricsCache.keys().next().value;
+					if (oldest !== undefined) cardLyricsCache.delete(oldest);
+				}
+				cardLyricsCache.set(url, parsed);
+			}
 			this.lyrics = parsed;
 			this.lyricsStatus = parsed.length > 0 ? "ready" : "empty";
 		} catch {
 			if (this.lyricAbort === controller) {
-				this.lyricsStatus = "empty";
+				this.lyricsStatus = "idle";
 			}
 		}
 	}
@@ -738,7 +751,7 @@ class PrivateMusicController {
 			}
 			if (requestSeq === this.playRequestSeq) {
 				this.stop(false, true);
-				this.audioError = "试听暂不可用";
+				this.audioError = "未能取得这首歌的试听音频，请重试或直接点歌";
 			}
 		};
 	}
@@ -841,7 +854,7 @@ class PrivateMusicController {
 				previewError =
 					error instanceof Error && error.name === "Error"
 						? error.message
-						: "试听连接暂时不可用";
+						: "未能连接音频服务，请重试或直接点歌";
 				primaryUrl = "";
 			}
 		}

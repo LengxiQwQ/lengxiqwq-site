@@ -505,7 +505,6 @@ export interface RoomMusicState {
 	voteCount: number;
 	voteThreshold: number;
 	skipVoteNames?: string[];
-	soloCooldownUntil?: number;
 	serverTime: number;
 }
 

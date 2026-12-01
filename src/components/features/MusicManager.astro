@@ -589,6 +589,18 @@ const managerConfigStr = JSON.stringify({
         emitPlayState(false, true);
     });
 
+    function pauseBlogAudioForChat() {
+        if (!audio.paused) {
+            audio.pause();
+        }
+    }
+    window.addEventListener('lx-chat-music-preview-stop', pauseBlogAudioForChat);
+    window.addEventListener('lx-chat-music-preview-state', function (e) {
+        if (e && e.detail && e.detail.playing === true) {
+            pauseBlogAudioForChat();
+        }
+    });
+
     audio.addEventListener('volumechange', function () {
         // 在 iOS / iPadOS 等苹果 WebKit 设备上，audio.volume 始终锁死在 1.0 且不可写。
         // 如果 state.volume 被设为非 1 的值，但 audio.volume 依然为 1，说明该环境不支持 audio.volume 写，

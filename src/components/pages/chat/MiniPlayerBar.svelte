@@ -14,8 +14,6 @@ interface Props {
 	elapsedSec: number;
 	durationSec: number;
 	canDirectSkip: boolean;
-	isSoloCoolingDown: boolean;
-	soloCooldownRemainSec: number;
 	hasVotedSkip: boolean;
 	voteCount: number;
 	voteThreshold: number;
@@ -35,8 +33,6 @@ const {
 	elapsedSec,
 	durationSec,
 	canDirectSkip,
-	isSoloCoolingDown,
-	soloCooldownRemainSec,
 	hasVotedSkip,
 	voteCount,
 	voteThreshold,
@@ -65,7 +61,7 @@ const isBusy = $derived(
 );
 const listenAction = $derived(
 	isBusy
-		? "恢复收听"
+		? "正在缓冲（点击停止）"
 		: audioStatus === "blocked" || audioStatus === "error"
 			? "重试收听"
 			: isListening

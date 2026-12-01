@@ -13,9 +13,13 @@ export class MusicClock {
 			: Date.now();
 	}
 	seed(serverTime: number): void {
-		if (this.initialized || !Number.isFinite(serverTime)) return;
+		if (!Number.isFinite(serverTime)) return;
+		if (this.initialized && Math.abs(this.now() - serverTime) <= 10_000) {
+			return;
+		}
 		this.anchorServer = serverTime;
 		this.anchorLocal = this.monotonic();
+		this.samples = [];
 		this.initialized = true;
 	}
 	resetSamples(): void {

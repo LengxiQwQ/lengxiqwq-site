@@ -161,20 +161,18 @@ const playlistVirtual = $derived.by(() => {
     </button>
 
     {#if pl.id !== "pl_collective_favorites" && mp.canManagePlaylist(pl)}
-      <ChatTooltip text={mp.isRefreshingPlaylistId === pl.id ? "正在同步歌单..." : "从平台重新拉取歌单"} align="right">
-        <button
-          type="button"
-          disabled={mp.isRefreshingPlaylistId === pl.id}
-          class="chat-queue-icon-btn w-7! h-7! shrink-0 aspect-square"
-          aria-label={`刷新 ${pl.title}`}
-          onclick={() => void mp.handleRefreshPlaylist(pl)}
-        >
-          <svg class="w-3.5 h-3.5 {mp.isRefreshingPlaylistId === pl.id ? 'animate-spin' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="23 4 23 10 17 10" />
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-          </svg>
-        </button>
-      </ChatTooltip>
+      <button
+        type="button"
+        disabled={mp.isRefreshingPlaylistId === pl.id}
+        class="chat-queue-icon-btn w-7! h-7! shrink-0 aspect-square"
+        aria-label={`从平台重新拉取歌单 ${pl.title}`}
+        onclick={() => void mp.handleRefreshPlaylist(pl)}
+      >
+        <svg class="w-3.5 h-3.5 {mp.isRefreshingPlaylistId === pl.id ? 'animate-spin' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="23 4 23 10 17 10" />
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+        </svg>
+      </button>
     {/if}
   </div>
 {/snippet}
