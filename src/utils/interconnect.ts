@@ -34,8 +34,8 @@ export function normalizeInterconnectSites(
 		const siteUrl = cfg.siteUrl || cfg.url || "";
 		const chatUrl = cfg.chatUrl || cfg.url || siteUrl;
 		const effectiveUrl = cfg.isSelf
-			? (cfg.chatUrl || cfg.url || "/")
-			: (chatUrl || siteUrl);
+			? cfg.chatUrl || cfg.url || "/"
+			: chatUrl || siteUrl;
 
 		const aliasSet = new Set<string>();
 		if (Array.isArray(cfg.aliases)) {
