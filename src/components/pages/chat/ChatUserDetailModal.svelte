@@ -2,9 +2,14 @@
 import { onDestroy, untrack } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
 import AiAssistantAdminPanel from "./AiAssistantAdminPanel.svelte";
+import {
+	getCachedAiAssistantIdentity,
+	matchesAiAssistantSeed,
+} from "./aiAssistantAdminClient";
 import ChatAvatar, { hasAvatarLoadFailed } from "./ChatAvatar.svelte";
 import ChatModal from "./ChatModal.svelte";
 import {
+	fetchUserDetailMessages,
 	fetchUserDetailProfile,
 	fetchUserDetailTracks,
 	isExternalMatrixIdentity,
@@ -65,6 +70,7 @@ interface Props {
 }
 
 const TRACK_PAGE_SIZE = 50;
+const MESSAGE_PAGE_SIZE = 30;
 
 const {
 	open,
@@ -95,9 +101,24 @@ let isLoading = $state(false);
 let isLoadingMore = $state(false);
 let tracksLoadFailed = $state(false);
 let localVisibleLimit = $state(TRACK_PAGE_SIZE);
+let remoteMessages = $state<ChatUserRecentMessage[]>([]);
+let remoteMessagesHasMore = $state(false);
+let remoteMessagesNextBeforeTs = $state(0);
+let remoteMessagesNextBeforeId = $state(0);
+let isLoadingMoreMessages = $state(false);
+let messagesLoadFailed = $state(false);
+let localMessageVisibleLimit = $state(MESSAGE_PAGE_SIZE);
 let trackTab = $state<"recent" | "top">("recent");
+let localDetailTab = $state<"messages" | "tracks" | "playlists" | "badges">(
+	"messages",
+);
+let externalDetailTab = $state<"messages" | "badges">("messages");
+let verifiedAiBotId = $state("");
+let copiedValue = $state("");
+let copyTimer: number | null = null;
 let bodyContainerEl: HTMLDivElement | null = $state(null);
 let lockedMinHeight = $state(0);
+
 const relayOriginInfo = $derived.by(() => {
 	const raw = seed?.userKey || "";
 	const match = raw.match(/#relay:([^:#]+):([^#]+)$/i);
@@ -136,6 +157,16 @@ const isSpectator = $derived.by(() => {
 		seed.badge === "历史访客"
 	);
 });
+
+const isAiAdminMode = $derived(
+	Boolean(
+		open &&
+			currentUser?.isAdmin &&
+			verifiedAiBotId &&
+			seed &&
+			(matrixUserId || isExternalUser),
+	),
+);
 
 function formatConnectedDuration(ts?: number): string {
 	if (!ts) return "刚刚进入";
@@ -303,8 +334,7 @@ const fallbackData = $derived.by<{
 		.slice(0, 3)
 		.map(([artist, count]) => ({ artist, count }));
 
-	const recentMessages: ChatUserRecentMessage[] = userMessages
-		.slice(-10)
+	const recentMessages: ChatUserRecentMessage[] = [...userMessages]
 		.reverse()
 		.map((m) => ({
 			msgUid: m.msgUid,
@@ -472,12 +502,14 @@ const localMatrixInfo = $derived.by<{
 		server: server || "matrix.lengxiqwq.com",
 	};
 });
+
 let managedBadges = $state<ChatCustomBadge[]>([]);
 let isSavingBadges = $state(false);
 let badgeSaveNotice = $state("");
 let managedInitUserKey = "";
 let managedSyncedRemote = false;
 let managedDirty = false;
+let badgeNoticeTimer: number | null = null;
 
 const badgeTargetUserKey = $derived(profile?.userKey || seed?.userKey || "");
 
@@ -531,13 +563,13 @@ async function handleSaveBadges() {
 		if (onUpdateMemberBadges) {
 			ok = await onUpdateMemberBadges(badgeTargetUserKey, sanitized);
 		} else {
-			const walineToken = readStoredWalineToken();
+			const token = readStoredWalineToken();
 			ok = await saveMemberBadges(
 				chatServerUrl,
 				roomId,
 				badgeTargetUserKey,
 				sanitized,
-				walineToken,
+				token,
 			);
 		}
 		if (ok) {
@@ -568,14 +600,32 @@ async function handleSaveBadges() {
 	}
 }
 
-let badgeNoticeTimer: number | null = null;
-
 onDestroy(() => {
 	if (badgeNoticeTimer !== null) {
 		window.clearTimeout(badgeNoticeTimer);
 		badgeNoticeTimer = null;
 	}
+	if (copyTimer !== null) {
+		window.clearTimeout(copyTimer);
+		copyTimer = null;
+	}
 });
+
+async function copyTextValue(value: string) {
+	if (!value || typeof navigator === "undefined" || !navigator.clipboard)
+		return;
+	try {
+		await navigator.clipboard.writeText(value);
+		copiedValue = value;
+		if (copyTimer !== null) window.clearTimeout(copyTimer);
+		copyTimer = window.setTimeout(() => {
+			copiedValue = "";
+			copyTimer = null;
+		}, 1800);
+	} catch {
+		// Ignore clipboard permission errors
+	}
+}
 
 function handleAddBadge() {
 	if (managedBadges.length >= 3) return;
@@ -632,11 +682,18 @@ const topArtists = $derived.by<ChatUserTopArtistItem[]>(() => {
 	if (remoteProfile?.topArtists) return remoteProfile.topArtists;
 	return fallbackData?.topArtists ?? [];
 });
-const recentMessages = $derived.by<ChatUserRecentMessage[]>(() => {
-	if (remoteProfile?.recentMessages) {
-		return remoteProfile.recentMessages;
+const displayedMessages = $derived.by<ChatUserRecentMessage[]>(() => {
+	if (remoteProfile) {
+		return remoteMessages;
 	}
-	return fallbackData?.recentMessages ?? [];
+	return (fallbackData?.recentMessages ?? []).slice(
+		0,
+		localMessageVisibleLimit,
+	);
+});
+const hasMoreMessages = $derived.by<boolean>(() => {
+	if (remoteProfile) return remoteMessagesHasMore;
+	return (fallbackData?.recentMessages.length ?? 0) > localMessageVisibleLimit;
 });
 const hasMoreTracks = $derived.by<boolean>(() => {
 	if (trackTab !== "recent") return false;
@@ -657,6 +714,48 @@ const totalSongCount = $derived.by<number>(() => {
 		: (fallbackData?.allTracks.length ?? 0);
 });
 
+// 站长查看矩阵成员时预检是否为本站 AI 助手，命中后切入 AI 专属双栏工作台。
+$effect(() => {
+	const targetKey = seed?.userKey ?? "";
+	const targetMatrixId = seed?.matrixId ?? null;
+	const isActive = open && Boolean(currentUser?.isAdmin) && Boolean(targetKey);
+	const isRelay =
+		targetKey.trim().startsWith("matrix:") && targetKey.includes("#");
+	const hasMatrix =
+		targetKey.trim().startsWith("matrix:") ||
+		targetKey.trim().startsWith("@") ||
+		Boolean(targetMatrixId?.trim());
+
+	verifiedAiBotId = "";
+	if (!isActive || isRelay || !hasMatrix) return;
+
+	const controller = new AbortController();
+	const token = (walineToken || readStoredWalineToken()).trim();
+	void (async () => {
+		try {
+			const identity = await getCachedAiAssistantIdentity(
+				chatServerUrl,
+				token,
+				controller.signal,
+			);
+			if (controller.signal.aborted) return;
+			if (
+				identity.available &&
+				identity.botId &&
+				matchesAiAssistantSeed(identity.botId, targetKey, targetMatrixId)
+			) {
+				verifiedAiBotId = identity.botId;
+			}
+		} catch {
+			// 非 AI 账号或未启用管理接口时静默回退标准名片
+		}
+	})();
+
+	return () => {
+		controller.abort();
+	};
+});
+
 $effect(() => {
 	const currentOpen = open;
 	const targetUserKey = seed?.userKey ?? "";
@@ -675,7 +774,17 @@ $effect(() => {
 	remoteNextBeforeId = 0;
 	isLoadingMore = false;
 	tracksLoadFailed = false;
+	remoteMessages = [];
+	remoteMessagesHasMore = false;
+	remoteMessagesNextBeforeTs = 0;
+	remoteMessagesNextBeforeId = 0;
+	isLoadingMoreMessages = false;
+	messagesLoadFailed = false;
+	localMessageVisibleLimit = MESSAGE_PAGE_SIZE;
 	trackTab = "recent";
+	localDetailTab = "messages";
+	externalDetailTab = "messages";
+	copiedValue = "";
 	lockedMinHeight = 0;
 
 	if (!currentOpen || !targetUserKey) {
@@ -732,6 +841,14 @@ $effect(() => {
 		remoteTracks = mergedProfile.recentTracks ?? [];
 		remoteHasMore = Boolean(mergedProfile.tracksHasMore);
 		remoteNextBeforeId = Number(mergedProfile.tracksNextBeforeId || 0);
+		remoteMessages = mergedProfile.recentMessages ?? [];
+		remoteMessagesHasMore = Boolean(mergedProfile.messagesHasMore);
+		remoteMessagesNextBeforeTs = Number(
+			mergedProfile.messagesNextBeforeTs || 0,
+		);
+		remoteMessagesNextBeforeId = Number(
+			mergedProfile.messagesNextBeforeId || 0,
+		);
 	}
 
 	let cancelled = false;
@@ -742,6 +859,7 @@ $effect(() => {
 		targetUserKey,
 		TRACK_PAGE_SIZE,
 		readStoredWalineToken(),
+		MESSAGE_PAGE_SIZE,
 	).then((res) => {
 		if (cancelled) return;
 		isLoading = false;
@@ -754,6 +872,10 @@ $effect(() => {
 			remoteTracks = res.recentTracks ?? [];
 			remoteHasMore = Boolean(res.tracksHasMore);
 			remoteNextBeforeId = Number(res.tracksNextBeforeId || 0);
+			remoteMessages = res.recentMessages ?? [];
+			remoteMessagesHasMore = Boolean(res.messagesHasMore);
+			remoteMessagesNextBeforeTs = Number(res.messagesNextBeforeTs || 0);
+			remoteMessagesNextBeforeId = Number(res.messagesNextBeforeId || 0);
 		}
 	});
 	return () => {
@@ -856,10 +978,97 @@ function handleSwitchTrackTab(nextTab: "recent" | "top") {
 	trackTab = nextTab;
 }
 
+async function loadMoreMessages() {
+	if (
+		isLoading ||
+		isLoadingMoreMessages ||
+		!hasMoreMessages ||
+		!seed?.userKey
+	) {
+		return;
+	}
+	if (!remoteProfile || !remoteMessagesHasMore) {
+		localMessageVisibleLimit += MESSAGE_PAGE_SIZE;
+		return;
+	}
+	if (remoteMessagesNextBeforeTs <= 0) {
+		messagesLoadFailed = true;
+		return;
+	}
+	const targetKey = seed.userKey;
+	const targetRoom = roomId;
+	const targetProfile = remoteProfile;
+	messagesLoadFailed = false;
+	isLoadingMoreMessages = true;
+	try {
+		const page = await fetchUserDetailMessages(
+			chatServerUrl,
+			roomId,
+			targetKey,
+			remoteMessagesNextBeforeTs,
+			remoteMessagesNextBeforeId,
+			MESSAGE_PAGE_SIZE,
+		);
+		if (
+			!open ||
+			seed?.userKey !== targetKey ||
+			roomId !== targetRoom ||
+			remoteProfile !== targetProfile
+		)
+			return;
+		if (!page) {
+			messagesLoadFailed = true;
+			return;
+		}
+		const seenUids = new Set(remoteMessages.map((item) => item.msgUid));
+		const appended = page.items.filter(
+			(item) => item.msgUid && !seenUids.has(item.msgUid),
+		);
+		remoteMessages = [...remoteMessages, ...appended];
+		remoteMessagesHasMore =
+			page.hasMore && page.nextBeforeTs > 0 && appended.length > 0;
+		remoteMessagesNextBeforeTs = page.nextBeforeTs;
+		remoteMessagesNextBeforeId = page.nextBeforeId;
+	} finally {
+		if (
+			seed?.userKey === targetKey &&
+			roomId === targetRoom &&
+			remoteProfile === targetProfile
+		) {
+			isLoadingMoreMessages = false;
+		}
+	}
+}
+
 function handleScrollNearBottom(el: HTMLElement) {
-	if (trackTab !== "recent" || !hasMoreTracks || isLoadingMore) return;
-	if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) {
+	if (el.scrollHeight - el.scrollTop - el.clientHeight >= 180) return;
+	if (localDetailTab === "messages") {
+		if (hasMoreMessages && !isLoadingMoreMessages && !messagesLoadFailed) {
+			void loadMoreMessages();
+		}
+		return;
+	}
+	if (
+		localDetailTab === "tracks" &&
+		trackTab === "recent" &&
+		hasMoreTracks &&
+		!isLoadingMore &&
+		!tracksLoadFailed
+	) {
 		void loadMoreTracks();
+	}
+}
+
+function handleExternalScrollNearBottom(el: HTMLElement) {
+	if (
+		externalDetailTab !== "messages" ||
+		!hasMoreMessages ||
+		isLoadingMoreMessages ||
+		messagesLoadFailed
+	)
+		return;
+	if (el.scrollHeight - el.scrollTop - el.clientHeight < 180) {
+		void loadMoreMessages();
 	}
 }
 
@@ -943,59 +1152,81 @@ function previewAvatar(
 
 <ChatModal
   open={open && Boolean(profile || matrixUserId || isExternalUser || (isSpectator && currentUser?.isAdmin))}
-  title="成员名片"
+  title={isAiAdminMode ? "AI 助手" : "成员名片"}
   mobile="full"
-  ariaLabel={seed ? `${stripSiteSuffix(seed.name) || seed.name} 的个人资料` : "成员名片"}
-  size={matrixUserId || isExternalUser || isSpectator ? "md" : "lg"}
+  ariaLabel={isAiAdminMode ? "AI 助手名片与管理" : seed ? `${stripSiteSuffix(seed.name) || seed.name} 的个人资料` : "成员名片"}
+  size="lg"
   fillHeightOnDesktop={true}
-  dialogClass="chat-user-detail-dialog"
+  dialogClass={isAiAdminMode ? "chat-user-detail-dialog chat-user-detail-dialog--ai" : "chat-user-detail-dialog"}
   topPriority={true}
   {lockedMinHeight}
   {onClose}
 >
   {#snippet headerExtra()}
-    {#if isLoading}
+    {#if isLoading && !isAiAdminMode}
       <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0">同步中...</span>
     {/if}
   {/snippet}
 
+  {#snippet copyIconBtn(value: string, label: string)}
+    {@const isCopied = copiedValue === value}
+    <button
+      type="button"
+      class="inline-flex items-center justify-center w-5 h-5 rounded-md shrink-0 border-none cursor-pointer transition-colors {isCopied
+        ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+        : 'bg-black/5 dark:bg-white/8 text-[var(--chat-meta-color)] hover:text-(--primary) hover:bg-black/10 dark:hover:bg-white/14'}"
+      aria-label={isCopied ? `已复制${label}` : `复制${label}`}
+      onclick={() => void copyTextValue(value)}
+    >
+      {#if isCopied}
+        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      {:else}
+        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      {/if}
+    </button>
+  {/snippet}
+
   {#snippet badgeManagerCard(fixedBadgeLabel: string, fixedBadgeType: string, isLocalOnlyHint: boolean, siteBadgeColor?: string)}
-    <div class="rounded-xl bg-(--btn-regular-bg) p-3 space-y-2.5 border border-amber-500/25 dark:border-amber-400/25">
+    <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 space-y-3 border border-black/5 dark:border-white/10">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 min-w-0">
-          <svg class="w-3.5 h-3.5 text-amber-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="w-3.5 h-3.5 text-amber-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
           </svg>
           <span class="text-xs font-bold text-[var(--deep-text)] truncate">身份头衔管理</span>
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold shrink-0">站长视角</span>
           {#if isLocalOnlyHint}
-            <span class="text-[10px] text-[var(--chat-meta-color)] truncate">仅在本站显示</span>
+            <span class="text-[10px] text-[var(--chat-meta-color)] truncate">· 仅在本站显示</span>
           {/if}
         </div>
-        <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0 font-medium">
+        <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0 font-medium tabular-nums">
           {managedBadges.length}/3
         </span>
       </div>
 
-      <!-- 系统固定头衔只读 -->
-      <div class="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-black/5 dark:bg-white/5 gap-2">
-        <span class="text-[11px] text-[var(--chat-meta-color)]">系统固定头衔：</span>
-        <div class="flex items-center gap-1.5">
-          <span class="chat-role-badge chat-role-badge--{fixedBadgeType}">
-            {fixedBadgeLabel}
-          </span>
-          <span class="text-[10px] text-[var(--chat-meta-color)] opacity-70">（固定头衔，不可修改）</span>
+      {#if fixedBadgeLabel}
+        <div class="flex items-center justify-between text-xs py-2 px-2.5 rounded-lg bg-black/5 dark:bg-white/5 gap-2">
+          <span class="text-[11px] text-[var(--chat-meta-color)]">系统固定头衔</span>
+          <div class="flex items-center gap-1.5">
+            <span class="chat-role-badge chat-role-badge--{fixedBadgeType}">
+              {fixedBadgeLabel}
+            </span>
+            <span class="text-[10px] text-[var(--chat-meta-color)] opacity-75">不可修改</span>
+          </div>
         </div>
-      </div>
+      {/if}
 
-      <!-- 自定义头衔列表编辑 -->
       <div class="space-y-2">
         <div class="text-[11px] font-medium text-[var(--chat-meta-color)] flex items-center justify-between">
-          <span>自定义头衔（最多 3 个）：</span>
+          <span>自定义头衔（最多 3 个）</span>
           {#if managedBadges.length < 3}
             <button
               type="button"
-              class="text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 text-[11px] font-medium bg-transparent border-none cursor-pointer p-0"
+              class="text-(--primary) hover:underline flex items-center gap-0.5 text-[11px] font-medium bg-transparent border-none cursor-pointer p-0"
               onclick={handleAddBadge}
             >
               <span>+ 添加头衔</span>
@@ -1004,43 +1235,43 @@ function previewAvatar(
         </div>
 
         {#if managedBadges.length === 0}
-          <div class="text-[11px] text-[var(--chat-meta-color)] opacity-75 italic py-2 text-center bg-black/5 dark:bg-white/5 rounded-lg">
-            暂未添加自定义头衔，点击右上角“+ 添加头衔”即可为该成员添加头衔。
+          <div class="text-[11px] text-[var(--chat-meta-color)] opacity-75 py-4 text-center bg-black/5 dark:bg-white/5 rounded-lg">
+            暂未添加自定义头衔，点击右上角“+ 添加头衔”即可配置。
           </div>
         {:else}
           <div class="space-y-2">
             {#each managedBadges as badge, idx (idx)}
-              <div class="p-2 rounded-lg bg-black/5 dark:bg-white/5 space-y-1.5 border border-black/5 dark:border-white/5">
+              <div class="p-2.5 rounded-lg bg-black/5 dark:bg-white/5 space-y-2 border border-black/5 dark:border-white/5">
                 <div class="flex items-center gap-2">
                   <input
                     type="text"
                     bind:value={managedBadges[idx].text}
                     maxlength={20}
                     placeholder="输入头衔（最多 20 字）"
-                    class="flex-1 min-w-0 bg-(--card-bg) border border-black/10 dark:border-white/10 rounded-md px-2 py-1 text-xs text-[var(--deep-text)] focus:outline-none focus:border-amber-500/60"
+                    class="chat-auth-input text-xs py-1 px-2.5 h-8 flex-1 min-w-0"
                     oninput={() => { managedDirty = true; }}
                   />
                   <button
                     type="button"
-                    class="text-neutral-400 hover:text-red-500 p-1 rounded transition-colors bg-transparent border-none cursor-pointer shrink-0"
+                    class="text-neutral-400 hover:text-red-500 p-1.5 rounded transition-colors bg-transparent border-none cursor-pointer shrink-0"
                     onclick={() => handleRemoveBadge(idx)}
                     aria-label="删除此头衔"
                   >
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                       <path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
                     </svg>
                   </button>
                 </div>
 
-                <div class="flex items-center justify-between text-[11px] pt-0.5">
-                  <span class="text-[var(--chat-meta-color)]">头衔颜色：</span>
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-[var(--chat-meta-color)]">头衔颜色</span>
                   <div class="flex items-center gap-1.5">
                     <button
                       type="button"
                       class="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer transition-all flex items-center gap-1
                         {badge.color === 'gold'
                           ? 'chat-role-badge--gold border-amber-500/50 shadow-xs font-semibold'
-                          : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-60 hover:opacity-100'}"
+                          : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-65 hover:opacity-100'}"
                       onclick={() => {
                         managedDirty = true;
                         managedBadges[idx].color = 'gold';
@@ -1054,7 +1285,7 @@ function previewAvatar(
                       class="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer transition-all flex items-center gap-1
                         {badge.color === 'gray'
                           ? 'chat-role-badge--gray border-neutral-400/50 shadow-xs font-semibold'
-                          : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-60 hover:opacity-100'}"
+                          : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-65 hover:opacity-100'}"
                       onclick={() => {
                         managedDirty = true;
                         managedBadges[idx].color = 'gray';
@@ -1068,7 +1299,7 @@ function previewAvatar(
                       class="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer transition-all flex items-center gap-1
                         {badge.color === 'site'
                           ? 'chat-role-badge--site shadow-xs font-semibold'
-                          : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-60 hover:opacity-100'}"
+                          : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-65 hover:opacity-100'}"
                       style={siteBadgeColor ? `--site-badge-color: ${siteBadgeColor};` : undefined}
                       onclick={() => {
                         managedDirty = true;
@@ -1089,7 +1320,6 @@ function previewAvatar(
         {/if}
       </div>
 
-      <!-- 保存按钮与提示 -->
       <div class="flex items-center justify-between pt-1 gap-2">
         {#if badgeSaveNotice}
           <span class="text-[11px] {badgeSaveNotice === '头衔已更新' ? 'text-emerald-500' : 'text-red-400'} font-medium truncate">
@@ -1100,7 +1330,7 @@ function previewAvatar(
         {/if}
         <button
           type="button"
-          class="chat-send-btn h-7.5! px-3! rounded-lg! text-xs! font-medium cursor-pointer shrink-0 disabled:opacity-50"
+          class="chat-send-btn h-8! px-3.5! rounded-lg! text-xs! font-medium cursor-pointer shrink-0 disabled:opacity-50"
           disabled={isSavingBadges}
           onclick={handleSaveBadges}
         >
@@ -1110,7 +1340,61 @@ function previewAvatar(
     </div>
   {/snippet}
 
-  {#if (matrixUserId || isExternalUser) && seed}
+  {#if isAiAdminMode && seed}
+    {@const origin = resolveExternalOrigin({ name: seed.name, userKey: seed.userKey, matrixSender: (seed as { matrixSender?: string }).matrixSender, badge: seed.badge, site: seed.site, siteUrl: seed.siteUrl, url: seed.url }, interconnectSites)}
+    {@const cleanName = origin.cleanName || stripSiteSuffix(seed.name) || seed.name}
+    {@const userMessages = messages.filter((m) => m.kind === "user" && m.userKey === seed.userKey)}
+    {@const onlineMatch = onlineMembers.find((m) => m.userKey === seed.userKey)}
+    {@const latestMsg = userMessages[userMessages.length - 1]}
+    {@const isOnline = Boolean(onlineMatch ?? seed.online)}
+    {@const isAway = (onlineMatch?.presenceMode ?? profile?.presenceMode ?? seed.presenceMode) !== "fallback" && (onlineMatch ? onlineMatch.isFocused === false : profile?.isFocused === false)}
+    {@const externalStatus = ((remoteProfile?.userKey === seed.userKey ? remoteProfile.status : undefined) ?? onlineMatch?.status ?? seed.status ?? "").trim()}
+    {@const recentMsgs = remoteProfile?.recentMessages
+      ? remoteProfile.recentMessages.slice(0, 10)
+      : userMessages.slice(-10).reverse().map((m) => ({
+          msgUid: m.msgUid,
+          content: m.content,
+          hasImage: Array.isArray(m.attachments) && m.attachments.length > 0,
+          createdAt: m.createdAt,
+        }))}
+    {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
+
+    {#snippet aiBadgeManager()}
+      {@render badgeManagerCard("🤖 AI 助手", "accent", true)}
+    {/snippet}
+
+    {#key seed.userKey + ":" + verifiedAiBotId}
+      <AiAssistantAdminPanel
+        open={open}
+        isAdmin={Boolean(currentUser?.isAdmin)}
+        chatServerUrl={chatServerUrl}
+        walineToken={walineToken || readStoredWalineToken()}
+        botId={verifiedAiBotId}
+        userKey={seed.userKey}
+        matrixId={seed.matrixId}
+        displayName={cleanName}
+        avatarUrl={seed.avatar || onlineMatch?.avatar || latestMsg?.avatar || ""}
+        {isOnline}
+        {isAway}
+        statusText={externalStatus}
+        customBadges={remoteProfile?.customBadges ?? seed.customBadges ?? []}
+        recentMessages={recentMsgs}
+        totalMessageCount={remoteProfile?.stats?.messageCount ?? userMessages.length}
+        canMention={canMentionExternal}
+        onMention={(name) => {
+          onClose();
+          onMention(name, seed.userKey);
+        }}
+        onJumpToMessage={(msgUid) => {
+          onClose();
+          onJumpToMessage?.(msgUid);
+        }}
+        onPreviewAvatar={(src, name, triggerEl) =>
+          previewAvatar(src, onlineMatch?.avatar || latestMsg?.avatar, name, triggerEl)}
+        badgeManager={aiBadgeManager}
+      />
+    {/key}
+  {:else if (matrixUserId || isExternalUser) && seed}
     {@const origin = resolveExternalOrigin({ name: seed.name, userKey: seed.userKey, matrixSender: (seed as { matrixSender?: string }).matrixSender, badge: seed.badge, site: seed.site, siteUrl: seed.siteUrl, url: seed.url }, interconnectSites)}
     {@const cleanName = origin.cleanName || stripSiteSuffix(seed.name) || seed.name}
     {@const matchedSite = origin.site}
@@ -1124,83 +1408,210 @@ function previewAvatar(
     {@const latestMsg = userMessages[userMessages.length - 1]}
     {@const lastSeenAt = onlineMatch ? Date.now() : (remoteProfile?.lastSeenAt || latestMsg?.createdAt || 0)}
     {@const availability = !isOnline ? formatLastSeen(lastSeenAt) : isAway ? "离开" : "在线"}
-    {@const recentMsgs = remoteProfile?.recentMessages
-      ? remoteProfile.recentMessages.slice(0, 5)
-      : userMessages.slice(-5).reverse().map((m) => ({
-          msgUid: m.msgUid,
-          content: m.content,
-          hasImage: Array.isArray(m.attachments) && m.attachments.length > 0,
-          createdAt: m.createdAt,
-        }))}
     {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
     {@const extFullId = matrixUserId || seed.userKey}
 
-    <div class="flex-1 overflow-y-auto custom-scrollbar p-3.5 sm:p-4 space-y-3 min-h-0">
-      <!-- 1. 顶部身份卡片 -->
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
-        <div class="flex items-center gap-3">
-          <button
-            type="button"
-            class="chat-avatar-zoom-btn relative shrink-0"
-            aria-label={`查看大图查看 ${cleanName} 的头像`}
-            onclick={(e) =>
-              previewAvatar(
-                seed.avatar,
-                onlineMatch?.avatar || latestMsg?.avatar,
-                cleanName,
-                e.currentTarget,
-              )}
-          >
-            <ChatAvatar
-              src={seed.avatar}
-              alternateSrc={onlineMatch?.avatar || latestMsg?.avatar}
-              name={cleanName}
-              size="lg"
-              ring
-            />
-            {#if isOnline}
-              {@const extModalFocused = onlineMatch ? onlineMatch.isFocused !== false : (profile?.isFocused !== false)}
-              {@const extPresenceMode = onlineMatch?.presenceMode ?? profile?.presenceMode ?? seed.presenceMode}
-              {@const isExtFallback = extPresenceMode === "fallback"}
-              <span
-                title={isExtFallback ? "在线" : extModalFocused ? "在线" : "离开"}
-                class="chat-online-dot {isExtFallback ? 'chat-online-dot--fallback' : extModalFocused ? '' : 'chat-online-dot--away'} absolute -bottom-0.5 -right-0.5 border-[1.5px] border-white/80 dark:border-neutral-900/80 pointer-events-none"
-              ></span>
-            {/if}
-          </button>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
-                {cleanName}
+    <div
+      class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
+      onscroll={(e) => handleExternalScrollNearBottom(e.currentTarget)}
+    >
+      <!-- 左栏：互联成员身份、归属茶室、足迹与 @ 操作 -->
+      <div class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-3 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
+        <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-3">
+          <div class="flex items-center gap-3">
+            <button
+              type="button"
+              class="chat-avatar-zoom-btn relative shrink-0"
+              aria-label={`查看大图查看 ${cleanName} 的头像`}
+              onclick={(e) =>
+                previewAvatar(
+                  seed.avatar,
+                  onlineMatch?.avatar || latestMsg?.avatar,
+                  cleanName,
+                  e.currentTarget,
+                )}
+            >
+              <ChatAvatar
+                src={seed.avatar}
+                alternateSrc={onlineMatch?.avatar || latestMsg?.avatar}
+                name={cleanName}
+                size="lg"
+                ring
+              />
+              {#if isOnline}
+                {@const extModalFocused = onlineMatch ? onlineMatch.isFocused !== false : (profile?.isFocused !== false)}
+                {@const extPresenceMode = onlineMatch?.presenceMode ?? profile?.presenceMode ?? seed.presenceMode}
+                {@const isExtFallback = extPresenceMode === "fallback"}
+                <span
+                  title={isExtFallback ? "在线" : extModalFocused ? "在线" : "离开"}
+                  class="chat-online-dot {isExtFallback ? 'chat-online-dot--fallback' : extModalFocused ? '' : 'chat-online-dot--away'} absolute -bottom-0.5 -right-0.5 border-[1.5px] border-white/80 dark:border-neutral-900/80 pointer-events-none"
+                ></span>
+              {:else}
+                <span
+                  title="离线"
+                  class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-neutral-900 bg-neutral-400 pointer-events-none"
+                ></span>
+              {/if}
+            </button>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
+                  {cleanName}
+                </span>
+                {#if (remoteProfile?.customBadges ?? seed.customBadges)?.length}
+                  {#each (remoteProfile?.customBadges ?? seed.customBadges ?? []) as b, idx (`${b.text}:${idx}`)}
+                    <span
+                      class="chat-role-badge chat-role-badge--{b.color}"
+                      style={b.color === 'site' && matchedSite?.color ? `--site-badge-color: ${matchedSite.color};` : undefined}
+                    >{b.text}</span>
+                  {/each}
+                {/if}
+              </div>
+              <div class="flex items-center gap-1.5 text-xs text-[var(--chat-meta-color)] mt-1 flex-wrap">
+                {#if !externalStatus || (!isOnline || isAway) && availability !== externalStatus}
+                  <span>{availability}</span>
+                  {#if externalStatus}<span aria-hidden="true">·</span>{/if}
+                {/if}
+                {#if externalStatus}
+                  <span class="min-w-0 break-words [overflow-wrap:anywhere]">{externalStatus}</span>
+                {/if}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 归属互联茶室卡片 -->
+        <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between text-xs font-semibold text-[var(--chat-meta-color)]">
+            <span>归属互联茶室</span>
+            {#if matchedSite?.owner}
+              <span class="text-[11px] font-normal opacity-80">
+                站长: {matchedSite.owner}
               </span>
-              <span class="chat-role-badge chat-role-badge--tag">🍵 互联茶友</span>
-              {#if (remoteProfile?.customBadges ?? seed.customBadges)?.length}
-                {#each (remoteProfile?.customBadges ?? seed.customBadges ?? []) as b, idx (`${b.text}:${idx}`)}
-                  <span
-                    class="chat-role-badge chat-role-badge--{b.color}"
-                    style={b.color === 'site' && matchedSite?.color ? `--site-badge-color: ${matchedSite.color};` : undefined}
-                  >{b.text}</span>
-                {/each}
+            {/if}
+          </div>
+
+          <div class="flex items-center gap-2.5 bg-black/3 dark:bg-white/5 p-2.5 rounded-lg border border-black/5 dark:border-white/5">
+            {#if matchedSite?.avatar}
+              <img
+                src={matchedSite.avatar}
+                alt={matchedSite.name}
+                loading="lazy"
+                decoding="async"
+                class="w-9 h-9 rounded-full object-cover shrink-0"
+              />
+            {:else}
+              <div class="w-9 h-9 rounded-full bg-(--primary)/15 text-[var(--chat-accent-text)] flex items-center justify-center font-bold text-xs shrink-0">
+                {(matchedSite?.name || origin.siteName || "站").slice(0, 1)}
+              </div>
+            {/if}
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 truncate">
+                {matchedSite?.name || origin.siteName}
+              </div>
+              <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
+                {matchedSite?.desc || (matchedSite?.chatName && matchedSite.chatName !== matchedSite.name ? `${matchedSite.chatName} · 互联聊天节点` : `来自 ${origin.siteName} 互联节点`)}
+              </div>
+            </div>
+          </div>
+
+          {#if matchedSite?.siteUrl || seed.url || matchedSite?.chatUrl}
+            {@const safeExtSiteUrl = sanitizeChatUrl(matchedSite?.siteUrl || seed.url, false)}
+            {@const safeExtChatUrl = sanitizeChatUrl(matchedSite?.chatUrl, false)}
+            {#if safeExtSiteUrl || safeExtChatUrl}
+              <div class="flex flex-wrap items-center gap-1.5">
+                {#if safeExtSiteUrl}
+                  <a
+                    href={safeExtSiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="flex-1 min-w-0 text-center justify-center px-2.5 py-1.5 text-xs text-[var(--chat-accent-text)] bg-(--primary)/10 hover:bg-(--primary)/20 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>访问主页</span>
+                    <span class="text-[10px] opacity-75">↗</span>
+                  </a>
+                {/if}
+                {#if safeExtChatUrl && safeExtChatUrl !== safeExtSiteUrl}
+                  <a
+                    href={safeExtChatUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="flex-1 min-w-0 text-center justify-center px-2.5 py-1.5 text-xs text-[var(--chat-meta-color)] hover:text-[var(--chat-accent-text)] bg-black/5 dark:bg-white/10 hover:bg-(--primary)/15 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>前往茶室</span>
+                    <span class="text-[10px] opacity-75">↗</span>
+                  </a>
+                {/if}
+              </div>
+            {/if}
+          {/if}
+        </div>
+
+        <!-- 统计与联邦账号 -->
+        <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
+          <div class="grid grid-cols-2 gap-2 text-center">
+            <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
+              <div class="text-[11px] text-[var(--chat-meta-color)]">茶室发言</div>
+              {#if isLoading && !remoteProfile && totalMessageCount === 0}
+                <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-10 mx-auto mt-1 animate-pulse"></div>
+              {:else}
+                <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
+                  {totalMessageCount} 条
+                </div>
               {/if}
             </div>
-            <div class="flex items-center gap-1.5 text-xs text-[var(--chat-meta-color)] mt-0.5 flex-wrap">
-              {#if !externalStatus || (!isOnline || isAway) && availability !== externalStatus}
-                <span>{availability}</span>
-                {#if externalStatus}<span aria-hidden="true">·</span>{/if}
-              {/if}
-              {#if externalStatus}
-                <span class="min-w-0 break-words [overflow-wrap:anywhere]">{externalStatus}</span>
+            <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
+              <div class="text-[11px] text-[var(--chat-meta-color)]">初次相识</div>
+              {#if isLoading && !remoteProfile && !firstSeenAt}
+                <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-16 mx-auto mt-1 animate-pulse"></div>
+              {:else}
+                <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 truncate">
+                  {firstSeenAt ? formatJoinTime(firstSeenAt) : "本次会话"}
+                </div>
               {/if}
             </div>
           </div>
 
-          <!-- @该茶友 快捷按钮（互联茶室且已登录时可用） -->
+          <div class="pt-2 border-t border-[var(--chat-divider-color)]/60 text-[11px] text-[var(--chat-meta-color)] space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="shrink-0">{relayOriginInfo ? "代发节点" : "Matrix 账号"}</span>
+              <div class="flex items-center gap-1 min-w-0">
+                <a
+                  href={`https://matrix.to/#/${encodeURIComponent(extFullId)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-[var(--chat-accent-text)] hover:underline truncate font-mono select-none"
+                >
+                  {extFullId}
+                </a>
+                {@render copyIconBtn(extFullId, relayOriginInfo ? "代发节点" : "Matrix 账号")}
+              </div>
+            </div>
+            {#if relayOriginInfo && !relayOriginInfo.userId.startsWith("n_")}
+              <div class="flex items-center justify-between gap-2">
+                <span class="shrink-0">原站用户 ID</span>
+                <span class="truncate font-mono">{relayOriginInfo.userId}</span>
+              </div>
+            {/if}
+            {#if origin.host}
+              <div class="flex items-center justify-between gap-2">
+                <span class="shrink-0">所属服务器</span>
+                <div class="flex items-center gap-1 min-w-0">
+                  <span class="truncate font-mono select-none">{origin.host}</span>
+                  {@render copyIconBtn(origin.host, "服务器")}
+                </div>
+              </div>
+            {/if}
+          </div>
+        </div>
+
+        <div class="mt-auto pt-1 flex items-center">
           <button
             type="button"
             disabled={!canMentionExternal}
             class={canMentionExternal
-              ? "chat-send-btn px-3! py-1.5! h-auto! rounded-lg! text-xs! shrink-0 flex items-center gap-1 cursor-pointer"
-              : "px-2.5 py-1.5 text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 rounded-lg shrink-0 flex items-center gap-1 cursor-not-allowed opacity-50 border-none select-none"}
+              ? "chat-send-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
+              : "chat-dialog-secondary-action flex-1 h-9 rounded-xl text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 opacity-55 cursor-not-allowed border-none select-none truncate px-3"}
             aria-label={canMentionExternal
               ? `在聊天中提及 ${cleanName}`
               : !currentUser
@@ -1213,206 +1624,122 @@ function previewAvatar(
             }}
           >
             {#if canMentionExternal}
-              <span>@ {cleanName}</span>
+              @ {cleanName}
             {:else if !currentUser}
-              <span>登录后可提及</span>
+              登录后可提及
             {:else}
-              <span>仅互联茶室可提及</span>
+              仅互联茶室可提及
             {/if}
           </button>
         </div>
       </div>
 
-      <!-- 2. 站长专属：身份头衔管理（仅在本站显示） -->
-      {#if currentUser?.isAdmin}
-        {@render badgeManagerCard("🍵 互联茶友", "tag", true, matchedSite?.color)}
-        {#key seed.userKey + ":" + (seed.matrixId || matrixUserId)}
-          <AiAssistantAdminPanel
-            open={open}
-            isAdmin={Boolean(currentUser?.isAdmin)}
-            chatServerUrl={chatServerUrl}
-            walineToken={walineToken || readStoredWalineToken()}
-            userKey={seed.userKey}
-            matrixId={seed.matrixId}
-            displayName={cleanName}
-          />
-        {/key}
-      {/if}
-
-      <!-- 3. 🍵 归属互联茶室 / 博客卡片 -->
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2">
-        <div class="flex items-center justify-between text-xs font-semibold text-[var(--chat-meta-color)]">
-          <span class="flex items-center gap-1.5">
-            <span>🍵</span>
-            <span>归属互联茶室</span>
-          </span>
-          {#if matchedSite?.owner}
-            <span class="text-[0.6875rem] font-normal opacity-75">
-              站长: {matchedSite.owner}
-            </span>
-          {/if}
-        </div>
-
-        <div class="flex items-center justify-between gap-3 bg-black/3 dark:bg-white/5 p-2.5 rounded-lg border border-black/5 dark:border-white/5">
-          <div class="flex items-center gap-2.5 min-w-0">
-            {#if matchedSite?.avatar}
-              <img
-                src={matchedSite.avatar}
-                alt={matchedSite.name}
-                loading="lazy"
-                decoding="async"
-                class="w-8 h-8 rounded-full object-cover shrink-0"
-              />
-            {:else}
-              <div class="w-8 h-8 rounded-full bg-(--primary)/15 text-[var(--chat-accent-text)] flex items-center justify-center font-bold text-xs shrink-0">
-                🍵
-              </div>
-            {/if}
-            <div class="min-w-0">
-              <div class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 truncate">
-                {matchedSite?.name || origin.siteName}
-              </div>
-              <div class="text-[0.6875rem] text-[var(--chat-meta-color)] truncate">
-                {matchedSite?.desc || (matchedSite?.chatName && matchedSite.chatName !== matchedSite.name ? `${matchedSite.chatName} · 互联聊天节点` : `来自 ${origin.siteName} 互联聊天节点`)}
-              </div>
+      <!-- 右栏：最近发言 / 站长头衔管理 -->
+      <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
+        <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-(--chat-divider-color)">
+          {#if currentUser?.isAdmin}
+            <div class="chat-detail-tabs" role="tablist" aria-label="茶友详情标签页">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={externalDetailTab === "messages"}
+                class="chat-detail-tab {externalDetailTab === 'messages' ? 'is-active' : ''}"
+                onclick={() => (externalDetailTab = "messages")}
+              >
+                <span>最近发言</span>
+                <span class="opacity-80 tabular-nums text-[11px]">{totalMessageCount}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={externalDetailTab === "badges"}
+                class="chat-detail-tab {externalDetailTab === 'badges' ? 'is-active' : ''}"
+                onclick={() => (externalDetailTab = "badges")}
+              >
+                <span>成员管理</span>
+              </button>
             </div>
-          </div>
-
-          <div class="flex items-center gap-1.5 shrink-0">
-            {#if matchedSite?.siteUrl || seed.url || matchedSite?.chatUrl}
-              {@const safeExtSiteUrl = sanitizeChatUrl(matchedSite?.siteUrl || seed.url, false)}
-              {@const safeExtChatUrl = sanitizeChatUrl(matchedSite?.chatUrl, false)}
-              {#if safeExtSiteUrl}
-                <a
-                  href={safeExtSiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-accent-text)] bg-(--primary)/10 hover:bg-(--primary)/20 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
-                  title="访问对方网站主页"
-                >
-                  <span>访问主页</span>
-                  <span class="text-[10px] opacity-70">↗</span>
-                </a>
-              {/if}
-              {#if safeExtChatUrl && safeExtChatUrl !== safeExtSiteUrl}
-                <a
-                  href={safeExtChatUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="chat-btn-ghost px-2.5 py-1 text-xs shrink-0 text-[var(--chat-meta-color)] hover:text-[var(--chat-accent-text)] bg-black/5 dark:bg-white/10 hover:bg-(--primary)/15 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-0.5"
-                  title="前往对方公开茶室"
-                >
-                  <span>前往茶室</span>
-                  <span class="text-[10px] opacity-70">↗</span>
-                </a>
-              {/if}
-            {/if}
-          </div>
-        </div>
-      </div>
-
-      <!-- 3. 足迹统计与联邦网络信息 -->
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10">
-        <div class="grid grid-cols-2 gap-2 text-center">
-          <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
-            <div class="text-[0.6875rem] text-[var(--chat-meta-color)]">茶室发言</div>
-            {#if isLoading && !remoteProfile && totalMessageCount === 0}
-              <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-10 mx-auto mt-1 animate-pulse"></div>
-            {:else}
-              <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
-                {totalMessageCount} 条
-              </div>
-            {/if}
-          </div>
-          <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
-            <div class="text-[0.6875rem] text-[var(--chat-meta-color)]">初次相识</div>
-            {#if isLoading && !remoteProfile && !firstSeenAt}
-              <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-16 mx-auto mt-1 animate-pulse"></div>
-            {:else}
-              <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 truncate">
-                {firstSeenAt ? formatJoinTime(firstSeenAt) : "本次会话"}
-              </div>
-            {/if}
-          </div>
-        </div>
-
-        <div class="mt-2.5 pt-2 border-t border-[var(--chat-divider-color)]/60 text-[0.6875rem] text-[var(--chat-meta-color)] space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <span class="shrink-0">{relayOriginInfo ? "代发节点:" : "Matrix 账号:"}</span>
-            <a
-              href={`https://matrix.to/#/${encodeURIComponent(extFullId)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-[var(--chat-accent-text)] hover:underline truncate font-mono"
-            >
-              {extFullId}
-            </a>
-          </div>
-          {#if relayOriginInfo && !relayOriginInfo.userId.startsWith("n_")}
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0">原站用户 ID:</span>
-              <span class="truncate">{relayOriginInfo.userId}</span>
-            </div>
-          {/if}
-          {#if origin.host}
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0">服务器:</span>
-              <span class="truncate font-mono">{origin.host}</span>
+          {:else}
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-xs font-bold text-[var(--deep-text)]">最近茶室发言</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-(--primary)/12 text-[var(--chat-accent-text)] tabular-nums">
+                共 {totalMessageCount} 条
+              </span>
             </div>
           {/if}
         </div>
-      </div>
 
-      <!-- 4. 最近茶室发言 -->
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-2">
-        <div class="text-xs font-semibold text-[var(--chat-meta-color)] flex items-center justify-between">
-          <span>最近在茶室说了什么</span>
-          <span class="text-[0.6875rem] font-normal opacity-75 tabular-nums">
-            共 {totalMessageCount} 条
-          </span>
-        </div>
-
-        {#if isLoading && !remoteProfile && recentMsgs.length === 0}
-          <div class="space-y-1.5 py-1" aria-busy="true" aria-label="正在统计历史发言">
-            {#each [1, 2, 3] as skeletonIdx (skeletonIdx)}
-              <div class="p-2 rounded-lg bg-black/3 dark:bg-white/5 animate-pulse flex items-center justify-between gap-2">
-                <div class="h-3 bg-black/8 dark:bg-white/8 rounded-md w-3/4"></div>
-                <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-12 shrink-0"></div>
-              </div>
-            {/each}
-          </div>
-        {:else if recentMsgs.length === 0}
-          <div class="py-4 text-center text-xs text-[var(--chat-meta-color)]">
-            该茶友暂无发言记录~
-          </div>
-        {:else}
-          <div class="space-y-1.5">
-            {#each recentMsgs as m (m.msgUid)}
-              <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-black/3 dark:bg-white/5 hover:bg-black/5 dark:hover:bg-white/8 transition-colors">
-                <div class="min-w-0 flex-1">
-                  <div class="text-xs text-[var(--deep-text)] dark:text-white/90 truncate">
-                    {formatMessageSummary(m)}
-                  </div>
-                  <div class="text-[0.625rem] text-[var(--chat-meta-color)] mt-0.5">
-                    {formatTrackTime(m.createdAt)}
-                  </div>
+        <div
+          class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar chat-scrollbar-stable p-4"
+          onscroll={(e) => handleExternalScrollNearBottom(e.currentTarget)}
+        >
+          {#if currentUser?.isAdmin && externalDetailTab === "badges"}
+            {@render badgeManagerCard("", "tag", true, matchedSite?.color)}
+          {:else if isLoading && !remoteProfile && displayedMessages.length === 0}
+            <div class="space-y-2 py-1" aria-busy="true" aria-label="正在统计历史发言">
+              {#each [1, 2, 3, 4] as skeletonIdx (skeletonIdx)}
+                <div class="p-3 rounded-xl bg-(--btn-regular-bg)/60 animate-pulse space-y-2">
+                  <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-4/5"></div>
+                  <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-24"></div>
                 </div>
-                {#if onJumpToMessage}
-                  <button
-                    type="button"
-                    class="text-[0.6875rem] text-[var(--chat-accent-text)] hover:underline shrink-0 px-1 py-0.5 border-none bg-transparent cursor-pointer"
-                    onclick={() => {
-                      onJumpToMessage(m.msgUid);
-                      onClose();
-                    }}
-                  >
-                    定位 ↑
-                  </button>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
+              {/each}
+            </div>
+          {:else if displayedMessages.length === 0}
+            <div class="flex flex-col items-center justify-center py-12 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
+              <div class="text-sm font-medium text-[var(--deep-text)]/80">暂无发言记录</div>
+              <div class="text-xs text-[var(--chat-meta-color)] mt-1">该茶友最近还没有在茶室发过消息~</div>
+            </div>
+          {:else}
+            <div class="space-y-2">
+              {#each displayedMessages as m (m.msgUid)}
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-(--btn-regular-bg)/70 hover:bg-(--btn-regular-bg) transition-colors">
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="text-xs leading-relaxed text-[var(--deep-text)] dark:text-white/90 break-words line-clamp-3">
+                      {formatMessageSummary(m)}
+                    </div>
+                    <div class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+                      {formatTrackTime(m.createdAt)}
+                    </div>
+                  </div>
+                  {#if onJumpToMessage}
+                    <button
+                      type="button"
+                      class="chat-detail-row-action"
+                      onclick={() => {
+                        onJumpToMessage(m.msgUid);
+                        onClose();
+                      }}
+                    >
+                      定位 ↑
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+
+            <div class="pt-3 pb-1 flex items-center justify-center">
+              {#if isLoadingMoreMessages}
+                <span class="text-[11px] text-[var(--chat-meta-color)]">正在加载更多发言...</span>
+              {:else if messagesLoadFailed}
+                <button type="button" class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none" onclick={() => void loadMoreMessages()}>
+                  加载失败，点击重试
+                </button>
+              {:else if hasMoreMessages}
+                <button
+                  type="button"
+                  class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none"
+                  onclick={() => void loadMoreMessages()}
+                >
+                  向下滚动或点击加载更多
+                </button>
+              {:else}
+                <span class="text-[11px] text-[var(--chat-meta-color)] opacity-80">
+                  已展示全部 {displayedMessages.length} 条发言
+                </span>
+              {/if}
+            </div>
+          {/if}
+        </div>
       </div>
     </div>
   {:else if isSpectator && seed}
@@ -1422,76 +1749,81 @@ function previewAvatar(
     {@const visits = seed.totalVisits || seed.visitCount || 1}
     {@const isReturning = visits > 1}
 
-    <div class="flex-1 overflow-y-auto custom-scrollbar p-3.5 sm:p-4 space-y-3 min-h-0">
-      <!-- 1. 顶部身份卡片 -->
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
-        <div class="flex items-center gap-3">
-          <button
-            type="button"
-            class="chat-avatar-zoom-btn relative shrink-0"
-            aria-label="查看大图查看头像"
-            onclick={(e) =>
-              previewAvatar(
-                seed.avatar,
-                undefined,
-                seed.userKey || seed.name || "旁观者",
-                e.currentTarget,
-              )}
-          >
-            <ChatAvatar
-              src={seed.avatar}
-              name={seed.userKey || seed.name || "旁观者"}
-              size="lg"
-              ring
-            />
-            {#if isOnline}
-              <span
-                class="chat-online-dot {isFocused ? '' : 'chat-online-dot--away'} absolute -bottom-0.5 -right-0.5 border-[1.5px] border-white/80 dark:border-neutral-900/80 pointer-events-none"
-              ></span>
-            {:else}
-              <span
-                class="w-2.5 h-2.5 rounded-full bg-neutral-400 absolute -bottom-0.5 -right-0.5 border-[1.5px] border-white/80 dark:border-neutral-900/80 pointer-events-none"
-              ></span>
-            {/if}
-          </button>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
-                {seed.name || (isOnline ? "旁观者" : "历史访客")}
-              </span>
-              <span class="chat-role-badge chat-role-badge--tag">{isOnline ? "👁️ 旁观访客" : "🕒 历史访客"}</span>
-              {#if isReturning && currentUser?.isAdmin}
-                <span class="chat-role-badge chat-role-badge--accent">常客 · 第 {visits} 次来访</span>
-              {/if}
-            </div>
-            <div class="flex items-center gap-1.5 text-xs text-[var(--chat-meta-color)] mt-0.5 flex-wrap">
+    <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar">
+      <!-- 左栏：旁观访客名片与简明说明 -->
+      <div class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-3 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
+        <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-3">
+          <div class="flex items-center gap-3">
+            <button
+              type="button"
+              class="chat-avatar-zoom-btn relative shrink-0"
+              aria-label="查看大图查看头像"
+              onclick={(e) =>
+                previewAvatar(
+                  seed.avatar,
+                  undefined,
+                  seed.userKey || seed.name || "旁观者",
+                  e.currentTarget,
+                )}
+            >
+              <ChatAvatar
+                src={seed.avatar}
+                name={seed.userKey || seed.name || "旁观者"}
+                size="lg"
+                ring
+              />
               {#if isOnline}
-                <span>当前在线</span>
-                <span>·</span>
-                <span>{isReturning ? `第 ${visits} 次来访` : "初次到访"}</span>
-                <span>·</span>
-                <span>{isFocused ? "窗口活跃浏览中" : "切至后台"}</span>
+                <span
+                  class="chat-online-dot {isFocused ? '' : 'chat-online-dot--away'} absolute -bottom-0.5 -right-0.5 border-[1.5px] border-white/80 dark:border-neutral-900/80 pointer-events-none"
+                ></span>
               {:else}
-                <span>已离线离开</span>
-                <span>·</span>
-                <span>{isReturning ? `累计来访 ${visits} 次` : "初次到访"}</span>
-                {#if seed.durationFormatted}
-                  <span>·</span>
-                  <span>本次停留 {seed.durationFormatted}</span>
-                {/if}
-                {#if seed.disconnectedAt}
-                  <span>·</span>
-                  <span>{formatLastSeen(seed.disconnectedAt)}</span>
-                {/if}
+                <span
+                  class="w-3 h-3 rounded-full bg-neutral-400 absolute -bottom-0.5 -right-0.5 border-[1.5px] border-white/80 dark:border-neutral-900/80 pointer-events-none"
+                ></span>
               {/if}
+            </button>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-base font-bold text-[var(--deep-text)] dark:text-white/90 break-words">
+                  {seed.name || (isOnline ? "旁观者" : "历史访客")}
+                </span>
+                <span class="chat-role-badge chat-role-badge--tag">{isOnline ? "👁️ 旁观访客" : "🕒 历史访客"}</span>
+                {#if isReturning && currentUser?.isAdmin}
+                  <span class="chat-role-badge chat-role-badge--accent">常客 · 第 {visits} 次</span>
+                {/if}
+              </div>
+              <div class="flex items-center gap-1.5 text-xs text-[var(--chat-meta-color)] mt-1 flex-wrap">
+                {#if isOnline}
+                  <span>当前在线</span>
+                  <span>·</span>
+                  <span>{isFocused ? "窗口活跃" : "后台离开"}</span>
+                {:else}
+                  <span>已离线</span>
+                  {#if seed.disconnectedAt}
+                    <span>·</span>
+                    <span>{formatLastSeen(seed.disconnectedAt)}</span>
+                  {/if}
+                {/if}
+              </div>
             </div>
           </div>
 
-          <!-- @提及 快捷按钮（未登录置灰禁用） -->
+          <div class="chat-user-detail-subcard px-3 py-2 text-xs text-[var(--chat-meta-color)] leading-relaxed">
+            {#if isReturning}
+              已累计来访 {visits} 次，总驻留 {seed.totalDurationFormatted || (seed.totalDurationSec ? formatSecondsDuration(seed.totalDurationSec) : "一段时间")}。
+            {:else if isOnline}
+              只读旁观中，可浏览实时消息并同步收听点歌台广播。
+            {:else}
+              历史访客离线足迹记录，已归档驻留时长与访问房间。
+            {/if}
+          </div>
+        </div>
+
+        <div class="mt-auto pt-1 flex items-center">
           <button
             type="button"
             disabled
-            class="px-2.5 py-1.5 text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 rounded-lg shrink-0 flex items-center gap-1 cursor-not-allowed opacity-50 border-none select-none"
+            class="flex-1 h-9 px-3 text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 rounded-xl flex items-center justify-center gap-1 cursor-not-allowed opacity-55 border-none select-none"
             aria-label="旁观者未登录，暂不支持提及"
           >
             <span class="font-bold opacity-60">@</span>
@@ -1500,153 +1832,104 @@ function previewAvatar(
         </div>
       </div>
 
-      <!-- 2. 基本信息网格卡片 -->
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2">
-        <div class="text-xs font-semibold text-[var(--chat-meta-color)] flex items-center gap-1.5">
-          <span>📋</span>
-          <span>{isOnline ? "访客在线与来访信息" : "历史访问足迹"}</span>
+      <!-- 右栏：访客来访足迹网格 -->
+      <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
+        <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-(--chat-divider-color)">
+          <span class="text-xs font-bold text-[var(--deep-text)]">
+            {isOnline ? "访客在线与来访信息" : "历史访问足迹"}
+          </span>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-(--primary)/12 text-[var(--chat-accent-text)]">
+            {roomTitle}
+          </span>
         </div>
 
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <!-- 所在/游历房间 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>📍</span>
-              <span>{isOnline ? "当前所在房间" : "离开前所在房间"}</span>
-            </span>
-            <span class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
-              {roomTitle}
-            </span>
-          </div>
+        <div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-3">
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">{isOnline ? "当前所在房间" : "离开前所在房间"}</span>
+              <span class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">{roomTitle}</span>
+            </div>
 
-          <!-- IP 属地 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>🌏</span>
-              <span>IP 归属地</span>
-            </span>
-            <span class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
-              {seed.location || "未知归属地"}
-            </span>
-          </div>
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">IP 归属地</span>
+              <span class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">{seed.location || "未知归属地"}</span>
+            </div>
 
-          <!-- 操作系统 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>💻</span>
-              <span>操作系统</span>
-            </span>
-            <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
-              {seed.device || "未知系统"}
-            </span>
-          </div>
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">操作系统</span>
+              <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">{seed.device || "未知系统"}</span>
+            </div>
 
-          <!-- 来访频次与次数 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>🔢</span>
-              <span>来访频次</span>
-            </span>
-            <span class="font-bold text-xs {isReturning ? 'text-(--primary)' : 'text-[var(--deep-text)] dark:text-white/90'} mt-1 truncate">
-              {isReturning ? `累计来访 ${visits} 次` : "初次到访 (第 1 次)"}
-            </span>
-          </div>
-
-          <!-- 本次停留时长 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>⏱️</span>
-              <span>{isOnline ? "本次在线时长" : "本次停留时长"}</span>
-            </span>
-            <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
-              {#if isOnline}
-                {seed.connectedAt ? formatConnectedDuration(seed.connectedAt) : "刚刚进入"}
-              {:else}
-                {seed.durationFormatted || (seed.connectedAt ? formatConnectedDuration(seed.connectedAt) : "未知")}
-              {/if}
-            </span>
-          </div>
-
-          <!-- 累计在站时长 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>⏳</span>
-              <span>累计停留时长</span>
-            </span>
-            <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
-              {seed.totalDurationFormatted || (seed.totalDurationSec ? formatSecondsDuration(seed.totalDurationSec) : (seed.durationFormatted || (seed.connectedAt ? formatConnectedDuration(seed.connectedAt) : "本次即首次")))}
-            </span>
-          </div>
-
-          <!-- 首次到访时间 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>📅</span>
-              <span>首次到访</span>
-            </span>
-            <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
-              {seed.firstSeenAt ? formatFullDate(seed.firstSeenAt) : "本次会话"}
-            </span>
-          </div>
-
-          <!-- 点歌台广播收听状态 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>🎵</span>
-              <span>点歌台收听</span>
-            </span>
-            <span class="font-bold text-xs {seed.isMuted === false ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--chat-meta-color)]'} mt-1 truncate">
-              {#if isOnline}
-                {seed.isMuted === false ? "正在收听广播" : "已静音"}
-              {:else}
-                {seed.isMuted === false ? "曾收听广播" : "未收听广播"}
-              {/if}
-            </span>
-          </div>
-
-          <!-- 浏览/连接状态 -->
-          <div class="bg-black/3 dark:bg-white/5 p-2.5 rounded-lg flex flex-col justify-between col-span-2 sm:col-span-1">
-            <span class="text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center gap-1">
-              <span>👀</span>
-              <span>{isOnline ? "浏览状态" : "连接状态"}</span>
-            </span>
-            {#if isOnline}
-              <span class="font-bold text-xs {isFocused ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'} mt-1 truncate">
-                {isFocused ? "窗口活跃" : "离开 (后台)"}
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">来访频次</span>
+              <span class="font-bold text-xs {isReturning ? 'text-(--primary)' : 'text-[var(--deep-text)] dark:text-white/90'} mt-1 truncate">
+                {isReturning ? `累计来访 ${visits} 次` : "初次到访 (第 1 次)"}
               </span>
-            {:else}
-              <span class="font-bold text-xs text-[var(--chat-meta-color)] mt-1 truncate">
-                已离线断开
+            </div>
+
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">{isOnline ? "本次在线时长" : "本次停留时长"}</span>
+              <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
+                {#if isOnline}
+                  {seed.connectedAt ? formatConnectedDuration(seed.connectedAt) : "刚刚进入"}
+                {:else}
+                  {seed.durationFormatted || (seed.connectedAt ? formatConnectedDuration(seed.connectedAt) : "未知")}
+                {/if}
               </span>
-            {/if}
-          </div>
-        </div>
+            </div>
 
-        {#if seed.roomsVisited && seed.roomsVisited.length > 0}
-          <div class="mt-2.5 pt-2 border-t border-[var(--chat-divider-color)]/60 text-[0.6875rem] text-[var(--chat-meta-color)] flex items-center justify-between gap-2">
-            <span class="shrink-0">游历房间:</span>
-            <span class="truncate font-medium text-[var(--deep-text)] dark:text-white/80">
-              {seed.roomsVisited.map((r) => (r === "interconnect" ? "互联茶室" : r === "chat" ? "闲聊" : r)).join("、")}
-            </span>
-          </div>
-        {/if}
-      </div>
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">累计停留时长</span>
+              <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate">
+                {seed.totalDurationFormatted || (seed.totalDurationSec ? formatSecondsDuration(seed.totalDurationSec) : (seed.durationFormatted || (seed.connectedAt ? formatConnectedDuration(seed.connectedAt) : "本次即首次")))}
+              </span>
+            </div>
 
-      <!-- 3. 权限与状态说明 -->
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-1.5 text-xs text-[var(--chat-meta-color)] leading-relaxed">
-        <div class="font-semibold text-[var(--deep-text)] dark:text-white/90 flex items-center gap-1.5">
-          <span>💡</span>
-          <span>{isOnline ? "访客权限与来访记录" : "历史访客记录说明"}</span>
-        </div>
-        <p class="m-0 text-[11px] opacity-85">
-          {#if isReturning}
-            该访客为多次回访常客（已累计来访 {visits} 次，累计驻留 {seed.totalDurationFormatted || (seed.totalDurationSec ? formatSecondsDuration(seed.totalDurationSec) : '一段时间')}）。系统已持续关联其设备标识与访问足迹。
-          {:else}
-            {isOnline
-              ? "该访客当前处于初次只读旁观状态，拥有聊天室消息实时查阅与点歌台广播同步收听权限。在聊天输入框登录或登记昵称后，即可参与发言和点歌互动。"
-              : "该记录为访客离线前自动留存的访问足迹。系统已持久化归档其驻留时长、IP 归属地与游历房间，供回溯查阅。"}
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">首次到访</span>
+              <span class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 mt-1 truncate tabular-nums">
+                {seed.firstSeenAt ? formatFullDate(seed.firstSeenAt) : "本次会话"}
+              </span>
+            </div>
+
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">点歌台收听</span>
+              <span class="font-bold text-xs {seed.isMuted === false ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--chat-meta-color)]'} mt-1 truncate">
+                {#if isOnline}
+                  {seed.isMuted === false ? "正在收听广播" : "已静音"}
+                {:else}
+                  {seed.isMuted === false ? "曾收听广播" : "未收听广播"}
+                {/if}
+              </span>
+            </div>
+
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-col justify-between col-span-2">
+              <span class="text-[11px] text-[var(--chat-meta-color)]">{isOnline ? "浏览状态" : "连接状态"}</span>
+              {#if isOnline}
+                <span class="font-bold text-xs {isFocused ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'} mt-1">
+                  {isFocused ? "窗口活跃浏览中" : "离开 (后台)"}
+                </span>
+              {:else}
+                <span class="font-bold text-xs text-[var(--chat-meta-color)] mt-1">
+                  已离线断开
+                </span>
+              {/if}
+            </div>
+          </div>
+
+          {#if seed.roomsVisited && seed.roomsVisited.length > 0}
+            <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-[var(--chat-meta-color)] shrink-0">游历房间</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                {#each seed.roomsVisited as r (r)}
+                  <span class="px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/8 text-[11px] font-medium text-[var(--deep-text)]">
+                    #{r === "interconnect" ? "互联茶室" : r === "chat" ? "闲聊" : r}
+                  </span>
+                {/each}
+              </div>
+            </div>
           {/if}
-        </p>
+        </div>
       </div>
     </div>
   {:else if profile}
@@ -1657,16 +1940,16 @@ function previewAvatar(
     {@const profileIsFocused = liveProfileOnline ? liveProfileOnline.isFocused !== false : (profile.isFocused !== false)}
     {@const profilePresenceMode = liveProfileOnline?.presenceMode ?? profile.presenceMode}
     {@const profileIsFallback = profileIsOnline && profilePresenceMode === "fallback"}
-    <!-- 主体：手机端单流平滑滚动，平板/桌面端 42%:58% 左右双栏独立滚动且高度随内容自适应 -->
+
     <div
       bind:this={bodyContainerEl}
-      class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(18.5rem,42%)_minmax(0,58%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
+      class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
       onscroll={(e) => handleScrollNearBottom(e.currentTarget)}
     >
-      <!-- 左栏：名片核心、互动四格统计、常点歌手、歌单与最近发言 -->
-      <div class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-3.5 sm:p-4 space-y-3 border-b md:border-b-0 md:border-r border-(--chat-divider-color)">
+      <!-- 左栏：名片核心、互动四格统计与操作 -->
+      <div class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-3 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
         <!-- 头部名片与签名 -->
-        <div class="rounded-xl bg-(--btn-regular-bg) p-3 space-y-2.5">
+        <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 space-y-2.5">
           <div class="flex items-center gap-3">
             <button
               type="button"
@@ -1702,8 +1985,8 @@ function previewAvatar(
 
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                <span class="text-sm font-bold text-[var(--deep-text)] truncate">
-                  {stripSiteSuffix(profile.name) || profile.name}
+                <span class="text-base font-bold text-[var(--deep-text)] truncate">
+                  {localDisplayName}
                 </span>
                 <span class="chat-role-badge chat-role-badge--{profile.badgeType}">
                   {profile.badge}
@@ -1716,7 +1999,7 @@ function previewAvatar(
                   {/each}
                 {/if}
               </div>
-              <div class="text-[11px] text-[var(--chat-meta-color)] mt-0.5 truncate flex items-center gap-1.5 flex-wrap">
+              <div class="text-[11px] text-[var(--chat-meta-color)] mt-1 truncate flex items-center gap-1.5 flex-wrap">
                 <span>{profileIsOnline ? (profileIsFallback || profileIsFocused ? "在线" : "离开") : formatLastSeen(profile.lastSeenAt)}</span>
 
                 {#if cleanCustomStatus(profile.status)}
@@ -1726,9 +2009,7 @@ function previewAvatar(
 
                 {#if profile.location}
                   <span class="opacity-40 select-none">·</span>
-                  <span
-                    class="inline-flex items-center gap-1 font-medium text-[var(--chat-meta-color)]"
-                  >
+                  <span class="inline-flex items-center gap-1 font-medium text-[var(--chat-meta-color)]">
                     <svg
                       class="w-3 h-3 shrink-0 opacity-70"
                       viewBox="0 0 24 24"
@@ -1777,32 +2058,82 @@ function previewAvatar(
           {/if}
 
           {#if roomId === "interconnect" && localMatrixInfo}
-            <div class="mt-2.5 pt-2 border-t border-[var(--chat-divider-color)]/60 text-[0.6875rem] text-[var(--chat-meta-color)] space-y-1">
+            <div class="mt-2 pt-2 border-t border-[var(--chat-divider-color)]/60 text-[11px] text-[var(--chat-meta-color)] space-y-1.5">
               <div class="flex items-center justify-between gap-2">
-                <span class="shrink-0">Matrix 账号:</span>
+                <span class="shrink-0">Matrix 账号</span>
                 {#if localMatrixInfo.matrixId}
-                  <a
-                    href={`https://matrix.to/#/${encodeURIComponent(localMatrixInfo.matrixId)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-[var(--chat-accent-text)] hover:underline truncate font-mono"
-                  >
-                    {localMatrixInfo.matrixId}
-                  </a>
+                  <div class="flex items-center gap-1 min-w-0">
+                    <a
+                      href={`https://matrix.to/#/${encodeURIComponent(localMatrixInfo.matrixId)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-[var(--chat-accent-text)] hover:underline truncate font-mono select-none"
+                    >
+                      {localMatrixInfo.matrixId}
+                    </a>
+                    {@render copyIconBtn(localMatrixInfo.matrixId, "Matrix 账号")}
+                  </div>
                 {:else}
-                  <span class="truncate font-mono">待分配</span>
+                  <span class="truncate font-mono select-none">待分配</span>
                 {/if}
               </div>
               <div class="flex items-center justify-between gap-2">
-                <span class="shrink-0">服务器:</span>
-                <span class="truncate font-mono">{localMatrixInfo.server}</span>
+                <span class="shrink-0">服务器</span>
+                <div class="flex items-center gap-1 min-w-0">
+                  <span class="truncate font-mono select-none">{localMatrixInfo.server}</span>
+                  {@render copyIconBtn(localMatrixInfo.server, "服务器")}
+                </div>
               </div>
             </div>
           {/if}
         </div>
 
-        <!-- 快捷操作 -->
-        <div class="flex items-center">
+        <!-- 2x2 互动与活跃统计 -->
+        <div class="grid grid-cols-2 gap-2">
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">聊天发言</span>
+            {#if isLoading && !remoteProfile && profile.stats.messageCount === 0}
+              <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
+                {profile.stats.messageCount}
+              </span>
+            {/if}
+          </div>
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</span>
+            {#if isLoading && !remoteProfile && profile.stats.songRequestCount === 0}
+              <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
+                {profile.stats.songRequestCount}
+              </span>
+            {/if}
+          </div>
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">初次来访</span>
+            {#if isLoading && !remoteProfile && !profile.firstSeenAt}
+              <span class="inline-block w-14 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-[11px] font-bold text-[var(--deep-text)] tabular-nums truncate">
+                {formatJoinTime(profile.firstSeenAt)}
+              </span>
+            {/if}
+          </div>
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">最近活跃</span>
+            {#if isLoading && !remoteProfile && !profileIsOnline && !profile.lastSeenAt}
+              <span class="inline-block w-10 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-[11px] font-bold tabular-nums truncate {profileIsOnline ? (profileIsFallback ? 'text-[var(--chat-meta-color)]' : profileIsFocused ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400') : 'text-[var(--deep-text)]'}">
+                {profileIsOnline ? (profileIsFallback || profileIsFocused ? formatActiveStat(true, profile.lastSeenAt) : "离开") : formatActiveStat(false, profile.lastSeenAt)}
+              </span>
+            {/if}
+          </div>
+        </div>
+
+        <!-- 快捷主操作按钮 -->
+        <div class="mt-auto pt-1 flex items-center">
           {#if isSelf}
             <button
               type="button"
@@ -1839,504 +2170,352 @@ function previewAvatar(
             </button>
           {/if}
         </div>
+      </div>
 
-        <!-- 站长专属：身份头衔管理（站内直接生效，站外用户仅在本站显示） -->
-        {#if currentUser?.isAdmin && profile}
-          <div class="rounded-xl bg-(--btn-regular-bg) p-3 space-y-2.5 border border-amber-500/25 dark:border-amber-400/25">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <svg class="w-3.5 h-3.5 text-amber-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                </svg>
-                <span class="text-xs font-bold text-[var(--deep-text)] truncate">身份头衔管理</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold shrink-0">站长视角</span>
-                {#if isExternalUser || profile.userKey.startsWith("matrix:") || profile.userKey.startsWith("@")}
-                  <span class="text-[10px] text-[var(--chat-meta-color)] truncate">仅在本站显示</span>
-                {/if}
-              </div>
-              <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0 font-medium">
-                {managedBadges.length}/3
+      <!-- 右栏：最近发言 / 点过的歌 / 歌单 / 头衔管理 -->
+      <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
+        <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-(--chat-divider-color)">
+          <div class="chat-detail-tabs min-w-0" role="tablist" aria-label="成员详情分类">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={localDetailTab === "messages"}
+              class="chat-detail-tab {localDetailTab === 'messages' ? 'is-active' : ''}"
+              onclick={() => (localDetailTab = "messages")}
+            >
+              <span>最近发言</span>
+              <span class="opacity-80 tabular-nums text-[11px]">
+                {isLoading && !remoteProfile && profile.stats.messageCount === 0
+                  ? "…"
+                  : profile.stats.messageCount}
               </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={localDetailTab === "tracks"}
+              class="chat-detail-tab {localDetailTab === 'tracks' ? 'is-active' : ''}"
+              onclick={() => (localDetailTab = "tracks")}
+            >
+              <span>点过的歌</span>
+              <span class="opacity-80 tabular-nums text-[11px]">
+                {typeof remoteProfile?.stats?.distinctTrackCount === "number"
+                  ? totalSongCount
+                  : isLoading && !remoteProfile
+                    ? "…"
+                    : totalSongCount}
+              </span>
+            </button>
+            {#if profile.playlists.length > 0}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={localDetailTab === "playlists"}
+                class="chat-detail-tab {localDetailTab === 'playlists' ? 'is-active' : ''}"
+                onclick={() => (localDetailTab = "playlists")}
+              >
+                <span>歌单</span>
+                <span class="opacity-80 tabular-nums text-[11px]">{profile.playlists.length}</span>
+              </button>
+            {/if}
+            {#if currentUser?.isAdmin}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={localDetailTab === "badges"}
+                class="chat-detail-tab {localDetailTab === 'badges' ? 'is-active' : ''}"
+                onclick={() => (localDetailTab = "badges")}
+              >
+                <span>成员管理</span>
+              </button>
+            {/if}
+          </div>
+
+          {#if localDetailTab === "tracks"}
+            <div class="inline-flex items-center gap-0.5 rounded-lg bg-(--btn-regular-bg) p-0.5 shrink-0" role="tablist" aria-label="点歌视图切换">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={trackTab === "recent"}
+                class="px-2 py-0.5 rounded-md text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'recent' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+                onclick={() => handleSwitchTrackTab("recent")}
+              >
+                按时间
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={trackTab === "top"}
+                class="px-2 py-0.5 rounded-md text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'top' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+                onclick={() => handleSwitchTrackTab("top")}
+              >
+                按次数
+              </button>
             </div>
+          {/if}
+        </div>
 
-            <!-- 系统固定头衔只读 -->
-            <div class="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-black/5 dark:bg-white/5 gap-2">
-              <span class="text-[11px] text-[var(--chat-meta-color)]">系统固定头衔：</span>
-              <div class="flex items-center gap-1.5">
-                <span class="chat-role-badge chat-role-badge--{profile.badgeType}">
-                  {profile.badge}
-                </span>
-                <span class="text-[10px] text-[var(--chat-meta-color)] opacity-70">（固定头衔，不可修改）</span>
+        <div
+          class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar chat-scrollbar-stable px-4 py-3 space-y-2.5"
+          onscroll={(e) => handleScrollNearBottom(e.currentTarget)}
+        >
+          {#if localDetailTab === "tracks"}
+            {#if topArtists.length > 0}
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-medium text-[var(--chat-meta-color)] mr-0.5">常点歌手</span>
+                {#each topArtists as item (item.artist)}
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--btn-regular-bg) text-[11px] font-medium text-[var(--deep-text)]">
+                    <span class="truncate max-w-[9rem]">{item.artist}</span>
+                    <span class="text-[10px] text-[var(--chat-accent-text)] font-semibold tabular-nums">
+                      {item.count} 次
+                    </span>
+                  </span>
+                {/each}
               </div>
-            </div>
+            {/if}
 
-            <!-- 自定义头衔列表编辑 -->
-            <div class="space-y-2">
-              <div class="text-[11px] font-medium text-[var(--chat-meta-color)] flex items-center justify-between">
-                <span>自定义头衔（最多 3 个）：</span>
-                {#if managedBadges.length < 3}
-                  <button
-                    type="button"
-                    class="text-[11px] text-[var(--primary)] hover:underline bg-transparent border-none cursor-pointer p-0 font-medium inline-flex items-center gap-0.5"
-                    onclick={handleAddBadge}
-                  >
-                    <span>+ 添加头衔</span>
-                  </button>
-                {/if}
-              </div>
-
-              {#if managedBadges.length === 0}
-                <div class="text-[11px] text-[var(--chat-meta-color)] opacity-70 py-1 px-1">
-                  暂未添加自定义头衔，点击右上角“+ 添加头衔”即可为该成员添加头衔。
-                </div>
-              {:else}
-                <div class="space-y-2">
-                  {#each managedBadges as badge, idx (idx)}
-                    <div class="p-2 rounded-lg bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 space-y-1.5">
-                      <div class="flex items-center gap-2">
-                        <input
-                          type="text"
-                          maxlength={20}
-                          bind:value={managedBadges[idx].text}
-                          oninput={() => (managedDirty = true)}
-                          placeholder="输入头衔（最多 20 字）"
-                          class="chat-auth-input text-xs py-1 px-2 h-7.5 flex-1 min-w-0"
-                        />
-                        <button
-                          type="button"
-                          class="text-neutral-400 hover:text-red-500 p-1 rounded transition-colors bg-transparent border-none cursor-pointer shrink-0"
-                          onclick={() => handleRemoveBadge(idx)}
-                          aria-label="删除此头衔"
-                        >
-                          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                          </svg>
-                        </button>
-                      </div>
-
-                      <div class="flex items-center justify-between text-[11px] pt-0.5">
-                        <span class="text-[var(--chat-meta-color)]">头衔颜色：</span>
-                        <div class="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            class="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer transition-all flex items-center gap-1
-                              {badge.color === 'gold'
-                                ? 'chat-role-badge--gold border-amber-500/50 shadow-xs font-semibold'
-                                : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-60 hover:opacity-100'}"
-                            onclick={() => {
-                              managedDirty = true;
-                              managedBadges[idx].color = 'gold';
-                            }}
-                          >
-                            <span class="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span>
-                            <span>金色</span>
-                          </button>
-                          <button
-                            type="button"
-                            class="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer transition-all flex items-center gap-1
-                              {badge.color === 'gray'
-                                ? 'chat-role-badge--gray border-neutral-400/50 shadow-xs font-semibold'
-                                : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-60 hover:opacity-100'}"
-                            onclick={() => {
-                              managedDirty = true;
-                              managedBadges[idx].color = 'gray';
-                            }}
-                          >
-                            <span class="w-1.5 h-1.5 rounded-full bg-neutral-400 inline-block"></span>
-                            <span>灰色</span>
-                          </button>
-                          <button
-                            type="button"
-                            class="px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer transition-all flex items-center gap-1
-                              {badge.color === 'site'
-                                ? 'chat-role-badge--site shadow-xs font-semibold'
-                                : 'bg-transparent text-[var(--chat-meta-color)] border-transparent opacity-60 hover:opacity-100'}"
-                            onclick={() => {
-                              managedDirty = true;
-                              managedBadges[idx].color = 'site';
-                            }}
-                          >
-                            <span
-                              class="w-1.5 h-1.5 rounded-full inline-block"
-                              style="background: var(--primary);"
-                            ></span>
-                            <span>站点色</span>
-                          </button>
-                        </div>
+            {#if trackTab === "recent"}
+              {#if isLoading && !remoteProfile}
+                <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在同步点歌记录">
+                  {#each [1, 2, 3, 4, 5] as skeletonIdx (skeletonIdx)}
+                    <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/50 animate-pulse">
+                      <span class="w-5 text-center text-[10px] text-transparent select-none shrink-0">0</span>
+                      <div class="w-9 h-9 rounded-lg bg-black/8 dark:bg-white/8 shrink-0"></div>
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-3/5"></div>
+                        <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-2/5"></div>
                       </div>
                     </div>
                   {/each}
                 </div>
-              {/if}
-            </div>
-
-            <!-- 保存按钮与提示 -->
-            <div class="flex items-center justify-between pt-1 gap-2">
-              {#if badgeSaveNotice}
-                <span class="text-[11px] {badgeSaveNotice === '头衔已更新' ? 'text-emerald-500' : 'text-red-400'} font-medium truncate">
-                  {badgeSaveNotice}
-                </span>
+              {:else if displayedTracks.length === 0}
+                <div class="flex flex-col items-center justify-center py-10 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
+                  <div class="w-9 h-9 rounded-full bg-(--primary)/12 flex items-center justify-center text-sm text-(--primary) mb-2">♪</div>
+                  <div class="text-xs font-medium text-[var(--deep-text)]/80">暂无点歌记录</div>
+                  <div class="text-[11px] text-[var(--chat-meta-color)] mt-0.5">TA 还没有在本房间点过歌~</div>
+                </div>
               {:else}
-                <span></span>
-              {/if}
-              <button
-                type="button"
-                class="chat-send-btn h-7.5! px-3! rounded-lg! text-xs! font-medium cursor-pointer shrink-0 disabled:opacity-50"
-                disabled={isSavingBadges}
-                onclick={handleSaveBadges}
-              >
-                {isSavingBadges ? "保存中..." : "保存头衔修改"}
-              </button>
-            </div>
-          </div>
-        {/if}
-
-        {#if currentUser?.isAdmin && profile && seed}
-          {#key seed.userKey + ":" + (seed.matrixId || "")}
-            <AiAssistantAdminPanel
-              open={open}
-              isAdmin={Boolean(currentUser?.isAdmin)}
-              chatServerUrl={chatServerUrl}
-              walineToken={walineToken || readStoredWalineToken()}
-              userKey={seed.userKey}
-              matrixId={seed.matrixId}
-              displayName={stripSiteSuffix(profile.name) || profile.name}
-            />
-          {/key}
-        {/if}
-
-        <!-- 2x2 互动与活跃统计 -->
-        <div class="grid grid-cols-2 gap-2">
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2 flex items-center justify-between gap-2">
-            <span class="text-[11px] text-[var(--chat-meta-color)]">聊天发言</span>
-            {#if isLoading && !remoteProfile && profile.stats.messageCount === 0}
-              <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
-            {:else}
-              <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
-                {profile.stats.messageCount}
-              </span>
-            {/if}
-          </div>
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2 flex items-center justify-between gap-2">
-            <span class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</span>
-            {#if isLoading && !remoteProfile && profile.stats.songRequestCount === 0}
-              <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
-            {:else}
-              <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
-                {profile.stats.songRequestCount}
-              </span>
-            {/if}
-          </div>
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2 flex items-center justify-between gap-2">
-            <span class="text-[11px] text-[var(--chat-meta-color)]">初次来访</span>
-            {#if isLoading && !remoteProfile && !profile.firstSeenAt}
-              <span class="inline-block w-14 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
-            {:else}
-              <span class="text-[11px] font-bold text-[var(--deep-text)] tabular-nums truncate">
-                {formatJoinTime(profile.firstSeenAt)}
-              </span>
-            {/if}
-          </div>
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2 flex items-center justify-between gap-2">
-            <span class="text-[11px] text-[var(--chat-meta-color)]">最近活跃</span>
-            {#if isLoading && !remoteProfile && !profileIsOnline && !profile.lastSeenAt}
-              <span class="inline-block w-10 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
-            {:else}
-              <span class="text-[11px] font-bold tabular-nums truncate {profileIsOnline ? (profileIsFallback ? 'text-[var(--chat-meta-color)]' : profileIsFocused ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400') : 'text-[var(--deep-text)]'}">
-                {profileIsOnline ? (profileIsFallback || profileIsFocused ? formatActiveStat(true, profile.lastSeenAt) : "离开") : formatActiveStat(false, profile.lastSeenAt)}
-              </span>
-            {/if}
-          </div>
-        </div>
-
-        <!-- 常点歌手偏好 -->
-        {#if topArtists.length > 0}
-          <div class="space-y-1.5">
-            <div class="text-[11px] font-semibold text-[var(--chat-meta-color)] px-0.5">
-              常点歌手
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              {#each topArtists as item (item.artist)}
-                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-(--btn-regular-bg) text-[11px] font-medium text-[var(--deep-text)]">
-                  <span class="truncate max-w-[9rem]">{item.artist}</span>
-                  <span class="text-[10px] text-[var(--chat-accent-text)] font-semibold tabular-nums">
-                    {item.count} 次
-                  </span>
-                </span>
-              {/each}
-            </div>
-          </div>
-        {/if}
-
-        <!-- TA 导入的歌单（Waline 已认证用户） -->
-        {#if profile.playlists.length > 0}
-          <div class="space-y-1.5">
-            <div class="text-[11px] font-semibold text-[var(--chat-meta-color)] px-0.5">
-              导入的歌单
-            </div>
-            <div class="rounded-xl bg-(--btn-regular-bg) p-1.5 space-y-1">
-              {#each profile.playlists as pl, idx (`${pl.id}:${idx}`)}
-                <button
-                  type="button"
-                  class="w-full flex items-center gap-2 p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left bg-transparent border-none cursor-pointer"
-                  onclick={() => {
-                    onClose();
-                    onOpenPlaylist?.(pl.id, pl);
-                  }}
-                >
-                  <div class="w-8 h-8 rounded-md overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
-                    {#if pl.coverUrl}
-                      <img src={pl.coverUrl} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-                    {:else}
-                      <span class="text-xs text-(--primary)">♪</span>
-                    {/if}
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="text-xs font-semibold text-[var(--deep-text)] truncate">{pl.title}</div>
-                    <div class="text-[10px] text-[var(--chat-meta-color)] truncate">
-                      {formatPlatformLabel(pl.platform)} · {pl.trackCount} 首
+                <div class="space-y-1.5" style="contain: layout style;">
+                  {#each displayedTracks as item, idx (item.logId ? `log-${item.logId}` : `local-${idx}-${item.track.id}-${item.requestedAt}`)}
+                    <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/70 hover:bg-(--btn-regular-bg) transition-colors">
+                      <span class="w-5 text-center text-[10px] font-semibold text-[var(--chat-meta-color)] tabular-nums shrink-0">
+                        {idx + 1}
+                      </span>
+                      <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
+                        {#if item.track.cover}
+                          <img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                        {:else}
+                          <span class="text-xs text-(--primary)">♪</span>
+                        {/if}
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-xs font-semibold text-[var(--deep-text)] truncate">
+                          {item.track.title}
+                        </div>
+                        <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
+                          {item.track.artist}
+                          {#if item.requestedAt}
+                            · {formatTrackTime(item.requestedAt)}
+                          {/if}
+                          {#if item.requestCount > 1}
+                            · 点过 {remoteHasMore ? "至少 " : ""}{item.requestCount} 次
+                          {/if}
+                        </div>
+                      </div>
+                      {#if onEnqueueTrack}
+                        <button
+                          type="button"
+                          class="chat-detail-row-action"
+                          onclick={(event) => {
+                            onEnqueueTrack(item.track, event.currentTarget);
+                          }}
+                        >
+                          + 点歌
+                        </button>
+                      {/if}
                     </div>
-                  </div>
-                  <span class="text-[10px] font-semibold text-[var(--chat-accent-text)] shrink-0">查看 →</span>
-                </button>
-              {/each}
-            </div>
-          </div>
-        {/if}
+                  {/each}
+                </div>
 
-        <!-- 最近发言动态（点击跳转定位至原消息） -->
-        {#if recentMessages.length > 0}
-          <div class="space-y-1.5">
-            <div class="text-[11px] font-semibold text-[var(--chat-meta-color)] px-0.5">
-              最近发言
-            </div>
-            <div class="rounded-xl bg-(--btn-regular-bg) p-1.5 space-y-1">
-              {#each recentMessages as msg (msg.msgUid)}
-                <button
-                  type="button"
-                  class="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors bg-transparent border-none cursor-pointer flex items-center justify-between gap-2"
-                  onclick={() => {
-                    onClose();
-                    onJumpToMessage?.(msg.msgUid);
-                  }}
-                >
-                  <span class="text-xs text-[var(--deep-text)]/90 truncate min-w-0 flex-1">
-                    {formatMessageSummary(msg)}
-                  </span>
-                  <span class="text-[10px] text-[var(--chat-meta-color)] tabular-nums shrink-0">
-                    {formatTrackTime(msg.createdAt)}
-                  </span>
-                </button>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      </div>
-
-      <!-- 右栏：TA 点过的歌（按时间 50 首起无限滚 / 按次数排行） -->
-      <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
-        <div class="shrink-0 flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 border-b border-(--chat-divider-color) md:overflow-y-auto custom-scrollbar chat-scrollbar-stable">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-xs font-bold text-[var(--deep-text)]">
-              点过的歌
-            </span>
-            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-(--primary)/12 text-[var(--chat-accent-text)] tabular-nums">
-              {typeof remoteProfile?.stats?.distinctTrackCount === "number"
-                ? `共 ${totalSongCount} 首`
-                : tracksLoadFailed
-                  ? "统计未完成"
-                  : remoteHasMore
-                    ? "正在统计"
-                    : isLoading && !remoteProfile
-                      ? "正在同步..."
-                      : `共 ${totalSongCount} 首`}
-            </span>
-          </div>
-
-          <div class="inline-flex items-center gap-0.5 rounded-lg bg-(--btn-regular-bg) p-0.5 shrink-0" role="tablist" aria-label="点歌视图切换">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={trackTab === "recent"}
-              class="px-2 py-0.5 rounded-md text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'recent' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-              onclick={() => handleSwitchTrackTab("recent")}
-            >
-              按时间
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={trackTab === "top"}
-              class="px-2 py-0.5 rounded-md text-[11px] font-medium border-none cursor-pointer transition-colors {trackTab === 'top' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-              onclick={() => handleSwitchTrackTab("top")}
-            >
-              按次数
-            </button>
-          </div>
-        </div>
-
-        <div
-          class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar chat-scrollbar-stable px-3.5 sm:px-4 py-3 space-y-1.5"
-          onscroll={(e) => handleScrollNearBottom(e.currentTarget)}
-        >
-          {#if trackTab === "recent"}
-            {#if isLoading && !remoteProfile}
-              <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在同步点歌记录">
-                {#each [1, 2, 3, 4, 5] as skeletonIdx (skeletonIdx)}
-                  <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/50 animate-pulse">
-                    <span class="w-5 text-center text-[10px] text-transparent select-none shrink-0">
-                      0
+                <div class="pt-2 pb-1 flex items-center justify-center">
+                  {#if isLoadingMore}
+                    <span class="text-[11px] text-[var(--chat-meta-color)]">正在加载更多点歌记录...</span>
+                  {:else if tracksLoadFailed}
+                    <button type="button" class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none" onclick={() => void loadMoreTracks()}>
+                      加载失败，点击重试
+                    </button>
+                  {:else if hasMoreTracks}
+                    <button
+                      type="button"
+                      class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none"
+                      onclick={() => void loadMoreTracks()}
+                    >
+                      向下滚动或点击加载更多
+                    </button>
+                  {:else}
+                    <span class="text-[11px] text-[var(--chat-meta-color)] opacity-80">
+                      已展示全部 {displayedTracks.length} 首点歌记录
                     </span>
-                    <div class="w-9 h-9 rounded-lg bg-black/8 dark:bg-white/8 shrink-0"></div>
-                    <div class="min-w-0 flex-1 space-y-1.5">
-                      <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-3/5"></div>
-                      <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-2/5"></div>
+                  {/if}
+                </div>
+              {/if}
+            {:else if trackTab === "top"}
+              {#if isLoading && !remoteProfile}
+                <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在同步点歌排行">
+                  {#each [1, 2, 3, 4, 5] as skeletonIdx (skeletonIdx)}
+                    <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/50 animate-pulse">
+                      <span class="w-5 text-center text-[10px] text-transparent select-none shrink-0">#0</span>
+                      <div class="w-9 h-9 rounded-lg bg-black/8 dark:bg-white/8 shrink-0"></div>
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-3/5"></div>
+                        <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-2/5"></div>
+                      </div>
                     </div>
+                  {/each}
+                </div>
+              {:else if topTracks.length === 0}
+                <div class="flex flex-col items-center justify-center py-10 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
+                  <div class="w-9 h-9 rounded-full bg-(--primary)/12 flex items-center justify-center text-sm text-(--primary) mb-2">♪</div>
+                  <div class="text-xs font-medium text-[var(--deep-text)]/80">暂无点歌排行</div>
+                  <div class="text-[11px] text-[var(--chat-meta-color)] mt-0.5">点过的歌曲会在这里自动统计次数~</div>
+                </div>
+              {:else}
+                <div class="space-y-1.5" style="contain: layout style;">
+                  {#each topTracks as item, idx (`${item.track.id}:${idx}`)}
+                    <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/70 hover:bg-(--btn-regular-bg) transition-colors">
+                      <span class="w-5 text-center text-[10px] font-bold tabular-nums shrink-0 {idx < 3 ? 'text-[var(--chat-accent-text)]' : 'text-[var(--chat-meta-color)]'}">
+                        #{idx + 1}
+                      </span>
+                      <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
+                        {#if item.track.cover}
+                          <img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                        {:else}
+                          <span class="text-xs text-(--primary)">♪</span>
+                        {/if}
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-xs font-semibold text-[var(--deep-text)] truncate">
+                          {item.track.title}
+                        </div>
+                        <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
+                          {item.track.artist} · 点过 {remoteHasMore ? "至少 " : ""}{item.requestCount} 次
+                        </div>
+                      </div>
+                      {#if onEnqueueTrack}
+                        <button
+                          type="button"
+                          class="chat-detail-row-action"
+                          onclick={(event) => {
+                            onEnqueueTrack(item.track, event.currentTarget);
+                          }}
+                        >
+                          + 点歌
+                        </button>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            {/if}
+          {:else if localDetailTab === "messages"}
+            {#if isLoading && !remoteProfile && displayedMessages.length === 0}
+              <div class="space-y-2 py-1" aria-busy="true" aria-label="正在加载近期发言">
+                {#each [1, 2, 3, 4] as skeletonIdx (skeletonIdx)}
+                  <div class="p-3 rounded-xl bg-(--btn-regular-bg)/60 animate-pulse space-y-2">
+                    <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-4/5"></div>
+                    <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-24"></div>
                   </div>
                 {/each}
               </div>
-            {:else if displayedTracks.length === 0}
-              <div class="flex flex-col items-center justify-center py-8 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
-                <div class="w-9 h-9 rounded-full bg-(--primary)/12 flex items-center justify-center text-sm text-(--primary) mb-2">
-                  ♪
-                </div>
-                <div class="text-xs font-medium text-[var(--deep-text)]/80">
-                  暂无点歌记录
-                </div>
-                <div class="text-[11px] text-[var(--chat-meta-color)] mt-0.5">
-                  TA 还没有在本房间点过歌~
-                </div>
+            {:else if displayedMessages.length === 0}
+              <div class="flex flex-col items-center justify-center py-12 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
+                <div class="text-xs font-medium text-[var(--deep-text)]/80">暂无近期发言</div>
+                <div class="text-[11px] text-[var(--chat-meta-color)] mt-1">当前缓存或近期记录中没有该成员的消息~</div>
               </div>
             {:else}
-              <div class="space-y-1.5" style="contain: layout style;">
-                {#each displayedTracks as item, idx (item.logId ? `log-${item.logId}` : `local-${idx}-${item.track.id}-${item.requestedAt}`)}
-                  <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/70 hover:bg-(--btn-regular-bg) transition-colors">
-                    <span class="w-5 text-center text-[10px] font-semibold text-[var(--chat-meta-color)] tabular-nums shrink-0">
-                      {idx + 1}
-                    </span>
-                    <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
-                      {#if item.track.cover}
-                        <img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-                      {:else}
-                        <span class="text-xs text-(--primary)">♪</span>
-                      {/if}
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="text-xs font-semibold text-[var(--deep-text)] truncate">
-                        {item.track.title}
+              <div class="space-y-2">
+                {#each displayedMessages as msg (msg.msgUid)}
+                  <button
+                    type="button"
+                    class="w-full text-left p-3 rounded-xl bg-(--btn-regular-bg)/70 hover:bg-(--btn-regular-bg) transition-colors border-none cursor-pointer flex items-center justify-between gap-3"
+                    onclick={() => {
+                      onClose();
+                      onJumpToMessage?.(msg.msgUid);
+                    }}
+                  >
+                    <div class="min-w-0 flex-1 space-y-1">
+                      <div class="text-xs leading-relaxed text-[var(--deep-text)]/95 break-words line-clamp-3">
+                        {formatMessageSummary(msg)}
                       </div>
-                      <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
-                        {item.track.artist}
-                        {#if item.requestedAt}
-                          · {formatTrackTime(item.requestedAt)}
-                        {/if}
-                        {#if item.requestCount > 1}
-                          · 点过 {remoteHasMore ? "至少 " : ""}{item.requestCount} 次
-                        {/if}
+                      <div class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+                        {formatTrackTime(msg.createdAt)}
                       </div>
                     </div>
-                    {#if onEnqueueTrack}
-                      <button
-                        type="button"
-                        class="chat-queue-toggle-btn text-[11px]! px-2.5! py-1! shrink-0"
-                        onclick={(event) => {
-                          onEnqueueTrack(item.track, event.currentTarget);
-                        }}
-                      >
-                        + 点歌
-                      </button>
+                    {#if onJumpToMessage}
+                      <span class="chat-detail-row-action">
+                        定位 ↑
+                      </span>
                     {/if}
-                  </div>
+                  </button>
                 {/each}
               </div>
 
               <div class="pt-2 pb-1 flex items-center justify-center">
-                {#if isLoadingMore}
-                  <span class="text-[11px] text-[var(--chat-meta-color)]">
-                    正在加载更多点歌记录...
-                  </span>
-                {:else if tracksLoadFailed}
-                  <button type="button" class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none" onclick={() => void loadMoreTracks()}>
+                {#if isLoadingMoreMessages}
+                  <span class="text-[11px] text-[var(--chat-meta-color)]">正在加载更多发言...</span>
+                {:else if messagesLoadFailed}
+                  <button type="button" class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none" onclick={() => void loadMoreMessages()}>
                     加载失败，点击重试
                   </button>
-                {:else if hasMoreTracks}
+                {:else if hasMoreMessages}
                   <button
                     type="button"
                     class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none"
-                    onclick={() => void loadMoreTracks()}
+                    onclick={() => void loadMoreMessages()}
                   >
                     向下滚动或点击加载更多
                   </button>
                 {:else}
                   <span class="text-[11px] text-[var(--chat-meta-color)] opacity-80">
-                    已展示全部 {displayedTracks.length} 首点歌记录
+                    已展示全部 {displayedMessages.length} 条发言
                   </span>
                 {/if}
               </div>
             {/if}
-          {:else if trackTab === "top"}
-            {#if isLoading && !remoteProfile}
-              <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在同步点歌排行">
-                {#each [1, 2, 3, 4, 5] as skeletonIdx (skeletonIdx)}
-                  <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/50 animate-pulse">
-                    <span class="w-5 text-center text-[10px] text-transparent select-none shrink-0">#0</span>
-                    <div class="w-9 h-9 rounded-lg bg-black/8 dark:bg-white/8 shrink-0"></div>
-                    <div class="min-w-0 flex-1 space-y-1.5">
-                      <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-3/5"></div>
-                      <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-2/5"></div>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {:else if topTracks.length === 0}
-              <div class="flex flex-col items-center justify-center py-8 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
-                <div class="w-9 h-9 rounded-full bg-(--primary)/12 flex items-center justify-center text-sm text-(--primary) mb-2">
-                  ♪
-                </div>
-                <div class="text-xs font-medium text-[var(--deep-text)]/80">
-                  暂无点歌排行
-                </div>
-                <div class="text-[11px] text-[var(--chat-meta-color)] mt-0.5">
-                  点过的歌曲会在这里自动统计次数~
-                </div>
-              </div>
-            {:else}
-              <div class="space-y-1.5" style="contain: layout style;">
-                {#each topTracks as item, idx (`${item.track.id}:${idx}`)}
-                  <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/70 hover:bg-(--btn-regular-bg) transition-colors">
-                    <span class="w-5 text-center text-[10px] font-bold tabular-nums shrink-0 {idx < 3 ? 'text-[var(--chat-accent-text)]' : 'text-[var(--chat-meta-color)]'}">
-                      #{idx + 1}
-                    </span>
-                    <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
-                      {#if item.track.cover}
-                        <img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-                      {:else}
-                        <span class="text-xs text-(--primary)">♪</span>
-                      {/if}
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="text-xs font-semibold text-[var(--deep-text)] truncate">
-                        {item.track.title}
-                      </div>
-                      <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
-                        {item.track.artist} · 点过 {remoteHasMore ? "至少 " : ""}{item.requestCount} 次
-                      </div>
-                    </div>
-                    {#if onEnqueueTrack}
-                      <button
-                        type="button"
-                        class="chat-queue-toggle-btn text-[11px]! px-2.5! py-1! shrink-0"
-                        onclick={(event) => {
-                          onEnqueueTrack(item.track, event.currentTarget);
-                        }}
-                      >
-                        + 点歌
-                      </button>
+          {:else if localDetailTab === "playlists"}
+            <div class="space-y-2">
+              {#each profile.playlists as pl, idx (`${pl.id}:${idx}`)}
+                <button
+                  type="button"
+                  class="w-full flex items-center gap-3 p-2.5 rounded-xl bg-(--btn-regular-bg)/75 hover:bg-(--btn-regular-bg) transition-colors text-left border border-black/5 dark:border-white/8 cursor-pointer"
+                  onclick={() => {
+                    onClose();
+                    onOpenPlaylist?.(pl.id, pl);
+                  }}
+                >
+                  <div class="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
+                    {#if pl.coverUrl}
+                      <img src={pl.coverUrl} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                    {:else}
+                      <span class="text-sm text-(--primary)">♪</span>
                     {/if}
                   </div>
-                {/each}
-              </div>
-            {/if}
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-semibold text-[var(--deep-text)] truncate">{pl.title}</div>
+                    <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
+                      {formatPlatformLabel(pl.platform)} · {pl.trackCount} 首
+                    </div>
+                  </div>
+                  <span class="chat-detail-row-action">查看 →</span>
+                </button>
+              {/each}
+            </div>
+          {:else if localDetailTab === "badges" && currentUser?.isAdmin}
+            {@render badgeManagerCard(
+              profile.badge,
+              profile.badgeType,
+              isExternalUser || profile.userKey.startsWith("matrix:") || profile.userKey.startsWith("@"),
+            )}
           {/if}
         </div>
       </div>

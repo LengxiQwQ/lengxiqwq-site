@@ -872,13 +872,23 @@ function handleKeydown(e: KeyboardEvent) {
 		}
 	}
 
-	if (e.key === "Enter" && !e.shiftKey) {
-		e.preventDefault();
-		void handleSend();
-		return;
-	}
-
-	if (e.key === "Enter" && e.shiftKey) {
+	if (e.key === "Enter") {
+		const isCtrlEnterSend = session.sendKeyMode === "ctrl-enter";
+		if (isCtrlEnterSend) {
+			if (e.ctrlKey || e.metaKey) {
+				e.preventDefault();
+				void handleSend();
+				return;
+			}
+			e.preventDefault();
+			insertNewlineAtCursor();
+			return;
+		}
+		if (!e.shiftKey) {
+			e.preventDefault();
+			void handleSend();
+			return;
+		}
 		e.preventDefault();
 		insertNewlineAtCursor();
 	}
@@ -1369,9 +1379,12 @@ onMount(() => {
             toggleMarkdownPreview();
             return;
           }
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            void handleSend();
+          if (e.key === "Enter") {
+            const isCtrlEnterSend = session.sendKeyMode === "ctrl-enter";
+            if (isCtrlEnterSend ? (e.ctrlKey || e.metaKey) : !e.shiftKey) {
+              e.preventDefault();
+              void handleSend();
+            }
           }
         }}
       >
@@ -1385,7 +1398,9 @@ onMount(() => {
           </span>
           <div class="flex items-center gap-2">
             <span class="hidden md:inline text-[0.6875rem] text-[var(--chat-meta-color)]">
-              按 Enter 直接发送 · 按 Esc / Ctrl+P 返回编辑
+              {session.sendKeyMode === "ctrl-enter"
+                ? "按 Ctrl+Enter 直接发送 · 按 Esc / Ctrl+P 返回编辑"
+                : "按 Enter 直接发送 · 按 Esc / Ctrl+P 返回编辑"}
             </span>
             <button
               type="button"
@@ -1599,7 +1614,9 @@ onMount(() => {
         {#if !isThreadMode}
           <span class="hidden xl:inline text-[0.6875rem] text-[var(--chat-meta-color)] select-none">
             {#if session.currentUser}
-              Enter 发送 · Shift+Enter 换行 · 支持 Markdown 与粘贴图片
+              {session.sendKeyMode === "ctrl-enter"
+                ? "Ctrl+Enter 发送 · Enter 换行 · 支持 Markdown 与粘贴图片"
+                : "Enter 发送 · Shift+Enter 换行 · 支持 Markdown 与粘贴图片"}
             {:else}
               发送消息前需先登录或填写访客信息
             {/if}

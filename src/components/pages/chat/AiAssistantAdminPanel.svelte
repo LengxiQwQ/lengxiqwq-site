@@ -1,11 +1,13 @@
 <script lang="ts">
+import { onDestroy, type Snippet } from "svelte";
 import {
 	AiAssistantAdminApiError,
 	cancelAiAssistantTask,
 	convertAiAssistantAvatarToMxc,
 	getAiAssistantDashboard,
-	getAiAssistantIdentity,
+	getCachedAiAssistantIdentity,
 	isUploadedChatAvatarUrl,
+	matchesAiAssistantSeed,
 	previewAiAssistant,
 	restoreAiAssistantSettings,
 	saveAiAssistantSettings,
@@ -15,20 +17,42 @@ import type {
 	AiAssistantAdminTaskSummary,
 	AiAssistantPreviewResponse,
 	AiAssistantSettings,
+	AiAssistantUsageMetric,
 } from "./aiAssistantAdminTypes";
 import ChatAvatar from "./ChatAvatar.svelte";
 import ChatAvatarCropModal from "./ChatAvatarCropModal.svelte";
 import { mxcToHttp } from "./chatReactions";
+import type { ChatCustomBadge, ChatUserRecentMessage } from "./chatTypes";
 import { readStoredWalineToken } from "./services/auth";
+
+type AdminTab = "persona" | "behavior" | "preview" | "runtime" | "badges";
+type RuntimeSubTab = "tasks" | "breakdown" | "messages";
 
 interface Props {
 	open: boolean;
 	isAdmin: boolean;
 	chatServerUrl: string;
 	walineToken?: string;
+	botId?: string;
 	userKey: string;
 	matrixId?: string | null;
 	displayName?: string;
+	avatarUrl?: string;
+	isOnline?: boolean;
+	isAway?: boolean;
+	statusText?: string;
+	customBadges?: ChatCustomBadge[];
+	recentMessages?: ChatUserRecentMessage[];
+	totalMessageCount?: number;
+	canMention?: boolean;
+	onMention?: (name: string) => void;
+	onJumpToMessage?: (msgUid: string) => void;
+	onPreviewAvatar?: (
+		src: string | undefined,
+		name: string,
+		triggerEl: HTMLElement | null,
+	) => void;
+	badgeManager?: Snippet;
 }
 
 let {
@@ -36,9 +60,22 @@ let {
 	isAdmin,
 	chatServerUrl,
 	walineToken = "",
+	botId = "",
 	userKey,
 	matrixId = null,
 	displayName = "",
+	avatarUrl = "",
+	isOnline = false,
+	isAway = false,
+	statusText = "",
+	customBadges = [],
+	recentMessages = [],
+	totalMessageCount = 0,
+	canMention = false,
+	onMention,
+	onJumpToMessage,
+	onPreviewAvatar,
+	badgeManager,
 }: Props = $props();
 
 let identityVerified = $state(false);
@@ -71,8 +108,19 @@ let avatarPickerScope = $state<{ version: number; targetBotId: string } | null>(
 let avatarUploadBusy = $state(false);
 let avatarUploadError = $state("");
 let avatarUploadNotice = $state("");
+let activeTab = $state<AdminTab>("persona");
+let runtimeSubTab = $state<RuntimeSubTab>("tasks");
+let botIdCopied = $state(false);
+let copyBotIdTimer: number | null = null;
 let scopeVersion = 0;
 let scopeController: AbortController | null = null;
+
+onDestroy(() => {
+	if (copyBotIdTimer !== null) {
+		window.clearTimeout(copyBotIdTimer);
+		copyBotIdTimer = null;
+	}
+});
 
 const draftIsDirty = $derived(
 	Boolean(
@@ -91,6 +139,13 @@ const previewOutdated = $derived(
 );
 const previewAvatarUrl = $derived.by(() =>
 	mxcToHttp(settingsDraft?.profile.avatarUrl ?? "", chatServerUrl),
+);
+const resolvedAvatarUrl = $derived(previewAvatarUrl || avatarUrl || "");
+const resolvedBotName = $derived(
+	settingsDraft?.profile.nickname.trim() ||
+		displayName ||
+		matchedBotId ||
+		"AI 助手",
 );
 const avatarUploadAuth = $derived.by(() => ({
 	kind: "waline" as const,
@@ -146,30 +201,6 @@ function setDraftFromDashboard(next: AiAssistantAdminDashboard) {
 	savedSettingsJson = JSON.stringify(settings);
 }
 
-function matchesCurrentSeed(
-	botId: string,
-	currentUserKey: string,
-	currentMatrixId: string | null,
-): boolean {
-	const rawUserKey = currentUserKey.trim();
-	// A relayed visitor is a separate profile even when its transport uses the bot account.
-	if (rawUserKey.startsWith("matrix:") && rawUserKey.includes("#"))
-		return false;
-	const parsedMatrixId = rawUserKey.startsWith("matrix:")
-		? rawUserKey.slice("matrix:".length)
-		: rawUserKey.startsWith("@")
-			? rawUserKey
-			: "";
-	const candidates = [
-		rawUserKey,
-		currentMatrixId?.trim() ?? "",
-		parsedMatrixId,
-	];
-	return candidates.some(
-		(candidate) => Boolean(candidate) && candidate === botId,
-	);
-}
-
 function resetPanelState() {
 	identityVerified = false;
 	matchedBotId = "";
@@ -199,15 +230,20 @@ function resetPanelState() {
 	avatarUploadBusy = false;
 	avatarUploadError = "";
 	avatarUploadNotice = "";
+	activeTab = "persona";
+	runtimeSubTab = "tasks";
+	botIdCopied = false;
 }
 
 $effect(() => {
 	const targetUserKey = userKey;
 	const targetMatrixId = matrixId;
+	const presetBotId = botId.trim();
 	const hasMatrixIdentifier =
 		targetUserKey.trim().startsWith("matrix:") ||
 		targetUserKey.trim().startsWith("@") ||
-		Boolean(targetMatrixId?.trim());
+		Boolean(targetMatrixId?.trim()) ||
+		Boolean(presetBotId);
 	const active = open && isAdmin && hasMatrixIdentifier;
 	const serverUrl = chatServerUrl;
 	const token = walineToken.trim() || readStoredWalineToken();
@@ -225,33 +261,37 @@ $effect(() => {
 
 	void (async () => {
 		try {
-			const identity = await getAiAssistantIdentity(
-				serverUrl,
-				token,
-				controller.signal,
-			);
-			if (scopeVersion !== version || controller.signal.aborted) return;
-			if (
-				!identity.available ||
-				!identity.botId ||
-				!matchesCurrentSeed(identity.botId, targetUserKey, targetMatrixId)
-			) {
-				return;
+			let resolvedBotId = presetBotId;
+			if (!resolvedBotId) {
+				const identity = await getCachedAiAssistantIdentity(
+					serverUrl,
+					token,
+					controller.signal,
+				);
+				if (scopeVersion !== version || controller.signal.aborted) return;
+				if (
+					!identity.available ||
+					!identity.botId ||
+					!matchesAiAssistantSeed(identity.botId, targetUserKey, targetMatrixId)
+				) {
+					return;
+				}
+				resolvedBotId = identity.botId;
 			}
 
 			identityVerified = true;
-			matchedBotId = identity.botId;
+			matchedBotId = resolvedBotId;
 			dashboardLoading = true;
 			try {
 				const next = await getAiAssistantDashboard(
 					serverUrl,
 					token,
-					identity.botId,
+					resolvedBotId,
 					controller.signal,
 				);
 				if (scopeVersion !== version || controller.signal.aborted) return;
-				if (next.botId !== identity.botId) {
-					throw new Error("管理服务返回的账号与当前资料不一致。 ");
+				if (next.botId !== resolvedBotId) {
+					throw new Error("管理服务返回的账号与当前资料不一致。");
 				}
 				dashboard = next;
 				setDraftFromDashboard(next);
@@ -264,7 +304,7 @@ $effect(() => {
 				}
 			}
 		} catch {
-			// 身份无法精确确认时保持隐藏，不尝试加载管理数据。
+			// 身份无法精确确认时保持静默。
 		}
 	})();
 
@@ -375,7 +415,7 @@ function openAvatarPicker() {
 	avatarPickerOpen = true;
 }
 
-async function handleAvatarUploaded(avatarUrl: string) {
+async function handleAvatarUploaded(nextAvatarUrl: string) {
 	avatarPickerOpen = false;
 	const pendingScope = avatarPickerScope;
 	if (!pendingScope || !settingsDraft) return;
@@ -385,7 +425,7 @@ async function handleAvatarUploaded(avatarUrl: string) {
 	};
 	const signal = getActiveSignal();
 	if (!isCurrentAction(scope) || !signal) return;
-	if (!isUploadedChatAvatarUrl(avatarUrl, chatServerUrl)) {
+	if (!isUploadedChatAvatarUrl(nextAvatarUrl, chatServerUrl)) {
 		avatarUploadError = "请从本地选择图片并上传；不支持外部图片链接。";
 		avatarPickerScope = null;
 		return;
@@ -393,18 +433,18 @@ async function handleAvatarUploaded(avatarUrl: string) {
 
 	avatarUploadBusy = true;
 	avatarUploadError = "";
-	avatarUploadNotice = "正在将图片转换为 Matrix 头像…";
+	avatarUploadNotice = "正在转换 Matrix 头像…";
 	try {
 		const mxcUrl = await convertAiAssistantAvatarToMxc(
 			chatServerUrl,
 			walineToken.trim() || readStoredWalineToken(),
 			scope.targetBotId,
-			avatarUrl,
+			nextAvatarUrl,
 			signal,
 		);
 		if (!isCurrentAction(scope)) return;
 		settingsDraft.profile.avatarUrl = mxcUrl;
-		avatarUploadNotice = "头像已更新到未保存草稿；保存设置后才会同步。";
+		avatarUploadNotice = "头像已更新到草稿，保存后同步。";
 	} catch (error) {
 		if (!isCurrentAction(scope)) return;
 		avatarUploadError = getErrorMessage(error);
@@ -421,7 +461,7 @@ function clearAvatarDraft() {
 	if (!settingsDraft || avatarUploadBusy || busyAction !== null) return;
 	settingsDraft.profile.avatarUrl = "";
 	avatarUploadError = "";
-	avatarUploadNotice = "头像已从草稿中清除；保存设置后才会同步。";
+	avatarUploadNotice = "头像已从草稿清除，保存后同步。";
 }
 
 async function refreshDashboard(
@@ -501,7 +541,7 @@ async function saveSettings() {
 		}
 		dashboard = next;
 		setDraftFromDashboard(next);
-		actionNotice = "设置已保存。资料同步状态以服务端返回为准。";
+		actionNotice = "设置已保存。";
 	} catch (error) {
 		if (!isCurrentAction(scope)) return;
 		actionError = getErrorMessage(error);
@@ -600,7 +640,7 @@ async function cancelTask(task: AiAssistantAdminTaskSummary) {
 	actionError = "";
 	taskNotice = "";
 	try {
-		const res = await cancelAiAssistantTask(
+		await cancelAiAssistantTask(
 			chatServerUrl,
 			walineToken.trim() || readStoredWalineToken(),
 			scope.targetBotId,
@@ -608,9 +648,7 @@ async function cancelTask(task: AiAssistantAdminTaskSummary) {
 			scope.signal,
 		);
 		if (!isCurrentAction(scope)) return;
-		taskNotice = res.mayHaveProviderCompute
-			? "已取消任务；取消前已发起模型请求，供应商侧可能仍有额度消耗。"
-			: "已取消任务（取消前未发起模型请求），状态会在刷新后更新。";
+		taskNotice = "已取消任务。";
 		await refreshDashboard({ quiet: true, afterAction: true });
 	} catch (error) {
 		if (!isCurrentAction(scope)) return;
@@ -624,21 +662,49 @@ async function cancelTask(task: AiAssistantAdminTaskSummary) {
 	}
 }
 
-function formatUtc(value: string | null | undefined): string {
+async function copyBotId() {
+	if (!matchedBotId || typeof navigator === "undefined" || !navigator.clipboard)
+		return;
+	try {
+		await navigator.clipboard.writeText(matchedBotId);
+		botIdCopied = true;
+		if (copyBotIdTimer !== null) window.clearTimeout(copyBotIdTimer);
+		copyBotIdTimer = window.setTimeout(() => {
+			botIdCopied = false;
+			copyBotIdTimer = null;
+		}, 1800);
+	} catch {
+		// Ignore clipboard permission errors
+	}
+}
+
+function formatLocalTime(value: string | null | undefined): string {
 	if (!value) return "未知";
 	const date = new Date(value);
-	if (!Number.isFinite(date.getTime())) return "时间格式无效";
-	const text = new Intl.DateTimeFormat("zh-CN", {
-		timeZone: "UTC",
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-		hourCycle: "h23",
-	}).format(date);
-	return `${text} UTC`;
+	if (!Number.isFinite(date.getTime())) return "时间无效";
+	const now = new Date();
+	const hh = String(date.getHours()).padStart(2, "0");
+	const mm = String(date.getMinutes()).padStart(2, "0");
+	if (date.toDateString() === now.toDateString()) {
+		return `今天 ${hh}:${mm}`;
+	}
+	return `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${hh}:${mm}`;
+}
+
+function formatMessageTime(ts: number): string {
+	if (!ts) return "";
+	const d = new Date(ts);
+	const now = new Date();
+	const hh = String(d.getHours()).padStart(2, "0");
+	const min = String(d.getMinutes()).padStart(2, "0");
+	if (d.toDateString() === now.toDateString()) return `今天 ${hh}:${min}`;
+	return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${hh}:${min}`;
+}
+
+function formatMessageSummary(msg: ChatUserRecentMessage): string {
+	const text = (msg.content || "").replace(/\s+/g, " ").trim();
+	if (text) return text;
+	return msg.hasImage ? "[发送了图片]" : "[消息]";
 }
 
 function formatCount(value: number | null | undefined): string {
@@ -648,21 +714,37 @@ function formatCount(value: number | null | undefined): string {
 	return new Intl.NumberFormat("zh-CN").format(value);
 }
 
-function formatMetric(metric: {
-	used: number | null;
-	limit: number | null;
-	remaining: number | null;
-	percent: number | null;
-}): string {
-	const percentage = metric.percent === null ? "" : `（${metric.percent}%）`;
-	return (
-		formatCount(metric.used) +
-		" / " +
-		formatCount(metric.limit) +
-		"，剩余 " +
-		formatCount(metric.remaining) +
-		percentage
-	);
+function formatCompactCount(value: number | null | undefined): string {
+	if (value === null || value === undefined || !Number.isFinite(value)) {
+		return "—";
+	}
+	if (value >= 10_000) return `${(value / 1000).toFixed(1)}k`;
+	return new Intl.NumberFormat("zh-CN").format(value);
+}
+
+function computeMetricPercent(metric: AiAssistantUsageMetric): number {
+	if (typeof metric.percent === "number" && Number.isFinite(metric.percent)) {
+		return Math.min(100, Math.max(0, metric.percent));
+	}
+	if (
+		typeof metric.used === "number" &&
+		typeof metric.limit === "number" &&
+		metric.limit > 0
+	) {
+		return Math.min(
+			100,
+			Math.max(0, Math.round((metric.used / metric.limit) * 100)),
+		);
+	}
+	return 0;
+}
+
+function formatMetricCompact(metric: AiAssistantUsageMetric): string {
+	const used = formatCompactCount(metric.used);
+	if (metric.limit === null || metric.limit === undefined) {
+		return used;
+	}
+	return `${used} / ${formatCompactCount(metric.limit)}`;
 }
 
 function formatTaskStatus(
@@ -678,20 +760,38 @@ function formatTaskStatus(
 	return labels[status];
 }
 
+function taskStatusBadgeClass(
+	status: AiAssistantAdminTaskSummary["status"],
+): string {
+	if (status === "running") {
+		return "bg-sky-500/12 text-sky-600 dark:text-sky-400";
+	}
+	if (status === "queued") {
+		return "bg-amber-500/12 text-amber-600 dark:text-amber-400";
+	}
+	if (status === "succeeded") {
+		return "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400";
+	}
+	if (status === "failed") {
+		return "bg-red-500/12 text-red-600 dark:text-red-400";
+	}
+	return "bg-black/8 dark:bg-white/10 text-[var(--chat-meta-color)]";
+}
+
 function formatElapsed(value: number): string {
 	if (!Number.isFinite(value) || value < 0) return "未知";
-	if (value < 1000) return `${value} 毫秒`;
-	return `${(value / 1000).toFixed(1)} 秒`;
+	if (value < 1000) return `${value} ms`;
+	return `${(value / 1000).toFixed(1)} s`;
 }
 
 function formatPhase(value: string): string {
 	const labels: Record<string, string> = {
-		checking_access: "校验访问权限",
+		checking_access: "校验权限",
 		reading_materials: "读取材料",
 		preparing_prompt: "整理上下文",
 		calling_model: "等待模型回答",
-		summarizing_chunks: "分段整理材料",
-		waiting_for_provider: "等待模型服务限流恢复",
+		summarizing_chunks: "分段整理",
+		waiting_for_provider: "等待限流恢复",
 		queued: "排队中",
 	};
 	return labels[value] ?? "处理中";
@@ -701,7 +801,7 @@ function formatTaskError(value: string): string {
 	const labels: Record<string, string> = {
 		provider_input_limit: "本次输入超过模型上限",
 		provider_rate_limit: "模型服务短时限流",
-		provider_daily_limit: "供应商明确返回每日额度已满",
+		provider_daily_limit: "供应商每日额度已满",
 		provider_limit: "模型服务限制了本次请求",
 		forbidden: "访问权限已变化",
 		timeout: "模型响应超时",
@@ -715,54 +815,38 @@ function formatTaskError(value: string): string {
 		invalid_request: "请求不符合当前设置",
 		model_failed: "模型调用失败",
 	};
-	return labels[value] ?? "任务未完成，请查看运行状态后重试";
+	return labels[value] ?? "任务未完成，请稍后重试";
 }
 
-function profileSyncLabel(
-	state: AiAssistantAdminDashboard["configuration"]["profileSync"]["state"],
-): string {
-	const labels = {
-		synced: "已同步",
-		pending: "同步中",
-		failed: "同步失败",
-		unknown: "状态未知",
-	} as const;
-	return labels[state];
-}
-
-function deploymentModeLabel(mode: "cloud_api" | "self_hosted"): string {
-	return mode === "cloud_api" ? "云端 API" : "自托管";
-}
-
-function serviceStatusLabel(
+function serviceStatusMeta(
 	runtime: AiAssistantAdminDashboard["runtime"],
 	tasks: AiAssistantAdminDashboard["tasks"],
-): string {
-	if (!runtime.healthy) return "异常";
-	if (runtime.paused) return "已暂停";
+): { label: string; dotClass: string } {
+	if (!runtime.healthy) {
+		return { label: "异常", dotClass: "bg-red-500" };
+	}
+	if (runtime.paused) {
+		return { label: "已暂停", dotClass: "bg-amber-500" };
+	}
 	if (
 		tasks.some(
 			(item) =>
 				item.status === "running" && item.phase === "waiting_for_provider",
 		)
 	) {
-		return "等待限流";
+		return { label: "等待限流", dotClass: "bg-amber-500" };
 	}
-	if (runtime.queue.running > 0) return "处理任务中";
-	return "可用";
-}
-
-function quotaSourceLabel(source: "provider" | "local" | "unknown"): string {
-	if (source === "provider") return "响应头与本站记录";
-	if (source === "local") return "本地统计";
-	return "未知";
+	if (runtime.queue.running > 0) {
+		return { label: "处理中", dotClass: "bg-sky-500 animate-pulse" };
+	}
+	return { label: "可用", dotClass: "bg-emerald-500" };
 }
 
 function taskCanCancel(task: AiAssistantAdminTaskSummary): boolean {
 	return task.status === "queued" || task.status === "running";
 }
 
-function formatBreakdownOperation(source: string, operation: string): string {
+function formatOperationName(operation: string): string {
 	const labels: Record<string, string> = {
 		chat: "闲聊问答",
 		summarize_chat: "聊天总结",
@@ -771,7 +855,11 @@ function formatBreakdownOperation(source: string, operation: string): string {
 		preview: "试聊预览",
 		smoke: "连通测试",
 	};
-	const opLabel = labels[operation] ?? operation;
+	return labels[operation] || operation || "未知操作";
+}
+
+function formatBreakdownOperation(source: string, operation: string): string {
+	const opLabel = formatOperationName(operation);
 	return source === "preview" &&
 		operation !== "preview" &&
 		operation !== "smoke"
@@ -788,507 +876,988 @@ function formatTaskSource(
 	return "";
 }
 
-function formatDeliveryStatus(
-	status: AiAssistantAdminTaskSummary["deliveryStatus"],
-): string {
-	if (status === "pending") return "待投递到 Matrix";
-	if (status === "delivered") return "已投递到 Matrix";
-	return "";
-}
-
 const fieldClass =
-	"w-full min-w-0 rounded-lg border border-black/10 bg-(--card-bg) px-2.5 py-2 text-xs text-[var(--deep-text)] placeholder:text-[var(--chat-meta-color)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/50 disabled:opacity-60 dark:border-white/10";
+	"w-full min-w-0 rounded-lg border border-black/10 bg-(--card-bg) px-3 py-2 text-[13px] text-[var(--deep-text)] placeholder:text-[var(--chat-meta-color)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/50 disabled:opacity-60 dark:border-white/10";
 const actionButtonClass =
-	"chat-send-btn min-h-8 rounded-lg! px-3! py-1.5! text-xs! font-medium transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50";
+	"chat-send-btn min-h-8 rounded-lg! px-3.5! py-1.5! text-xs! font-medium transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50";
 const secondaryButtonClass =
-	"chat-btn-ghost min-h-8 rounded-lg border border-black/10 bg-black/3 px-3 py-1.5 text-xs font-medium text-[var(--deep-text)] transition-colors hover:bg-black/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10";
+	"chat-btn-ghost min-h-8 rounded-lg border border-black/10 bg-black/3 px-3 py-1.5 text-xs font-medium text-[var(--deep-text)] transition-colors hover:bg-black/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 cursor-pointer";
 </script>
 
 {#if isAdmin && identityVerified && matchedBotId}
-	<section
-		class="rounded-xl border border-amber-500/25 bg-(--btn-regular-bg) p-3.5 sm:p-4 space-y-3.5"
-		aria-label="AI 助手站长管理"
-		style="--chat-meta-color: color-mix(in oklab, var(--deep-text) 82%, var(--card-bg));"
+	<div
+		class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(19rem,34%)_minmax(0,66%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
+		aria-label="AI 助手名片与站长工作台"
 	>
-		<header class="flex items-start justify-between gap-3">
-			<div class="min-w-0">
-				<h3 class="m-0 text-sm font-bold text-[var(--deep-text)]">站长管理</h3>
-				<p class="m-0 mt-1 text-[11px] leading-relaxed text-[var(--chat-meta-color)] break-all">
-					{displayName || matchedBotId} · {matchedBotId}
-				</p>
-				{#if dashboard?.configuration.settings.profile.bio.trim()}
-					<p class="m-0 mt-1 text-[11px] leading-relaxed text-[var(--chat-meta-color)] break-words">
-						{dashboard.configuration.settings.profile.bio.trim()}
-					</p>
-				{/if}
-			</div>
-			<button
-				type="button"
-				class={secondaryButtonClass + " shrink-0"}
-				disabled={dashboardLoading || busyAction !== null}
-				onclick={() => refreshDashboard()}
-			>
-				{dashboardLoading && dashboard ? "刷新中…" : "刷新数据"}
-			</button>
-		</header>
-
-		{#if dashboardError && !dashboard}
-			<div class="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-700 dark:text-red-300" role="alert">
-				<p class="m-0 leading-relaxed">{dashboardError}</p>
-				<button
-					type="button"
-					class={secondaryButtonClass + " mt-2"}
-					disabled={dashboardLoading}
-					onclick={() => refreshDashboard()}
-				>
-					{dashboardLoading ? "正在重试…" : "重试加载"}
-				</button>
-			</div>
-		{:else if dashboardLoading && !dashboard}
-			<div class="space-y-3" aria-busy="true" aria-label="正在加载 AI 管理数据">
-				<div class="h-9 rounded-lg bg-black/5 animate-pulse dark:bg-white/5"></div>
-				<div class="h-24 rounded-lg bg-black/5 animate-pulse dark:bg-white/5"></div>
-				<div class="h-16 rounded-lg bg-black/5 animate-pulse dark:bg-white/5"></div>
-			</div>
-		{:else if dashboard}
-			{#if dashboardLoading}
-				<p class="m-0 text-[11px] text-[var(--chat-meta-color)]" role="status">正在刷新管理数据…</p>
-			{/if}
-
-			{#if actionError}
-				<div class="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-700 dark:text-red-300" role="alert">
-					<p class="m-0 leading-relaxed">{actionError}</p>
-					{#if conflict}
+		<!-- 左栏：身份状态卡 + 今日额度 + @ 快捷操作 -->
+		<aside class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-3 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
+			<!-- 1. 身份与运行状态卡 -->
+			<div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-3">
+				<div class="flex items-start gap-3">
+					<div class="relative shrink-0">
 						<button
 							type="button"
-							class="mt-2 text-xs font-semibold underline underline-offset-2"
-							disabled={busyAction !== null}
-							onclick={() => refreshDashboard()}
+							class="chat-avatar-zoom-btn block"
+							aria-label={`查看大图查看 ${resolvedBotName} 的头像`}
+							onclick={(e) => onPreviewAvatar?.(resolvedAvatarUrl, resolvedBotName, e.currentTarget)}
 						>
-							加载最新配置
+							<ChatAvatar
+								src={resolvedAvatarUrl}
+								name={resolvedBotName}
+								alt="AI 助手头像"
+								size="lg"
+								ring
+							/>
+						</button>
+						{#if settingsDraft}
+							<button
+								type="button"
+								class="chat-profile-avatar-badge cursor-pointer"
+								aria-label="更换 AI 头像"
+								disabled={busyAction !== null || avatarUploadBusy}
+								onclick={openAvatarPicker}
+							>
+								<svg class="size-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+									<path d="m15 5 4 4" />
+								</svg>
+							</button>
+						{/if}
+					</div>
+
+					<div class="min-w-0 flex-1 space-y-1">
+						<div class="flex items-start justify-between gap-2">
+							<div class="flex items-center gap-1.5 flex-wrap min-w-0">
+								<span class="text-base font-bold text-[var(--deep-text)] truncate">{resolvedBotName}</span>
+								<span class="chat-role-badge chat-role-badge--accent">AI 助手</span>
+								{#each customBadges as b, idx (`${b.text}:${idx}`)}
+									<span class="chat-role-badge chat-role-badge--{b.color}">{b.text}</span>
+								{/each}
+							</div>
+							<button
+								type="button"
+								class="shrink-0 inline-flex items-center justify-center size-7 rounded-lg text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] bg-black/5 hover:bg-black/10 dark:bg-white/6 dark:hover:bg-white/12 border-none cursor-pointer transition-colors disabled:opacity-50"
+								aria-label="刷新状态"
+								disabled={dashboardLoading || busyAction !== null}
+								onclick={() => refreshDashboard()}
+							>
+								<svg class="size-3.5 {dashboardLoading ? 'animate-spin' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+									<path d="M21 3v5h-5" />
+								</svg>
+							</button>
+						</div>
+
+						{#if dashboard}
+							{@const statusMeta = serviceStatusMeta(dashboard.runtime, dashboard.tasks)}
+							<div class="flex items-center gap-1.5 text-xs text-[var(--chat-meta-color)]">
+								<span class="size-2 rounded-full shrink-0 {statusMeta.dotClass}"></span>
+								<span class="font-medium text-[var(--deep-text)]/85">{statusMeta.label}</span>
+							</div>
+						{:else}
+							<div class="text-xs text-[var(--chat-meta-color)] truncate">
+								{statusText || (isOnline ? (isAway ? "离开" : "在线") : "服务托管中")}
+							</div>
+						{/if}
+					</div>
+				</div>
+
+				{#if dashboardError && !dashboard}
+					<div class="rounded-lg border border-red-500/20 bg-red-500/5 p-2.5 text-xs text-red-600 dark:text-red-300 space-y-2" role="alert">
+						<p class="m-0 leading-relaxed">{dashboardError}</p>
+						<button type="button" class={secondaryButtonClass} disabled={dashboardLoading} onclick={() => refreshDashboard()}>
+							{dashboardLoading ? "重试中…" : "重试加载"}
+						</button>
+					</div>
+				{:else if dashboardLoading && !dashboard}
+					<div class="space-y-2 pt-1" aria-busy="true" aria-label="正在加载服务状态">
+						<div class="h-4 rounded-md bg-black/5 animate-pulse dark:bg-white/5 w-4/5"></div>
+						<div class="h-4 rounded-md bg-black/5 animate-pulse dark:bg-white/5 w-3/5"></div>
+						<div class="h-4 rounded-md bg-black/5 animate-pulse dark:bg-white/5 w-2/3"></div>
+					</div>
+				{:else if dashboard}
+					{#if dashboard.configuration.profileSync.state === 'failed' || dashboard.configuration.profileSync.error}
+						<p class="m-0 rounded-lg bg-red-500/8 px-2.5 py-1.5 text-xs leading-relaxed text-red-600 dark:text-red-300" role="status">
+							{dashboard.configuration.profileSync.error || "资料同步失败，请稍后重试。"}
+						</p>
+					{:else if dashboard.configuration.profileSync.state === 'pending'}
+						<p class="m-0 rounded-lg bg-black/5 dark:bg-white/6 px-2.5 py-1.5 text-xs text-[var(--chat-meta-color)]" role="status">
+							资料正在同步中…
+						</p>
+					{/if}
+
+					<dl class="m-0 pt-2.5 border-t border-(--chat-divider-color)/60 space-y-2 text-xs">
+						<div class="flex items-center justify-between gap-2">
+							<dt class="text-[var(--chat-meta-color)] shrink-0">Matrix 账号</dt>
+							<dd class="m-0 flex items-center gap-1 min-w-0">
+								<span class="font-mono text-[var(--deep-text)] truncate select-none">{matchedBotId}</span>
+								<button
+									type="button"
+									class="inline-flex items-center justify-center size-5 rounded text-[var(--chat-meta-color)] hover:text-(--primary) hover:bg-(--primary)/10 border-none bg-transparent cursor-pointer shrink-0 transition-colors"
+									aria-label="复制 Matrix 账号"
+									onclick={() => void copyBotId()}
+								>
+									{#if botIdCopied}
+										<svg class="size-3 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+											<path d="M20 6 9 17l-5-5" />
+										</svg>
+									{:else}
+										<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+											<rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+											<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+										</svg>
+									{/if}
+								</button>
+							</dd>
+						</div>
+						<div class="flex items-center justify-between gap-2">
+							<dt class="text-[var(--chat-meta-color)] shrink-0">当前模型</dt>
+							<dd class="m-0 font-mono text-[var(--deep-text)] truncate">
+								{dashboard.runtime.modelId}
+							</dd>
+						</div>
+						<div class="flex items-center justify-between gap-2">
+							<dt class="text-[var(--chat-meta-color)] shrink-0">任务队列</dt>
+							<dd class="m-0 text-[var(--deep-text)] tabular-nums">
+								运行 {formatCount(dashboard.runtime.queue.running)} · 排队 {formatCount(dashboard.runtime.queue.queued)}
+							</dd>
+						</div>
+					</dl>
+
+					{#if settingsDraft}
+						<div class="pt-2.5 border-t border-(--chat-divider-color)/60 flex items-center justify-between gap-2">
+							<span class="text-[13px] font-medium text-[var(--deep-text)]">暂停接收新任务</span>
+							<button
+								type="button"
+								role="switch"
+								aria-checked={settingsDraft.behavior.paused}
+								aria-label="切换暂停接收新任务"
+								disabled={busyAction !== null}
+								class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+								onclick={() => {
+									if (!settingsDraft || busyAction !== null) return;
+									settingsDraft.behavior.paused = !settingsDraft.behavior.paused;
+								}}
+							>
+								<span class="chat-switch-track {settingsDraft.behavior.paused ? 'checked' : ''}" aria-hidden="true">
+									<span class="chat-switch-thumb"></span>
+								</span>
+							</button>
+						</div>
+					{/if}
+				{/if}
+			</div>
+
+			<!-- 2. 今日额度 -->
+			{#if dashboard}
+				{@const quota = dashboard.runtime.quota}
+				{@const quotaRows = [
+					{ label: "每日请求", metric: quota.dailyRequests },
+					{ label: "每日 Token", metric: quota.dailyTokens },
+					{ label: "每分 Token", metric: quota.minuteTokens },
+					...(quota.minuteRequests ? [{ label: "每分请求", metric: quota.minuteRequests }] : []),
+				]}
+				<div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-2.5">
+					<div class="text-[13px] font-semibold text-[var(--deep-text)]">今日额度</div>
+
+					<div class="space-y-2">
+						{#each quotaRows as row (row.label)}
+							{@const pct = computeMetricPercent(row.metric)}
+							<div class="space-y-1">
+								<div class="flex items-center justify-between gap-2 text-xs">
+									<span class="text-[var(--chat-meta-color)]">{row.label}</span>
+									<span class="font-medium text-[var(--deep-text)] tabular-nums">{formatMetricCompact(row.metric)}</span>
+								</div>
+								<div class="h-1.5 w-full rounded-full bg-black/8 dark:bg-white/10 overflow-hidden">
+									<div
+										class="h-full rounded-full transition-all duration-300 {pct >= 90 ? 'bg-red-500' : pct >= 70 ? 'bg-amber-500' : 'bg-(--primary)'}"
+										style="width: {pct}%"
+									></div>
+								</div>
+							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
+
+			<!-- 3. 左栏底部快捷操作 -->
+			<div class="mt-auto pt-1 flex items-center">
+				<button
+					type="button"
+					disabled={!canMention}
+					class={canMention
+						? "chat-send-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
+						: "chat-dialog-secondary-action flex-1 h-9 rounded-xl text-xs text-[var(--chat-meta-color)] bg-black/5 dark:bg-white/5 opacity-55 cursor-not-allowed border-none select-none truncate px-3"}
+					onclick={() => {
+						if (!canMention) return;
+						onMention?.(resolvedBotName);
+					}}
+				>
+					{canMention ? `@ ${resolvedBotName}` : "仅互联茶室可 @"}
+				</button>
+			</div>
+		</aside>
+
+		<!-- 右栏：4+1 扁平管理工作台 + 常驻底部保存条 -->
+		<div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
+			<!-- 顶部 Tab 条 -->
+			<div class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-(--chat-divider-color)">
+				<div class="chat-detail-tabs min-w-0" role="tablist" aria-label="AI 助手管理标签页">
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === "persona"}
+						class="chat-detail-tab {activeTab === 'persona' ? 'is-active' : ''}"
+						onclick={() => (activeTab = "persona")}
+					>
+						资料与人设
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === "behavior"}
+						class="chat-detail-tab {activeTab === 'behavior' ? 'is-active' : ''}"
+						onclick={() => (activeTab = "behavior")}
+					>
+						能力与范围
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === "preview"}
+						class="chat-detail-tab {activeTab === 'preview' ? 'is-active' : ''}"
+						onclick={() => (activeTab = "preview")}
+					>
+						试聊预览
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === "runtime"}
+						class="chat-detail-tab {activeTab === 'runtime' ? 'is-active' : ''}"
+						onclick={() => (activeTab = "runtime")}
+					>
+						<span>运行与任务</span>
+						{#if dashboard && dashboard.tasks.length > 0}
+							<span class="opacity-80 tabular-nums text-[11px]">{dashboard.tasks.length}</span>
+						{/if}
+					</button>
+					{#if badgeManager}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === "badges"}
+							class="chat-detail-tab {activeTab === 'badges' ? 'is-active' : ''}"
+							onclick={() => (activeTab = "badges")}
+						>
+							成员管理
 						</button>
 					{/if}
 				</div>
-			{/if}
-			{#if actionNotice}
-				<p class="m-0 rounded-lg bg-emerald-500/8 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status">
-					{actionNotice}
-				</p>
-			{/if}
+			</div>
 
-			<section class="border-t border-[var(--chat-divider-color)]/70 pt-3 space-y-2">
-				<div class="flex items-center justify-between gap-2">
-					<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">运行信息 <span class="font-normal text-[var(--chat-meta-color)]">（只读）</span></h4>
-					<span class="text-[10px] text-[var(--chat-meta-color)]">观测于 {formatUtc(dashboard.runtime.observedAt)}</span>
-				</div>
-				<dl class="m-0 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
-					<div class="min-w-0"><dt class="text-[var(--chat-meta-color)]">模型</dt><dd class="m-0 mt-0.5 break-words text-[var(--deep-text)]">{dashboard.runtime.provider} · {dashboard.runtime.modelId}</dd></div>
-					<div><dt class="text-[var(--chat-meta-color)]">部署方式</dt><dd class="m-0 mt-0.5 text-[var(--deep-text)]">{deploymentModeLabel(dashboard.runtime.deploymentMode)}</dd></div>
-					<div><dt class="text-[var(--chat-meta-color)]">AI 服务状态 <span class="font-normal">（独立于 Matrix 在线状态）</span></dt><dd class="m-0 mt-0.5 text-[var(--deep-text)]">{serviceStatusLabel(dashboard.runtime, dashboard.tasks)} · {dashboard.runtime.synced ? "已同步" : "未同步"}</dd></div>
-					<div><dt class="text-[var(--chat-meta-color)]">队列</dt><dd class="m-0 mt-0.5 text-[var(--deep-text)]">排队 {formatCount(dashboard.runtime.queue.queued)} · 运行 {formatCount(dashboard.runtime.queue.running)}</dd></div>
-					<div class="sm:col-span-2"><dt class="text-[var(--chat-meta-color)]">能力</dt><dd class="m-0 mt-0.5 break-words text-[var(--deep-text)]">{[
-						dashboard.runtime.capabilities.chat ? "聊天" : "聊天关闭",
-						dashboard.runtime.capabilities.chatSummary ? "聊天总结" : "聊天总结关闭",
-						dashboard.runtime.capabilities.memberLookup ? "成员查询" : "成员查询关闭",
-						dashboard.runtime.capabilities.articles ? "文章查询" : "文章查询关闭",
-						dashboard.runtime.capabilities.siteChat === true
-							? "站内闲聊"
-							: dashboard.runtime.capabilities.siteChat === false
-								? "站内闲聊关闭"
-								: "",
-						dashboard.runtime.capabilities.dm === true
-							? "非加密私聊"
-							: dashboard.runtime.capabilities.dm === false
-								? "非加密私聊关闭"
-								: "",
-						dashboard.runtime.capabilities.commentAutoReply === true
-							? "评论自动回复"
-							: dashboard.runtime.capabilities.commentAutoReply === false
-								? "评论自动回复关闭"
-								: "",
-					]
-						.filter(Boolean)
-						.join(" · ")}</dd></div>
-					<div class="sm:col-span-2"><dt class="text-[var(--chat-meta-color)]">线程上下文</dt><dd class="m-0 mt-0.5 break-words text-[var(--deep-text)]">{dashboard.runtime.context.historyTurns} 轮 · {formatCount(dashboard.runtime.context.historyCharacters)} 字符 · 最多 {formatCount(dashboard.runtime.context.maxOutputTokens)} tokens</dd></div>
-				</dl>
-				<div class="border-t border-[var(--chat-divider-color)]/70 pt-2">
-					<div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-						<span class="font-semibold text-[var(--deep-text)]">额度与用量 · {quotaSourceLabel(dashboard.runtime.quota.source)}</span>
-						<span class="text-[10px] text-[var(--chat-meta-color)]">观测于 {formatUtc(dashboard.runtime.quota.observedAt)}</span>
-					</div>
-					<p class="m-0 mt-1 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">
-						{#if dashboard.runtime.quota.source === "unknown"}
-							服务商额度未知，未返回的数值按未知显示。
-						{:else if dashboard.runtime.quota.source === "local"}
-							这是本地观察统计，不代表服务商账户的余额或剩余额度。
-						{:else}
-							每日 token 是本站已记录的部分用量；每日请求和每分钟 token 有可靠响应头时采用供应商观测值。
-						{/if}
-					</p>
-					<div class="mt-2 grid grid-cols-1 gap-1.5 text-[10px] sm:grid-cols-2">
-						<p class="m-0 break-words"><span class="text-[var(--chat-meta-color)]">每日 tokens（本站记录）：</span><span class="text-[var(--deep-text)]">{formatMetric(dashboard.runtime.quota.dailyTokens)}</span></p>
-						<p class="m-0 break-words"><span class="text-[var(--chat-meta-color)]">每日请求：</span><span class="text-[var(--deep-text)]">{formatMetric(dashboard.runtime.quota.dailyRequests)}</span></p>
-						<p class="m-0 break-words"><span class="text-[var(--chat-meta-color)]">每分钟 tokens：</span><span class="text-[var(--deep-text)]">{formatMetric(dashboard.runtime.quota.minuteTokens)}</span></p>
-						{#if dashboard.runtime.quota.minuteRequests}
-							<p class="m-0 break-words"><span class="text-[var(--chat-meta-color)]">每分钟请求（本站记录）：</span><span class="text-[var(--deep-text)]">{formatMetric(dashboard.runtime.quota.minuteRequests)}</span></p>
-						{/if}
-						<p class="m-0 break-words"><span class="text-[var(--chat-meta-color)]">输入 / 输出 tokens 每分钟：</span><span class="text-[var(--deep-text)]">{formatCount(dashboard.runtime.quota.inputTokensPerMinute)} / {formatCount(dashboard.runtime.quota.outputTokensPerMinute)}</span></p>
-					</div>
-					<p class="m-0 mt-2 break-words text-[10px] text-[var(--chat-meta-color)]">
-						统计周期（UTC）：{formatUtc(dashboard.runtime.quota.periodStart)} — {formatUtc(dashboard.runtime.quota.periodEnd)} · {dashboard.runtime.quota.complete ? "完整" : "部分"}
-					</p>
-					{#if dashboard.runtime.quota.breakdown && dashboard.runtime.quota.breakdown.length > 0}
-						<div class="mt-2 rounded-lg border border-black/5 bg-black/3 p-2 dark:border-white/10 dark:bg-white/5">
-							<p class="m-0 text-[10px] font-semibold text-[var(--deep-text)]">今日按操作分类（实际模型 API 调用次数，非聊天条数）</p>
-							<ul class="m-0 mt-1 list-none space-y-0.5 p-0 text-[10px] text-[var(--chat-meta-color)]">
-								{#each dashboard.runtime.quota.breakdown as item (item.source + ":" + item.operation)}
-									<li class="flex flex-wrap items-center justify-between gap-2">
-										<span class="text-[var(--deep-text)]">{formatBreakdownOperation(item.source, item.operation)}</span>
-										<span>{formatCount(item.invocations)} 次任务 · {formatCount(item.apiRequests)} 次 API · {formatCount(item.inputTokens)} / {formatCount(item.outputTokens)} tokens</span>
-									</li>
-								{/each}
-							</ul>
-						</div>
-					{/if}
-					{#if dashboard.runtime.quota.warnings.length > 0}
-						<ul class="m-0 mt-1.5 list-disc space-y-0.5 pl-4 text-[10px] text-amber-700 dark:text-amber-300">
-							{#each dashboard.runtime.quota.warnings as warning, index (index)}
-								<li class="break-words">{warning}</li>
-							{/each}
-						</ul>
-					{/if}
-				</div>
-			</section>
-
-			<details class="border-t border-[var(--chat-divider-color)]/70 pt-3">
-				<summary class="cursor-pointer text-xs font-semibold text-[var(--deep-text)] focus-visible:outline-2 focus-visible:outline-(--primary) rounded-sm">编辑资料、人设与行为</summary>
-				<div class="mt-3 space-y-3">
-<section class="border-t border-[var(--chat-divider-color)]/70 pt-3 space-y-2">
-				<div class="flex items-center justify-between gap-2">
-					<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">资料与人设</h4>
-					<span class="text-[10px] text-[var(--chat-meta-color)] tabular-nums">
-						版本 {dashboard.configuration.revision}
-					</span>
-				</div>
-				{#if settingsDraft}
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-						<label class="block min-w-0 space-y-1">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">昵称</span>
-							<input class={fieldClass} type="text" maxlength="80" bind:value={settingsDraft.profile.nickname} disabled={busyAction !== null} />
-						</label>
-						<div class="flex min-w-0 items-center gap-3 rounded-lg border border-black/5 bg-black/3 p-2.5 dark:border-white/10 dark:bg-white/5 sm:col-span-2">
-							<ChatAvatar
-								src={previewAvatarUrl}
-								name={settingsDraft.profile.nickname || displayName || "AI 助手"}
-								alt="AI 助手头像预览"
-								size="md"
-								ring
-							/>
-							<div class="min-w-0 flex-1">
-								<p class="m-0 text-xs font-semibold text-[var(--deep-text)]">AI 助手头像</p>
-								<p class="m-0 mt-0.5 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">选择本地图片并裁剪；此处只更新草稿，保存设置后才会同步。</p>
-							</div>
-							<div class="flex shrink-0 flex-wrap justify-end gap-1.5">
+			<!-- 轻量化反馈提示条 -->
+			{#if actionError || actionNotice || avatarUploadBusy || avatarUploadError || avatarUploadNotice}
+				<div class="shrink-0 px-4 pt-2.5 space-y-1.5">
+					{#if actionError}
+						<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/20 bg-red-500/8 px-3 py-2 text-xs text-red-700 dark:text-red-300" role="alert">
+							<span class="min-w-0 flex-1">{actionError}</span>
+							{#if conflict}
 								<button
 									type="button"
-									class={actionButtonClass}
-									disabled={busyAction !== null || avatarUploadBusy}
-									onclick={openAvatarPicker}
+									class="text-xs font-semibold underline underline-offset-2 bg-transparent border-none cursor-pointer p-0 text-current shrink-0"
+									disabled={busyAction !== null}
+									onclick={() => refreshDashboard()}
 								>
-									{avatarUploadBusy ? "转换中…" : "选择图片"}
+									加载最新配置
 								</button>
-								{#if settingsDraft.profile.avatarUrl}
+							{/if}
+						</div>
+					{/if}
+					{#if actionNotice}
+						<p class="m-0 rounded-lg bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300" role="status">
+							{actionNotice}
+						</p>
+					{/if}
+					{#if avatarUploadBusy || avatarUploadError || avatarUploadNotice}
+						<p
+							class="m-0 rounded-lg px-3 py-1.5 text-xs {avatarUploadError
+								? 'bg-red-500/8 text-red-700 dark:text-red-300'
+								: 'bg-black/5 dark:bg-white/6 text-[var(--chat-meta-color)]'}"
+							role={avatarUploadError ? "alert" : "status"}
+						>
+							{avatarUploadError || avatarUploadNotice}
+						</p>
+					{/if}
+				</div>
+			{/if}
+
+			<!-- 右栏主滚动内容区 -->
+			<div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-4">
+				{#if activeTab === "badges" && badgeManager}
+					{@render badgeManager()}
+				{:else if dashboardError && !dashboard}
+					<div class="rounded-xl bg-(--btn-regular-bg) p-6 text-center space-y-2">
+						<p class="m-0 text-xs text-red-600 dark:text-red-300">{dashboardError}</p>
+						<button type="button" class={secondaryButtonClass} disabled={dashboardLoading} onclick={() => refreshDashboard()}>
+							{dashboardLoading ? "正在重试…" : "重试加载"}
+						</button>
+					</div>
+				{:else if !dashboard || !settingsDraft}
+					<div class="space-y-3" aria-busy="true" aria-label="正在加载 AI 配置">
+						<div class="h-10 rounded-xl bg-black/5 animate-pulse dark:bg-white/5"></div>
+						<div class="h-28 rounded-xl bg-black/5 animate-pulse dark:bg-white/5"></div>
+						<div class="h-24 rounded-xl bg-black/5 animate-pulse dark:bg-white/5"></div>
+					</div>
+				{:else if activeTab === "persona"}
+					<div class="space-y-4">
+						<!-- 卡片 1：基础资料 -->
+						<section class="rounded-xl bg-(--btn-regular-bg) p-4 border border-black/5 dark:border-white/10 space-y-3.5">
+							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">基础资料</h4>
+							<label class="block min-w-0 space-y-1.5">
+								<span class="block text-xs font-medium text-[var(--chat-meta-color)]">昵称</span>
+								<input
+									class={fieldClass}
+									type="text"
+									maxlength="80"
+									bind:value={settingsDraft.profile.nickname}
+									disabled={busyAction !== null}
+								/>
+							</label>
+
+							<label class="block min-w-0 space-y-1.5">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-xs font-medium text-[var(--chat-meta-color)]">服务简介</span>
+									<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+										{settingsDraft.profile.bio.length} / 1000
+									</span>
+								</div>
+								<textarea
+									class={fieldClass + " min-h-16 resize-y leading-relaxed"}
+									rows="2"
+									maxlength="1000"
+									bind:value={settingsDraft.profile.bio}
+									disabled={busyAction !== null}
+								></textarea>
+							</label>
+
+							<label class="block min-w-0 space-y-1.5">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-xs font-medium text-[var(--chat-meta-color)]">称呼别名</span>
+									<span class="text-[11px] text-[var(--chat-meta-color)]">每行一个 · 最多 10 个</span>
+								</div>
+								<textarea
+									class={fieldClass + " min-h-16 resize-y leading-relaxed"}
+									rows="2"
+									bind:value={aliasesText}
+									disabled={busyAction !== null}
+								></textarea>
+							</label>
+						</section>
+
+						<!-- 卡片 2：人设与风格 -->
+						<section class="rounded-xl bg-(--btn-regular-bg) p-4 border border-black/5 dark:border-white/10 space-y-3.5">
+							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">人设与风格</h4>
+							<label class="block min-w-0 space-y-1.5">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-xs font-medium text-[var(--chat-meta-color)]">人设说明</span>
+									<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+										{settingsDraft.persona.instructions.length} / 6000
+									</span>
+								</div>
+								<textarea
+									class={fieldClass + " min-h-36 resize-y leading-relaxed"}
+									maxlength="6000"
+									bind:value={settingsDraft.persona.instructions}
+									disabled={busyAction !== null}
+								></textarea>
+							</label>
+
+							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+								<div class="space-y-1.5">
+									<span class="block text-xs font-medium text-[var(--chat-meta-color)]">回答长度</span>
+									<div class="grid grid-cols-3 gap-0.5 rounded-lg border border-black/5 bg-black/5 p-0.5 dark:border-white/10 dark:bg-white/5">
+										{#each [
+											{ value: "concise", label: "简洁" },
+											{ value: "balanced", label: "均衡" },
+											{ value: "detailed", label: "详细" },
+										] as opt (opt.value)}
+											<button
+												type="button"
+												disabled={busyAction !== null}
+												class="min-h-7 rounded-md px-1.5 text-xs font-medium border-none transition-all cursor-pointer disabled:opacity-50
+													{settingsDraft.persona.responseStyle === opt.value
+														? 'bg-[var(--primary)] text-white shadow-xs font-semibold'
+														: 'bg-transparent text-(--btn-content) opacity-75 hover:opacity-100'}"
+												aria-pressed={settingsDraft.persona.responseStyle === opt.value}
+												onclick={() => {
+													if (settingsDraft) settingsDraft.persona.responseStyle = opt.value as "concise" | "balanced" | "detailed";
+												}}
+											>
+												{opt.label}
+											</button>
+										{/each}
+									</div>
+								</div>
+
+								<div class="space-y-1.5">
+									<span class="block text-xs font-medium text-[var(--chat-meta-color)]">活泼程度</span>
+									<div class="grid grid-cols-3 gap-0.5 rounded-lg border border-black/5 bg-black/5 p-0.5 dark:border-white/10 dark:bg-white/5">
+										{#each [
+											{ value: "low", label: "克制" },
+											{ value: "normal", label: "适中" },
+											{ value: "high", label: "活泼" },
+										] as opt (opt.value)}
+											<button
+												type="button"
+												disabled={busyAction !== null}
+												class="min-h-7 rounded-md px-1.5 text-xs font-medium border-none transition-all cursor-pointer disabled:opacity-50
+													{settingsDraft.persona.playfulness === opt.value
+														? 'bg-[var(--primary)] text-white shadow-xs font-semibold'
+														: 'bg-transparent text-(--btn-content) opacity-75 hover:opacity-100'}"
+												aria-pressed={settingsDraft.persona.playfulness === opt.value}
+												onclick={() => {
+													if (settingsDraft) settingsDraft.persona.playfulness = opt.value as "low" | "normal" | "high";
+												}}
+											>
+												{opt.label}
+											</button>
+										{/each}
+									</div>
+								</div>
+							</div>
+
+							<div class="pt-3 border-t border-(--chat-divider-color)/60 flex items-center justify-between gap-2">
+								<span class="text-[13px] font-medium text-[var(--deep-text)]">允许使用颜文字</span>
+								<button
+									type="button"
+									role="switch"
+									aria-checked={settingsDraft.persona.emoticons}
+									aria-label="切换允许使用颜文字"
+									disabled={busyAction !== null}
+									class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+									onclick={() => {
+										if (settingsDraft) settingsDraft.persona.emoticons = !settingsDraft.persona.emoticons;
+									}}
+								>
+									<span class="chat-switch-track {settingsDraft.persona.emoticons ? 'checked' : ''}" aria-hidden="true">
+										<span class="chat-switch-thumb"></span>
+									</span>
+								</button>
+							</div>
+						</section>
+					</div>
+				{:else if activeTab === "behavior"}
+					<div class="space-y-4">
+						<!-- 功能开关 -->
+						<section class="space-y-2.5">
+							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">功能开关</h4>
+							<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-[13px] font-medium text-[var(--deep-text)]">文章查询</span>
 									<button
 										type="button"
-										class={secondaryButtonClass}
-										disabled={busyAction !== null || avatarUploadBusy}
-										onclick={clearAvatarDraft}
+										role="switch"
+										aria-checked={settingsDraft.behavior.articlesEnabled}
+										aria-label="切换文章查询"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.articlesEnabled = !settingsDraft.behavior.articlesEnabled;
+										}}
 									>
-										清除
+										<span class="chat-switch-track {settingsDraft.behavior.articlesEnabled ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
 									</button>
+								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-[13px] font-medium text-[var(--deep-text)]">聊天总结</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.chatSummaryEnabled}
+										aria-label="切换聊天总结"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.chatSummaryEnabled = !settingsDraft.behavior.chatSummaryEnabled;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.chatSummaryEnabled ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-[13px] font-medium text-[var(--deep-text)]">成员资料查询</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.memberLookupEnabled}
+										aria-label="切换成员资料查询"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.memberLookupEnabled = !settingsDraft.behavior.memberLookupEnabled;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.memberLookupEnabled ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-[13px] font-medium text-[var(--deep-text)]">站内 #闲聊</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.siteChatEnabled !== false}
+										aria-label="切换站内闲聊"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.siteChatEnabled = settingsDraft.behavior.siteChatEnabled === false;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.siteChatEnabled !== false ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-[13px] font-medium text-[var(--deep-text)]">非加密 Matrix 私聊</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.dmEnabled !== false}
+										aria-label="切换非加密私聊"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.dmEnabled = settingsDraft.behavior.dmEnabled === false;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.dmEnabled !== false ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-[13px] font-medium text-[var(--deep-text)]">评论区自动回复</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.commentAutoReplyEnabled === true}
+										aria-label="切换评论区自动回复"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.commentAutoReplyEnabled = !settingsDraft.behavior.commentAutoReplyEnabled;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.commentAutoReplyEnabled === true ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+							</div>
+						</section>
+
+						<!-- 访问范围 -->
+						<section class="space-y-2.5">
+							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">访问范围</h4>
+							<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-3 dark:border-white/10">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-[13px] font-medium text-[var(--deep-text)]">允许所有成员使用</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.allowAllMembers}
+										aria-label="切换允许所有成员使用"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.allowAllMembers = !settingsDraft.behavior.allowAllMembers;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.allowAllMembers ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-(--chat-divider-color)/60">
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1">
+											<span class="text-xs font-medium text-[var(--chat-meta-color)]">允许的用户 ID</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)]">每行一个</span>
+										</div>
+										<textarea
+											class={fieldClass + " min-h-20 resize-y font-mono text-xs!"}
+											bind:value={allowedUsersText}
+											disabled={busyAction !== null}
+										></textarea>
+									</label>
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1">
+											<span class="text-xs font-medium text-[var(--chat-meta-color)]">允许的房间 ID</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)]">每行一个</span>
+										</div>
+										<textarea
+											class={fieldClass + " min-h-20 resize-y font-mono text-xs!"}
+											bind:value={roomIdsText}
+											disabled={busyAction !== null}
+										></textarea>
+									</label>
+								</div>
+							</div>
+						</section>
+
+						<!-- 上下文与输出预算 -->
+						<section class="space-y-2.5">
+							<h4 class="m-0 text-[13px] font-semibold text-[var(--deep-text)]">上下文与输出预算</h4>
+							<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-3 dark:border-white/10">
+								<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">上下文轮数</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">0–10</span>
+										</div>
+										<input class={fieldClass} type="number" min="0" max="10" step="1" bind:value={settingsDraft.behavior.historyTurns} disabled={busyAction !== null} />
+									</label>
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">上下文字符</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">0–4000</span>
+										</div>
+										<input class={fieldClass} type="number" min="0" max="4000" step="1" bind:value={settingsDraft.behavior.historyCharacters} disabled={busyAction !== null} />
+									</label>
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">最大输出</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">64–1024</span>
+										</div>
+										<input class={fieldClass} type="number" min="64" max="1024" step="1" bind:value={settingsDraft.behavior.maxOutputTokens} disabled={busyAction !== null} />
+									</label>
+								</div>
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-(--chat-divider-color)/60">
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">默认历史消息</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">1–100</span>
+										</div>
+										<input class={fieldClass} type="number" min="1" max="100" step="1" bind:value={settingsDraft.behavior.defaultHistoryMessages} disabled={busyAction !== null} />
+									</label>
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">最大历史消息</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">1–100</span>
+										</div>
+										<input class={fieldClass} type="number" min="1" max="100" step="1" bind:value={settingsDraft.behavior.maxHistoryMessages} disabled={busyAction !== null} />
+									</label>
+								</div>
+							</div>
+						</section>
+					</div>
+				{:else if activeTab === "preview"}
+					<div class="space-y-3.5">
+						<label class="block space-y-1.5">
+							<span class="text-[13px] font-semibold text-[var(--deep-text)]">测试输入</span>
+							<textarea
+								class={fieldClass + " min-h-24 resize-y leading-relaxed"}
+								maxlength="6000"
+								bind:value={previewText}
+								placeholder="输入消息，测试当前人设与回复风格…"
+								disabled={previewBusy}
+							></textarea>
+						</label>
+
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<div>
+								{#if draftIsDirty}
+									<span class="inline-flex items-center gap-1 rounded-md bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+										基于未保存草稿
+									</span>
 								{/if}
 							</div>
-						</div>
-						{#if avatarUploadBusy || avatarUploadError || avatarUploadNotice}
-							<p
-								class="m-0 text-[11px] leading-relaxed {avatarUploadError ? 'text-red-700 dark:text-red-300' : 'text-[var(--chat-meta-color)]'}"
-								role={avatarUploadError ? "alert" : "status"}
+							<button
+								type="button"
+								class={actionButtonClass}
+								disabled={previewBusy || !previewText.trim() || !settingsDraft}
+								onclick={runPreview}
 							>
-								{avatarUploadError || avatarUploadNotice}
+								{previewBusy ? "生成中…" : "运行预览"}
+							</button>
+						</div>
+
+						{#if previewError}
+							<p class="m-0 rounded-lg bg-red-500/8 px-3 py-2 text-xs text-red-700 dark:text-red-300" role="alert">
+								{previewError}
 							</p>
 						{/if}
-						<details class="sm:col-span-2 rounded-lg border border-black/5 dark:border-white/10">
-							<summary class="cursor-pointer px-2.5 py-2 text-[10px] font-medium text-[var(--chat-meta-color)] focus-visible:outline-2 focus-visible:outline-(--primary)">
-								Matrix 头像 MXC（只读）
-							</summary>
-							<code class="block break-all border-t border-[var(--chat-divider-color)]/70 px-2.5 py-2 text-[10px] text-[var(--chat-meta-color)]">{settingsDraft.profile.avatarUrl || "未设置"}</code>
-						</details>
-						<label class="block min-w-0 space-y-1 sm:col-span-2">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">服务简介 <span class="font-normal">（最多 1000 字；不代表 Matrix 官方个人简介）</span></span>
-							<textarea class={fieldClass + " min-h-16 resize-y"} maxlength="1000" bind:value={settingsDraft.profile.bio} disabled={busyAction !== null}></textarea>
-						</label>
-						<label class="block min-w-0 space-y-1 sm:col-span-2">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">称呼别名 <span class="font-normal">（每行一个，最多 10 个）</span></span>
-							<textarea class={fieldClass + " min-h-16 resize-y"} bind:value={aliasesText} disabled={busyAction !== null}></textarea>
-						</label>
-						<label class="block min-w-0 space-y-1 sm:col-span-2">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">人设说明 <span class="font-normal">（最多 6000 字）</span></span>
-							<textarea class={fieldClass + " min-h-28 resize-y"} maxlength="6000" bind:value={settingsDraft.persona.instructions} disabled={busyAction !== null}></textarea>
-						</label>
-						<label class="block min-w-0 space-y-1">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">回答长度风格</span>
-							<select class={fieldClass} bind:value={settingsDraft.persona.responseStyle} disabled={busyAction !== null}>
-								<option value="concise">简洁</option>
-								<option value="balanced">均衡</option>
-								<option value="detailed">详细</option>
-							</select>
-						</label>
-						<label class="block min-w-0 space-y-1">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">活泼程度</span>
-							<select class={fieldClass} bind:value={settingsDraft.persona.playfulness} disabled={busyAction !== null}>
-								<option value="low">克制</option>
-								<option value="normal">适中</option>
-								<option value="high">活泼</option>
-							</select>
-						</label>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.persona.emoticons} disabled={busyAction !== null} />
-							<span>允许使用颜文字</span>
-						</label>
-					</div>
-				{:else}
-					<p class="m-0 text-xs text-[var(--chat-meta-color)]">正在准备配置表单…</p>
-				{/if}
-			</section>
 
-			<section class="border-t border-[var(--chat-divider-color)]/70 pt-3 space-y-2">
-				<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">行为与访问范围</h4>
-				{#if settingsDraft}
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-						<label class="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-xs text-[var(--deep-text)] sm:col-span-2">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.paused} disabled={busyAction !== null} />
-							<span>暂停接收新任务</span>
-						</label>
-						<p class="m-0 text-[11px] leading-relaxed text-[var(--chat-meta-color)] sm:col-span-2">暂停后已接收的任务继续处理；如需中止，可在最近任务中单独取消。普通成员聊天不受影响。</p>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5 sm:col-span-2">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.allowAllMembers} disabled={busyAction !== null} />
-							<span>允许所有成员使用</span>
-						</label>
-						<label class="block min-w-0 space-y-1 sm:col-span-2">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">允许的用户 ID <span class="font-normal">（每行一个）</span></span>
-							<textarea class={fieldClass + " min-h-16 resize-y"} bind:value={allowedUsersText} disabled={busyAction !== null}></textarea>
-						</label>
-						<label class="block min-w-0 space-y-1 sm:col-span-2">
-							<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">允许的房间 ID <span class="font-normal">（每行一个）</span></span>
-							<textarea class={fieldClass + " min-h-16 resize-y"} bind:value={roomIdsText} disabled={busyAction !== null}></textarea>
-						</label>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.articlesEnabled} disabled={busyAction !== null} />
-							<span>启用文章查询</span>
-						</label>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.chatSummaryEnabled} disabled={busyAction !== null} />
-							<span>启用聊天总结</span>
-						</label>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.memberLookupEnabled} disabled={busyAction !== null} />
-							<span>启用成员资料查询</span>
-						</label>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.siteChatEnabled} disabled={busyAction !== null} />
-							<span>启用站内 #闲聊 房间</span>
-						</label>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.dmEnabled} disabled={busyAction !== null} />
-							<span>启用非加密 Matrix 私聊（仅允许名单）</span>
-						</label>
-						<label class="flex items-center gap-2 rounded-lg border border-black/5 bg-black/3 px-2.5 py-2 text-xs text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5 sm:col-span-2">
-							<input type="checkbox" class="accent-(--primary)" bind:checked={settingsDraft.behavior.commentAutoReplyEnabled} disabled={busyAction !== null} />
-							<span>启用评论区公开自动回复（默认关闭，建议先用站长审核草稿）</span>
-						</label>
+						{#if previewResult}
+							<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-4 space-y-2.5 dark:border-white/10" aria-live="polite">
+								<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--chat-meta-color)]">
+									<div class="flex items-center gap-2">
+										<span class="text-[13px] font-semibold text-[var(--deep-text)]">{resolvedBotName}</span>
+										{#if previewOutdated}
+											<span class="rounded-md bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+												草稿已更新
+											</span>
+										{/if}
+									</div>
+									<span class="tabular-nums">
+										{formatElapsed(previewResult.elapsedMs)} · 输入 {formatCount(previewResult.usage.inputTokens)} / 输出 {formatCount(previewResult.usage.outputTokens)} tokens
+									</span>
+								</div>
+								<div class="rounded-lg bg-black/3 dark:bg-white/5 px-3.5 py-2.5">
+									<p class="m-0 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--deep-text)]">
+										{previewResult.answer || "模型没有返回文字。"}
+									</p>
+								</div>
+							</div>
+						{/if}
 					</div>
-
-					<details class="group rounded-lg border border-black/5 dark:border-white/10">
-						<summary class="cursor-pointer px-2.5 py-2 text-[11px] font-semibold text-[var(--chat-meta-color)] marker:text-(--primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/50">
-							<span>上下文与回复上限</span>
-						</summary>
-						<div class="grid grid-cols-2 gap-2 border-t border-[var(--chat-divider-color)]/70 p-2.5">
-							<label class="block min-w-0 space-y-1">
-								<span class="text-[10px] leading-snug text-[var(--chat-meta-color)]">上下文轮数（0–10）</span>
-								<input class={fieldClass} type="number" min="0" max="10" step="1" bind:value={settingsDraft.behavior.historyTurns} disabled={busyAction !== null} />
-							</label>
-							<label class="block min-w-0 space-y-1">
-								<span class="text-[10px] leading-snug text-[var(--chat-meta-color)]">上下文字符数（0–4000）</span>
-								<input class={fieldClass} type="number" min="0" max="4000" step="1" bind:value={settingsDraft.behavior.historyCharacters} disabled={busyAction !== null} />
-							</label>
-							<label class="block min-w-0 space-y-1">
-								<span class="text-[10px] leading-snug text-[var(--chat-meta-color)]">最大输出长度（64–1024）</span>
-								<input class={fieldClass} type="number" min="64" max="1024" step="1" bind:value={settingsDraft.behavior.maxOutputTokens} disabled={busyAction !== null} />
-							</label>
-							<label class="block min-w-0 space-y-1">
-								<span class="text-[10px] leading-snug text-[var(--chat-meta-color)]">默认历史消息数（1–100）</span>
-								<input class={fieldClass} type="number" min="1" max="100" step="1" bind:value={settingsDraft.behavior.defaultHistoryMessages} disabled={busyAction !== null} />
-							</label>
-							<label class="block min-w-0 space-y-1">
-								<span class="text-[10px] leading-snug text-[var(--chat-meta-color)]">最大历史消息数（1–100）</span>
-								<input class={fieldClass} type="number" min="1" max="100" step="1" bind:value={settingsDraft.behavior.maxHistoryMessages} disabled={busyAction !== null} />
-							</label>
+				{:else if activeTab === "runtime"}
+					<div class="space-y-3.5">
+						<!-- 次级分类栏 -->
+						<div class="inline-flex items-center gap-1 rounded-xl bg-(--btn-regular-bg) p-1" role="tablist" aria-label="运行记录分类">
+							<button
+								type="button"
+								role="tab"
+								aria-selected={runtimeSubTab === "tasks"}
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'tasks' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								onclick={() => (runtimeSubTab = "tasks")}
+							>
+								<span>最近任务</span>
+								<span class="text-[11px] tabular-nums {runtimeSubTab === 'tasks' ? 'opacity-85' : 'opacity-70'}">{dashboard.tasks.length}</span>
+							</button>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={runtimeSubTab === "breakdown"}
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'breakdown' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								onclick={() => (runtimeSubTab = "breakdown")}
+							>
+								<span>今日明细</span>
+							</button>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={runtimeSubTab === "messages"}
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'messages' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								onclick={() => (runtimeSubTab = "messages")}
+							>
+								<span>最近发言</span>
+								<span class="text-[11px] tabular-nums {runtimeSubTab === 'messages' ? 'opacity-85' : 'opacity-70'}">{totalMessageCount}</span>
+							</button>
 						</div>
-					</details>
-				{/if}
-			</section>
 
-			<section class="border-t border-[var(--chat-divider-color)]/70 pt-3 space-y-2">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<div class="flex min-w-0 flex-wrap items-center gap-2">
+						{#if runtimeSubTab === "tasks"}
+							{#if taskNotice}
+								<p class="m-0 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status">
+									{taskNotice}
+								</p>
+							{/if}
+
+							{#if dashboard.tasks.length === 0}
+								<div class="rounded-xl bg-(--btn-regular-bg)/70 py-10 text-center text-xs text-[var(--chat-meta-color)]">
+									暂无任务记录
+								</div>
+							{:else}
+								<ul class="m-0 list-none space-y-2 p-0">
+									{#each dashboard.tasks as task (task.id)}
+										<li class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-2 dark:border-white/10">
+											<div class="flex items-center justify-between gap-2">
+												<div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+													<span class="text-[13px] font-semibold text-[var(--deep-text)]">{formatOperationName(task.operation)}</span>
+													<span class="rounded-md px-2 py-0.5 text-[11px] font-medium {taskStatusBadgeClass(task.status)}">
+														{formatTaskStatus(task.status)}
+													</span>
+													{#if formatTaskSource(task.source)}
+														<span class="rounded-md bg-black/5 dark:bg-white/8 px-2 py-0.5 text-[11px] text-[var(--chat-meta-color)]">
+															{formatTaskSource(task.source)}
+														</span>
+													{/if}
+													{#if task.deliveryStatus === "pending"}
+														<span class="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+															待投递
+														</span>
+													{/if}
+												</div>
+												<div class="flex items-center gap-2 shrink-0">
+													<span class="text-xs text-[var(--chat-meta-color)] tabular-nums">
+														{formatLocalTime(task.createdAt)}
+													</span>
+													{#if taskCanCancel(task)}
+														<button
+															type="button"
+															class="chat-detail-row-action"
+															disabled={Boolean(cancellingTasks[task.id])}
+															onclick={() => cancelTask(task)}
+														>
+															{cancellingTasks[task.id] ? "提交中…" : "取消"}
+														</button>
+													{/if}
+												</div>
+											</div>
+
+											<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--chat-meta-color)] tabular-nums">
+												<span>耗时 {formatElapsed(task.elapsedMs)}</span>
+												<span aria-hidden="true">·</span>
+												<span>Token {formatCount(task.usage.inputTokens)} / {formatCount(task.usage.outputTokens)}</span>
+												{#if task.phase}
+													<span aria-hidden="true">·</span>
+													<span>{formatPhase(task.phase)}</span>
+												{/if}
+											</div>
+
+											{#if task.error}
+												<p class="m-0 text-xs text-red-600 dark:text-red-300">
+													{formatTaskError(task.error)}
+												</p>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						{:else if runtimeSubTab === "breakdown"}
+							{#if !dashboard.runtime.quota.breakdown || dashboard.runtime.quota.breakdown.length === 0}
+								<div class="rounded-xl bg-(--btn-regular-bg)/70 py-10 text-center text-xs text-[var(--chat-meta-color)]">
+									今日暂无模型调用明细
+								</div>
+							{:else}
+								<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) divide-y divide-(--chat-divider-color)/60 dark:border-white/10">
+									{#each dashboard.runtime.quota.breakdown as item (item.source + ":" + item.operation)}
+										<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+											<span class="text-[13px] font-medium text-[var(--deep-text)]">
+												{formatBreakdownOperation(item.source, item.operation)}
+											</span>
+											<span class="text-xs text-[var(--chat-meta-color)] tabular-nums">
+												{formatCount(item.invocations)} 次任务 · {formatCount(item.apiRequests)} 次 API · {formatCount(item.inputTokens)} / {formatCount(item.outputTokens)} tokens
+											</span>
+										</div>
+									{/each}
+								</div>
+							{/if}
+						{:else if runtimeSubTab === "messages"}
+							{#if recentMessages.length === 0}
+								<div class="rounded-xl bg-(--btn-regular-bg)/70 py-10 text-center text-xs text-[var(--chat-meta-color)]">
+									暂无茶室发言记录
+								</div>
+							{:else}
+								<div class="space-y-2">
+									{#each recentMessages as msg (msg.msgUid)}
+										<div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-(--btn-regular-bg)/75 hover:bg-(--btn-regular-bg) transition-colors">
+											<div class="min-w-0 flex-1 space-y-1">
+												<div class="text-[13px] leading-relaxed text-[var(--deep-text)] break-words line-clamp-3">
+													{formatMessageSummary(msg)}
+												</div>
+												<div class="text-[11.5px] text-[var(--chat-meta-color)] tabular-nums">
+													{formatMessageTime(msg.createdAt)}
+												</div>
+											</div>
+											{#if onJumpToMessage}
+												<button
+													type="button"
+													class="chat-detail-row-action"
+													onclick={() => onJumpToMessage?.(msg.msgUid)}
+												>
+													定位 ↑
+												</button>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							{/if}
+						{/if}
+					</div>
+				{/if}
+			</div>
+
+			<!-- 底部常驻保存条（仅在编辑类 Tab 显示） -->
+			{#if dashboard && settingsDraft && (activeTab === "persona" || activeTab === "behavior")}
+				<footer class="chat-admin-sticky-footer">
+					<div class="flex items-center gap-2 min-w-0 text-xs text-[var(--chat-meta-color)]">
+						<span class="font-mono tabular-nums">v{dashboard.configuration.revision}</span>
+						{#if draftIsDirty}
+							<span class="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
+								<span class="size-1.5 rounded-full bg-amber-500"></span>
+								<span>有未保存更改</span>
+							</span>
+						{:else}
+							<span>已保存</span>
+						{/if}
+					</div>
+
+					<div class="flex items-center gap-2 shrink-0">
+						{#if restoreConfirm}
+							<button
+								type="button"
+								class="text-xs font-medium text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] bg-transparent border-none cursor-pointer px-2 py-1"
+								onclick={() => (restoreConfirm = false)}
+							>
+								取消
+							</button>
+							<button
+								type="button"
+								class="rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer disabled:opacity-50"
+								disabled={busyAction !== null || dashboardLoading || avatarUploadBusy}
+								onclick={restoreSettings}
+							>
+								{busyAction === "restore" ? "恢复中…" : "确认恢复上一版"}
+							</button>
+						{:else}
+							<button
+								type="button"
+								class={secondaryButtonClass}
+								disabled={busyAction !== null || dashboardLoading || avatarUploadBusy}
+								onclick={restoreSettings}
+							>
+								恢复上一版
+							</button>
+						{/if}
+
 						<button
 							type="button"
 							class={actionButtonClass}
 							disabled={(!draftIsDirty && !['failed', 'pending'].includes(dashboard.configuration.profileSync.state)) || busyAction !== null || dashboardLoading || avatarUploadBusy}
 							onclick={saveSettings}
 						>
-							{busyAction === "save" ? "保存中…" : draftIsDirty ? "保存设置" : ['failed', 'pending'].includes(dashboard.configuration.profileSync.state) ? "重试资料同步" : "设置已保存"}
+							{busyAction === "save"
+								? "保存中…"
+								: draftIsDirty
+									? "保存设置"
+									: ['failed', 'pending'].includes(dashboard.configuration.profileSync.state)
+										? "重试资料同步"
+										: "保存设置"}
 						</button>
-						{#if draftIsDirty}
-							<span class="text-[10px] text-[var(--chat-meta-color)]">有未保存更改</span>
-						{/if}
 					</div>
-					<button
-						type="button"
-						class={secondaryButtonClass}
-						disabled={busyAction !== null || dashboardLoading || avatarUploadBusy}
-						onclick={restoreSettings}
-					>
-						{busyAction === "restore" ? "恢复中…" : restoreConfirm ? "确认恢复上一版" : "恢复上一版配置"}
-					</button>
-				</div>
-				{#if restoreConfirm}
-					<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2">
-						<p class="m-0 min-w-0 flex-1 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">确认后会覆盖已保存配置，并替换当前未保存草稿。</p>
-						<button type="button" class="text-[10px] font-medium text-[var(--chat-accent-text)] underline underline-offset-2" onclick={() => (restoreConfirm = false)}>取消</button>
-					</div>
-				{/if}
-				<p class="m-0 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">模型与供应商信息为只读；此处不会编辑服务密钥，也不会自动启用付费服务。</p>
-			</section>
-				</div>
-			</details>
+				</footer>
+			{/if}
+		</div>
+	</div>
 
-		<ChatAvatarCropModal
-			open={open && avatarPickerOpen}
-			currentAvatar={previewAvatarUrl}
-			userName={settingsDraft?.profile.nickname || displayName || "AI 助手"}
-			{chatServerUrl}
-			auth={avatarUploadAuth}
-			topPriority={true}
-			allowUrlInput={false}
-			onApplyAvatar={(url) => void handleAvatarUploaded(url)}
-			onResetDefault={clearAvatarDraft}
-			onClose={() => {
-				avatarPickerOpen = false;
-				avatarPickerScope = null;
-			}}
-		/>
-
-			<section class="border-t border-[var(--chat-divider-color)]/70 pt-3 space-y-2">
-				<div class="flex items-center justify-between gap-2">
-				<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">Matrix 昵称 / 头像同步</h4>
-					<span class="text-[11px] font-semibold {dashboard.configuration.profileSync.state === 'failed' ? 'text-red-600 dark:text-red-300' : dashboard.configuration.profileSync.state === 'synced' ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--chat-meta-color)]'}">{profileSyncLabel(dashboard.configuration.profileSync.state)}</span>
-				</div>
-				<p class="m-0 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">配置更新时间 {formatUtc(dashboard.configuration.updatedAt)}。服务简介是本站服务字段，不修改 Matrix 官方个人简介；昵称和头像的实际同步状态以服务端返回为准。</p>
-				{#if dashboard.configuration.profileSync.error}
-					<p class="m-0 rounded-lg bg-red-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-red-700 dark:text-red-300" role="status">{dashboard.configuration.profileSync.error}</p>
-				{/if}
-			</section>
-
-			<section class="border-t border-[var(--chat-divider-color)]/70 pt-3 space-y-2">
-				<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">预览草稿</h4>
-				<p class="m-0 text-[10px] leading-relaxed text-[var(--chat-meta-color)]">
-					预览会调用当前模型并记录测试用量，不会向 Matrix 发消息，也不会保存草稿。
-				</p>
-				<label class="block space-y-1">
-					<span class="text-[11px] font-medium text-[var(--chat-meta-color)]">测试输入</span>
-					<textarea class={fieldClass + " min-h-20 resize-y"} maxlength="6000" bind:value={previewText} placeholder="写一句要测试的话" disabled={previewBusy}></textarea>
-				</label>
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<p class="m-0 min-w-0 flex-1 text-[10px] text-[var(--chat-meta-color)]">将使用当前表单草稿；如需长期生效，请先保存。</p>
-					<button
-						type="button"
-						class={actionButtonClass}
-						disabled={previewBusy || !previewText.trim() || !settingsDraft}
-						onclick={runPreview}
-					>
-						{previewBusy ? "生成中…" : "运行预览"}
-					</button>
-				</div>
-				{#if previewError}
-					<p class="m-0 rounded-lg bg-red-500/5 px-2.5 py-2 text-xs text-red-700 dark:text-red-300" role="alert">{previewError}</p>
-				{/if}
-				{#if previewResult}
-					<div class="rounded-lg border border-black/5 bg-black/3 p-2.5 dark:border-white/10 dark:bg-white/5" aria-live="polite">
-						<div class="flex flex-wrap justify-between gap-1 text-[10px] text-[var(--chat-meta-color)]">
-								<span>{previewOutdated ? "草稿已变化，以下结果对应预览时的草稿" : "当前草稿预览"} · 耗时 {formatElapsed(previewResult.elapsedMs)}</span>
-							<span>输入 {formatCount(previewResult.usage.inputTokens)} / 输出 {formatCount(previewResult.usage.outputTokens)} tokens</span>
-						</div>
-						<p class="m-0 mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--deep-text)]">{previewResult.answer || "模型没有返回文字。"}</p>
-					</div>
-				{/if}
-			</section>
-
-			<section class="border-t border-[var(--chat-divider-color)]/70 pt-3 space-y-2">
-				<div class="flex items-center justify-between gap-2">
-					<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">最近任务</h4>
-					<span class="text-[10px] text-[var(--chat-meta-color)]">{dashboard.tasks.length} 项</span>
-				</div>
-				{#if taskNotice}
-					<p class="m-0 rounded-lg bg-emerald-500/8 px-2.5 py-2 text-[11px] text-emerald-700 dark:text-emerald-300" role="status">{taskNotice}</p>
-				{/if}
-				{#if dashboard.tasks.length === 0}
-					<p class="m-0 py-2 text-xs text-[var(--chat-meta-color)]">暂无任务记录。</p>
-				{:else}
-					<ul class="m-0 list-none space-y-1.5 p-0">
-						{#each dashboard.tasks as task (task.id)}
-							<li class="min-w-0 rounded-lg border border-black/5 bg-black/3 p-2.5 dark:border-white/10 dark:bg-white/5">
-								<div class="flex flex-wrap items-start justify-between gap-2">
-									<div class="min-w-0 flex-1">
-										<p class="m-0 break-words text-xs font-semibold text-[var(--deep-text)]">{task.operation || "未知操作"}</p>
-										<p class="m-0 mt-0.5 break-all font-mono text-[9px] text-[var(--chat-meta-color)]">{task.id}</p>
-									</div>
-									<div class="flex shrink-0 items-center gap-2">
-										<span class="text-[10px] font-semibold text-[var(--chat-meta-color)]">{formatTaskStatus(task.status)}</span>
-										{#if taskCanCancel(task)}
-											<button
-												type="button"
-												class="rounded-md border border-black/10 bg-transparent px-2 py-1 text-[10px] font-medium text-[var(--deep-text)] hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--primary)/60 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/10"
-												disabled={Boolean(cancellingTasks[task.id])}
-												onclick={() => cancelTask(task)}
-											>
-												{cancellingTasks[task.id] ? "提交中…" : "取消任务"}
-											</button>
-										{/if}
-									</div>
-								</div>
-								<div class="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--chat-meta-color)]">
-									{#if formatTaskSource(task.source)}<span>入口 {formatTaskSource(task.source)}</span>{/if}
-									{#if formatDeliveryStatus(task.deliveryStatus)}<span>{formatDeliveryStatus(task.deliveryStatus)}</span>{/if}
-									<span>创建 {formatUtc(task.createdAt)}</span>
-									<span>更新 {formatUtc(task.updatedAt)}</span>
-									<span>耗时 {formatElapsed(task.elapsedMs)}</span>
-									{#if task.phase}<span>阶段 {formatPhase(task.phase)}</span>{/if}
-									<span>输入 / 输出 {formatCount(task.usage.inputTokens)} / {formatCount(task.usage.outputTokens)} tokens</span>
-								</div>
-								{#if task.status === "cancelled" && task.mayHaveProviderCompute}
-									<p class="m-0 mt-1 break-words text-[10px] text-amber-700 dark:text-amber-300">取消前已发起模型请求，供应商侧可能仍有计算或额度消耗。</p>
-								{/if}
-								{#if task.error}
-									<p class="m-0 mt-1.5 break-words text-[10px] text-red-700 dark:text-red-300">{formatTaskError(task.error)}</p>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</section>
-
-			
-		{/if}
-	</section>
+	<ChatAvatarCropModal
+		open={open && avatarPickerOpen}
+		currentAvatar={previewAvatarUrl}
+		userName={resolvedBotName}
+		{chatServerUrl}
+		auth={avatarUploadAuth}
+		topPriority={true}
+		allowUrlInput={false}
+		onApplyAvatar={(url) => void handleAvatarUploaded(url)}
+		onResetDefault={clearAvatarDraft}
+		onClose={() => {
+			avatarPickerOpen = false;
+			avatarPickerScope = null;
+		}}
+	/>
 {/if}

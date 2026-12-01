@@ -28,6 +28,7 @@ import { getOrCreateVisitorId } from "../services/format";
 
 export type StatsDisplayMode = "center" | "modal";
 export type ThreadDisplayMode = "panel" | "modal";
+export type ChatSendKeyMode = "enter" | "ctrl-enter";
 export type ChatInspectorPlacement = "none" | "split" | "center" | "modal";
 export type ChatInspectorThreadRoute = {
 	kind: "thread";
@@ -43,6 +44,8 @@ export type ChatAuthToken = { kind: "waline" | "guest"; token: string };
 
 const STATS_MODE_STORAGE_KEY = "fireflyChatStatsMode";
 const THREAD_MODE_STORAGE_KEY = "fireflyChatThreadMode";
+const SEND_KEY_MODE_STORAGE_KEY = "fireflyChatSendKeyMode";
+const MENTION_SOUND_STORAGE_KEY = "fireflyChatMentionSound";
 const INSPECTOR_RATIO_STORAGE_KEY = "fireflyChatInspectorRatio";
 const NOTIFICATION_MODE_STORAGE_KEY = "fireflyChatDesktopNotificationMode";
 const NOTIFICATION_STORAGE_KEY = "fireflyChatDesktopNotification";
@@ -93,6 +96,29 @@ function loadStoredThreadDisplayMode(): ThreadDisplayMode {
 		// Ignore
 	}
 	return "panel";
+}
+
+function loadStoredSendKeyMode(): ChatSendKeyMode {
+	if (typeof window === "undefined") return "enter";
+	try {
+		const raw = localStorage.getItem(SEND_KEY_MODE_STORAGE_KEY);
+		if (raw === "enter" || raw === "ctrl-enter") return raw;
+	} catch {
+		// Ignore
+	}
+	return "enter";
+}
+
+function loadStoredMentionSoundEnabled(): boolean {
+	if (typeof window === "undefined") return true;
+	try {
+		const raw = localStorage.getItem(MENTION_SOUND_STORAGE_KEY);
+		if (raw === "false") return false;
+		if (raw === "true") return true;
+	} catch {
+		// Ignore
+	}
+	return true;
 }
 
 function cleanDocumentTitle(title: string): string {
@@ -179,6 +205,9 @@ export class ChatSessionStore {
 	statsModeExplicitInSession = false;
 	statsUnreadCount: number = $state(0);
 	threadDisplayMode: ThreadDisplayMode = $state(loadStoredThreadDisplayMode());
+	threadModeOverride: ThreadDisplayMode | null = $state(null);
+	sendKeyMode: ChatSendKeyMode = $state(loadStoredSendKeyMode());
+	mentionSoundEnabled: boolean = $state(loadStoredMentionSoundEnabled());
 	inspectorStack: ChatInspectorRoute[] = $state([]);
 	inspectorUnreadMainCount: number = $state(0);
 	inspectorSplitRatio: number = $state(loadStoredInspectorRatio());
@@ -220,6 +249,8 @@ export class ChatSessionStore {
 
 	private baseDocumentTitle = "";
 	private mentionSeq = 0;
+	private lastMentionSoundAt = 0;
+	private mentionAudioCtx: AudioContext | null = null;
 	private externalPlaylistSeq = 0;
 	private pushCooldownTimer: ReturnType<typeof setTimeout> | undefined =
 		undefined;
@@ -253,11 +284,18 @@ export class ChatSessionStore {
 		return this.activeThreadRoute?.rootUid ?? "";
 	}
 
+	get effectiveThreadDisplayMode(): ThreadDisplayMode {
+		return this.threadModeOverride ?? this.threadDisplayMode;
+	}
+
 	get inspectorPlacement(): ChatInspectorPlacement {
 		const route = this.currentInspector;
 		if (!route) return "none";
 		if (this.isMobileLayout) return "modal";
-		if (route.kind === "thread" && this.threadDisplayMode === "modal") {
+		if (
+			route.kind === "thread" &&
+			this.effectiveThreadDisplayMode === "modal"
+		) {
 			return "modal";
 		}
 		const stageWidth =
@@ -420,6 +458,7 @@ export class ChatSessionStore {
 			this.inspectorStack = [...this.inspectorStack, nextRoute];
 			return;
 		}
+		this.threadModeOverride = null;
 		this.inspectorStack = [nextRoute];
 	}
 
@@ -427,6 +466,7 @@ export class ChatSessionStore {
 		this.inspectorUnreadMainCount = 0;
 		if (this.inspectorStack.length <= 1) {
 			this.inspectorStack = [];
+			this.threadModeOverride = null;
 			return;
 		}
 		this.inspectorStack = this.inspectorStack.slice(0, -1);
@@ -434,6 +474,7 @@ export class ChatSessionStore {
 
 	closeInspector(): void {
 		this.inspectorUnreadMainCount = 0;
+		this.threadModeOverride = null;
 		if (this.inspectorStack.length > 0) {
 			this.inspectorStack = [];
 		}
@@ -441,6 +482,7 @@ export class ChatSessionStore {
 
 	setThreadDisplayMode(nextMode: ThreadDisplayMode): void {
 		this.threadDisplayMode = nextMode;
+		this.threadModeOverride = null;
 		this.inspectorUnreadMainCount = 0;
 		if (typeof window !== "undefined") {
 			try {
@@ -448,6 +490,79 @@ export class ChatSessionStore {
 			} catch {
 				// Ignore
 			}
+		}
+	}
+
+	setTemporaryThreadDisplayMode(nextMode: ThreadDisplayMode): void {
+		this.threadModeOverride = nextMode;
+		this.inspectorUnreadMainCount = 0;
+	}
+
+	setSendKeyMode(nextMode: ChatSendKeyMode): void {
+		this.sendKeyMode = nextMode;
+		if (typeof window !== "undefined") {
+			try {
+				localStorage.setItem(SEND_KEY_MODE_STORAGE_KEY, nextMode);
+			} catch {
+				// Ignore
+			}
+		}
+	}
+
+	setMentionSoundEnabled(enabled: boolean): void {
+		this.mentionSoundEnabled = enabled;
+		if (typeof window !== "undefined") {
+			try {
+				localStorage.setItem(
+					MENTION_SOUND_STORAGE_KEY,
+					enabled ? "true" : "false",
+				);
+			} catch {
+				// Ignore
+			}
+		}
+	}
+
+	playMentionSound(force = false): void {
+		if (!force && !this.mentionSoundEnabled) return;
+		if (typeof window === "undefined") return;
+		const nowMs = Date.now();
+		if (!force && nowMs - this.lastMentionSoundAt < 1200) return;
+		this.lastMentionSoundAt = nowMs;
+		try {
+			const AudioCtor =
+				window.AudioContext ||
+				(window as unknown as { webkitAudioContext?: typeof AudioContext })
+					.webkitAudioContext;
+			if (!AudioCtor) return;
+			if (!this.mentionAudioCtx || this.mentionAudioCtx.state === "closed") {
+				this.mentionAudioCtx = new AudioCtor();
+			}
+			const ctx = this.mentionAudioCtx;
+			if (ctx.state === "suspended") {
+				void ctx.resume().catch(() => undefined);
+			}
+			const startAt = ctx.currentTime + 0.01;
+			const playTone = (freq: number, offset: number, duration: number) => {
+				const osc = ctx.createOscillator();
+				const gain = ctx.createGain();
+				osc.type = "sine";
+				osc.frequency.setValueAtTime(freq, startAt + offset);
+				gain.gain.setValueAtTime(0.0001, startAt + offset);
+				gain.gain.exponentialRampToValueAtTime(0.055, startAt + offset + 0.018);
+				gain.gain.exponentialRampToValueAtTime(
+					0.0001,
+					startAt + offset + duration,
+				);
+				osc.connect(gain);
+				gain.connect(ctx.destination);
+				osc.start(startAt + offset);
+				osc.stop(startAt + offset + duration + 0.01);
+			};
+			playTone(659.25, 0, 0.09);
+			playTone(880, 0.075, 0.13);
+		} catch {
+			// Ignore browser audio policy errors
 		}
 	}
 

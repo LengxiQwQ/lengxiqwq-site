@@ -399,10 +399,49 @@ export class ChatThemeStore {
 			}
 		};
 
+		const handleThemePresetSync = (e: Event) => {
+			const ce = e as CustomEvent<{ id?: string } | undefined>;
+			const rawId = ce.detail?.id?.trim();
+			const next =
+				rawId && themeRegistry.has(rawId)
+					? rawId
+					: readStoredPreset(
+							CHAT_THEME_STORAGE_KEY,
+							themeRegistry,
+							DEFAULT_CHAT_THEME_PRESET,
+						);
+			if (next !== this.themePreset) {
+				this.themePreset = next;
+				this.syncToDocument();
+			}
+		};
+
+		const handleLayoutPresetSync = (e: Event) => {
+			const ce = e as CustomEvent<{ id?: string } | undefined>;
+			const rawId = ce.detail?.id?.trim();
+			const next =
+				rawId && layoutRegistry.has(rawId)
+					? rawId
+					: readStoredPreset(
+							CHAT_LAYOUT_STORAGE_KEY,
+							layoutRegistry,
+							DEFAULT_CHAT_LAYOUT_PRESET,
+						);
+			if (next !== this.layoutPreset) {
+				this.layoutPreset = next;
+				this.syncToDocument();
+			}
+		};
+
 		window.addEventListener("chatAppearanceChange", handleChatAppearanceSync);
 		window.addEventListener(
 			"chat-wallpapers-catalog-change",
 			handleCatalogChange,
+		);
+		window.addEventListener("chat-theme-preset-change", handleThemePresetSync);
+		window.addEventListener(
+			"chat-layout-preset-change",
+			handleLayoutPresetSync,
 		);
 
 		if (import.meta.env.DEV) {
@@ -427,6 +466,14 @@ export class ChatThemeStore {
 			window.removeEventListener(
 				"chat-wallpapers-catalog-change",
 				handleCatalogChange,
+			);
+			window.removeEventListener(
+				"chat-theme-preset-change",
+				handleThemePresetSync,
+			);
+			window.removeEventListener(
+				"chat-layout-preset-change",
+				handleLayoutPresetSync,
 			);
 			if (import.meta.env.DEV) {
 				window.removeEventListener(

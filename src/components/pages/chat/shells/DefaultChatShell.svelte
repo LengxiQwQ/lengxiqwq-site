@@ -749,11 +749,11 @@ function placeGlobalToast(node: HTMLDivElement) {
   {#if (session.showProfileModal && !engine.ChatProfileModalComp) || (session.showUserDetailModal && !engine.ChatUserDetailModalComp) || (session.showAuthModal && !engine.ChatAuthModalComp) || (session.showPollCreateModal && !engine.ChatPollCreateModalComp) || (session.showRoomInfoModal && !engine.ChatRoomInfoModalComp) || (session.showStatsModal && !engine.ChatStatsModalComp) || (session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp) || (session.sourceModalMessage && !engine.ChatMessageSourceModalComp)}
     <ChatModal
       open={true}
-      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "编辑资料" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : "成员名片"}
-      size={session.showUserDetailModal || session.showStatsModal ? "lg" : session.showProfileModal || session.showRoomInfoModal || session.inspectorPlacement === "modal" ? "md" : "sm"}
+      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "个人中心" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : "成员名片"}
+      size={session.showProfileModal || session.showUserDetailModal || session.showStatsModal ? "lg" : session.showRoomInfoModal || session.inspectorPlacement === "modal" ? "md" : "sm"}
       mobile="full"
       fillHeightOnDesktop={session.showUserDetailModal || session.showRoomInfoModal || session.showStatsModal || session.inspectorPlacement === "modal"}
-      dialogClass={session.showUserDetailModal ? "chat-user-detail-dialog" : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
+      dialogClass={session.showProfileModal ? "chat-profile-dialog" : session.showUserDetailModal ? "chat-user-detail-dialog" : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
       topPriority={session.showAuthModal || session.showUserDetailModal}
       onClose={() => {
         session.showAuthModal = false;
@@ -890,6 +890,7 @@ function placeGlobalToast(node: HTMLDivElement) {
       chatServerUrl={config.normalizedChatServer}
       auth={session.currentAuth}
       walineServerUrl={config.walineServerUrl}
+      roomId={room.currentRoom}
       desktopNotificationMode={session.desktopNotificationMode}
       desktopNotificationPermission={session.desktopNotificationPermission}
       onChangeDesktopNotificationMode={(mode) => session.setDesktopNotificationMode(config.normalizedChatServer, mode)}
@@ -901,6 +902,29 @@ function placeGlobalToast(node: HTMLDivElement) {
       onSave={(draft) => engine.updateProfile(draft)}
       pendingStatus={session.pendingStatusUpdate?.status}
       statusSyncMessage={session.statusSyncMessage}
+      onOpenSelfDetail={() => {
+        const me = session.currentUser;
+        session.showProfileModal = false;
+        if (!me) return;
+        engine.openUserProfile({
+          userKey: me.userKey,
+          authType: me.authType,
+          name: me.name,
+          avatar: me.avatar,
+          url: me.url,
+          badge: me.badge,
+          badgeType: me.badgeType,
+          customBadges: me.customBadges,
+          isAdmin: me.isAdmin,
+          online: true,
+          status: session.pendingStatusUpdate?.status ?? me.status,
+          bio: me.bio,
+          location: me.location,
+          matrixUser: me.matrixUser,
+          matrixId: me.matrixId,
+          matrixServer: me.matrixServer,
+        });
+      }}
       onClose={() => (session.showProfileModal = false)}
       onLogout={() => engine.logout()}
     />
@@ -1025,7 +1049,7 @@ function placeGlobalToast(node: HTMLDivElement) {
         session.closeInspector();
         session.targetMessageUid = uid;
       }}
-      onSwitchToPanel={() => session.setThreadDisplayMode("panel")}
+      onSwitchToPanel={() => session.setTemporaryThreadDisplayMode("panel")}
       roomMessages={room.messages}
       currentUser={session.currentUser}
       mentionCandidates={engine.mergedMentionCandidates}

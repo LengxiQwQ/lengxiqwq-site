@@ -1312,10 +1312,13 @@ export class ChatEngine {
 						}
 						if (
 							packet.message.kind !== "system" &&
-							isDocumentHidden() &&
+							packet.message.userKey !== session.currentUser?.userKey &&
 							isMentionedForUser(packet.message, session.currentUser)
 						) {
-							session.updateMentionDocumentTitle();
+							session.playMentionSound();
+							if (isDocumentHidden()) {
+								session.updateMentionDocumentTitle();
+							}
 						}
 					}
 				} else {
@@ -1340,10 +1343,13 @@ export class ChatEngine {
 					}
 					if (
 						packet.message.kind !== "system" &&
-						isDocumentHidden() &&
+						packet.message.userKey !== session.currentUser?.userKey &&
 						isMentionedForUser(packet.message, session.currentUser)
 					) {
-						session.updateMentionDocumentTitle();
+						session.playMentionSound();
+						if (isDocumentHidden()) {
+							session.updateMentionDocumentTitle();
+						}
 					}
 				}
 				break;

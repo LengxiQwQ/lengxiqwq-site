@@ -135,12 +135,54 @@ async function requestJson<T>(
 	return payload as T;
 }
 
+const cachedAiIdentities: Map<string, AiAssistantIdentityResponse> = new Map();
+
+export function matchesAiAssistantSeed(
+	botId: string,
+	currentUserKey: string,
+	currentMatrixId?: string | null,
+): boolean {
+	const rawUserKey = currentUserKey.trim();
+	// A relayed visitor is a separate profile even when its transport uses the bot account.
+	if (rawUserKey.startsWith("matrix:") && rawUserKey.includes("#"))
+		return false;
+	const parsedMatrixId = rawUserKey.startsWith("matrix:")
+		? rawUserKey.slice("matrix:".length)
+		: rawUserKey.startsWith("@")
+			? rawUserKey
+			: "";
+	const candidates = [
+		rawUserKey,
+		currentMatrixId?.trim() ?? "",
+		parsedMatrixId,
+	];
+	return candidates.some(
+		(candidate) => Boolean(candidate) && candidate === botId,
+	);
+}
+
 export function getAiAssistantIdentity(
 	chatServerUrl: string,
 	token: string,
 	signal: AbortSignal,
 ): Promise<AiAssistantIdentityResponse> {
 	return requestJson(chatServerUrl, token, "/api/ai/identity", { signal });
+}
+
+export async function getCachedAiAssistantIdentity(
+	chatServerUrl: string,
+	token: string,
+	signal: AbortSignal,
+): Promise<AiAssistantIdentityResponse> {
+	const baseUrl = normalizeServerUrl(chatServerUrl) || DEFAULT_CHAT_SERVER;
+	const cacheKey = `${baseUrl}|${token.trim()}`;
+	const cached = cachedAiIdentities.get(cacheKey);
+	if (cached) return cached;
+	const identity = await getAiAssistantIdentity(chatServerUrl, token, signal);
+	if (identity.available && identity.botId) {
+		cachedAiIdentities.set(cacheKey, identity);
+	}
+	return identity;
 }
 
 export async function getAiAssistantDashboard(

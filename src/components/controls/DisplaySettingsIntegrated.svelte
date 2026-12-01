@@ -58,8 +58,6 @@ import {
 } from "@utils/setting-utils";
 import { onMount } from "svelte";
 import Icon from "@/components/common/Icon.svelte";
-import { downloadMusicTrace } from "@/components/pages/chat/musicTrace";
-import PlaybackDiagnostics from "./PlaybackDiagnostics.svelte";
 import {
 	applyChatAppearanceToDocument,
 	CHAT_PANEL_SLOTS,
@@ -87,6 +85,15 @@ import {
 	saveDevPanelWallpaperPreview,
 	setRuntimeChatWallpaperCatalog,
 } from "@/components/pages/chat/chatAppearance";
+import { downloadMusicTrace } from "@/components/pages/chat/musicTrace";
+import {
+	CHAT_LAYOUT_STORAGE_KEY,
+	CHAT_THEME_STORAGE_KEY,
+	DEFAULT_CHAT_LAYOUT_PRESET,
+	DEFAULT_CHAT_THEME_PRESET,
+	getChatLayoutPresets,
+	getChatThemePresets,
+} from "@/components/pages/chat/stores/chatTheme.svelte";
 import {
 	backgroundWallpaper,
 	displaySettingsConfig,
@@ -97,6 +104,7 @@ import {
 	extractDominantHue,
 	getActiveWallpaperImg,
 } from "@/utils/color-extract-utils";
+import PlaybackDiagnostics from "./PlaybackDiagnostics.svelte";
 
 type OverlaySliderItem = {
 	key: "opacity" | "blur" | "cardOpacity";
@@ -143,6 +151,10 @@ let isChatPage = $state(
 const isDev = import.meta.env.DEV;
 let chatCatalog = $state<ChatWallpaperConfig>(getChatWallpaperConfig());
 let chatAppearance = $state<ChatAppearanceSettings>(getDefaultChatAppearance());
+const chatThemePresets = getChatThemePresets();
+const chatLayoutPresets = getChatLayoutPresets();
+let chatThemePreset = $state<string>(DEFAULT_CHAT_THEME_PRESET);
+let chatLayoutPreset = $state<string>(DEFAULT_CHAT_LAYOUT_PRESET);
 let activeChatBgSlot = $state<ChatPanelSlot>("center");
 let devPreviewPanels = $state<Partial<Record<ChatPanelSlot, string>>>({});
 let isSavingChatWallpapers = $state(false);
@@ -233,9 +245,68 @@ const isChatLayoutDefault = $derived.by(() => {
 	const defaults = getDefaultChatAppearance();
 	return (
 		chatAppearance.chatFontSize === defaults.chatFontSize &&
-		chatAppearance.chatDensity === defaults.chatDensity
+		chatAppearance.chatDensity === defaults.chatDensity &&
+		chatThemePreset === DEFAULT_CHAT_THEME_PRESET &&
+		chatLayoutPreset === DEFAULT_CHAT_LAYOUT_PRESET
 	);
 });
+
+function readStoredChatPreset(
+	key: string,
+	validIds: readonly string[],
+	fallback: string,
+): string {
+	if (typeof window === "undefined") return fallback;
+	try {
+		const raw = localStorage.getItem(key)?.trim();
+		if (raw && validIds.includes(raw)) return raw;
+	} catch {
+		// Ignore storage access errors
+	}
+	return fallback;
+}
+
+function updateChatThemePreset(id: string) {
+	const validIds = chatThemePresets.map((p) => p.id);
+	const next = validIds.includes(id) ? id : DEFAULT_CHAT_THEME_PRESET;
+	chatThemePreset = next;
+	if (typeof window !== "undefined") {
+		try {
+			localStorage.setItem(CHAT_THEME_STORAGE_KEY, next);
+		} catch {
+			// Ignore
+		}
+	}
+	if (typeof document !== "undefined") {
+		document.documentElement.setAttribute("data-chat-theme", next);
+	}
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(
+			new CustomEvent("chat-theme-preset-change", { detail: { id: next } }),
+		);
+	}
+}
+
+function updateChatLayoutPreset(id: string) {
+	const validIds = chatLayoutPresets.map((p) => p.id);
+	const next = validIds.includes(id) ? id : DEFAULT_CHAT_LAYOUT_PRESET;
+	chatLayoutPreset = next;
+	if (typeof window !== "undefined") {
+		try {
+			localStorage.setItem(CHAT_LAYOUT_STORAGE_KEY, next);
+		} catch {
+			// Ignore
+		}
+	}
+	if (typeof document !== "undefined") {
+		document.documentElement.setAttribute("data-chat-layout", next);
+	}
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(
+			new CustomEvent("chat-layout-preset-change", { detail: { id: next } }),
+		);
+	}
+}
 
 function updateChatSetting<K extends keyof ChatAppearanceSettings>(
 	key: K,
@@ -455,6 +526,11 @@ function resetChatLayout() {
 	};
 	chatAppearance = next;
 	applyChatAppearanceToDocument(next, true, devPreviewPanels);
+	window.dispatchEvent(
+		new CustomEvent("chatAppearanceChange", { detail: next }),
+	);
+	updateChatThemePreset(DEFAULT_CHAT_THEME_PRESET);
+	updateChatLayoutPreset(DEFAULT_CHAT_LAYOUT_PRESET);
 }
 
 function toggleChatDensity() {
@@ -1252,8 +1328,21 @@ onMount(() => {
 	checkScreenSize();
 	isChatPage = document.documentElement.hasAttribute("data-chat-page");
 	chatAppearance = loadChatAppearanceSettings();
+	chatThemePreset = readStoredChatPreset(
+		CHAT_THEME_STORAGE_KEY,
+		chatThemePresets.map((p) => p.id),
+		DEFAULT_CHAT_THEME_PRESET,
+	);
+	chatLayoutPreset = readStoredChatPreset(
+		CHAT_LAYOUT_STORAGE_KEY,
+		chatLayoutPresets.map((p) => p.id),
+		DEFAULT_CHAT_LAYOUT_PRESET,
+	);
+
 	if (isChatPage) {
 		applyChatAppearanceToDocument(chatAppearance, false);
+		document.documentElement.setAttribute("data-chat-theme", chatThemePreset);
+		document.documentElement.setAttribute("data-chat-layout", chatLayoutPreset);
 		requestAnimationFrame(refreshAllRangeProgress);
 	}
 
@@ -1266,6 +1355,16 @@ onMount(() => {
 		isChatPage = nextIsChat;
 		if (nextIsChat) {
 			chatAppearance = loadChatAppearanceSettings();
+			chatThemePreset = readStoredChatPreset(
+				CHAT_THEME_STORAGE_KEY,
+				chatThemePresets.map((p) => p.id),
+				DEFAULT_CHAT_THEME_PRESET,
+			);
+			chatLayoutPreset = readStoredChatPreset(
+				CHAT_LAYOUT_STORAGE_KEY,
+				chatLayoutPresets.map((p) => p.id),
+				DEFAULT_CHAT_LAYOUT_PRESET,
+			);
 		} else {
 			themeHueMode = getThemeHueMode();
 			hue = getHue();
@@ -1279,6 +1378,34 @@ onMount(() => {
 			? { ...ce.detail }
 			: loadChatAppearanceSettings();
 		requestAnimationFrame(refreshAllRangeProgress);
+	};
+
+	const handleChatThemePresetSync = (event: Event) => {
+		const ce = event as CustomEvent<{ id?: string } | undefined>;
+		const raw = ce.detail?.id?.trim();
+		const validIds = chatThemePresets.map((p) => p.id);
+		chatThemePreset =
+			raw && validIds.includes(raw)
+				? raw
+				: readStoredChatPreset(
+						CHAT_THEME_STORAGE_KEY,
+						validIds,
+						DEFAULT_CHAT_THEME_PRESET,
+					);
+	};
+
+	const handleChatLayoutPresetSync = (event: Event) => {
+		const ce = event as CustomEvent<{ id?: string } | undefined>;
+		const raw = ce.detail?.id?.trim();
+		const validIds = chatLayoutPresets.map((p) => p.id);
+		chatLayoutPreset =
+			raw && validIds.includes(raw)
+				? raw
+				: readStoredChatPreset(
+						CHAT_LAYOUT_STORAGE_KEY,
+						validIds,
+						DEFAULT_CHAT_LAYOUT_PRESET,
+					);
 	};
 
 	const handleDevBgPreviewSync = (event: Event) => {
@@ -1311,6 +1438,14 @@ onMount(() => {
 
 	window.addEventListener("chatPageChange", handleChatPageChange);
 	window.addEventListener("chatAppearanceChange", handleChatAppearanceSync);
+	window.addEventListener(
+		"chat-theme-preset-change",
+		handleChatThemePresetSync,
+	);
+	window.addEventListener(
+		"chat-layout-preset-change",
+		handleChatLayoutPresetSync,
+	);
 
 	// 从localStorage读取保存的壁纸模式
 	wallpaperMode = getStoredWallpaperMode();
@@ -1388,6 +1523,14 @@ onMount(() => {
 		window.removeEventListener(
 			"chatAppearanceChange",
 			handleChatAppearanceSync,
+		);
+		window.removeEventListener(
+			"chat-theme-preset-change",
+			handleChatThemePresetSync,
+		);
+		window.removeEventListener(
+			"chat-layout-preset-change",
+			handleChatLayoutPresetSync,
 		);
 		window.removeEventListener("resize", checkScreenSize);
 	};
@@ -2101,6 +2244,46 @@ $effect(() => {
 							 class:left-5={chatAppearance.chatDensity === "compact"}></div>
 					</div>
 				</button>
+
+				<div class="pt-1 space-y-1.5">
+					<div class="text-xs font-medium text-(--content-meta) px-0.5">界面主题风格</div>
+					<div class="grid grid-cols-3 gap-1.5">
+						{#each chatThemePresets as preset (preset.id)}
+							<button
+								type="button"
+								class="btn-regular rounded-md py-1.5 px-2 text-xs font-medium active:scale-95 transition-all cursor-pointer truncate"
+								class:opacity-60={chatThemePreset !== preset.id}
+								class:bg-(--btn-regular-bg-hover)={chatThemePreset === preset.id}
+								class:text-(--primary)={chatThemePreset === preset.id}
+								class:font-semibold={chatThemePreset === preset.id}
+								aria-pressed={chatThemePreset === preset.id}
+								onclick={() => updateChatThemePreset(preset.id)}
+							>
+								{preset.label}
+							</button>
+						{/each}
+					</div>
+				</div>
+
+				<div class="pt-0.5 space-y-1.5">
+					<div class="text-xs font-medium text-(--content-meta) px-0.5">工作台布局</div>
+					<div class="grid grid-cols-2 gap-1.5">
+						{#each chatLayoutPresets as preset (preset.id)}
+							<button
+								type="button"
+								class="btn-regular rounded-md py-1.5 px-2 text-xs font-medium active:scale-95 transition-all cursor-pointer truncate"
+								class:opacity-60={chatLayoutPreset !== preset.id}
+								class:bg-(--btn-regular-bg-hover)={chatLayoutPreset === preset.id}
+								class:text-(--primary)={chatLayoutPreset === preset.id}
+								class:font-semibold={chatLayoutPreset === preset.id}
+								aria-pressed={chatLayoutPreset === preset.id}
+								onclick={() => updateChatLayoutPreset(preset.id)}
+							>
+								{preset.label}
+							</button>
+						{/each}
+					</div>
+				</div>
 			</div>
 		</div>
 		{:else}

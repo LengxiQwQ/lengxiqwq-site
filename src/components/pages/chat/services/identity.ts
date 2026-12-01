@@ -14,6 +14,7 @@ import type {
 	ChatMessageRecord,
 	ChatMessageSourceResponse,
 	ChatUserDetailProfile,
+	ChatUserMessagesPage,
 	ChatUserTracksPage,
 } from "../chatTypes";
 import { normalizeServerUrl, sanitizeChatUrl } from "./format";
@@ -311,6 +312,7 @@ export async function fetchUserDetailProfile(
 	userKey: string,
 	tracksLimit = 50,
 	walineToken = "",
+	messagesLimit = 30,
 ): Promise<ChatUserDetailProfile | null> {
 	const base = normalizeServerUrl(chatServerUrl);
 	const cleanKey = userKey.trim();
@@ -321,7 +323,7 @@ export async function fetchUserDetailProfile(
 			headers.Authorization = `Bearer ${walineToken.trim()}`;
 		}
 		const resp = await fetch(
-			`${base}/api/rooms/member?room=${encodeURIComponent(roomId)}&userKey=${encodeURIComponent(cleanKey)}&tracksLimit=${encodeURIComponent(String(tracksLimit))}&_t=${Date.now()}`,
+			`${base}/api/rooms/member?room=${encodeURIComponent(roomId)}&userKey=${encodeURIComponent(cleanKey)}&tracksLimit=${encodeURIComponent(String(tracksLimit))}&messagesLimit=${encodeURIComponent(String(messagesLimit))}&_t=${Date.now()}`,
 			{ headers, cache: "no-store" },
 		);
 		if (!resp.ok) return null;
@@ -335,6 +337,42 @@ export async function fetchUserDetailProfile(
 			recentTracks: (data.profile.recentTracks ?? []).map(
 				normalizeUserTrackLog,
 			),
+		};
+	} catch {
+		return null;
+	}
+}
+
+export async function fetchUserDetailMessages(
+	chatServerUrl: string,
+	roomId: string,
+	userKey: string,
+	beforeTs: number,
+	beforeId: number,
+	limit = 30,
+): Promise<ChatUserMessagesPage | null> {
+	const base = normalizeServerUrl(chatServerUrl);
+	const cleanKey = userKey.trim();
+	if (!base || !cleanKey) return null;
+	try {
+		const resp = await fetch(
+			`${base}/api/rooms/member/messages?room=${encodeURIComponent(roomId)}&userKey=${encodeURIComponent(cleanKey)}&beforeTs=${encodeURIComponent(String(beforeTs))}&beforeId=${encodeURIComponent(String(beforeId))}&limit=${encodeURIComponent(String(limit))}&_t=${Date.now()}`,
+			{ cache: "no-store" },
+		);
+		if (!resp.ok) return null;
+		const data = (await resp.json()) as {
+			ok?: boolean;
+			items?: ChatUserMessagesPage["items"];
+			hasMore?: boolean;
+			nextBeforeTs?: number;
+			nextBeforeId?: number;
+		};
+		if (!data.ok || !Array.isArray(data.items)) return null;
+		return {
+			items: data.items,
+			hasMore: Boolean(data.hasMore),
+			nextBeforeTs: Number(data.nextBeforeTs || 0),
+			nextBeforeId: Number(data.nextBeforeId || 0),
 		};
 	} catch {
 		return null;

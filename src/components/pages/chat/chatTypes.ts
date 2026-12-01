@@ -162,10 +162,18 @@ export interface ChatUserTopArtistItem {
 }
 
 export interface ChatUserRecentMessage {
+	id?: number;
 	msgUid: string;
 	content: string;
 	hasImage: boolean;
 	createdAt: number;
+}
+
+export interface ChatUserMessagesPage {
+	items: ChatUserRecentMessage[];
+	hasMore: boolean;
+	nextBeforeTs: number;
+	nextBeforeId: number;
 }
 
 export interface ChatUserDetailProfile {
@@ -199,6 +207,9 @@ export interface ChatUserDetailProfile {
 	topTracks?: ChatUserTopTrackItem[];
 	topArtists?: ChatUserTopArtistItem[];
 	recentMessages?: ChatUserRecentMessage[];
+	messagesHasMore?: boolean;
+	messagesNextBeforeTs?: number;
+	messagesNextBeforeId?: number;
 	playlists: Array<{
 		id: string;
 		title: string;
