@@ -787,13 +787,11 @@ let bubblePressFeedbackTimer: number | null = null;
 let bubblePressTimer: number | null = null;
 let suppressNextBubbleClick = false;
 let suppressClickResetTimer: number | null = null;
-let pendingRowTap = false;
 let pointerStartPos: {
 	id: number;
 	x: number;
 	y: number;
 	startedAt: number;
-	canTapOpen: boolean;
 } | null = null;
 
 let showActivityModal = $state(false);
@@ -909,15 +907,6 @@ function cancelBubblePress() {
 
 $effect(() => cancelBubblePress);
 
-function isMessageTapActionTarget(target: EventTarget | null) {
-	return (
-		target instanceof Element &&
-		!target.closest(
-			".chat-msg-bubble-wrap, a, button, video, audio, input, textarea, img, [data-chat-image], .chat-msg-floating-actions, .chat-reaction-pills, .chat-read-receipts",
-		)
-	);
-}
-
 function isBubbleLongPressTarget(target: EventTarget | null) {
 	return (
 		target instanceof Element &&
@@ -970,48 +959,41 @@ function isSameBubblePress(e: PointerEvent) {
 function handleMessagePointerDown(e: PointerEvent) {
 	if (!e.isPrimary) return;
 	cancelBubblePress();
-	pendingRowTap = false;
 	if (isPrivilegedRecall || !isMobileActionMode() || e.button !== 0) {
 		return;
 	}
-	const canTapOpen = isMessageTapActionTarget(e.target);
-	const canLongPress = isBubbleLongPressTarget(e.target);
-	if (!canTapOpen && !canLongPress) return;
+	if (!isBubbleLongPressTarget(e.target)) return;
 	pointerStartPos = {
 		id: e.pointerId,
 		x: e.clientX,
 		y: e.clientY,
 		startedAt: performance.now(),
-		canTapOpen,
 	};
-	if (canLongPress) {
-		bubblePressFeedbackTimer = window.setTimeout(() => {
-			bubblePressFeedbackTimer = null;
-			isLongPressingBubble = true;
-		}, 75);
-		bubblePressTimer = window.setTimeout(() => {
-			clearBubblePressTimer();
-			pointerStartPos = null;
-			pendingRowTap = false;
-			suppressNextBubbleClick = true;
-			if (suppressClickResetTimer !== null) {
-				window.clearTimeout(suppressClickResetTimer);
-			}
-			suppressClickResetTimer = window.setTimeout(() => {
-				suppressNextBubbleClick = false;
-				suppressClickResetTimer = null;
-			}, 450);
-			if (
-				typeof navigator !== "undefined" &&
-				typeof navigator.vibrate === "function"
-			) {
-				try {
-					navigator.vibrate(12);
-				} catch {}
-			}
-			triggerMobileActions();
-		}, MOBILE_LONG_PRESS_MS);
-	}
+	bubblePressFeedbackTimer = window.setTimeout(() => {
+		bubblePressFeedbackTimer = null;
+		isLongPressingBubble = true;
+	}, 75);
+	bubblePressTimer = window.setTimeout(() => {
+		clearBubblePressTimer();
+		pointerStartPos = null;
+		suppressNextBubbleClick = true;
+		if (suppressClickResetTimer !== null) {
+			window.clearTimeout(suppressClickResetTimer);
+		}
+		suppressClickResetTimer = window.setTimeout(() => {
+			suppressNextBubbleClick = false;
+			suppressClickResetTimer = null;
+		}, 450);
+		if (
+			typeof navigator !== "undefined" &&
+			typeof navigator.vibrate === "function"
+		) {
+			try {
+				navigator.vibrate(12);
+			} catch {}
+		}
+		triggerMobileActions();
+	}, MOBILE_LONG_PRESS_MS);
 }
 
 function handleMessagePointerMove(e: PointerEvent) {
@@ -1026,15 +1008,7 @@ function handleBubblePointerLeave(e: PointerEvent) {
 	}
 }
 
-function handleMessagePointerUp(e: PointerEvent) {
-	if (
-		pointerStartPos?.id === e.pointerId &&
-		pointerStartPos.canTapOpen &&
-		isSameBubblePress(e) &&
-		performance.now() - pointerStartPos.startedAt < MOBILE_LONG_PRESS_MS
-	) {
-		pendingRowTap = true;
-	}
+function handleMessagePointerUp() {
 	cancelBubblePress();
 }
 
@@ -1048,26 +1022,12 @@ function handleBubbleContextMenu(e: MouseEvent) {
 function handleBubbleClickCapture(e: MouseEvent) {
 	if (!suppressNextBubbleClick) return;
 	suppressNextBubbleClick = false;
-	pendingRowTap = false;
 	if (suppressClickResetTimer !== null) {
 		window.clearTimeout(suppressClickResetTimer);
 		suppressClickResetTimer = null;
 	}
 	e.preventDefault();
 	e.stopPropagation();
-}
-
-function handleMessageClick(e: MouseEvent) {
-	const shouldOpen = pendingRowTap;
-	pendingRowTap = false;
-	if (
-		shouldOpen &&
-		!e.defaultPrevented &&
-		isMobileActionMode() &&
-		isMessageTapActionTarget(e.target)
-	) {
-		triggerMobileActions();
-	}
 }
 
 onDestroy(() => {
@@ -1938,7 +1898,6 @@ onDestroy(() => {
     onpointerup={previewOnly ? undefined : handleMessagePointerUp}
     onpointercancel={previewOnly ? undefined : cancelBubblePress}
     onclickcapture={previewOnly ? undefined : handleBubbleClickCapture}
-    onclick={previewOnly ? undefined : handleMessageClick}
   >
     {#if grouped}
       <div class="chat-avatar-spacer shrink-0" aria-hidden="true"></div>
@@ -2098,7 +2057,6 @@ onDestroy(() => {
     onpointerup={previewOnly ? undefined : handleMessagePointerUp}
     onpointercancel={previewOnly ? undefined : cancelBubblePress}
     onclickcapture={previewOnly ? undefined : handleBubbleClickCapture}
-    onclick={previewOnly ? undefined : handleMessageClick}
   >
     {#if grouped}
       <div class="chat-avatar-spacer shrink-0" aria-hidden="true"></div>
