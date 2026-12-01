@@ -2016,6 +2016,7 @@ export class ChatEngine {
 			history: packet.history ?? music.musicState?.history ?? [],
 			historyLogs: packet.historyLogs ?? music.musicState?.historyLogs ?? [],
 			requesterOnline: packet.requesterOnline,
+			votingEnabled: packet.votingEnabled,
 			voteCount: packet.voteCount,
 			voteThreshold: packet.voteThreshold,
 			skipVoteNames: packet.skipVoteNames ?? [],

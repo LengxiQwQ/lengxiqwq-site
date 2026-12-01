@@ -13,6 +13,7 @@ import ChatTooltip from "./ChatTooltip.svelte";
 import {
 	getLocalSiteChatBadge,
 	isExternalMatrixIdentity,
+	isLocalMatrixAccountKey,
 	resolveExternalOrigin,
 	resolveOriginalAvatarTarget,
 	stripSiteSuffix,
@@ -402,10 +403,28 @@ function resolveMemberRoleBadge(user: {
 	userKey?: string;
 	badge?: string;
 	badgeType?: "host" | "accent" | "tag";
-}): { label: string; type: "host" | "accent" | "tag" } {
+}): { label: string; type: "host" | "accent" | "tag" } | null {
 	if (user.isAdmin) return { label: "站长", type: "host" };
 	if (user.authType === "waline" || user.userKey?.startsWith("waline:")) {
 		return { label: user.badge || "认证", type: "accent" };
+	}
+	if (isLocalMatrixAccountKey(user.userKey)) {
+		const badge = (user.badge || "").trim();
+		const isServerDomainBadge =
+			badge.toLowerCase().includes("lengxiqwq.com") ||
+			/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(badge);
+		if (
+			badge &&
+			!isServerDomainBadge &&
+			badge !== "冷汐茶室" &&
+			badge !== "冷汐的杂货铺" &&
+			badge !== "互联茶友" &&
+			badge !== "本站" &&
+			badge !== "访客"
+		) {
+			return { label: badge, type: user.badgeType || "accent" };
+		}
+		return null;
 	}
 	if (user.badge && user.badgeType) {
 		return { label: user.badge, type: user.badgeType };
@@ -793,7 +812,7 @@ function formatOfflineTime(ts?: number): string {
     {@const muted = isOnline ? isMemberMuted(member as ChatOnlineMember) : false}
     {@const isFocused = isOnline ? isMemberFocused(member as ChatOnlineMember) : false}
     {@const presenceMode = member.presenceMode}
-    {@const isFallbackOnline = isOnline && isExternal && presenceMode === "fallback"}
+    {@const isFallbackOnline = isOnline && (isExternal || isLocalMatrixAccountKey(member.userKey)) && presenceMode === "fallback"}
     {@const dotClass = isFallbackOnline ? "chat-online-dot--fallback" : isFocused ? "" : "chat-online-dot--away"}
     {@const dotTitle = isFallbackOnline ? "在线" : isFocused ? "在线" : "离开"}
     {@const origin = isExternal ? resolveExternalOrigin(member, interconnectSites) : null}
@@ -808,10 +827,10 @@ function formatOfflineTime(ts?: number): string {
               ? `${extStatus} · ${siteName}`
               : `${offlineTime} · ${siteName}`)
           : (isOnline
-              ? formatOnlineLine(member as ChatOnlineMember, isFocused)
+              ? formatOnlineLine(member as ChatOnlineMember, isFocused || isFallbackOnline)
               : `${offlineTime} · ${localSiteName}`))
       : (isOnline
-          ? formatOnlineLine(member as ChatOnlineMember, isFocused)
+          ? formatOnlineLine(member as ChatOnlineMember, isFocused || isFallbackOnline)
           : offlineTime)}
     <div class="chat-virtual-row chat-user-item group justify-between w-full text-left {isOnline ? '' : 'opacity-75 hover:opacity-100'}">
       <button
@@ -844,14 +863,14 @@ function formatOfflineTime(ts?: number): string {
         onclick={() =>
           onOpenUserProfile?.({
             userKey: member.userKey,
-            authType: member.authType || (member.userKey.startsWith("waline:") ? "waline" : "guest"),
+            authType: member.authType || (member.userKey.startsWith("waline:") ? "waline" : isLocalMatrixAccountKey(member.userKey) ? "matrix" : "guest"),
             name: displayName,
             avatar: member.avatar,
             url: member.url,
             site: member.site,
             siteUrl: member.siteUrl,
-            badge: isExternal ? (member.badge || "互联茶友") : roleBadge.label,
-            badgeType: isExternal ? "tag" : roleBadge.type,
+            badge: isExternal ? (member.badge || "互联茶友") : (roleBadge?.label || member.badge || ""),
+            badgeType: isExternal ? "tag" : (roleBadge?.type || "tag"),
             customBadges: member.customBadges,
             isAdmin: member.isAdmin,
             online: isOnline,
@@ -867,7 +886,7 @@ function formatOfflineTime(ts?: number): string {
             <span class="truncate font-medium text-[var(--deep-text)] dark:text-white/90 group-hover:text-[var(--primary)] transition-colors">
               {displayName}
             </span>
-            {#if !isExternal}
+            {#if !isExternal && roleBadge}
               <span class="chat-role-badge chat-role-badge--{roleBadge.type}">
                 {roleBadge.label}
               </span>

@@ -1,8 +1,10 @@
 import type {
 	AiAssistantAdminDashboard,
 	AiAssistantAvatarResponse,
+	AiAssistantClearHistoryResponse,
 	AiAssistantIdentityResponse,
 	AiAssistantPreviewResponse,
+	AiAssistantQuotaProbeResponse,
 	AiAssistantSettings,
 } from "./aiAssistantAdminTypes";
 import { normalizeServerUrl } from "./services/format";
@@ -136,6 +138,48 @@ async function requestJson<T>(
 }
 
 const cachedAiIdentities: Map<string, AiAssistantIdentityResponse> = new Map();
+const inFlightAiIdentities: Map<
+	string,
+	Promise<AiAssistantIdentityResponse>
+> = new Map();
+
+function getIdentityStorageKey(baseUrl: string): string {
+	return `lengxi:ai-assistant:identity:${baseUrl}`;
+}
+
+export function peekCachedAiAssistantIdentity(
+	chatServerUrl: string,
+	token: string,
+): AiAssistantIdentityResponse | null {
+	const baseUrl = normalizeServerUrl(chatServerUrl) || DEFAULT_CHAT_SERVER;
+	const cacheKey = `${baseUrl}|${token.trim()}`;
+	const cached = cachedAiIdentities.get(cacheKey);
+	if (cached) return cached;
+	if (typeof sessionStorage === "undefined") return null;
+	try {
+		const raw = sessionStorage.getItem(getIdentityStorageKey(baseUrl));
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as {
+			available?: unknown;
+			botId?: unknown;
+		} | null;
+		if (
+			parsed &&
+			parsed.available === true &&
+			typeof parsed.botId === "string" &&
+			parsed.botId.trim()
+		) {
+			return {
+				ok: true,
+				available: true,
+				botId: parsed.botId.trim(),
+			};
+		}
+	} catch {
+		// 忽略隐身模式或存储不可用异常
+	}
+	return null;
+}
 
 export function matchesAiAssistantSeed(
 	botId: string,
@@ -178,11 +222,67 @@ export async function getCachedAiAssistantIdentity(
 	const cacheKey = `${baseUrl}|${token.trim()}`;
 	const cached = cachedAiIdentities.get(cacheKey);
 	if (cached) return cached;
-	const identity = await getAiAssistantIdentity(chatServerUrl, token, signal);
-	if (identity.available && identity.botId) {
-		cachedAiIdentities.set(cacheKey, identity);
+	if (signal.aborted) {
+		throw new DOMException("The operation was aborted.", "AbortError");
 	}
-	return identity;
+
+	let pending = inFlightAiIdentities.get(cacheKey);
+	if (!pending) {
+		const fetchController = new AbortController();
+		pending = getAiAssistantIdentity(
+			chatServerUrl,
+			token,
+			fetchController.signal,
+		)
+			.then((identity) => {
+				if (identity.available && identity.botId) {
+					cachedAiIdentities.set(cacheKey, identity);
+					if (typeof sessionStorage !== "undefined") {
+						try {
+							sessionStorage.setItem(
+								getIdentityStorageKey(baseUrl),
+								JSON.stringify({
+									available: true,
+									botId: identity.botId,
+								}),
+							);
+						} catch {
+							// 忽略存储限制
+						}
+					}
+				} else if (typeof sessionStorage !== "undefined") {
+					try {
+						sessionStorage.removeItem(getIdentityStorageKey(baseUrl));
+					} catch {
+						// 忽略存储限制
+					}
+				}
+				return identity;
+			})
+			.finally(() => {
+				if (inFlightAiIdentities.get(cacheKey) === pending) {
+					inFlightAiIdentities.delete(cacheKey);
+				}
+			});
+		inFlightAiIdentities.set(cacheKey, pending);
+	}
+
+	return new Promise<AiAssistantIdentityResponse>((resolve, reject) => {
+		const onAbort = () => {
+			reject(new DOMException("The operation was aborted.", "AbortError"));
+		};
+		signal.addEventListener("abort", onAbort, { once: true });
+		pending.then(
+			(res) => {
+				signal.removeEventListener("abort", onAbort);
+				resolve(res);
+			},
+			(err) => {
+				signal.removeEventListener("abort", onAbort);
+				reject(err);
+			},
+		);
+	});
 }
 
 export async function getAiAssistantDashboard(
@@ -273,4 +373,31 @@ export async function cancelAiAssistantTask(
 		},
 	);
 	return { mayHaveProviderCompute: result.mayHaveProviderCompute };
+}
+
+export function probeAiAssistantQuota(
+	chatServerUrl: string,
+	token: string,
+	botId: string,
+	signal: AbortSignal,
+): Promise<AiAssistantQuotaProbeResponse> {
+	return requestJson(chatServerUrl, token, "/api/ai/admin/quota-probe", {
+		method: "POST",
+		body: { botId },
+		signal,
+	});
+}
+
+export function clearAiAssistantHistory(
+	chatServerUrl: string,
+	token: string,
+	botId: string,
+	scope: "cache_only" | "tasks_and_cache",
+	signal: AbortSignal,
+): Promise<AiAssistantClearHistoryResponse> {
+	return requestJson(chatServerUrl, token, "/api/ai/admin/clear-history", {
+		method: "POST",
+		body: { botId, scope },
+		signal,
+	});
 }

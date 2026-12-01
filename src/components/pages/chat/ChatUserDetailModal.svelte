@@ -5,6 +5,7 @@ import AiAssistantAdminPanel from "./AiAssistantAdminPanel.svelte";
 import {
 	getCachedAiAssistantIdentity,
 	matchesAiAssistantSeed,
+	peekCachedAiAssistantIdentity,
 } from "./aiAssistantAdminClient";
 import ChatAvatar, { hasAvatarLoadFailed } from "./ChatAvatar.svelte";
 import ChatModal from "./ChatModal.svelte";
@@ -13,6 +14,7 @@ import {
 	fetchUserDetailProfile,
 	fetchUserDetailTracks,
 	isExternalMatrixIdentity,
+	isLocalMatrixAccountKey,
 	readStoredWalineToken,
 	resolveExternalOrigin,
 	resolveOriginalAvatarTarget,
@@ -112,8 +114,45 @@ let trackTab = $state<"recent" | "top">("recent");
 let localDetailTab = $state<"messages" | "tracks" | "playlists" | "badges">(
 	"messages",
 );
-let externalDetailTab = $state<"messages" | "badges">("messages");
-let verifiedAiBotId = $state("");
+let externalDetailTab = $state<"messages" | "tracks" | "badges">("messages");
+let resolvedAiIdentity = $state<{ userKey: string; botId: string } | null>(
+	null,
+);
+let isCheckingAiIdentity = $state(false);
+const verifiedAiBotId = $derived.by(() => {
+	if (!open || !currentUser?.isAdmin || !seed) return "";
+	const targetKey = seed.userKey ?? "";
+	const targetMatrixId = seed.matrixId ?? null;
+	if (
+		!targetKey ||
+		(targetKey.trim().startsWith("matrix:") && targetKey.includes("#"))
+	) {
+		return "";
+	}
+	if (resolvedAiIdentity && resolvedAiIdentity.userKey === targetKey) {
+		return resolvedAiIdentity.botId;
+	}
+	const token = (walineToken || readStoredWalineToken()).trim();
+	const cached = peekCachedAiAssistantIdentity(chatServerUrl, token);
+	if (
+		cached?.available &&
+		cached.botId &&
+		matchesAiAssistantSeed(cached.botId, targetKey, targetMatrixId)
+	) {
+		return cached.botId;
+	}
+	return "";
+});
+const isPendingAiIdentityCheck = $derived(
+	Boolean(
+		open &&
+			currentUser?.isAdmin &&
+			seed &&
+			!verifiedAiBotId &&
+			isCheckingAiIdentity &&
+			isLocalMatrixAccountKey(seed.userKey, seed.matrixId),
+	),
+);
 let copiedValue = $state("");
 let copyTimer: number | null = null;
 let bodyContainerEl: HTMLDivElement | null = $state(null);
@@ -129,9 +168,63 @@ const relayOriginInfo = $derived.by(() => {
 	};
 });
 
+function matchesLocalMatrixId(
+	u:
+		| {
+				userKey?: string;
+				isAdmin?: boolean;
+				matrixId?: string | null;
+				matrixUser?: string | null;
+		  }
+		| null
+		| undefined,
+	rawMatrixId: string,
+): boolean {
+	if (
+		!u?.userKey ||
+		u.userKey.startsWith("matrix:") ||
+		u.userKey.startsWith("@")
+	) {
+		return false;
+	}
+	if (u.matrixId === rawMatrixId) return true;
+	if (u.matrixUser && `@${u.matrixUser}:matrix.lengxiqwq.com` === rawMatrixId) {
+		return true;
+	}
+	if (
+		(Boolean(u.isAdmin) || u.userKey === "waline:1") &&
+		rawMatrixId === "@lengxiqwq:matrix.lengxiqwq.com"
+	) {
+		return true;
+	}
+	return false;
+}
+
+const resolvedLocalMember = $derived.by(() => {
+	const rawKey = seed?.userKey || "";
+	if (!rawKey || (!rawKey.startsWith("matrix:") && !rawKey.startsWith("@"))) {
+		return null;
+	}
+	const bare = rawKey.startsWith("matrix:")
+		? rawKey.slice("matrix:".length)
+		: rawKey;
+	if (!bare || bare.includes("#")) return null;
+	const rawMatrixId = bare.startsWith("@") ? bare : `@${bare}`;
+	if (matchesLocalMatrixId(currentUser, rawMatrixId)) {
+		return currentUser;
+	}
+	return (
+		onlineMembers.find((m) => matchesLocalMatrixId(m, rawMatrixId)) ?? null
+	);
+});
+
+const effectiveUserKey = $derived(
+	remoteProfile?.userKey || resolvedLocalMember?.userKey || seed?.userKey || "",
+);
+
 const matrixUserId = $derived.by(() => {
-	if (!seed?.userKey) return "";
-	const base = seed.userKey.split("#")[0] || seed.userKey;
+	if (!effectiveUserKey) return "";
+	const base = effectiveUserKey.split("#")[0] || effectiveUserKey;
 	if (base.startsWith("matrix:")) {
 		return base.slice("matrix:".length);
 	}
@@ -143,8 +236,17 @@ const matrixUserId = $derived.by(() => {
 
 const isExternalUser = $derived.by(() => {
 	if (matrixUserId) return true;
-	if (!seed?.userKey) return false;
-	return isExternalMatrixIdentity(seed);
+	if (!effectiveUserKey) return false;
+	if (
+		remoteProfile &&
+		(remoteProfile.authType as string) !== "matrix" &&
+		!effectiveUserKey.startsWith("matrix:") &&
+		!effectiveUserKey.startsWith("@")
+	) {
+		return false;
+	}
+	if (resolvedLocalMember) return false;
+	return seed ? isExternalMatrixIdentity(seed) : false;
 });
 
 const isSpectator = $derived.by(() => {
@@ -250,26 +352,30 @@ const fallbackData = $derived.by<{
 			recentMessages: [],
 		};
 	}
-	const onlineMatch = onlineMembers.find((m) => m.userKey === seed.userKey);
+	const targetKey = effectiveUserKey || seed.userKey;
+	const onlineMatch = onlineMembers.find(
+		(m) => m.userKey === targetKey || m.userKey === seed.userKey,
+	);
 	const isSelf = Boolean(
 		currentUser?.userKey &&
-			currentUser.userKey === seed.userKey &&
+			currentUser.userKey === targetKey &&
 			!isExternalUser &&
 			!matrixUserId &&
-			!seed.userKey.startsWith("matrix:") &&
-			!seed.userKey.startsWith("@"),
+			!targetKey.startsWith("matrix:") &&
+			!targetKey.startsWith("@"),
 	);
 	const selfUser = isSelf ? currentUser : null;
 	const userMessages = messages.filter(
-		(m) => m.kind === "user" && m.userKey === seed.userKey,
+		(m) =>
+			m.kind === "user" &&
+			(m.userKey === targetKey || m.userKey === seed.userKey),
 	);
 	const latestMsg = userMessages[userMessages.length - 1];
 
 	const authType: "waline" | "guest" =
 		onlineMatch?.authType ??
 		selfUser?.authType ??
-		seed.authType ??
-		(seed.userKey.startsWith("waline:") ? "waline" : "guest");
+		(targetKey.startsWith("waline:") ? "waline" : (seed.authType ?? "guest"));
 	const isAdmin = Boolean(
 		onlineMatch?.isAdmin ??
 			selfUser?.isAdmin ??
@@ -288,7 +394,7 @@ const fallbackData = $derived.by<{
 			(authType === "waline" ? "accent" : "tag");
 
 	const userLogs = musicHistoryLogs.filter(
-		(l) => l.requesterKey === seed.userKey,
+		(l) => l.requesterKey === targetKey || l.requesterKey === seed.userKey,
 	);
 	const allTracks = aggregateRequestedTracks(
 		userLogs.map((log) => ({
@@ -345,7 +451,7 @@ const fallbackData = $derived.by<{
 
 	return {
 		profile: {
-			userKey: seed.userKey,
+			userKey: targetKey,
 			authType,
 			name:
 				onlineMatch?.name ||
@@ -726,11 +832,21 @@ $effect(() => {
 		targetKey.trim().startsWith("@") ||
 		Boolean(targetMatrixId?.trim());
 
-	verifiedAiBotId = "";
-	if (!isActive || isRelay || !hasMatrix) return;
+	if (!isActive || isRelay || !hasMatrix) {
+		isCheckingAiIdentity = false;
+		return;
+	}
 
 	const controller = new AbortController();
 	const token = (walineToken || readStoredWalineToken()).trim();
+	const cached = peekCachedAiAssistantIdentity(chatServerUrl, token);
+	const cachedMatch = Boolean(
+		cached?.available &&
+			cached.botId &&
+			matchesAiAssistantSeed(cached.botId, targetKey, targetMatrixId),
+	);
+	isCheckingAiIdentity = !cachedMatch;
+
 	void (async () => {
 		try {
 			const identity = await getCachedAiAssistantIdentity(
@@ -739,15 +855,21 @@ $effect(() => {
 				controller.signal,
 			);
 			if (controller.signal.aborted) return;
-			if (
+			const matched = Boolean(
 				identity.available &&
-				identity.botId &&
-				matchesAiAssistantSeed(identity.botId, targetKey, targetMatrixId)
-			) {
-				verifiedAiBotId = identity.botId;
-			}
+					identity.botId &&
+					matchesAiAssistantSeed(identity.botId, targetKey, targetMatrixId),
+			);
+			resolvedAiIdentity = {
+				userKey: targetKey,
+				botId: matched ? identity.botId : "",
+			};
 		} catch {
 			// 非 AI 账号或未启用管理接口时静默回退标准名片
+		} finally {
+			if (!controller.signal.aborted) {
+				isCheckingAiIdentity = false;
+			}
 		}
 	})();
 
@@ -759,7 +881,7 @@ $effect(() => {
 $effect(() => {
 	const currentOpen = open;
 	const targetUserKey = seed?.userKey ?? "";
-	const targetRoom = roomId;
+	const targetRoom = roomId === "assistant" ? "interconnect" : roomId;
 	const targetServerUrl = chatServerUrl;
 	const externalSkip = untrack(
 		() =>
@@ -803,12 +925,17 @@ $effect(() => {
 	const cachedEntry = userDetailCache.get(detailCacheKey);
 
 	if (cachedEntry) {
+		const cachedUserKey = cachedEntry.profile.userKey || targetUserKey;
 		const liveOnline = untrack(() =>
-			onlineMembers.find((m) => m.userKey === targetUserKey),
+			onlineMembers.find(
+				(m) => m.userKey === cachedUserKey || m.userKey === targetUserKey,
+			),
 		);
 		const seedOnline = untrack(() => seed?.online);
 		const seedPresence = untrack(() => seed?.presenceMode);
-		const isWaline = targetUserKey.startsWith("waline:");
+		const isWaline =
+			cachedUserKey.startsWith("waline:") ||
+			targetUserKey.startsWith("waline:");
 		const mergedProfile: ChatUserDetailProfile = {
 			...cachedEntry.profile,
 			authType: isWaline ? "waline" : cachedEntry.profile.authType,
@@ -864,10 +991,14 @@ $effect(() => {
 		if (cancelled) return;
 		isLoading = false;
 		if (res) {
-			userDetailCache.set(detailCacheKey, {
+			const cacheEntry = {
 				profile: res,
 				fetchedAt: Date.now(),
-			});
+			};
+			userDetailCache.set(detailCacheKey, cacheEntry);
+			if (res.userKey && res.userKey !== targetUserKey) {
+				userDetailCache.set(`${targetRoom}:${res.userKey}`, cacheEntry);
+			}
 			remoteProfile = res;
 			remoteTracks = res.recentTracks ?? [];
 			remoteHasMore = Boolean(res.tracksHasMore);
@@ -901,22 +1032,24 @@ async function loadMoreTracks() {
 		return;
 	}
 	const targetKey = seed.userKey;
-	const targetRoom = roomId;
+	const queryKey = remoteProfile?.userKey || targetKey;
+	const rawRoom = roomId;
+	const targetRoom = rawRoom === "assistant" ? "interconnect" : rawRoom;
 	const targetProfile = remoteProfile;
 	tracksLoadFailed = false;
 	isLoadingMore = true;
 	try {
 		const page = await fetchUserDetailTracks(
 			chatServerUrl,
-			roomId,
-			targetKey,
+			targetRoom,
+			queryKey,
 			remoteNextBeforeId,
 			TRACK_PAGE_SIZE,
 		);
 		if (
 			!open ||
 			seed?.userKey !== targetKey ||
-			roomId !== targetRoom ||
+			roomId !== rawRoom ||
 			remoteProfile !== targetProfile
 		)
 			return;
@@ -942,7 +1075,7 @@ async function loadMoreTracks() {
 	} finally {
 		if (
 			seed?.userKey === targetKey &&
-			roomId === targetRoom &&
+			roomId === rawRoom &&
 			remoteProfile === targetProfile
 		) {
 			isLoadingMore = false;
@@ -996,6 +1129,7 @@ async function loadMoreMessages() {
 		return;
 	}
 	const targetKey = seed.userKey;
+	const queryKey = remoteProfile?.userKey || targetKey;
 	const targetRoom = roomId;
 	const targetProfile = remoteProfile;
 	messagesLoadFailed = false;
@@ -1004,7 +1138,7 @@ async function loadMoreMessages() {
 		const page = await fetchUserDetailMessages(
 			chatServerUrl,
 			roomId,
-			targetKey,
+			queryKey,
 			remoteMessagesNextBeforeTs,
 			remoteMessagesNextBeforeId,
 			MESSAGE_PAGE_SIZE,
@@ -1060,6 +1194,13 @@ function handleScrollNearBottom(el: HTMLElement) {
 }
 
 function handleExternalScrollNearBottom(el: HTMLElement) {
+	if (externalDetailTab === "tracks") {
+		if (!hasMoreTracks || isLoadingMore || tracksLoadFailed) return;
+		if (el.scrollHeight - el.scrollTop - el.clientHeight < 180) {
+			void loadMoreTracks();
+		}
+		return;
+	}
 	if (
 		externalDetailTab !== "messages" ||
 		!hasMoreMessages ||
@@ -1163,7 +1304,7 @@ function previewAvatar(
   {onClose}
 >
   {#snippet headerExtra()}
-    {#if isLoading && !isAiAdminMode}
+    {#if isLoading && !isAiAdminMode && !isPendingAiIdentityCheck}
       <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0">同步中...</span>
     {/if}
   {/snippet}
@@ -1357,7 +1498,7 @@ function previewAvatar(
           hasImage: Array.isArray(m.attachments) && m.attachments.length > 0,
           createdAt: m.createdAt,
         }))}
-    {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
+    {@const canMentionExternal = Boolean(currentUser) && (roomId === "interconnect" || roomId === "chat")}
 
     {#snippet aiBadgeManager()}
       {@render badgeManagerCard("", "accent", true)}
@@ -1380,7 +1521,10 @@ function previewAvatar(
         customBadges={remoteProfile?.customBadges ?? seed.customBadges ?? []}
         recentMessages={recentMsgs}
         totalMessageCount={remoteProfile?.stats?.messageCount ?? userMessages.length}
+        requestedTracks={displayedTracks}
+        totalSongRequests={remoteProfile?.stats?.songRequestCount ?? displayedTracks.length}
         canMention={canMentionExternal}
+        onEnqueueTrack={onEnqueueTrack}
         onMention={(name) => {
           onClose();
           onMention(name, seed.userKey);
@@ -1394,6 +1538,14 @@ function previewAvatar(
         badgeManager={aiBadgeManager}
       />
     {/key}
+  {:else if isPendingAiIdentityCheck}
+    <div class="flex-1 min-h-0 flex items-center justify-center gap-2 py-12 text-sm text-[var(--chat-meta-color)]" role="status">
+      <svg class="w-5 h-5 animate-spin text-(--primary)" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25" />
+        <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <span>正在识别成员资料...</span>
+    </div>
   {:else if (matrixUserId || isExternalUser) && seed}
     {@const origin = resolveExternalOrigin({ name: seed.name, userKey: seed.userKey, matrixSender: (seed as { matrixSender?: string }).matrixSender, badge: seed.badge, site: seed.site, siteUrl: seed.siteUrl, url: seed.url }, interconnectSites)}
     {@const cleanName = origin.cleanName || stripSiteSuffix(seed.name) || seed.name}
@@ -1410,6 +1562,8 @@ function previewAvatar(
     {@const availability = !isOnline ? formatLastSeen(lastSeenAt) : isAway ? "离开" : "在线"}
     {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
     {@const extFullId = matrixUserId || seed.userKey}
+    {@const extSongRequestCount = remoteProfile?.stats?.songRequestCount ?? displayedTracks.length}
+    {@const showExternalTracksTab = Boolean(extSongRequestCount > 0 || displayedTracks.length > 0 || matchesAiAssistantSeed(verifiedAiBotId, seed.userKey, seed.matrixId))}
 
     <div
       class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16.5rem,38%)_minmax(0,62%)] lg:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
@@ -1549,7 +1703,7 @@ function previewAvatar(
 
         <!-- 统计与联邦账号 -->
         <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
-          <div class="grid grid-cols-2 gap-2 text-center">
+          <div class="grid {showExternalTracksTab ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center">
             <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
               <div class="text-[11px] text-[var(--chat-meta-color)]">茶室发言</div>
               {#if isLoading && !remoteProfile && totalMessageCount === 0}
@@ -1560,6 +1714,18 @@ function previewAvatar(
                 </div>
               {/if}
             </div>
+            {#if showExternalTracksTab}
+              <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
+                <div class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</div>
+                {#if isLoading && !remoteProfile && extSongRequestCount === 0}
+                  <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-10 mx-auto mt-1 animate-pulse"></div>
+                {:else}
+                  <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
+                    {extSongRequestCount} 首
+                  </div>
+                {/if}
+              </div>
+            {/if}
             <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
               <div class="text-[11px] text-[var(--chat-meta-color)]">初次相识</div>
               {#if isLoading && !remoteProfile && !firstSeenAt}
@@ -1637,7 +1803,7 @@ function previewAvatar(
       <!-- 右栏：最近发言 / 站长头衔管理 -->
       <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
         <div class="shrink-0 sticky top-0 z-10 bg-[var(--skin-surface)] backdrop-blur-md md:static flex items-center justify-between gap-2 px-3 py-2 md:px-4 md:py-2.5 border-b border-(--chat-divider-color)">
-          {#if currentUser?.isAdmin}
+          {#if currentUser?.isAdmin || showExternalTracksTab}
             <div class="chat-detail-tabs w-full md:w-auto min-w-0" role="tablist" aria-label="茶友详情标签页">
               <button
                 type="button"
@@ -1649,15 +1815,29 @@ function previewAvatar(
                 <span>最近发言</span>
                 <span class="opacity-80 tabular-nums text-[11px]">{totalMessageCount}</span>
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={externalDetailTab === "badges"}
-                class="chat-detail-tab {externalDetailTab === 'badges' ? 'is-active' : ''}"
-                onclick={() => (externalDetailTab = "badges")}
-              >
-                <span>成员管理</span>
-              </button>
+              {#if showExternalTracksTab}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={externalDetailTab === "tracks"}
+                  class="chat-detail-tab {externalDetailTab === 'tracks' ? 'is-active' : ''}"
+                  onclick={() => (externalDetailTab = "tracks")}
+                >
+                  <span>点歌历史</span>
+                  <span class="opacity-80 tabular-nums text-[11px]">{extSongRequestCount}</span>
+                </button>
+              {/if}
+              {#if currentUser?.isAdmin}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={externalDetailTab === "badges"}
+                  class="chat-detail-tab {externalDetailTab === 'badges' ? 'is-active' : ''}"
+                  onclick={() => (externalDetailTab = "badges")}
+                >
+                  <span>成员管理</span>
+                </button>
+              {/if}
             </div>
           {:else}
             <div class="flex items-center gap-2 min-w-0">
@@ -1675,6 +1855,84 @@ function previewAvatar(
         >
           {#if currentUser?.isAdmin && externalDetailTab === "badges"}
             {@render badgeManagerCard("", "tag", true, matchedSite?.color)}
+          {:else if showExternalTracksTab && externalDetailTab === "tracks"}
+            {#if isLoading && !remoteProfile && displayedTracks.length === 0}
+              <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在加载点歌历史">
+                {#each [1, 2, 3, 4] as skeletonIdx (skeletonIdx)}
+                  <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/60 animate-pulse">
+                    <div class="w-9 h-9 rounded-lg bg-black/8 dark:bg-white/8 shrink-0"></div>
+                    <div class="flex-1 space-y-1.5 min-w-0">
+                      <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded w-2/3"></div>
+                      <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded w-1/3"></div>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {:else if displayedTracks.length === 0}
+              <div class="flex flex-col items-center justify-center py-12 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
+                <div class="text-sm font-medium text-[var(--deep-text)]/80">暂无点歌记录</div>
+                <div class="text-xs text-[var(--chat-meta-color)] mt-1">它还没有在本房间点过歌~</div>
+              </div>
+            {:else}
+              <div class="space-y-1.5" style="contain: layout style;">
+                {#each displayedTracks as item, idx (item.logId ? `ext-log-${item.logId}` : `ext-local-${idx}-${item.track.id}-${item.requestedAt}`)}
+                  <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/70 hover:bg-(--btn-regular-bg) transition-colors">
+                    <span class="w-5 text-center text-[10px] font-semibold text-[var(--chat-meta-color)] tabular-nums shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
+                      {#if item.track.cover}
+                        <img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                      {:else}
+                        <span class="text-xs text-(--primary)">♪</span>
+                      {/if}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="text-xs font-semibold text-[var(--deep-text)] truncate">
+                        {item.track.title}
+                      </div>
+                      <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
+                        {item.track.artist}
+                        {#if item.requestedAt}
+                          · {formatTrackTime(item.requestedAt)}
+                        {/if}
+                        {#if item.requestCount > 1}
+                          · 点过 {remoteHasMore ? "至少 " : ""}{item.requestCount} 次
+                        {/if}
+                      </div>
+                    </div>
+                    {#if onEnqueueTrack}
+                      <button
+                        type="button"
+                        class="chat-detail-row-action"
+                        onclick={(event) => {
+                          onEnqueueTrack(item.track, event.currentTarget);
+                        }}
+                      >
+                        + 点歌
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+              <div class="pt-3 pb-1 flex items-center justify-center">
+                {#if isLoadingMore}
+                  <span class="text-[11px] text-[var(--chat-meta-color)]">正在加载更多点歌记录...</span>
+                {:else if tracksLoadFailed}
+                  <button type="button" class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none" onclick={() => void loadMoreTracks()}>
+                    加载失败，点击重试
+                  </button>
+                {:else if hasMoreTracks}
+                  <button type="button" class="btn-regular h-8 px-3.5 rounded-lg text-[11px] font-medium cursor-pointer border-none" onclick={() => void loadMoreTracks()}>
+                    向下滚动或点击加载更多
+                  </button>
+                {:else}
+                  <span class="text-[11px] text-[var(--chat-meta-color)] opacity-80">
+                    已展示全部 {displayedTracks.length} 首点歌记录
+                  </span>
+                {/if}
+              </div>
+            {/if}
           {:else if isLoading && !remoteProfile && displayedMessages.length === 0}
             <div class="space-y-2 py-1" aria-busy="true" aria-label="正在统计历史发言">
               {#each [1, 2, 3, 4] as skeletonIdx (skeletonIdx)}

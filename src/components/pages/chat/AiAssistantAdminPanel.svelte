@@ -3,12 +3,14 @@ import { onDestroy, type Snippet } from "svelte";
 import {
 	AiAssistantAdminApiError,
 	cancelAiAssistantTask,
+	clearAiAssistantHistory,
 	convertAiAssistantAvatarToMxc,
 	getAiAssistantDashboard,
 	getCachedAiAssistantIdentity,
 	isUploadedChatAvatarUrl,
 	matchesAiAssistantSeed,
 	previewAiAssistant,
+	probeAiAssistantQuota,
 	restoreAiAssistantSettings,
 	saveAiAssistantSettings,
 } from "./aiAssistantAdminClient";
@@ -22,11 +24,16 @@ import type {
 import ChatAvatar from "./ChatAvatar.svelte";
 import ChatAvatarCropModal from "./ChatAvatarCropModal.svelte";
 import { mxcToHttp } from "./chatReactions";
-import type { ChatCustomBadge, ChatUserRecentMessage } from "./chatTypes";
+import type {
+	ChatCustomBadge,
+	ChatUserRecentMessage,
+	ChatUserRequestedTrackItem,
+} from "./chatTypes";
+import type { ChatMusicTrack } from "./musicTypes";
 import { readStoredWalineToken } from "./services/auth";
 
 type AdminTab = "persona" | "behavior" | "preview" | "runtime" | "badges";
-type RuntimeSubTab = "tasks" | "breakdown" | "messages";
+type RuntimeSubTab = "tasks" | "actions" | "tracks" | "breakdown" | "messages";
 
 interface Props {
 	open: boolean;
@@ -44,7 +51,10 @@ interface Props {
 	customBadges?: ChatCustomBadge[];
 	recentMessages?: ChatUserRecentMessage[];
 	totalMessageCount?: number;
+	requestedTracks?: ChatUserRequestedTrackItem[];
+	totalSongRequests?: number;
 	canMention?: boolean;
+	onEnqueueTrack?: (track: ChatMusicTrack, anchor?: HTMLElement) => void;
 	onMention?: (name: string) => void;
 	onJumpToMessage?: (msgUid: string) => void;
 	onPreviewAvatar?: (
@@ -71,7 +81,10 @@ let {
 	customBadges = [],
 	recentMessages = [],
 	totalMessageCount = 0,
+	requestedTracks = [],
+	totalSongRequests = 0,
 	canMention = false,
+	onEnqueueTrack,
 	onMention,
 	onJumpToMessage,
 	onPreviewAvatar,
@@ -86,7 +99,10 @@ let dashboardError = $state("");
 let actionError = $state("");
 let actionNotice = $state("");
 let conflict = $state(false);
-let busyAction = $state<"save" | "restore" | "reload" | null>(null);
+let busyAction = $state<
+	"save" | "restore" | "reload" | "quota" | "clear" | null
+>(null);
+let clearHistoryConfirm = $state<"cache_only" | "tasks_and_cache" | null>(null);
 let settingsDraft = $state<AiAssistantSettings | null>(null);
 let aliasesText = $state("");
 let allowedUsersText = $state("");
@@ -173,12 +189,24 @@ function buildSettingsFromDraft(): AiAssistantSettings {
 			avatarUrl: draft.profile.avatarUrl.trim(),
 		},
 		aliases: parseLines(aliasesText),
-		persona: { ...draft.persona },
+		persona: {
+			...draft.persona,
+			extraSystemInstructions: draft.persona.extraSystemInstructions ?? "",
+		},
 		behavior: {
 			...draft.behavior,
 			siteChatEnabled: draft.behavior.siteChatEnabled !== false,
 			dmEnabled: draft.behavior.dmEnabled !== false,
 			commentAutoReplyEnabled: draft.behavior.commentAutoReplyEnabled === true,
+			streamingEnabled: draft.behavior.streamingEnabled !== false,
+			historySearchEnabled: draft.behavior.historySearchEnabled !== false,
+			musicEnabled: draft.behavior.musicEnabled !== false,
+			triggerMode: draft.behavior.triggerMode ?? "mention_only",
+			proactiveCooldownSeconds: draft.behavior.proactiveCooldownSeconds ?? 300,
+			dailyWarningThresholdPercent:
+				draft.behavior.dailyWarningThresholdPercent ?? 85,
+			minuteWarningThresholdPercent:
+				draft.behavior.minuteWarningThresholdPercent ?? 80,
 			allowedUsers: parseLines(allowedUsersText),
 			roomIds: parseLines(roomIdsText),
 		},
@@ -189,11 +217,26 @@ function setDraftFromDashboard(next: AiAssistantAdminDashboard) {
 	avatarUploadNotice = "";
 	avatarUploadError = "";
 	const settings = structuredClone(next.configuration.settings);
+	settings.persona.extraSystemInstructions =
+		settings.persona.extraSystemInstructions ?? "";
 	settings.behavior.siteChatEnabled =
 		settings.behavior.siteChatEnabled !== false;
 	settings.behavior.dmEnabled = settings.behavior.dmEnabled !== false;
 	settings.behavior.commentAutoReplyEnabled =
 		settings.behavior.commentAutoReplyEnabled === true;
+	settings.behavior.streamingEnabled =
+		settings.behavior.streamingEnabled !== false;
+	settings.behavior.historySearchEnabled =
+		settings.behavior.historySearchEnabled !== false;
+	settings.behavior.musicEnabled = settings.behavior.musicEnabled !== false;
+	settings.behavior.triggerMode =
+		settings.behavior.triggerMode ?? "mention_only";
+	settings.behavior.proactiveCooldownSeconds =
+		settings.behavior.proactiveCooldownSeconds ?? 300;
+	settings.behavior.dailyWarningThresholdPercent =
+		settings.behavior.dailyWarningThresholdPercent ?? 85;
+	settings.behavior.minuteWarningThresholdPercent =
+		settings.behavior.minuteWarningThresholdPercent ?? 80;
 	settingsDraft = settings;
 	aliasesText = settings.aliases.join("\n");
 	allowedUsersText = settings.behavior.allowedUsers.join("\n");
@@ -211,6 +254,7 @@ function resetPanelState() {
 	actionNotice = "";
 	conflict = false;
 	busyAction = null;
+	clearHistoryConfirm = null;
 	settingsDraft = null;
 	aliasesText = "";
 	allowedUsersText = "";
@@ -338,7 +382,30 @@ function validateSettings(settings: AiAssistantSettings): string {
 	if (settings.persona.instructions.length > 6000) {
 		return "人设说明最多 6000 个字符。";
 	}
+	if ((settings.persona.extraSystemInstructions ?? "").length > 2000) {
+		return "附加系统指令最多 2000 个字符。";
+	}
 	const behavior = settings.behavior;
+	if (
+		behavior.proactiveCooldownSeconds !== undefined &&
+		(!Number.isInteger(behavior.proactiveCooldownSeconds) ||
+			behavior.proactiveCooldownSeconds < 60 ||
+			behavior.proactiveCooldownSeconds > 3600)
+	) {
+		return "主动插话冷却应在 60 到 3600 秒之间。";
+	}
+	if (
+		(behavior.dailyWarningThresholdPercent !== undefined &&
+			(!Number.isInteger(behavior.dailyWarningThresholdPercent) ||
+				behavior.dailyWarningThresholdPercent < 50 ||
+				behavior.dailyWarningThresholdPercent > 99)) ||
+		(behavior.minuteWarningThresholdPercent !== undefined &&
+			(!Number.isInteger(behavior.minuteWarningThresholdPercent) ||
+				behavior.minuteWarningThresholdPercent < 50 ||
+				behavior.minuteWarningThresholdPercent > 99))
+	) {
+		return "预警阈值应在 50% 到 99% 之间。";
+	}
 	if (behavior.historyTurns < 0 || behavior.historyTurns > 10) {
 		return "上下文轮数应在 0 到 10 之间。";
 	}
@@ -662,6 +729,66 @@ async function cancelTask(task: AiAssistantAdminTaskSummary) {
 	}
 }
 
+async function runQuotaProbe() {
+	if (!dashboard || busyAction !== null) return;
+	const scope = startFreshScopeAction();
+	if (!scope) return;
+	busyAction = "quota";
+	actionError = "";
+	actionNotice = "";
+	try {
+		const res = await probeAiAssistantQuota(
+			chatServerUrl,
+			walineToken.trim() || readStoredWalineToken(),
+			scope.targetBotId,
+			scope.signal,
+		);
+		if (!isCurrentAction(scope)) return;
+		dashboard = res.dashboard;
+		if (!draftIsDirty) setDraftFromDashboard(res.dashboard);
+		actionNotice = `实时额度已更新（探活耗时 ${formatElapsed(res.elapsedMs)}）。`;
+	} catch (error) {
+		if (!isCurrentAction(scope)) return;
+		actionError = getErrorMessage(error);
+	} finally {
+		if (isCurrentAction(scope)) busyAction = null;
+	}
+}
+
+async function runClearHistory(scopeMode: "cache_only" | "tasks_and_cache") {
+	if (!dashboard || busyAction !== null) return;
+	if (clearHistoryConfirm !== scopeMode) {
+		clearHistoryConfirm = scopeMode;
+		return;
+	}
+	const scope = startFreshScopeAction();
+	if (!scope) return;
+	busyAction = "clear";
+	clearHistoryConfirm = null;
+	actionError = "";
+	actionNotice = "";
+	try {
+		const res = await clearAiAssistantHistory(
+			chatServerUrl,
+			walineToken.trim() || readStoredWalineToken(),
+			scope.targetBotId,
+			scopeMode,
+			scope.signal,
+		);
+		if (!isCurrentAction(scope)) return;
+		dashboard = res.dashboard;
+		actionNotice =
+			scopeMode === "tasks_and_cache"
+				? `已清空 ${res.clearedTasks} 条历史任务与材料缓存（设置与额度统计已保留）。`
+				: "已清空材料与分段摘要缓存。";
+	} catch (error) {
+		if (!isCurrentAction(scope)) return;
+		actionError = getErrorMessage(error);
+	} finally {
+		if (isCurrentAction(scope)) busyAction = null;
+	}
+}
+
 async function copyBotId() {
 	if (!matchedBotId || typeof navigator === "undefined" || !navigator.clipboard)
 		return;
@@ -790,6 +917,7 @@ function formatPhase(value: string): string {
 		reading_materials: "读取材料",
 		preparing_prompt: "整理上下文",
 		calling_model: "等待模型回答",
+		generating_stream: "流式生成中",
 		summarizing_chunks: "分段整理",
 		waiting_for_provider: "等待限流恢复",
 		queued: "排队中",
@@ -816,6 +944,20 @@ function formatTaskError(value: string): string {
 		model_failed: "模型调用失败",
 	};
 	return labels[value] ?? "任务未完成，请稍后重试";
+}
+
+function formatActionToolName(tool: string): string {
+	const labels: Record<string, string> = {
+		request_music: "点歌入队 / 立即播",
+		skip_music: "切歌",
+		search_music: "搜索曲库",
+		get_music_status: "查点歌台状态",
+		music_guard: "防假点歌拦截",
+		search_chat: "检索聊天记录",
+		search_articles: "检索公开文章",
+		lookup_member: "查成员资料",
+	};
+	return labels[tool] ?? tool;
 }
 
 function serviceStatusMeta(
@@ -854,6 +996,7 @@ function formatOperationName(operation: string): string {
 		summarize_latest_article: "最新文章总结",
 		preview: "试聊预览",
 		smoke: "连通测试",
+		quota_probe: "额度检测",
 	};
 	return labels[operation] || operation || "未知操作";
 }
@@ -1021,6 +1164,12 @@ const secondaryButtonClass =
 								运行 {formatCount(dashboard.runtime.queue.running)} · 排队 {formatCount(dashboard.runtime.queue.queued)}
 							</dd>
 						</div>
+						<div class="flex items-center justify-between gap-2">
+							<dt class="text-[var(--chat-meta-color)] shrink-0">累计点歌</dt>
+							<dd class="m-0 text-[var(--deep-text)] tabular-nums">
+								{formatCount(totalSongRequests)} 首
+							</dd>
+						</div>
 					</dl>
 
 					{#if settingsDraft}
@@ -1057,7 +1206,24 @@ const secondaryButtonClass =
 					...(quota.minuteRequests ? [{ label: "每分请求", metric: quota.minuteRequests }] : []),
 				]}
 				<div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-2.5">
-					<div class="text-xs font-bold text-[var(--deep-text)]">今日额度</div>
+					<div class="flex items-center justify-between gap-2">
+						<div class="flex items-center gap-1.5 min-w-0">
+							<span class="text-xs font-bold text-[var(--deep-text)]">今日额度</span>
+							{#if quota.dailyExhausted}
+								<span class="rounded-md bg-red-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 dark:text-red-300">
+									UTC 已熔断
+								</span>
+							{/if}
+						</div>
+						<button
+							type="button"
+							class="chat-detail-row-action shrink-0"
+							disabled={busyAction !== null || dashboardLoading}
+							onclick={() => void runQuotaProbe()}
+						>
+							{busyAction === "quota" ? "检测中…" : "检测实时额度"}
+						</button>
+					</div>
 
 					<div class="space-y-2">
 						{#each quotaRows as row (row.label)}
@@ -1213,45 +1379,49 @@ const secondaryButtonClass =
 						<!-- 卡片 1：基础资料 -->
 						<section class="rounded-xl bg-(--btn-regular-bg) p-4 border border-black/5 dark:border-white/10 space-y-3.5">
 							<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">基础资料</h4>
-							<label class="block min-w-0 space-y-1.5">
-								<span class="block text-xs font-medium text-[var(--chat-meta-color)]">昵称</span>
-								<input
-									class={fieldClass}
-									type="text"
-									maxlength="80"
-									bind:value={settingsDraft.profile.nickname}
-									disabled={busyAction !== null}
-								/>
-							</label>
+							<div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3.5 items-stretch">
+								<div class="flex flex-col gap-3 min-w-0">
+									<label class="block min-w-0 space-y-1.5">
+										<span class="block text-xs font-medium text-[var(--chat-meta-color)]">昵称</span>
+										<input
+											class={fieldClass}
+											type="text"
+											maxlength="80"
+											bind:value={settingsDraft.profile.nickname}
+											disabled={busyAction !== null}
+										/>
+									</label>
 
-							<label class="block min-w-0 space-y-1.5">
-								<div class="flex items-center justify-between gap-2">
-									<span class="text-xs font-medium text-[var(--chat-meta-color)]">服务简介</span>
-									<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
-										{settingsDraft.profile.bio.length} / 1000
-									</span>
+									<label class="flex flex-col flex-1 min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-2">
+											<span class="text-xs font-medium text-[var(--chat-meta-color)]">服务简介</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+												{settingsDraft.profile.bio.length} / 1000
+											</span>
+										</div>
+										<textarea
+											class={fieldClass + " flex-1 min-h-16 resize-y leading-relaxed"}
+											rows="2"
+											maxlength="1000"
+											bind:value={settingsDraft.profile.bio}
+											disabled={busyAction !== null}
+										></textarea>
+									</label>
 								</div>
-								<textarea
-									class={fieldClass + " min-h-16 resize-y leading-relaxed"}
-									rows="2"
-									maxlength="1000"
-									bind:value={settingsDraft.profile.bio}
-									disabled={busyAction !== null}
-								></textarea>
-							</label>
 
-							<label class="block min-w-0 space-y-1.5">
-								<div class="flex items-center justify-between gap-2">
-									<span class="text-xs font-medium text-[var(--chat-meta-color)]">称呼别名</span>
-									<span class="text-[11px] text-[var(--chat-meta-color)]">每行一个 · 最多 10 个</span>
-								</div>
-								<textarea
-									class={fieldClass + " min-h-16 resize-y leading-relaxed"}
-									rows="2"
-									bind:value={aliasesText}
-									disabled={busyAction !== null}
-								></textarea>
-							</label>
+								<label class="flex flex-col min-w-0 space-y-1.5">
+									<div class="flex items-center justify-between gap-2">
+										<span class="text-xs font-medium text-[var(--chat-meta-color)]">称呼别名</span>
+										<span class="text-[11px] text-[var(--chat-meta-color)]">每行一个 · 最多 10 个</span>
+									</div>
+									<textarea
+										class={fieldClass + " flex-1 min-h-24 resize-y leading-relaxed"}
+										rows="4"
+										bind:value={aliasesText}
+										disabled={busyAction !== null}
+									></textarea>
+								</label>
+							</div>
 						</section>
 
 						<!-- 卡片 2：人设与风格 -->
@@ -1344,6 +1514,31 @@ const secondaryButtonClass =
 									</span>
 								</button>
 							</div>
+
+							<label class="block min-w-0 space-y-1.5 pt-3 border-t border-(--chat-divider-color)/60">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-xs font-medium text-[var(--chat-meta-color)]">附加系统指令（可选）</span>
+									<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+										{(settingsDraft.persona.extraSystemInstructions ?? "").length} / 2000
+									</span>
+								</div>
+								<textarea
+									class={fieldClass + " min-h-20 resize-y leading-relaxed"}
+									maxlength="2000"
+									placeholder="追加到人设之后的额外系统指令（不影响权限或安全边界）"
+									bind:value={settingsDraft.persona.extraSystemInstructions}
+									disabled={busyAction !== null}
+								></textarea>
+							</label>
+
+							{#if dashboard.runtime.effectiveSystemPrompt}
+								<details class="pt-3 border-t border-(--chat-divider-color)/60">
+									<summary class="cursor-pointer text-xs font-medium text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]">
+										查看当前完整生效系统提示词（只读）
+									</summary>
+									<pre class="m-0 mt-2 max-h-60 overflow-y-auto custom-scrollbar whitespace-pre-wrap break-words rounded-lg border border-black/5 bg-black/4 p-3 text-[11px] leading-relaxed text-[var(--deep-text)] dark:border-white/10 dark:bg-white/5">{dashboard.runtime.effectiveSystemPrompt}</pre>
+								</details>
+							{/if}
 						</section>
 					</div>
 				{:else if activeTab === "behavior"}
@@ -1465,6 +1660,100 @@ const secondaryButtonClass =
 										</span>
 									</button>
 								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-xs font-medium text-[var(--deep-text)]">流式渐进回复</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.streamingEnabled !== false}
+										aria-label="切换流式渐进回复"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.streamingEnabled = settingsDraft.behavior.streamingEnabled === false;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.streamingEnabled !== false ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-xs font-medium text-[var(--deep-text)]">历史高级检索</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.historySearchEnabled !== false}
+										aria-label="切换历史高级检索"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.historySearchEnabled = settingsDraft.behavior.historySearchEnabled === false;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.historySearchEnabled !== false ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+
+								<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10">
+									<span class="text-xs font-medium text-[var(--deep-text)]">点歌台助手</span>
+									<button
+										type="button"
+										role="switch"
+										aria-checked={settingsDraft.behavior.musicEnabled !== false}
+										aria-label="切换点歌台助手"
+										disabled={busyAction !== null}
+										class="p-0 border-none bg-transparent shrink-0 cursor-pointer disabled:opacity-50"
+										onclick={() => {
+											if (settingsDraft) settingsDraft.behavior.musicEnabled = settingsDraft.behavior.musicEnabled === false;
+										}}
+									>
+										<span class="chat-switch-track {settingsDraft.behavior.musicEnabled !== false ? 'checked' : ''}" aria-hidden="true">
+											<span class="chat-switch-thumb"></span>
+										</span>
+									</button>
+								</div>
+							</div>
+						</section>
+
+						<!-- 触发方式与主动插话 -->
+						<section class="space-y-2.5">
+							<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">触发方式与主动插话</h4>
+							<div class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-3 dark:border-white/10">
+								<div class="grid grid-cols-2 gap-1 rounded-lg border border-black/5 bg-black/5 p-0.5 dark:border-white/10 dark:bg-white/5">
+									{#each [
+										{ value: "mention_only", label: "仅 @ 与回复触发（默认）" },
+										{ value: "mention_and_proactive", label: "@、回复与冷却内主动插话" },
+									] as modeOpt (modeOpt.value)}
+										<button
+											type="button"
+											disabled={busyAction !== null}
+											class="min-h-8 rounded-md px-2 text-xs font-medium border-none transition-all cursor-pointer disabled:opacity-50
+												{(settingsDraft.behavior.triggerMode ?? 'mention_only') === modeOpt.value
+													? 'bg-[var(--primary)] text-white shadow-xs font-semibold'
+													: 'bg-transparent text-(--btn-content) opacity-75 hover:opacity-100'}"
+											aria-pressed={(settingsDraft.behavior.triggerMode ?? "mention_only") === modeOpt.value}
+											onclick={() => {
+												if (settingsDraft) settingsDraft.behavior.triggerMode = modeOpt.value as "mention_only" | "mention_and_proactive";
+											}}
+										>
+											{modeOpt.label}
+										</button>
+									{/each}
+								</div>
+								{#if settingsDraft.behavior.triggerMode === "mention_and_proactive"}
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">主动插话冷却时间</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">60–3600 秒</span>
+										</div>
+										<input class={fieldClass} type="number" min="60" max="3600" step="10" bind:value={settingsDraft.behavior.proactiveCooldownSeconds} disabled={busyAction !== null} />
+									</label>
+								{/if}
 							</div>
 						</section>
 
@@ -1561,6 +1850,22 @@ const secondaryButtonClass =
 										<input class={fieldClass} type="number" min="1" max="100" step="1" bind:value={settingsDraft.behavior.maxHistoryMessages} disabled={busyAction !== null} />
 									</label>
 								</div>
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-(--chat-divider-color)/60">
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">日请求预警阈值</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">50–99%</span>
+										</div>
+										<input class={fieldClass} type="number" min="50" max="99" step="1" bind:value={settingsDraft.behavior.dailyWarningThresholdPercent} disabled={busyAction !== null} />
+									</label>
+									<label class="block min-w-0 space-y-1.5">
+										<div class="flex items-center justify-between gap-1.5">
+											<span class="text-xs font-medium text-[var(--deep-text)]">分钟 Token 预警阈值</span>
+											<span class="text-[11px] text-[var(--chat-meta-color)] tabular-nums">50–99%</span>
+										</div>
+										<input class={fieldClass} type="number" min="50" max="99" step="1" bind:value={settingsDraft.behavior.minuteWarningThresholdPercent} disabled={busyAction !== null} />
+									</label>
+								</div>
 							</div>
 						</section>
 					</div>
@@ -1637,6 +1942,26 @@ const secondaryButtonClass =
 							>
 								<span>最近任务</span>
 								<span class="text-[11px] tabular-nums {runtimeSubTab === 'tasks' ? 'opacity-85' : 'opacity-70'}">{dashboard.tasks.length}</span>
+							</button>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={runtimeSubTab === "actions"}
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'actions' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								onclick={() => (runtimeSubTab = "actions")}
+							>
+								<span>操作记录</span>
+								<span class="text-[11px] tabular-nums {runtimeSubTab === 'actions' ? 'opacity-85' : 'opacity-70'}">{dashboard.actionLogs?.length ?? 0}</span>
+							</button>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={runtimeSubTab === "tracks"}
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'tracks' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
+								onclick={() => (runtimeSubTab = "tracks")}
+							>
+								<span>点歌历史</span>
+								<span class="text-[11px] tabular-nums {runtimeSubTab === 'tracks' ? 'opacity-85' : 'opacity-70'}">{totalSongRequests}</span>
 							</button>
 							<button
 								type="button"
@@ -1727,6 +2052,91 @@ const secondaryButtonClass =
 									{/each}
 								</ul>
 							{/if}
+						{:else if runtimeSubTab === "actions"}
+							{#if !dashboard.actionLogs || dashboard.actionLogs.length === 0}
+								<div class="rounded-xl bg-(--btn-regular-bg)/70 py-10 text-center text-xs text-[var(--chat-meta-color)]">
+									暂无 AI 工具操作记录
+								</div>
+							{:else}
+								<ul class="m-0 list-none space-y-2 p-0">
+									{#each dashboard.actionLogs as log (log.id)}
+										<li class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-1.5 dark:border-white/10">
+											<div class="flex items-center justify-between gap-2">
+												<div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+													<span class="text-xs font-semibold text-[var(--deep-text)]">{formatActionToolName(log.tool)}</span>
+													<span class="rounded-md px-2 py-0.5 text-[11px] font-medium {log.ok ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/12 text-red-600 dark:text-red-400'}">
+														{log.ok ? "成功" : "失败"}
+													</span>
+													{#if formatTaskSource(log.source)}
+														<span class="rounded-md bg-black/5 dark:bg-white/8 px-2 py-0.5 text-[11px] text-[var(--chat-meta-color)]">
+															{formatTaskSource(log.source)}
+														</span>
+													{/if}
+													{#if log.errorCode}
+														<span class="rounded-md bg-red-500/8 px-1.5 py-0.5 font-mono text-[10px] text-red-600 dark:text-red-300">
+															{log.errorCode}
+														</span>
+													{/if}
+												</div>
+												<div class="flex items-center gap-2 shrink-0 text-[11px] text-[var(--chat-meta-color)] tabular-nums">
+													<span>{formatElapsed(log.elapsedMs)}</span>
+													<span aria-hidden="true">·</span>
+													<span>{formatLocalTime(log.at)}</span>
+												</div>
+											</div>
+											<p class="m-0 text-xs text-[var(--deep-text)]/85 break-words leading-relaxed">
+												{log.summary}
+											</p>
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						{:else if runtimeSubTab === "tracks"}
+							{#if requestedTracks.length === 0}
+								<div class="rounded-xl bg-(--btn-regular-bg)/70 py-10 text-center text-xs text-[var(--chat-meta-color)]">
+									暂无 AI 点歌历史记录
+								</div>
+							{:else}
+								<div class="space-y-1.5">
+									{#each requestedTracks as item, idx (item.logId ? `ai-log-${item.logId}` : `ai-track-${idx}-${item.track.id}-${item.requestedAt}`)}
+										<div class="flex items-center gap-2.5 rounded-xl border border-black/5 bg-(--btn-regular-bg) p-2.5 dark:border-white/10">
+											<span class="w-5 text-center text-[10px] font-semibold text-[var(--chat-meta-color)] tabular-nums shrink-0">
+												{idx + 1}
+											</span>
+											<div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
+												{#if item.track.cover}
+													<img src={item.track.cover} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+												{:else}
+													<span class="text-xs text-(--primary)">♪</span>
+												{/if}
+											</div>
+											<div class="min-w-0 flex-1">
+												<div class="text-xs font-semibold text-[var(--deep-text)] truncate">
+													{item.track.title}
+												</div>
+												<div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5 tabular-nums">
+													{item.track.artist}
+													{#if item.requestedAt}
+														· {formatMessageTime(item.requestedAt)}
+													{/if}
+													{#if item.requestCount > 1}
+														· 点过 {item.requestCount} 次
+													{/if}
+												</div>
+											</div>
+											{#if onEnqueueTrack}
+												<button
+													type="button"
+													class="chat-detail-row-action shrink-0"
+													onclick={(event) => onEnqueueTrack(item.track, event.currentTarget)}
+												>
+													+ 点歌
+												</button>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							{/if}
 						{:else if runtimeSubTab === "breakdown"}
 							{#if !dashboard.runtime.quota.breakdown || dashboard.runtime.quota.breakdown.length === 0}
 								<div class="rounded-xl bg-(--btn-regular-bg)/70 py-10 text-center text-xs text-[var(--chat-meta-color)]">
@@ -1777,6 +2187,77 @@ const secondaryButtonClass =
 								</div>
 							{/if}
 						{/if}
+
+						<!-- 维护与审计 -->
+						<section class="rounded-xl border border-black/5 bg-(--btn-regular-bg) p-3.5 space-y-3 dark:border-white/10">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<div>
+									<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">会话历史与缓存清理</h4>
+									<p class="m-0 mt-0.5 text-[11px] text-[var(--chat-meta-color)]">仅清理 AI 记忆缓存或已完成任务记录；保留设置与额度统计，不删除聊天室公开消息。</p>
+								</div>
+								<div class="flex flex-wrap items-center gap-2">
+									{#if clearHistoryConfirm}
+										<button
+											type="button"
+											class="text-xs font-medium text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] bg-transparent border-none cursor-pointer px-2 py-1"
+											onclick={() => (clearHistoryConfirm = null)}
+										>
+											取消
+										</button>
+										<button
+											type="button"
+											class="rounded-lg border border-red-500/40 bg-red-500/12 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 cursor-pointer disabled:opacity-50"
+											disabled={busyAction !== null}
+											onclick={() => clearHistoryConfirm && void runClearHistory(clearHistoryConfirm)}
+										>
+											{busyAction === "clear"
+												? "清理中…"
+												: clearHistoryConfirm === "tasks_and_cache"
+													? "确认清空历史任务与缓存"
+													: "确认仅清材料缓存"}
+										</button>
+									{:else}
+										<button
+											type="button"
+											class={secondaryButtonClass}
+											disabled={busyAction !== null}
+											onclick={() => void runClearHistory("cache_only")}
+										>
+											仅清材料缓存
+										</button>
+										<button
+											type="button"
+											class={secondaryButtonClass}
+											disabled={busyAction !== null}
+											onclick={() => void runClearHistory("tasks_and_cache")}
+										>
+											清空历史会话与缓存
+										</button>
+									{/if}
+								</div>
+							</div>
+
+							{#if dashboard.audit && dashboard.audit.length > 0}
+								<details class="pt-2.5 border-t border-(--chat-divider-color)/60">
+									<summary class="cursor-pointer text-xs font-medium text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]">
+										最近配置变更记录（{dashboard.audit.length}）
+									</summary>
+									<ul class="m-0 mt-2 list-none space-y-1.5 p-0 text-[11px]">
+										{#each dashboard.audit as entry (entry.revision + ":" + entry.at)}
+											<li class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/3 dark:bg-white/5 px-2.5 py-1.5">
+												<span class="font-medium text-[var(--deep-text)]">
+													v{entry.revision} · {entry.action === "restore" ? "恢复上一版" : "保存配置"}
+													{#if entry.changedFields.length > 0}
+														<span class="font-normal text-[var(--chat-meta-color)]">（{entry.changedFields.join(", ")}）</span>
+													{/if}
+												</span>
+												<span class="text-[var(--chat-meta-color)] tabular-nums">{formatLocalTime(entry.at)}</span>
+											</li>
+										{/each}
+									</ul>
+								</details>
+							{/if}
+						</section>
 					</div>
 				{/if}
 			</div>

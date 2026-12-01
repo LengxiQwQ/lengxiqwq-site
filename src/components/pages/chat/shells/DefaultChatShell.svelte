@@ -1,9 +1,15 @@
 <script lang="ts">
 import { onDestroy, tick } from "svelte";
+import {
+	getCachedAiAssistantIdentity,
+	matchesAiAssistantSeed,
+	peekCachedAiAssistantIdentity,
+} from "../aiAssistantAdminClient";
 import ChatInterconnectPopover from "../ChatInterconnectPopover.svelte";
 import ChatModal from "../ChatModal.svelte";
 import ChatWindow from "../ChatWindow.svelte";
 import { trackBgImgAspectRatio } from "../chatAppearance";
+import { readStoredWalineToken } from "../chatClient";
 import { positionChatFloating } from "../chatFloating";
 import { attachEdgeSwipeOpen, attachSwipeDismiss } from "../chatSwipeDismiss";
 import { formatPlatformLabel } from "../playlistClient";
@@ -27,6 +33,46 @@ interface Props {
 const { forceSplitLayout = false }: Props = $props();
 
 const { config, theme, session, room, music, engine } = useChat();
+
+const isLazyAiDetailSeed = $derived.by(() => {
+	if (
+		!session.showUserDetailModal ||
+		!session.currentUser?.isAdmin ||
+		!session.userDetailSeed
+	) {
+		return false;
+	}
+	const token = (session.walineToken || readStoredWalineToken()).trim();
+	const cached = peekCachedAiAssistantIdentity(
+		config.normalizedChatServer,
+		token,
+	);
+	return Boolean(
+		cached?.available &&
+			cached.botId &&
+			matchesAiAssistantSeed(
+				cached.botId,
+				session.userDetailSeed.userKey,
+				session.userDetailSeed.matrixId,
+			),
+	);
+});
+
+$effect(() => {
+	const isAdmin = Boolean(session.currentUser?.isAdmin);
+	const serverUrl = config.normalizedChatServer;
+	const token = (session.walineToken || readStoredWalineToken()).trim();
+	if (!isAdmin || !serverUrl) return;
+	const controller = new AbortController();
+	void getCachedAiAssistantIdentity(serverUrl, token, controller.signal).catch(
+		() => {
+			// 预热失败时保持静默，打开弹窗时仍会自动校验
+		},
+	);
+	return () => {
+		controller.abort();
+	};
+});
 
 const isEffectiveSplit = $derived(
 	!session.isMobileLayout &&
@@ -749,11 +795,11 @@ function placeGlobalToast(node: HTMLDivElement) {
   {#if (session.showProfileModal && !engine.ChatProfileModalComp) || (session.showUserDetailModal && !engine.ChatUserDetailModalComp) || (session.showAuthModal && !engine.ChatAuthModalComp) || (session.showPollCreateModal && !engine.ChatPollCreateModalComp) || (session.showRoomInfoModal && !engine.ChatRoomInfoModalComp) || (session.showStatsModal && !engine.ChatStatsModalComp) || (session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp) || (session.sourceModalMessage && !engine.ChatMessageSourceModalComp)}
     <ChatModal
       open={true}
-      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "个人中心" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : "成员名片"}
+      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "个人中心" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : isLazyAiDetailSeed ? "AI 助手" : "成员名片"}
       size={session.showProfileModal || session.showUserDetailModal || session.showStatsModal ? "lg" : session.showRoomInfoModal || session.inspectorPlacement === "modal" ? "md" : "sm"}
       mobile="full"
       fillHeightOnDesktop={session.showUserDetailModal || session.showRoomInfoModal || session.showStatsModal || session.inspectorPlacement === "modal"}
-      dialogClass={session.showProfileModal ? "chat-profile-dialog" : session.showUserDetailModal ? "chat-user-detail-dialog" : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
+      dialogClass={session.showProfileModal ? "chat-profile-dialog" : session.showUserDetailModal ? (isLazyAiDetailSeed ? "chat-user-detail-dialog chat-user-detail-dialog--ai" : "chat-user-detail-dialog") : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
       topPriority={session.showAuthModal || session.showUserDetailModal}
       onClose={() => {
         session.showAuthModal = false;

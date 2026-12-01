@@ -347,11 +347,13 @@ export class MusicPanelController {
 
 	get canDirectSkip(): boolean {
 		const user = this.chat.session.currentUser;
+		const votingDisabled = this.chat.music.musicState?.votingEnabled === false;
 		return (
 			Boolean(this.currentPlay) &&
 			(Boolean(this.currentPlay?.isFallback) ||
 				(Boolean(user) &&
-					(this.isAdmin ||
+					(votingDisabled ||
+						this.isAdmin ||
 						this.isOwnRequest ||
 						this.chat.music.musicAudience.listeningCount <= 2)))
 		);

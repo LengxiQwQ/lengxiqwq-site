@@ -7,6 +7,7 @@ export interface AiAssistantSettings {
 	aliases: string[];
 	persona: {
 		instructions: string;
+		extraSystemInstructions?: string;
 		responseStyle: "concise" | "balanced" | "detailed";
 		playfulness: "low" | "normal" | "high";
 		emoticons: boolean;
@@ -22,6 +23,13 @@ export interface AiAssistantSettings {
 		siteChatEnabled?: boolean;
 		dmEnabled?: boolean;
 		commentAutoReplyEnabled?: boolean;
+		streamingEnabled?: boolean;
+		historySearchEnabled?: boolean;
+		musicEnabled?: boolean;
+		triggerMode?: "mention_only" | "mention_and_proactive";
+		proactiveCooldownSeconds?: number;
+		dailyWarningThresholdPercent?: number;
+		minuteWarningThresholdPercent?: number;
 		historyTurns: number;
 		historyCharacters: number;
 		maxOutputTokens: number;
@@ -71,6 +79,7 @@ export interface AiAssistantQuotaSnapshot {
 	outputTokensPerMinute: number | null;
 	warnings: string[];
 	breakdown?: AiAssistantUsageBreakdownItem[];
+	dailyExhausted?: boolean;
 }
 
 export interface AiAssistantRuntimeSnapshot {
@@ -95,6 +104,10 @@ export interface AiAssistantRuntimeSnapshot {
 		siteChat?: boolean;
 		dm?: boolean;
 		commentAutoReply?: boolean;
+		streaming?: boolean;
+		historySearch?: boolean;
+		proactive?: boolean;
+		music?: boolean;
 	};
 	context: {
 		scope: "thread";
@@ -103,6 +116,15 @@ export interface AiAssistantRuntimeSnapshot {
 		maxOutputTokens: number;
 	};
 	quota: AiAssistantQuotaSnapshot;
+	effectiveSystemPrompt?: string;
+}
+
+export interface AiAssistantAdminAuditEntry {
+	revision: number;
+	at: string;
+	actor: string | null;
+	action: "save" | "restore";
+	changedFields: string[];
 }
 
 export interface AiAssistantAdminTaskSummary {
@@ -123,11 +145,27 @@ export interface AiAssistantAdminTaskSummary {
 	mayHaveProviderCompute?: boolean;
 }
 
+export interface AiAssistantActionLogEntry {
+	id: string;
+	at: string;
+	taskId: string | null;
+	source: "matrix" | "site_chat" | "comment";
+	roomId: string;
+	actor: string | null;
+	tool: string;
+	ok: boolean;
+	errorCode: string | null;
+	summary: string;
+	elapsedMs: number;
+}
+
 export interface AiAssistantAdminDashboard {
 	botId: string;
 	configuration: AiAssistantSettingsSnapshot;
 	runtime: AiAssistantRuntimeSnapshot;
 	tasks: AiAssistantAdminTaskSummary[];
+	audit?: AiAssistantAdminAuditEntry[];
+	actionLogs?: AiAssistantActionLogEntry[];
 }
 
 export interface AiAssistantIdentityResponse {
@@ -149,4 +187,17 @@ export interface AiAssistantPreviewResponse {
 export interface AiAssistantAvatarResponse {
 	ok: true;
 	mxcUrl: string;
+}
+
+export interface AiAssistantQuotaProbeResponse {
+	ok: true;
+	elapsedMs: number;
+	dashboard: AiAssistantAdminDashboard;
+}
+
+export interface AiAssistantClearHistoryResponse {
+	ok: true;
+	clearedTasks: number;
+	cacheCleared: boolean;
+	dashboard: AiAssistantAdminDashboard;
 }

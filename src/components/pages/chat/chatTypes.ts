@@ -501,6 +501,7 @@ export interface RoomMusicState {
 	history?: MusicHistoryEntry[];
 	historyLogs?: MusicHistoryLogEntry[];
 	requesterOnline: boolean;
+	votingEnabled?: boolean;
 	voteCount: number;
 	voteThreshold: number;
 	skipVoteNames?: string[];

@@ -1,4 +1,4 @@
-# 汐铃 AI 机器人：后续工作清单
+# 绒雪（原汐铃）AI 机器人：后续工作清单
 
 更新日期：2026-12-01。本文是 AI 机器人后续工作的统一进度入口。
 
@@ -15,7 +15,7 @@
 
 ## 当前基线
 
-截至本次核查，已部署版本为 `20261201-21`，角色为汐铃，模型为 Groq 上的 `qwen/qwen3.8-27b`。已核实账号使用 Free 套餐。当前支持 Matrix 互联房间、纯站内 `#闲聊` 房间及仅站长可见的 `#assistant`（`冷汐的专属AI助理`）私密直聊入口：公开房间文章功能默认关闭，已加入成员可 @ 或回复调用；站长在 `#assistant` 中可免 `@` 直接对话并检索公开文章。已接入站点精选颜文字库（含 `OωO`）、完整线程上下文、房间/分块短期缓存、按需成员/动态状态/公开文章检索/按人物关键词与东八区时间范围查聊天工具、非加密双人 Matrix 私聊边界校验，以及统一 `/internal/ai/tasks` 任务接口与评论 AI 代理路由（`commentAutoReply` 默认关闭）。当前线程上限 4 轮、历史总量 2000 字符，回答上限 768 token，默认总结 20 条。具体当前配置以运行环境为准。
+截至本次核查，服务端已部署版本为 `20261201-28`，当前角色已切换为绒雪（`@yuki:matrix.lengxiqwq.com`），模型为 Groq 上的 `qwen/qwen3.8-27b`。已核实账号使用 Free 套餐。当前支持 Matrix 互联房间、纯站内 `#闲聊` 房间及仅站长可见的 `#assistant`（`冷汐的专属AI助理`）私密直聊入口：公开房间文章功能默认关闭，已加入成员可 @ 或回复调用；站长在 `#assistant` 中可免 `@` 直接对话并检索公开文章。已接入站点精选颜文字库（含 `OωO`）、完整线程上下文、房间/分块短期缓存、按需成员/动态状态/公开文章检索/按人物关键词与东八区时间范围查聊天工具、点歌台助手（查播/搜歌/单首或批量最多10首直点/免投票直接切歌/队列移除与插播/轮播歌单查看切换洗牌与歌单点播/近期与热门听歌历史查询/艺人别名映射与原唱优先去翻唱过滤/线程追问换歌强约束与入队实时核验/按意图精细裁剪工具及免二轮模型回炉直复，房间隔离与 `MUSIC_VOTING_ENABLED` 可恢复投票开关）、非加密双人 Matrix 私聊边界校验、统一 `/internal/ai/tasks` 任务接口与评论 AI 代理路由（`commentAutoReply` 默认关闭），以及流式渐进回答（站内直聊 + Matrix `m.replace` 节流编辑）、主动插话触发策略与冷却配置、实时额度探测（`POST /internal/admin/quota-probe`）与 UTC 熔断展示、自定义日/分预警阈值、附加系统指令与完整生效提示词只读检查、配置变更审计日志及会话历史/缓存清理（`POST /internal/admin/clear-history`；前端已同步提交推送触发正式站构建）。当前线程上限 4 轮、历史总量 2000 字符，回答上限 768 token，默认总结 20 条。具体当前配置以运行环境为准。
 
 - [x] 独立 AI 服务与聊天网关分离，业务、权限、材料读取、模型适配和 Matrix 接入各司其职。
 - [x] 使用严格 TypeScript 类型与运行时输入校验；模型可通过 OpenAI 兼容配置接入。
@@ -84,8 +84,8 @@
 - [x] 人设与权限独立，修改人设不能扩大读取、发送或管理权限。（后端已部署；真实验收范围见验收记录。）
 - [x] 按功能设置聊天总结、文章读取及后续能力开关，只提供已实现功能的有效控制。（后端已部署；真实验收范围见验收记录。）
 - [x] 管理允许使用的成员和房间；普通成员不能继承站长或线程创建者权限。（后端已部署；真实验收范围见验收记录。）
-- [ ] 管理触发方式，默认保持 @与回复触发；主动插话单独配置，默认关闭。
-- [ ] 管理默认消息数量、最大读取范围和材料来源，并受服务端硬上限约束。
+- [x] 管理触发方式，默认保持 @与回复触发；主动插话单独配置，默认关闭（已支持 `mention_and_reply` / `proactive_questions` 与冷却秒数配置，前端待推送）。
+- [x] 管理默认消息数量、最大读取范围和材料来源，并受服务端硬上限约束（已接入总结默认条数、最大回溯天数/上下文字符与分钟/日配额硬上限，以及 `historySearchEnabled` 等材料开关；`default/maxHistoryMessages` 细粒度条数上下限后续按需继续扩展）。
 - [x] 支持暂停和恢复接收任务；站长明确选择在途任务继续还是取消，保留普通聊天可用。（后端已部署；真实验收范围见验收记录。）
 - [x] 保存前可试聊预览，显示本次测试消耗；测试结果不自动发到公开房间。（后端已部署；真实验收范围见验收记录。）
 - [x] 配置持久化并保留上一版，支持恢复；重启后生效状态可核对。（后端已部署；真实验收范围见验收记录。）
@@ -133,7 +133,7 @@
 - [x] 管理区按实际回调显示排队、读材料、整理上下文、分段、模型调用及429等待阶段。（本地实现。）
 - [x] 补充Matrix发送结果阶段的独立管理视图与真实客户端联调。（后端 `release 20261201-20` 已在 `tasks[].deliveryStatus` 上线，前端面板已随主仓 75a78ae5 推送上线。）
 - [x] 权限和来源内容仍有效时复用跨任务材料/摘要，避免重复处理；撤回或来源变化使缓存失效，不跨权限混用。（后端 `RoomMaterialCache` + `ChunkSummaryCache` 已上线，Matrix sync 事件触发房间失效；隔离单测已验证。）
-- [ ] 评估并实现适合网站与Matrix的渐进答案展示，合并更新，控制联邦事件频率。
+- [x] 评估并实现适合网站与Matrix的渐进答案展示，合并更新，控制联邦事件频率（服务端 `streamText` + 站内 `site-chat-bridge` 700ms 节流编辑 + `MatrixWorker` 1500ms / 最多 12 次 `m.replace` 节流编辑已部署，待真实浏览器实机体验验收）。
 - [ ] 核验大请求下的排队体验、限流恢复和取消，不以短问候速度代表长文体验。
 - [x] 用千问完成真实100条聊天的后台请求链路验收，记录实际范围、免费消耗和耗时。
 - [ ] 完成千问聊天总结与追问的实际客户端收件展示验收，区别于后台重放。
@@ -200,7 +200,7 @@
 ### 4.2 工具、多模态与记忆
 
 - [ ] 外站文章/网页读取独立接入，限制地址、重定向、响应大小和内容类型。（2026-12-01 确认暂缓：当前免费额度 token 较少，待后续接入更高额度 API 厂商后再评估。）
-- [ ] 点歌工具对接真实播放状态、搜歌和点歌；切歌等操作沿用现有权限与投票规则。（2026-12-01 确认暂缓，待后续按需排期。）
+- [x] 点歌工具对接真实播放状态、搜歌和点歌；切歌等操作沿用现有权限与投票规则（2026-12-01 已上线 `release 20261201-23` + `chat-server /internal/ai/music/*`，支持 `get_music_status` / `search_music` / `request_music` / `skip_music`；同时新增 `MUSIC_VOTING_ENABLED` 默认关闭开关以实现免投票直接切歌/切播并完整保留投票源码可一键恢复；前端免投票 UI 适配与「点歌台助手」开关已在本地 HMR 就绪，待实机试听并推送）。
 - [ ] 图片理解接通媒体获取、可见权限、模型输入和用量统计；模型支持视觉不等于功能已接通。
 - [ ] 语音转文字与总结接通，明确免费服务资源及文件限制。
 - [ ] 视频、PDF、Word等附件按类型独立解析，分别验收，不作为文字接口的默认能力。
@@ -214,8 +214,8 @@
 - [ ] 管理界面展示当前服务/模型及真实能力；切换前验证连接、工具兼容和数据处理权限。
 - [ ] 自部署模型在实际服务器上验证资源、速度、上下文和工具能力，保留现有通用业务接口。
 - [ ] Hugging Face等实际推理端点单独验证，不把模型仓库地址视作可调用API。
-- [ ] 完成AI配置与数据库备份恢复演练，明确任务正文、缓存、去重元数据和备份的保留周期。
-- [ ] 提供站长按权限清除会话数据和记忆的操作；已公开消息的撤回另走明确流程。
+- [x] 完成AI配置与数据库备份恢复演练，明确任务正文、缓存、去重元数据和备份的保留周期（已在 VPS 对 `tasks.sqlite` 与 `matrix.sqlite` 完成实机备份与恢复校验演练，`integrity_check` 全部 `ok`）。
+- [x] 提供站长按权限清除会话数据和记忆的操作；已公开消息的撤回另走明确流程（已上线 `POST /internal/admin/clear-history` 与管理面板两步确认，支持“仅清材料缓存”和“清空历史会话与缓存”并保留额度统计）。
 
 ## 实现边界与交付检查
 
@@ -258,3 +258,10 @@
 | 2026-12-01 | 阶段二上线（release 20 + 站内 `#chat` 桥接） | 部署 `20261201-20` 与 `chat-server` 桥接并同步内容仓/主仓：① Matrix 线程读取改用 `v1/relations/.../m.thread` + `m.replace` 正文还原并尊重 `history_visibility`，非 AI 对话也完整纳入上下文；② 新增 `RoomMaterialCache`（按可见域隔离、sync 实时失效）与内容寻址 `ChunkSummaryCache`；③ 抽出 `/internal/ai/tasks` 统一任务接口（支持 `site_chat` 与预留 `comment`），接入 `chat-server` 纯站内 `#闲聊` 房（占位提示 + 轮询更新 + 绝不发往 Matrix）；④ 补齐 `quota.breakdown` 操作分类统计、任务 `source` / `deliveryStatus` / `mayHaveProviderCompute` 取消计算提示及 `smoke-model.ts` 记账，主仓 `AiAssistantAdminPanel.svelte` 已同步展示与开关（待推送上线）。验证：`ai-assistant` `tsc` + 129/129 通过，`chat-server` 161/163 通过（2 项既有跳过），主仓 `type-check` 与目标 Biome 检查通过，VPS `health` / `identity` / `/internal/admin` / `site_chat` `/帮助` 实测返回 200，零新增模型调用报错；线上浏览器实聊、大请求并发压测与前端发布后验收待进行。 |
 | 2026-12-01 | 阶段三落地与站长专属 AI 助理入口（release 21） | 部署 `ai-assistant` `release 20261201-21` 与新版 `chat-server` 至 VPS：① 新增仅站长可见的 `assistant`（`冷汐的专属AI助理`）纯站内私密直聊房（免 `@`、`direct` 会话模式、WS/HTTP 全链路 `isAdmin` 隔离与房间名遮蔽、退出自动切离清缓存），并在站长态默认开放公开文章检索；② 上线 `search_public_articles`（`allPostMeta.json`，剔除加密/草稿/未来文章）、`search_chat_history`（按人物、关键词及 `Asia/Shanghai` 时间范围查询并明确扫描覆盖）、`MatrixDmDetector` 非加密双人允许名单 DM 与 `/internal/admin` 能力位（`dm: true`、`commentAutoReply: false`）；③ 新增 `chat-server` `/api/ai/comments/tasks` 与 `waline-comment-system` `/api/ai-assist/{summarize,draft-reply,publish-reply}` 评论辅助链路（只传白名单字段、零 `mail`/`ip`/`ua` 入模、幂等回复不自动发邮件）；④ 主仓前端接入 `冷汐的专属AI助理` 入口与 `dmEnabled`/`commentAutoReplyEnabled` 管理开关。VPS 验证：`ai-assistant` `tsc` + 133/133 通过，`chat-server` `node --check` + 158/162 通过（4 项既有跳过），`health`/`identity` 返回 200，未授权 `/api/chat/threads?room=assistant` 返回 403、`/api/ai/comments/tasks` 返回 401，`/internal/admin` 返回 200；主仓前端待推送，Waline Worker 待授权 `wrangler deploy`，浏览器与真实评论/DM 端到端待验收。 |
 | 2026-12-01 | 双仓推送上线与待办收口 | 完成内容仓 `5628490`（`[skip ci]`）与主仓 `75a78ae5` / `68793c28` 双仓联动推送，前端新版聊天室 UI、AI 管理面板与站长专属 `冷汐的专属AI助理` 入口已触发正式站部署；VPS `release 20261201-21` 与 `chat-server` 健康在线且源码哈希 100% 一致。明确登记 Waline 评论区部署、点歌台控制工具、外站网页抓取暂缓，并补录专属助理后续博客管理/受控改配置及高额度 API 厂商评估待办。 |
+| 2026-12-01 | 体验补强与 AI 管理面板完善（release 22） | 完成流式渐进回复（`streamText` + 站内与 Matrix 节流编辑）、主动插话触发方式与冷却、历史高级检索开关、实时额度主动探测与 UTC 熔断展示、可配置日/分预警阈值、附加系统指令与完整生效系统提示词只读预览、配置变更审计日志、会话历史/缓存两步清理与 VPS SQLite 备份恢复演练；VPS 已切至 `release 20261201-22`（绒雪 `@yuki:matrix.lengxiqwq.com`）并全量通过单测与实机接口探测，前端已通过只读静态检查并在本地 HMR 就绪（待测试后统一提交推送）。 |
+| 2026-12-01 | 点歌台工具接入与免投票开关（release 23） | 完成 `chat-server` `MUSIC_VOTING_ENABLED`（默认关闭、保留全部投票源码与 UI 可随时恢复）及 `/internal/ai/music/{status,search,request,skip}` 回环接口；完成 `ai-assistant` `get_music_status` / `search_music` / `request_music` / `skip_music` 4 个省 token 工具与 `#chat`/`#interconnect`/`#assistant` 房间隔离；主仓前端已补齐 `votingEnabled` 直切适配与管理面板「点歌台助手」开关并通过 `type-check` 与 Biome 只读检查；VPS 已切至 `release 20261201-23` 并完成单测与实机接口验证（待双仓统一提交推送）。 |
+| 2026-12-01 | 幻觉防呆、`playNow` 与操作审计日志（release 24） | 修复小模型口头假点歌不调工具问题：新增点歌意图系统提示强化 + 生成后防幻觉拦截（未调 `request_music`/`skip_music` 却声称已执行时自动纠偏重试，仍失败则返回诚实提示）；支持 `playNow` 区分“加入队列”与“立即切播”；SQLite 新增带时间索引的 `ai_action_logs` 审计表与每 6 小时自动容量裁剪（`ai_tasks` 7天/1000条、`ai_action_logs` 14天/500条、`ai_usage_*` 30天/5000条、`tombstones` 2000条），并在前端管理面板新增「操作记录」页签；VPS 已切至 `release 20261201-24` 并通过全量单测与接口验证（前端本地 HMR 就绪，待推送）。 |
+| 2026-12-01 | 批量点歌、入队实时核验与强防幻觉拦截（release 25） | 彻底打通“多首点歌 + 入队后实时队列核验 + 假成功强拦截”全链路：① `chat-server` `POST /internal/ai/music/request` 扩展支持 `queries[]` 多歌名批量点歌与 `query + count`（单次上限 10 首、自动去重与跳过已在播/在队歌曲、`playNow` 仅首首插播其余入队），并在入队后实时查询房间当前播放与队列状态返回 `verified` / `verifiedCount` / `results` / `liveState` 与批量广播；② `ai-assistant` 扩展 `request_music` schema、工具步数上限 `3 -> 5`、请求超时 `45s`，扩充 `MUSIC_INTENT_RE` / `MUSIC_CLAIM_RE` 覆盖“来两首/加队列/排进队列”等口语，并在工具调用成功数不达标却口头声称成功时触发 `unverified_claim` 强拦截如实汇报；③ 部署新版 `chat-server` 与 `ai-assistant` `release 20261201-25` 至 VPS 并完成单测与实机探活。 |
+| 2026-12-01 | 点歌与工具调用全链路极致瘦身与原唱优先（release 26） | 针对 Groq Free `qwen/qwen3.8-27b` 7000 TPM 限流导致点歌后二轮回炉被 429 拖慢数十秒的问题落地全面瘦身：① `chat-server` 新增常见艺人昵称别名表（`黄老板 -> Ed Sheeran`、`霉霉 -> Taylor Swift` 等）、装饰词清理及 `rankCandidatesForQuery` 原唱优先与 Remix/翻唱/Live 降权排序，并将队列摘要收紧为前 8 位；② `ai-assistant` 按当轮意图动态裁剪工具集合（日常闲聊不挂点歌工具，纯点歌轮次仅挂点歌工具、关闭其余工具并收紧历史窗口至 2 轮/600 字），精简点歌系统提示与工具描述；③ 对明确点歌/切歌轮次开启首步 `toolChoice: required` 与 `stopAfterTools: ['request_music', 'skip_music']` 单次调用短路，工具返回实时队列核验结果后直接拼装角色口吻答复，免除二轮 LLM 回炉与 429 等待；④ 部署新版 `chat-server` 与 `ai-assistant` `release 20261201-26` 至 VPS，并通过双仓单测及实机探活。 |
+| 2026-12-01 | 点歌台全能力扩展（队列管理、轮播歌单与听歌历史，release 27） | ① `chat-server` 新增 `POST /internal/ai/music/queue`（按序号/歌名移出队列、插播队列曲目；非站长仅可移除本人或 AI 点播曲目）、`POST /internal/ai/music/rotation`（查看公开歌单、`set_mode` 切换 `off`/`all`/`playlist` 并限定站长或本站已登录成员、`shuffle` 轮播洗牌、`play_from_playlist` 从指定歌单点 1–5 首）与 `GET /internal/ai/music/history`（精简近期/热门听歌记录）；② `ai-assistant` 新增 `manage_music_queue` / `manage_music_rotation` / `get_music_history` 三个超轻量工具，按细分意图独立挂载（普通闲聊与常规点歌 0 额外工具 Schema 开销，专项轮次仅挂对应工具 + `get_music_status` 并走单轮 `toolChoice: required` + `stopAfterTools` 直复短路）；③ 主仓前端同步修复 AI 归属“本站在线”识别与资料弹窗无闪烁直出（待推送）；④ 部署新版 `chat-server` 与 `ai-assistant` `release 20261201-27` 至 VPS 并实机验证通过。 |
+| 2026-12-01 | 线程换歌强约束、去掉本站 AI 域名徽章与双仓上线（release 28） | ① `ai-assistant` 修复点歌线程内追问“你赶紧换呀 / 不是你换呀 / 我要的是…”未命中直接动作正则、且模型回复“马上给你换/马上给你搜”将来时承诺绕过守卫的问题，将 `isFollowupMusicAction` 纳入 `toolChoice: required` 首步强约束，并拦截将来时口头敷衍触发自动纠偏；② `chat-server` `presence.mjs` 与主仓 `RoomPanel.svelte` 对本土原生 Matrix 账号（`:matrix.lengxiqwq.com`）清零服务器域名小徽章并保持在线状态直显；③ 部署 `release 20261201-28` 至 VPS 并按双仓联动规则提交推送上线。 |

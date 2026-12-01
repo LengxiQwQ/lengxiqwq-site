@@ -491,23 +491,48 @@ function getKnownInterconnectBadges(
 
 const defaultKnownBadges = getKnownInterconnectBadges(defaultInterconnectSites);
 
+export function isLocalMatrixAccountKey(
+	userKey?: string | null,
+	matrixId?: string | null,
+): boolean {
+	for (const raw of [userKey, matrixId]) {
+		const trimmed = (raw || "").trim().toLowerCase();
+		if (!trimmed || trimmed.includes("#")) continue;
+		const clean = trimmed.startsWith("matrix:")
+			? trimmed.slice("matrix:".length)
+			: trimmed;
+		if (clean.startsWith("@") && clean.endsWith(":matrix.lengxiqwq.com")) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function isExternalMatrixIdentity(
-	entry: {
-		source?: string;
-		userKey?: string;
-		badge?: string;
-		site?: string;
-	},
+	entry:
+		| {
+				source?: string;
+				userKey?: string;
+				matrixId?: string | null;
+				badge?: string;
+				site?: string;
+		  }
+		| string,
 	customSites?: InterconnectSite[],
 ): boolean {
 	if (!entry) return false;
-	const key = (entry.userKey || "").trim();
-	const badge = (entry.badge || "").trim();
-	const site = (entry.site || "").trim();
+	const key =
+		typeof entry === "string" ? entry.trim() : (entry.userKey || "").trim();
+	const matrixId = typeof entry === "string" ? undefined : entry.matrixId;
+	if (isLocalMatrixAccountKey(key, matrixId)) return false;
+
+	const badge = typeof entry === "string" ? "" : (entry.badge || "").trim();
+	const site = typeof entry === "string" ? "" : (entry.site || "").trim();
+	const source = typeof entry === "string" ? undefined : entry.source;
 	const badgeLower = badge.toLowerCase();
 
 	if (
-		entry.source === "matrix" ||
+		source === "matrix" ||
 		key.startsWith("matrix:") ||
 		(key.startsWith("@") && key.includes(":")) ||
 		site ||
