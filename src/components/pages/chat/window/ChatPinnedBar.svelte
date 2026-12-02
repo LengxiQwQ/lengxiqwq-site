@@ -3,16 +3,11 @@ import ChatTooltip from "../ChatTooltip.svelte";
 import type { ChatMessageRecord } from "../chatTypes";
 import { useChat } from "../stores/chatContext.svelte";
 
-interface Props {
-	locatingUid?: string;
-	onJumpToMessage: (msgUid: string, smooth?: boolean) => void;
-}
-
-const { locatingUid = "", onJumpToMessage }: Props = $props();
-
 const { room, session, engine } = useChat();
 
 let activePinIndex = $state(0);
+
+const isPinnedSidebarOpen = $derived(Boolean(session.activePinnedRoute));
 
 const pinnedMessages = $derived.by(() => {
 	if (!room.pinnedUids || room.pinnedUids.length === 0) return [];
@@ -33,25 +28,18 @@ const currentPinnedMsg = $derived.by(() => {
 </script>
 
 {#if currentPinnedMsg}
-  {@const locatingPin = locatingUid === currentPinnedMsg.msgUid}
   <div class="chat-pinned-banner">
     <button
       type="button"
       class="flex items-center gap-1.5 md:gap-2 truncate flex-1 chat-pinned-btn text-left bg-transparent border-none p-0 text-[var(--skin-text)] cursor-pointer min-w-0"
-      aria-busy={locatingPin}
-      onclick={() => onJumpToMessage(currentPinnedMsg.msgUid, true)}
+      aria-label="在侧边栏查看置顶消息"
+      aria-pressed={isPinnedSidebarOpen}
+      onclick={() => session.openPinnedInspector(room.currentRoom, currentPinnedMsg.msgUid)}
     >
-      {#if locatingPin}
-        <svg class="w-3.5 h-3.5 shrink-0 text-[var(--primary)] motion-safe:animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-          <circle class="opacity-25" cx="12" cy="12" r="10" />
-          <path stroke-linecap="round" d="M12 2a10 10 0 0 1 10 10" />
-        </svg>
-      {:else}
-        <svg class="w-3.5 h-3.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="12" y1="17" x2="12" y2="22" />
-          <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
-        </svg>
-      {/if}
+      <svg class="w-3.5 h-3.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="12" y1="17" x2="12" y2="22" />
+        <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+      </svg>
       <span class="font-semibold text-xs shrink-0">{currentPinnedMsg.name}:</span>
       <span class="truncate text-xs text-[var(--chat-meta-color)]">
         {currentPinnedMsg.content || (currentPinnedMsg.attachments?.length > 0 ? "[多媒体附件]" : "消息")}

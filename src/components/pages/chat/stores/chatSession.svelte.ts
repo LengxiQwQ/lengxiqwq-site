@@ -37,8 +37,15 @@ export type ChatInspectorThreadRoute = {
 	initialRoot: ChatMessageRecord | null;
 	jumpUid: string;
 };
-/** 通用侧边扩展栏路由（当前接入线程回复，后续扩展搜索、媒体/附件浏览等） */
-export type ChatInspectorRoute = ChatInspectorThreadRoute;
+export type ChatInspectorPinnedRoute = {
+	kind: "pinned";
+	roomId: string;
+	focusUid: string;
+};
+/** 通用侧边扩展栏路由（当前接入线程回复与置顶消息，后续扩展搜索、媒体/附件浏览等） */
+export type ChatInspectorRoute =
+	| ChatInspectorThreadRoute
+	| ChatInspectorPinnedRoute;
 export type ChatNoticeTone = "default" | "error" | "success" | "share";
 export type ChatAuthToken = { kind: "waline" | "guest"; token: string };
 
@@ -280,6 +287,11 @@ export class ChatSessionStore {
 		return top?.kind === "thread" ? top : null;
 	}
 
+	get activePinnedRoute(): ChatInspectorPinnedRoute | null {
+		const top = this.currentInspector;
+		return top?.kind === "pinned" ? top : null;
+	}
+
 	get activeThreadRootUid(): string {
 		return this.activeThreadRoute?.rootUid ?? "";
 	}
@@ -291,7 +303,9 @@ export class ChatSessionStore {
 	get inspectorPlacement(): ChatInspectorPlacement {
 		const route = this.currentInspector;
 		if (!route) return "none";
-		if (this.isMobileLayout) return "modal";
+		if (this.isMobileLayout) {
+			return route.kind === "thread" ? "modal" : "center";
+		}
 		if (
 			route.kind === "thread" &&
 			this.effectiveThreadDisplayMode === "modal"
@@ -452,6 +466,29 @@ export class ChatSessionStore {
 		if (push && this.inspectorStack.length > 0) {
 			const top = this.inspectorStack.at(-1);
 			if (top?.kind === "thread" && top.rootUid === rootUid) {
+				this.inspectorStack = [...this.inspectorStack.slice(0, -1), nextRoute];
+				return;
+			}
+			this.inspectorStack = [...this.inspectorStack, nextRoute];
+			return;
+		}
+		this.threadModeOverride = null;
+		this.inspectorStack = [nextRoute];
+	}
+
+	openPinnedInspector(roomId: string, focusUid = "", push = false): void {
+		const nextRoute: ChatInspectorPinnedRoute = {
+			kind: "pinned",
+			roomId,
+			focusUid,
+		};
+		this.centerViewMode = "chat";
+		this.mobileDrawer = "none";
+		this.splitRoomOpen = false;
+		this.inspectorUnreadMainCount = 0;
+		if (push && this.inspectorStack.length > 0) {
+			const top = this.inspectorStack.at(-1);
+			if (top?.kind === "pinned") {
 				this.inspectorStack = [...this.inspectorStack.slice(0, -1), nextRoute];
 				return;
 			}

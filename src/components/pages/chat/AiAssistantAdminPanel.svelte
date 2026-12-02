@@ -71,6 +71,7 @@ interface Props {
 		triggerEl: HTMLElement | null,
 	) => void;
 	badgeManager?: Snippet;
+	siteOrigin?: Snippet;
 }
 
 let {
@@ -97,6 +98,7 @@ let {
 	onJumpToMessage,
 	onPreviewAvatar,
 	badgeManager,
+	siteOrigin,
 }: Props = $props();
 
 let identityVerified = $state(false);
@@ -1096,8 +1098,9 @@ const secondaryButtonClass =
 		class="chat-ai-admin-panel flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16rem,34%)_minmax(0,66%)] lg:grid-cols-[minmax(19rem,34%)_minmax(0,66%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
 		aria-label="AI 助手名片与站长工作台"
 	>
-		<!-- 左栏：身份状态卡 + 今日额度 + @ 快捷操作 -->
-		<aside class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-3 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
+		<!-- 左栏：身份状态卡 + 今日额度 + 固定底部 @ 快捷操作 -->
+		<aside class="w-full md:min-h-0 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
+			<div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 pb-3 space-y-3">
 			<!-- 1. 身份与运行状态卡 -->
 			<div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-3">
 				<div class="flex items-start gap-3">
@@ -1288,6 +1291,9 @@ const secondaryButtonClass =
 				{/if}
 			</div>
 
+			<!-- 归属互联茶室（复用统一名片片段） -->
+			{@render siteOrigin?.()}
+
 			<!-- 2. 今日额度 -->
 			{#if dashboard}
 				{@const quota = dashboard.runtime.quota}
@@ -1336,9 +1342,10 @@ const secondaryButtonClass =
 					</div>
 				</div>
 			{/if}
+			</div>
 
-			<!-- 3. 左栏底部快捷操作 -->
-			<div class="mt-auto pt-1 flex items-center">
+			<!-- 3. 左栏固定底部快捷操作 -->
+			<div class="shrink-0 px-4 pb-4 pt-2.5 md:border-t md:border-(--chat-divider-color)/60 flex items-center bg-[var(--skin-surface)]">
 				<button
 					type="button"
 					disabled={!canMention}

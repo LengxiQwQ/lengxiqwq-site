@@ -1,12 +1,17 @@
 <script lang="ts">
 import ChatAvatar from "../ChatAvatar.svelte";
 import ChatTooltip from "../ChatTooltip.svelte";
+import { openChatSingleImageLightbox } from "../chatLightbox";
 import MiniPlayerBar from "../MiniPlayerBar.svelte";
 import { audioStatusLabel } from "../roomAudioPlayer";
 import { formatClockSeconds } from "../services/format";
 import { stripSiteSuffix } from "../services/identity";
 import MusicQueueSection from "./MusicQueueSection.svelte";
-import { getTrackArtistAndAlbum, resolveMusicThumbUrl } from "./musicHelpers";
+import {
+	getTrackArtistAndAlbum,
+	resolveMusicOriginalCoverUrl,
+	resolveMusicThumbUrl,
+} from "./musicHelpers";
 import { useMusicPanel } from "./musicPanelState.svelte";
 
 interface Props {
@@ -22,6 +27,24 @@ const rotationTooltipText = "歌单轮播设置";
 
 let isDraggingVolume = $state(false);
 let volumeSliderEl: HTMLDivElement | null = $state(null);
+
+function openPlayerCoverLightbox(
+	event: MouseEvent & { currentTarget: HTMLButtonElement },
+) {
+	event.stopPropagation();
+	const rawCover = mp.currentPlay?.track.cover;
+	if (!rawCover || mp.coverLoadFailed) return;
+	const originalUrl = resolveMusicOriginalCoverUrl(rawCover);
+	const fallbackUrl = rawCover.replace(/^http:\/\//i, "https://");
+	void openChatSingleImageLightbox(originalUrl, {
+		fallbackSrc:
+			fallbackUrl !== originalUrl
+				? fallbackUrl
+				: resolveMusicThumbUrl(rawCover, 200),
+		triggerEl: event.currentTarget,
+		errorText: "封面加载失败",
+	});
+}
 
 function updateVolumeFromPointer(clientX: number) {
 	if (!volumeSliderEl) return;
@@ -227,13 +250,21 @@ function handleVolumeKeyDown(e: KeyboardEvent) {
             <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
           </svg>
           {#if mp.currentPlay?.track.cover && !mp.coverLoadFailed}
-            <img
-              src={resolveMusicThumbUrl(mp.currentPlay.track.cover, 200)}
-              alt={`${mp.currentPlay.track.title} 封面`}
-              decoding="async"
-              class="w-full h-full object-cover relative z-10"
-              onerror={() => (mp.coverLoadFailed = true)}
-            />
+            <button
+              type="button"
+              class="relative z-10 block w-full h-full p-0 border-none bg-transparent cursor-zoom-in"
+              aria-label={`查看 ${mp.currentPlay.track.title} 封面原图`}
+              onpointerdown={(event) => event.stopPropagation()}
+              onclick={openPlayerCoverLightbox}
+            >
+              <img
+                src={resolveMusicThumbUrl(mp.currentPlay.track.cover, 200)}
+                alt={`${mp.currentPlay.track.title} 封面`}
+                decoding="async"
+                class="w-full h-full object-cover"
+                onerror={() => (mp.coverLoadFailed = true)}
+              />
+            </button>
           {/if}
         </div>
 

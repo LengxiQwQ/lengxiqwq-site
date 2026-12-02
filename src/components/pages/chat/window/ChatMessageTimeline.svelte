@@ -103,13 +103,13 @@ const hasTouchPointer =
 	typeof window.matchMedia === "function" &&
 	window.matchMedia("(any-pointer: coarse)").matches;
 // 触屏优先保留已加载的消息行，减少惯性滚动中的 DOM 换窗。
-const VIRTUAL_ENABLE_THRESHOLD = hasTouchPointer ? 240 : 75;
-const VIRTUAL_DISABLE_THRESHOLD = hasTouchPointer ? 180 : 60;
-const WINDOW_TARGET_COUNT = 52;
-const WINDOW_HALF_COUNT = 26;
-const WINDOW_MAX_COUNT = 76;
-const EDGE_IMMEDIATE_BUFFER_PX = 380;
-const EDGE_IDLE_BUFFER_PX = 820;
+const VIRTUAL_ENABLE_THRESHOLD = hasTouchPointer ? 240 : 100;
+const VIRTUAL_DISABLE_THRESHOLD = hasTouchPointer ? 180 : 80;
+const WINDOW_TARGET_COUNT = 72;
+const WINDOW_HALF_COUNT = 36;
+const WINDOW_MAX_COUNT = 96;
+const EDGE_IMMEDIATE_BUFFER_PX = 600;
+const EDGE_IDLE_BUFFER_PX = 1050;
 const SCROLL_SETTLE_DELAY_MS = hasTouchPointer ? 300 : 220;
 const EDGE_CHECK_STEP_PX = 96;
 const MAX_MEASURED_HEIGHTS = 4000;
@@ -1030,7 +1030,7 @@ function updateUnfocusedBoundary(manualScroll = false) {
 		return;
 	}
 	const bounds = container.getBoundingClientRect();
-	const viewportTop = bounds.top + chatHeaderStackHeight;
+	const viewportTop = bounds.top;
 	const atHistoryStart = manualScroll && atStartOfRoomHistory(container);
 	const first = container.querySelector(
 		`[data-vrow-uid="${CSS.escape(arrival.firstUid)}"]`,
@@ -1067,8 +1067,7 @@ function updateUnreadDividerVisibility(manualScroll = false) {
 	isUnreadDividerInView = Boolean(
 		bounds &&
 			rect &&
-			rect.top >=
-				bounds.top + chatHeaderStackHeight - BOTTOM_SCROLL_TOLERANCE &&
+			rect.top >= bounds.top - BOTTOM_SCROLL_TOLERANCE &&
 			rect.bottom <= bounds.bottom + BOTTOM_SCROLL_TOLERANCE,
 	);
 	if (
@@ -1553,9 +1552,7 @@ async function jumpInTimeline(
 		}
 		const cRect = container.getBoundingClientRect();
 		const rect = target.getBoundingClientRect();
-		const offset = alignStart
-			? chatHeaderStackHeight + 12
-			: (cRect.height - rect.height) / 2;
+		const offset = alignStart ? 12 : (cRect.height - rect.height) / 2;
 		const targetTop = Math.max(
 			0,
 			Math.min(
@@ -2370,7 +2367,6 @@ $effect(() => {
 	const container = messageContainer;
 	const markerUid = sessionDividerUid;
 	const awayMarkerUid = unfocusedReadBoundary ? unfocusedDividerUid : "";
-	const headerHeight = chatHeaderStackHeight;
 	void renderedMessages;
 	const divider = markerUid
 		? container?.querySelector("[data-unread-divider]")
@@ -2395,7 +2391,7 @@ $effect(() => {
 		},
 		{
 			root: container,
-			rootMargin: `-${headerHeight}px 0px 0px 0px`,
+			rootMargin: "0px 0px 0px 0px",
 			threshold: [0, 1],
 		},
 	);
@@ -2586,6 +2582,13 @@ $effect(() => {
         </div>
       {/each}
 
+{#snippet floatingBarCloseIcon()}
+  <svg class="w-4 h-4 md:w-3.5 md:h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </svg>
+{/snippet}
+
       {#if activeAlertMessage}
         <div class="chat-mention-floating-bar" role="status" aria-live="polite">
           <button
@@ -2606,11 +2609,11 @@ $effect(() => {
           </button>
           <button
             type="button"
-            class="w-8 h-8 md:w-6 md:h-6 -mr-1.5 md:mr-0 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 text-base md:text-xs leading-none"
+            class="w-7 h-7 md:w-6 md:h-6 -mr-1 md:mr-0 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] hover:bg-black/5 dark:hover:bg-white/10 active:bg-black/8 dark:active:bg-white/15 cursor-pointer shrink-0 transition-colors"
             aria-label="关闭提醒"
             onclick={dismissAlertBanner}
           >
-            ×
+            {@render floatingBarCloseIcon()}
           </button>
         </div>
       {/if}
@@ -2656,11 +2659,11 @@ $effect(() => {
           </button>
           <button
             type="button"
-            class="w-8 h-8 md:w-6 md:h-6 -mr-1.5 md:mr-0 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] active:bg-black/5 dark:active:bg-white/10 cursor-pointer shrink-0 text-base md:text-xs leading-none"
+            class="w-7 h-7 md:w-6 md:h-6 -mr-1 md:mr-0 rounded-full flex items-center justify-center border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] hover:bg-black/5 dark:hover:bg-white/10 active:bg-black/8 dark:active:bg-white/15 cursor-pointer shrink-0 transition-colors"
             aria-label="忽略未读提示"
             onclick={dismissUnreadBar}
           >
-            ×
+            {@render floatingBarCloseIcon()}
           </button>
         </div>
       {/if}
@@ -2687,7 +2690,6 @@ $effect(() => {
     <div
       bind:this={messageContentEl}
       class="chat-message-content min-h-full flex flex-col"
-      style:padding-top={`${chatHeaderStackHeight || 54}px`}
     >
       {#if room.hasMoreHistory}
         <div class="flex justify-center py-1.5" bind:this={topSentinelEl}>

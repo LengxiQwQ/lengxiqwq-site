@@ -123,6 +123,55 @@ export function resolveMusicThumbUrl(raw?: string, size = 120): string {
 	return url.href;
 }
 
+/** 将音乐平台封面 URL 中的缩略图尺寸参数还原为原始高清大图 URL */
+export function resolveMusicOriginalCoverUrl(raw?: string): string {
+	if (!raw) return "";
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		return raw;
+	}
+	if (url.protocol === "http:") {
+		url.protocol = "https:";
+	}
+	if (url.hostname.endsWith(".126.net")) {
+		url.searchParams.delete("param");
+		url.searchParams.delete("thumbnail");
+		return url.href;
+	}
+	if (/^is\d+-ssl\.mzstatic\.com$/.test(url.hostname)) {
+		return url.href.replace(/\/\d+x\d+bb(\.[a-zA-Z0-9]+)$/, "/1200x1200bb$1");
+	}
+	if (url.hostname === "y.gtimg.cn") {
+		return url.href.replace(/T00([12])R\d+x\d+M000/, "T00$1R800x800M000");
+	}
+	if (url.hostname.endsWith(".kugou.com")) {
+		url.pathname = url.pathname.replace(/\/stdmusic\/\d+\//, "/stdmusic/");
+		return url.href;
+	}
+	if (
+		url.hostname.endsWith("ytimg.com") ||
+		url.hostname.endsWith("googleusercontent.com")
+	) {
+		if (/=[sw]\d+/.test(url.href)) {
+			return url.href.replace(/=[sw]\d+(?:-h\d+)?[^?]*/, "=s0");
+		}
+		return url.href;
+	}
+	if (
+		url.hostname === "i.scdn.co" &&
+		/^\/image\/ab67616d0000(?:4851|1e02)[a-f0-9]{24}$/i.test(url.pathname)
+	) {
+		url.pathname = url.pathname.replace(
+			/^\/image\/ab67616d0000(?:4851|1e02)/i,
+			"/image/ab67616d0000b273",
+		);
+		return url.href;
+	}
+	return url.href;
+}
+
 export function getTrackTitleArtistKey(
 	title?: string,
 	artist?: string,

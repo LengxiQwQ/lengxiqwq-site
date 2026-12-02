@@ -1,4 +1,5 @@
 <script lang="ts">
+import ChatPinnedView from "./ChatPinnedView.svelte";
 import ChatThreadView from "./ChatThreadView.svelte";
 import ChatTooltip from "./ChatTooltip.svelte";
 import { useChat } from "./stores/chatContext.svelte";
@@ -19,17 +20,32 @@ const activeRoute = $derived(session.currentInspector);
 const activeThread = $derived(
 	activeRoute?.kind === "thread" ? activeRoute : null,
 );
+const activePinned = $derived(
+	activeRoute?.kind === "pinned" ? activeRoute : null,
+);
 const isInterconnectRoom = $derived(room.currentRoom === "interconnect");
+const pinnedCount = $derived(room.pinnedUids?.length ?? 0);
 
 const headerTitle = $derived.by(() => {
 	if (activeRoute?.kind === "thread") return "线程回复";
+	if (activeRoute?.kind === "pinned") return "置顶消息";
 	return "详情面板";
 });
 
 const headerSubtitle = $derived.by(() => {
-	if (!activeThread) return "";
-	const proto = isInterconnectRoom ? "Matrix 线程" : "站内线程";
-	return threadReplyCount > 0 ? `${proto} · ${threadReplyCount} 条回复` : proto;
+	if (activeThread) {
+		const proto = isInterconnectRoom ? "Matrix 线程" : "站内线程";
+		return threadReplyCount > 0
+			? `${proto} · ${threadReplyCount} 条回复`
+			: proto;
+	}
+	if (activePinned) {
+		const roomName = room.activeMeta.name || "当前房间";
+		return pinnedCount > 0
+			? `${roomName} · 共 ${pinnedCount} 条置顶`
+			: `${roomName} · 暂无置顶`;
+	}
+	return "";
 });
 
 function handleLocateRootInMain() {
@@ -108,11 +124,18 @@ function handlePanelKeydown(event: KeyboardEvent) {
 
       <div class="min-w-0 flex items-center gap-2">
         <span class="chat-inspector-title-icon shrink-0" aria-hidden="true">
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            <path d="M8 9h8" />
-            <path d="M8 13h5" />
-          </svg>
+          {#if activePinned}
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="17" x2="12" y2="22" />
+              <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+            </svg>
+          {:else}
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              <path d="M8 9h8" />
+              <path d="M8 13h5" />
+            </svg>
+          {/if}
         </span>
         <div class="min-w-0 flex flex-col">
           <h2 class="text-sm font-bold text-[var(--deep-text)] dark:text-white/95 m-0 truncate leading-tight">
@@ -166,7 +189,7 @@ function handlePanelKeydown(event: KeyboardEvent) {
         <button
           type="button"
           class="chat-tool-btn w-7! h-7! rounded-lg!"
-          aria-label="关闭线程面板"
+          aria-label={activePinned ? "关闭置顶面板" : "关闭线程面板"}
           onclick={() => session.closeInspector()}
         >
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -213,6 +236,12 @@ function handlePanelKeydown(event: KeyboardEvent) {
         onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
         onViewSource={(msg) => session.openSourceModal(msg)}
         onRequireAuth={() => session.openAuthModal()}
+      />
+    {:else if activePinned}
+      <ChatPinnedView
+        roomId={activePinned.roomId || room.currentRoom}
+        focusUid={activePinned.focusUid}
+        onJumpToMessage={handleJumpFromThread}
       />
     {/if}
   </div>

@@ -767,13 +767,22 @@ export function resolveExternalOrLocalSticker(
 	return null;
 }
 
+const DEFAULT_STICKER_PACK_URLS = [
+	"/assets/stickers/qq",
+	"/assets/stickers/bmoji",
+	"/assets/stickers/miku",
+];
+
 let cachedPacksPromise: Promise<StickerPack[]> | null = null;
 let cachedPackUrlsKey = "";
 
 export async function loadStickerPacks(
-	packBaseUrls: string[],
+	packBaseUrls?: string[],
 ): Promise<StickerPack[]> {
-	const cleanUrls = packBaseUrls
+	if (!packBaseUrls && cachedPacksPromise) {
+		return cachedPacksPromise;
+	}
+	const cleanUrls = (packBaseUrls ?? DEFAULT_STICKER_PACK_URLS)
 		.map((u) => u.trim().replace(/\/+$/, ""))
 		.filter(Boolean);
 	const cacheKey = cleanUrls.join("|");

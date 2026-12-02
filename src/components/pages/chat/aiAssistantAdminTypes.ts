@@ -120,6 +120,21 @@ export interface AiAssistantRuntimeSnapshot {
 	effectiveSystemPrompt?: string;
 }
 
+export interface AiAssistantPublicInfo {
+	botId: string;
+	healthy: boolean;
+	paused: boolean;
+	modelId: string;
+	queue: {
+		queued: number;
+		running: number;
+	};
+	allowAllMembers: boolean;
+	roomIds: string[];
+	capabilities: AiAssistantRuntimeSnapshot["capabilities"];
+	quota: AiAssistantQuotaSnapshot;
+}
+
 export interface AiAssistantAdminAuditEntry {
 	revision: number;
 	at: string;

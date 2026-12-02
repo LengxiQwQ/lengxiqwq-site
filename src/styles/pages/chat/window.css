@@ -1,13 +1,10 @@
-/* ─── 顶部悬浮毛玻璃层（小标题栏 + 置顶横幅） ─────────────────── */
+/* ─── 顶部状态栏（小标题栏 + 置顶横幅） ─────────────────────────── */
 .chat-header-stack {
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
+	position: relative;
+	flex-shrink: 0;
 	z-index: 30;
 	display: flex;
 	flex-direction: column;
-	pointer-events: none;
 }
 
 .chat-header-stack:has([data-chat-floating-state="ready"]),

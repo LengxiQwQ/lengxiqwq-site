@@ -175,6 +175,24 @@ export interface ChatUserMessagesPage {
 	nextBeforeId: number;
 }
 
+export interface ChatMemberTopStickerItem {
+	key: string;
+	kind: "token" | "image" | "emoji";
+	label?: string;
+	count: number;
+}
+
+export interface ChatMemberTopReactionItem {
+	key: string;
+	count: number;
+}
+
+export interface ChatMemberActivePeriod {
+	label: string;
+	range: string;
+	count: number;
+}
+
 export interface ChatUserDetailProfile {
 	userKey: string;
 	authType: "waline" | "guest";
@@ -199,7 +217,12 @@ export interface ChatUserDetailProfile {
 		messageCount: number;
 		songRequestCount: number;
 		distinctTrackCount?: number;
+		reactionsGivenCount?: number;
+		reactionsReceivedCount?: number;
 	};
+	topStickers?: ChatMemberTopStickerItem[];
+	topReactions?: ChatMemberTopReactionItem[];
+	activePeriod?: ChatMemberActivePeriod | null;
 	recentTracks: ChatUserRequestedTrackItem[];
 	tracksHasMore?: boolean;
 	tracksNextBeforeId?: number;

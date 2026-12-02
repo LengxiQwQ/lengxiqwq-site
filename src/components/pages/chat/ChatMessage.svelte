@@ -123,6 +123,7 @@ interface Props {
 	onVotePoll?: (pollUid: string, answerId: string) => void;
 	onEndPoll?: (pollUid: string) => void;
 	onJumpToMessage?: (msgUid: string) => void;
+	onLocateMain?: (msgUid: string) => void;
 	jumpingToMessageUid?: string;
 	onOpenUserProfile?: (seed: ChatUserDetailSeed) => void;
 	onMention?: (name: string, userKey?: string) => void;
@@ -194,6 +195,7 @@ const {
 	onVotePoll,
 	onEndPoll,
 	onJumpToMessage,
+	onLocateMain,
 	jumpingToMessageUid = "",
 	onOpenUserProfile,
 	onMention,
@@ -605,7 +607,8 @@ const showFooterMeta = $derived(
 		(showTime && formattedTime) ||
 			message.isEdited ||
 			isPrivilegedRecall ||
-			visibleReadReceipts.length > 0,
+			visibleReadReceipts.length > 0 ||
+			onLocateMain,
 	),
 );
 const systemActor = $derived.by(() => {
@@ -2037,6 +2040,19 @@ onDestroy(() => {
               {formattedTime}
             </span>
           {/if}
+          {#if onLocateMain}
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 ml-1 text-[11px] md:text-[0.625rem] text-[var(--chat-meta-color)] hover:text-[var(--skin-accent)] bg-transparent border-none p-0 no-underline cursor-pointer transition-colors"
+              onclick={(e) => {
+                e.stopPropagation();
+                onLocateMain(message.msgUid);
+              }}
+            >
+              <span>·</span>
+              <span>定位原消息</span>
+            </button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -2196,6 +2212,19 @@ onDestroy(() => {
             >
               {formattedTime}
             </span>
+          {/if}
+          {#if onLocateMain}
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 ml-1 text-[11px] md:text-[0.625rem] text-[var(--chat-meta-color)] hover:text-[var(--skin-accent)] bg-transparent border-none p-0 no-underline cursor-pointer transition-colors"
+              onclick={(e) => {
+                e.stopPropagation();
+                onLocateMain(message.msgUid);
+              }}
+            >
+              <span>·</span>
+              <span>定位原消息</span>
+            </button>
           {/if}
           {#if message.isEdited}
             <span class="text-[11px] md:text-[0.625rem] text-[var(--chat-meta-color)] opacity-70">(已编辑)</span>

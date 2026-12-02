@@ -137,12 +137,13 @@ function cleanupFancyboxImages(fb: { getContainer?: () => HTMLElement | null }):
 	}
 }
 
-/** Open a single high-resolution avatar image in the site's built-in Fancybox lightbox. */
-export async function openChatAvatarLightbox(
+/** Open a single high-resolution image in the site's built-in Fancybox lightbox. */
+export async function openChatSingleImageLightbox(
 	targetUrl: string,
 	options?: {
 		fallbackSrc?: string;
 		triggerEl?: HTMLElement | null;
+		errorText?: string;
 	},
 ): Promise<void> {
 	if (typeof document === "undefined" || !targetUrl) return;
@@ -157,6 +158,7 @@ export async function openChatAvatarLightbox(
 		const triggerEl = options?.triggerEl ?? undefined;
 		const readyThumb = getReadyTriggerThumb(triggerEl);
 		const fallbackSrc = options?.fallbackSrc;
+		const errorText = options?.errorText || "图片加载失败";
 
 		Fancybox.show(
 			[
@@ -172,7 +174,7 @@ export async function openChatAvatarLightbox(
 				Hash: false,
 				closeExisting: true,
 				Carousel: {
-					errorTpl: `<div class="f-carousel__error"><span>头像加载失败</span>
+					errorTpl: `<div class="f-carousel__error"><span>${errorText}</span>
 						<button type="button" class="underline" data-chat-image-retry>重新加载</button></div>`,
 				},
 				Thumbs: {
@@ -226,7 +228,7 @@ export async function openChatAvatarLightbox(
 						container.addEventListener("click", (event) => {
 							if (!(event.target instanceof Element)) return;
 							if (!event.target.closest("[data-chat-image-retry]")) return;
-							void openChatAvatarLightbox(targetUrl, options);
+							void openChatSingleImageLightbox(targetUrl, options);
 						});
 					},
 					destroy: cleanupFancyboxImages,
@@ -234,8 +236,22 @@ export async function openChatAvatarLightbox(
 			} as Parameters<typeof Fancybox.show>[1],
 		);
 	} catch (error) {
-		if (currentSeq === openSeq) console.warn("头像阅图窗口打开失败", error);
+		if (currentSeq === openSeq) console.warn("阅图窗口打开失败", error);
 	}
+}
+
+/** Open a single high-resolution avatar image in the site's built-in Fancybox lightbox. */
+export function openChatAvatarLightbox(
+	targetUrl: string,
+	options?: {
+		fallbackSrc?: string;
+		triggerEl?: HTMLElement | null;
+	},
+): Promise<void> {
+	return openChatSingleImageLightbox(targetUrl, {
+		...options,
+		errorText: "头像加载失败",
+	});
 }
 
 /**

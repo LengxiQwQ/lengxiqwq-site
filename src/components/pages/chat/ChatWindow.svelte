@@ -529,10 +529,7 @@ onMount(() => {
       onLocateFeedMessage={(msg) => void timelineRef?.locateFeedMessage(msg)}
       onJumpToMessage={(uid, smooth) => void timelineRef?.jumpToMessage(uid, smooth)}
     />
-    <ChatPinnedBar
-      {locatingUid}
-      onJumpToMessage={(uid, smooth) => void timelineRef?.jumpToMessage(uid, smooth)}
-    />
+    <ChatPinnedBar />
   </div>
 
   <ChatMessageTimeline

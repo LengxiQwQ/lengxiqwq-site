@@ -4,6 +4,7 @@ import type {
 	AiAssistantClearHistoryResponse,
 	AiAssistantIdentityResponse,
 	AiAssistantPreviewResponse,
+	AiAssistantPublicInfo,
 	AiAssistantQuotaProbeResponse,
 	AiAssistantSettings,
 } from "./aiAssistantAdminTypes";
@@ -400,4 +401,43 @@ export function clearAiAssistantHistory(
 		body: { botId, scope },
 		signal,
 	});
+}
+
+export async function getAiAssistantPublicInfo(
+	chatServerUrl: string,
+	botId: string,
+	signal: AbortSignal = AbortSignal.timeout(15_000),
+): Promise<AiAssistantPublicInfo> {
+	const result = await requestJson<{
+		ok: true;
+		info: AiAssistantPublicInfo;
+	}>(chatServerUrl, "", `/api/ai/public?botId=${encodeURIComponent(botId)}`, {
+		signal,
+	});
+	return result.info;
+}
+
+export async function probeAiAssistantPublicQuota(
+	chatServerUrl: string,
+	signal: AbortSignal = AbortSignal.timeout(25_000),
+): Promise<{
+	cached: boolean;
+	elapsedMs?: number;
+	info: AiAssistantPublicInfo;
+}> {
+	const result = await requestJson<{
+		ok: true;
+		cached?: boolean;
+		elapsedMs?: number;
+		info: AiAssistantPublicInfo;
+	}>(chatServerUrl, "", "/api/ai/public/quota-probe", {
+		method: "POST",
+		body: {},
+		signal,
+	});
+	return {
+		cached: Boolean(result.cached),
+		elapsedMs: result.elapsedMs,
+		info: result.info,
+	};
 }
