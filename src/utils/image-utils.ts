@@ -62,6 +62,7 @@ interface PostMetaSummary {
 }
 
 let cachedAllocationMap: Map<string, string> | null = null;
+let cachedPostCardCovers: Map<string, string> | null = null;
 
 /**
  * 扫描文章目录，获取所有文章元信息（用于全局防碰撞唯一随机图分配）
@@ -226,6 +227,39 @@ function getSeedHash(seed?: string): number {
 	);
 }
 
+/** 文章列表使用独立随机图库，文章正文仍使用各自指定的封面。 */
+export function getRandomPostCardCovers(image: string, seed: string): string[] {
+	if (image === "none") return [];
+	const covers = coversManifest.all || [];
+	if (covers.length === 0) {
+		const api = randomCoverImage.apis?.[0];
+		return api ? [resolveDeterministicApiUrl(api, getSeedHash(seed))] : [];
+	}
+	if (!cachedPostCardCovers) {
+		const shuffled = seededShuffle(
+			covers,
+			(Number(randomCoverImage.version ?? 1) || 1) * 9973,
+		);
+		const posts = scanAllPostsSummary().sort((a, b) => {
+			if (a.published !== b.published) return a.published - b.published;
+			return a.rawId.localeCompare(b.rawId);
+		});
+		cachedPostCardCovers = new Map();
+		posts.forEach((post, index) => {
+			cachedPostCardCovers?.set(
+				normalizeKey(post.rawId),
+				shuffled[index % shuffled.length],
+			);
+		});
+	}
+	const hash = getSeedHash(seed);
+	const selected =
+		cachedPostCardCovers.get(normalizeKey(seed)) ??
+		covers[hash % covers.length];
+	const fallback = covers[(hash + 1) % covers.length];
+	return selected === fallback ? [selected] : [selected, fallback];
+}
+
 /**
  * 解析用户在文章中指定的分类随机名称（如果存在）
  * 支持语法: "api:二次元美少女", "category:二次元美少女", 或直接写分类文件夹名 "二次元美少女"
@@ -304,24 +338,6 @@ function resolveDeterministicApiUrl(apiUrl: string, hash: number): string {
 			);
 		} catch {
 			return apiUrl.replace("{index}", String((hash % 20) + 1));
-		}
-	}
-
-	if (apiUrl.includes("img.lengxiqwq.com/covers")) {
-		try {
-			const parsed = new URL(
-				apiUrl.startsWith("http") ? apiUrl : `https://${apiUrl}`,
-			);
-			const total = Number.parseInt(
-				parsed.searchParams.get("total") || "20",
-				10,
-			);
-			const index = (hash % Math.max(1, total)) + 1;
-			const cleanBase = apiUrl.split("?")[0].replace(/\/+$/, "");
-			return `${cleanBase}/${index}.webp`;
-		} catch {
-			const index = (hash % 20) + 1;
-			return `https://img.lengxiqwq.com/covers/${index}.webp`;
 		}
 	}
 

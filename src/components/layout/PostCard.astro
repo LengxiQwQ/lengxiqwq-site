@@ -6,7 +6,7 @@ import CoverImage from "@/components/common/CoverImage.astro";
 import PostMetadata from "@/components/layout/PostMeta.astro";
 import PostStats from "@/components/layout/PostStats.astro";
 import { siteConfig } from "@/config";
-import { getApiUrlList, processCoverImageSync } from "@/utils/image-utils";
+import { getRandomPostCardCovers } from "@/utils/image-utils";
 import { getFileDirFromPath, getTagUrl } from "@/utils/url-utils";
 
 interface Props {
@@ -42,9 +42,9 @@ const {
 } = Astro.props;
 const className = Astro.props.class;
 
-// 处理随机图：如果image为"api"，则从配置的API获取随机图
-const processedImage = processCoverImageSync(image, entry.id);
-const apiUrls = getApiUrlList(image, entry.id);
+// 列表封面独立随机，文章详情继续使用文章本身指定的封面。
+const apiUrls = getRandomPostCardCovers(image, entry.id);
+const processedImage = apiUrls[0] ?? "";
 const hasCover =
 	processedImage !== undefined &&
 	processedImage !== null &&

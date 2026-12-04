@@ -26,8 +26,26 @@ let playlistMetaBoxEl: HTMLDivElement | null = $state(null);
 let playlistMetaHeight = $state(0);
 let playlistScrollTop = $state(0);
 let playlistViewportH = $state(480);
+let playlistOrderOverrides: Record<string, boolean> = $state({});
 
 const activePlaylistId = $derived(mp.selectedPlaylist?.id);
+const supportsPlaylistOrder = $derived(
+	["spotify", "applemusic", "apple_music", "apple", "itunes", "ytmusic", "youtube_music", "youtubemusic", "youtube"].includes(
+		mp.selectedPlaylist?.platform?.toLowerCase() ?? "",
+	),
+);
+const playlistReversed = $derived(
+	Boolean(
+		supportsPlaylistOrder &&
+			activePlaylistId &&
+			(playlistOrderOverrides[activePlaylistId] ?? true),
+	),
+);
+const orderedPlaylistTracks = $derived(
+	playlistReversed
+		? [...mp.filteredPlaylistTracks].reverse()
+		: mp.filteredPlaylistTracks,
+);
 
 $effect(() => {
 	const el = playlistScrollEl;
@@ -54,6 +72,7 @@ $effect(() => {
 $effect(() => {
 	void activePlaylistId;
 	void mp.debouncedPlaylistFilter;
+	void playlistReversed;
 	untrack(() => {
 		playlistScrollTop = 0;
 		if (playlistScrollEl) playlistScrollEl.scrollTop = 0;
@@ -67,7 +86,7 @@ function handlePlaylistScroll(e: Event): void {
 }
 
 const playlistVirtual = $derived.by(() => {
-	const list = mp.filteredPlaylistTracks;
+	const list = orderedPlaylistTracks;
 	const len = list.length;
 	const rowH = Math.max(44, mp.playlistRowHeight);
 	if (len <= VIRTUAL_MUSIC_THRESHOLD) {
@@ -697,6 +716,17 @@ const playlistVirtual = $derived.by(() => {
             </button>
           {/if}
         </div>
+        {#if supportsPlaylistOrder && activePlaylistId}
+          <button
+            type="button"
+            class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--chat-divider-color)] bg-[var(--card-bg)]/60 text-[var(--deep-text)] hover:bg-(--primary)/10 cursor-pointer"
+            aria-label={playlistReversed ? "当前倒序，切换为原序" : "当前原序，切换为倒序"}
+            aria-pressed={playlistReversed}
+            onclick={() => {
+              if (activePlaylistId) playlistOrderOverrides[activePlaylistId] = !playlistReversed;
+            }}
+          >{playlistReversed ? "倒序" : "原序"}</button>
+        {/if}
       </div>
 
       {#if !mp.isCompactPlaylistHeader}
