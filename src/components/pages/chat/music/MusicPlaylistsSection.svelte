@@ -464,11 +464,12 @@ const playlistVirtual = $derived.by(() => {
                 {/if}
 
                 {#if !mp.selectedPlaylist.isSystemProtected && mp.canManagePlaylist(mp.selectedPlaylist) && mp.isOwnPlaylist(mp.selectedPlaylist)}
+                  <div class="my-1 border-t border-[var(--chat-divider-color)]"></div>
                   <button
                     type="button"
                     role="menuitem"
                     disabled={mp.isDeletingPlaylistId === mp.selectedPlaylist.id}
-                    class="chat-more-action-item text-red-500"
+                    class="chat-more-action-item is-danger text-red-500"
                     onclick={() => {
                       if (!mp.selectedPlaylist) return;
                       const confirmed = mp.confirmDeletePlaylistId === mp.selectedPlaylist.id;

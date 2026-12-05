@@ -300,21 +300,21 @@ onDestroy(() => {
           : undefined}
         out:closeChatActionSheet
       >
-        <div class="w-9 h-1 rounded-full bg-black/15 dark:bg-white/20 mx-auto mb-3 shrink-0" aria-hidden="true"></div>
+        <div class="w-9 h-1 rounded-full bg-black/15 dark:bg-white/20 mx-auto mb-2 shrink-0" aria-hidden="true"></div>
 
-        <div class="flex items-center gap-3 px-1 pb-3 mb-3 border-b border-[var(--skin-line)]">
-          <div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-(--primary)/12 border border-black/5 dark:border-white/10 flex items-center justify-center">
+        <div class="flex items-center gap-2.5 px-1 pb-2.5 mb-2 border-b border-[var(--skin-line)]">
+          <div class="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 border border-black/5 dark:border-white/10 flex items-center justify-center">
             {#if thumbCover}
               <img src={thumbCover} alt="" class="w-full h-full object-cover" />
             {:else}
-              <span class="text-lg text-(--primary)">♪</span>
+              <span class="text-base text-(--primary)">♪</span>
             {/if}
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-[15px] font-bold text-[var(--skin-text)] truncate leading-snug">
+            <div class="text-[14.5px] font-bold text-[var(--skin-text)] truncate leading-snug">
               {ctxTrack.title}
             </div>
-            <div class="text-[13px] text-[var(--chat-meta-color)] truncate mt-0.5 leading-snug">
+            <div class="text-[12.5px] text-[var(--chat-meta-color)] truncate mt-0.5 leading-snug">
               {metaSubtitle}
             </div>
           </div>
@@ -331,7 +331,7 @@ onDestroy(() => {
           </button>
         </div>
 
-        <div class="chat-mobile-sheet-controls flex flex-col gap-2">
+        <div class="chat-mobile-sheet-controls flex flex-col gap-1">
           <!-- 1. 播放与试听 -->
           {#if ctxSource === "queue" && ctxQueueEntry}
             {@const votes = ctxQueueEntry.playVotes ?? []}

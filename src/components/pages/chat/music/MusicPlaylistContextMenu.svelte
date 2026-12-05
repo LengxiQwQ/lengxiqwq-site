@@ -236,27 +236,27 @@ onDestroy(() => {
           : undefined}
         out:closeChatActionSheet
       >
-        <div class="w-9 h-1 rounded-full bg-black/15 dark:bg-white/20 mx-auto mb-3 shrink-0" aria-hidden="true"></div>
+        <div class="w-9 h-1 rounded-full bg-black/15 dark:bg-white/20 mx-auto mb-2 shrink-0" aria-hidden="true"></div>
 
-        <div class="flex items-center gap-3 px-1 pb-3 mb-3 border-b border-[var(--skin-line)]">
-          <div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-(--primary)/12 border border-black/5 dark:border-white/10 flex items-center justify-center">
+        <div class="flex items-center gap-2.5 px-1 pb-2.5 mb-2 border-b border-[var(--skin-line)]">
+          <div class="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 border border-black/5 dark:border-white/10 flex items-center justify-center">
             {#if isCollective}
               <div class="w-full h-full bg-amber-100 flex items-center justify-center">
-                <svg class="w-6 h-6 text-amber-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <svg class="w-5 h-5 text-amber-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <polygon points="12 1.9 14.35 9.15 21.95 9.15 15.8 13.62 18.15 20.87 12 16.39 5.85 20.87 8.2 13.62 2.05 9.15 9.65 9.15" />
                 </svg>
               </div>
             {:else if pl.coverUrl}
               <img src={resolveMusicThumbUrl(pl.coverUrl, 120)} alt="" class="w-full h-full object-cover" />
             {:else}
-              <span class="text-lg text-(--primary)">♪</span>
+              <span class="text-base text-(--primary)">♪</span>
             {/if}
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-[15px] font-bold text-[var(--skin-text)] truncate leading-snug">
+            <div class="text-[14.5px] font-bold text-[var(--skin-text)] truncate leading-snug">
               {displayTitle}
             </div>
-            <div class="text-[13px] text-[var(--chat-meta-color)] truncate mt-0.5 leading-snug">
+            <div class="text-[12.5px] text-[var(--chat-meta-color)] truncate mt-0.5 leading-snug">
               {subtitle}
             </div>
           </div>
@@ -273,7 +273,7 @@ onDestroy(() => {
           </button>
         </div>
 
-        <div class="chat-mobile-sheet-controls flex flex-col gap-2">
+        <div class="chat-mobile-sheet-controls flex flex-col gap-1">
           <!-- 1. 浏览与播放 -->
           <button
             type="button"

@@ -20,11 +20,13 @@ import {
 } from "./chatClient";
 import {
 	clampContextMenuPosition,
+	clearLongPressFeedback,
 	isCoarseOrMobileViewport,
 	isCompactMobileViewport,
 	isEditableContextTarget,
 	isTouchContextMenuEvent,
 	notifyChatContextMenuOpen,
+	startLongPressFeedback,
 } from "./chatContextMenu";
 import { openChatAvatarLightbox } from "./chatLightbox";
 import type {
@@ -335,6 +337,7 @@ let suppressNextMemberClick = false;
 let suppressMemberClickTimer: number | null = null;
 
 function cancelMemberLongPress() {
+	clearLongPressFeedback();
 	if (memberLongPressTimer) {
 		clearTimeout(memberLongPressTimer);
 		memberLongPressTimer = null;
@@ -432,8 +435,10 @@ function handleMemberPointerDown(
 	const cx = e.clientX;
 	const cy = e.clientY;
 	const anchorEl = e.currentTarget as HTMLElement | null;
+	startLongPressFeedback(anchorEl);
 	memberLongPressTimer = setTimeout(() => {
 		memberLongPressTimer = null;
+		clearLongPressFeedback(anchorEl);
 		suppressNextMemberClick = true;
 		if (suppressMemberClickTimer !== null) {
 			window.clearTimeout(suppressMemberClickTimer);

@@ -3,10 +3,12 @@ import { onDestroy } from "svelte";
 import ChatTooltip from "./ChatTooltip.svelte";
 import { formatClockSeconds } from "./chatClient";
 import {
+	clearLongPressFeedback,
 	isCoarseOrMobileViewport,
 	isCompactMobileViewport,
 	isEditableContextTarget,
 	isTouchContextMenuEvent,
+	startLongPressFeedback,
 } from "./chatContextMenu";
 import type { CurrentPlayback } from "./chatTypes";
 import { type AudioStatus, audioStatusLabel } from "./roomAudioPlayer";
@@ -67,6 +69,7 @@ let suppressNextClick = false;
 let suppressClickResetTimer: number | null = null;
 
 function cancelLongPress() {
+	clearLongPressFeedback();
 	if (longPressTimer) {
 		clearTimeout(longPressTimer);
 		longPressTimer = null;
@@ -108,8 +111,10 @@ function handleMiniPointerDown(event: PointerEvent) {
 	const cx = event.clientX;
 	const cy = event.clientY;
 	const anchorEl = event.currentTarget as HTMLElement | null;
+	startLongPressFeedback(anchorEl);
 	longPressTimer = setTimeout(() => {
 		longPressTimer = null;
+		clearLongPressFeedback(anchorEl);
 		suppressNextClick = true;
 		if (suppressClickResetTimer !== null) {
 			window.clearTimeout(suppressClickResetTimer);

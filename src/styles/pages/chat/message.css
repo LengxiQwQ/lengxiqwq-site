@@ -957,9 +957,25 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	color: var(--primary);
 }
 
-.chat-more-action-item.text-red-500:hover {
-	background: color-mix(in oklch, #ef4444 10%, transparent);
-	color: #ef4444;
+.chat-more-action-item.text-red-500,
+.chat-more-action-item.is-danger {
+	color: #dc2626;
+}
+
+html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) :is(#chat-page, #chat-modal-layer) .chat-more-action-item.text-red-500,
+html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) :is(#chat-page, #chat-modal-layer) .chat-more-action-item.is-danger {
+	color: #f87171;
+}
+
+.chat-more-action-item.text-red-500:hover,
+.chat-more-action-item.is-danger:hover {
+	background: color-mix(in oklch, #ef4444 12%, transparent);
+	color: #dc2626;
+}
+
+html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) :is(#chat-page, #chat-modal-layer) .chat-more-action-item.text-red-500:hover,
+html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) :is(#chat-page, #chat-modal-layer) .chat-more-action-item.is-danger:hover {
+	color: #f87171;
 }
 
 @media (max-width: 640px) {

@@ -218,7 +218,7 @@ $effect(() => {
           ? privateMusic.activeLyricText
           : pvTrack.title}
     <div
-      class="relative shrink-0 border-t border-[var(--chat-divider-color)] bg-[var(--skin-surface,#ffffff)]/92 px-3 py-2 flex items-center gap-2.5"
+      class="chat-private-preview-bar relative shrink-0 border-t border-[var(--chat-divider-color)] bg-[var(--skin-surface,#ffffff)]/92 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] flex items-center gap-2.5"
       role="region"
       aria-label={`正在私密播放：${pvTrack.title}`}
       oncontextmenu={(e) => mp.handleTrackRowContextMenu(e, pvChatTrack)}

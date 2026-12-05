@@ -90,6 +90,42 @@ export function isTouchContextMenuEvent(event: MouseEvent): boolean {
 	return (event as PointerEvent).pointerType === "touch";
 }
 
+const LONG_PRESS_ATTR = "data-chat-long-pressing";
+let activeLongPressEl: HTMLElement | null = null;
+let longPressFeedbackTimer: number | null = null;
+
+/**
+ * 给当前长按目标附加按压视觉反馈（与消息气泡 .is-long-pressing 统一缩放手感）。
+ * 延迟 65ms 生效，避免列表正常滑动时产生闪烁。
+ */
+export function startLongPressFeedback(el: HTMLElement | null): void {
+	clearLongPressFeedback();
+	if (!el || typeof window === "undefined") return;
+	activeLongPressEl = el;
+	longPressFeedbackTimer = window.setTimeout(() => {
+		longPressFeedbackTimer = null;
+		if (activeLongPressEl === el) {
+			el.setAttribute(LONG_PRESS_ATTR, "");
+		}
+	}, 65);
+}
+
+export function clearLongPressFeedback(el?: HTMLElement | null): void {
+	if (longPressFeedbackTimer !== null) {
+		window.clearTimeout(longPressFeedbackTimer);
+		longPressFeedbackTimer = null;
+	}
+	if (el) {
+		el.removeAttribute(LONG_PRESS_ATTR);
+		if (activeLongPressEl === el) activeLongPressEl = null;
+		return;
+	}
+	if (activeLongPressEl) {
+		activeLongPressEl.removeAttribute(LONG_PRESS_ATTR);
+		activeLongPressEl = null;
+	}
+}
+
 export function portalToChatModalLayer(node: HTMLElement): () => void {
 	if (typeof document === "undefined") return () => {};
 	const layer = document.getElementById("chat-modal-layer") ?? document.body;

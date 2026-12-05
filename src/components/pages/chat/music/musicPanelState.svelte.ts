@@ -1,12 +1,14 @@
 import { getContext, setContext, tick, untrack } from "svelte";
 import {
 	clampContextMenuPosition,
+	clearLongPressFeedback,
 	collectContextMenuScrollTargets,
 	isCoarseOrMobileViewport,
 	isCompactMobileViewport,
 	isEditableContextTarget,
 	isTouchContextMenuEvent,
 	notifyChatContextMenuOpen,
+	startLongPressFeedback,
 } from "../chatContextMenu";
 import { openChatSingleImageLightbox } from "../chatLightbox";
 import {
@@ -1580,6 +1582,7 @@ export class MusicPanelController {
 	}
 
 	cancelTrackLongPress(): void {
+		clearLongPressFeedback();
 		if (this.trackLongPressTimer) {
 			clearTimeout(this.trackLongPressTimer);
 			this.trackLongPressTimer = null;
@@ -1627,8 +1630,10 @@ export class MusicPanelController {
 		const cx = event.clientX;
 		const cy = event.clientY;
 		const anchorEl = event.currentTarget as HTMLElement | null;
+		startLongPressFeedback(anchorEl);
 		this.trackLongPressTimer = setTimeout(() => {
 			this.trackLongPressTimer = null;
+			clearLongPressFeedback(anchorEl);
 			this.activateLongPressClickSuppression();
 			try {
 				navigator.vibrate?.(12);
@@ -1679,6 +1684,7 @@ export class MusicPanelController {
 	}
 
 	cancelPlaylistLongPress(): void {
+		clearLongPressFeedback();
 		if (this.playlistLongPressTimer) {
 			clearTimeout(this.playlistLongPressTimer);
 			this.playlistLongPressTimer = null;
@@ -1724,8 +1730,10 @@ export class MusicPanelController {
 		const cx = event.clientX;
 		const cy = event.clientY;
 		const anchorEl = event.currentTarget as HTMLElement | null;
+		startLongPressFeedback(anchorEl);
 		this.playlistLongPressTimer = setTimeout(() => {
 			this.playlistLongPressTimer = null;
+			clearLongPressFeedback(anchorEl);
 			this.activateLongPressClickSuppression();
 			try {
 				navigator.vibrate?.(12);
