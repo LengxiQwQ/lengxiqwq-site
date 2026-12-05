@@ -375,7 +375,7 @@ onDestroy(() => {
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <polygon points="5 3 19 12 5 21 5 3" />
               </svg>
-              <span>立即播放这首</span>
+              <span>立即播放</span>
             </button>
           {:else if ctxSource === "player" || ctxSource === "mini-player"}
             <button
@@ -818,7 +818,7 @@ onDestroy(() => {
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <polygon points="5 3 19 12 5 21 5 3" />
             </svg>
-            <span>立即播放这首</span>
+            <span>立即播放</span>
           </button>
         {:else if ctxSource === "player" || ctxSource === "mini-player"}
           <button

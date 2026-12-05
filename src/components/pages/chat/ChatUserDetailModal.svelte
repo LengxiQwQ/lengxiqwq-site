@@ -1501,6 +1501,13 @@ function previewAvatar(
     },
   )}
     <!-- 归属互联茶室卡片 -->
+    {@const isListedSite = Boolean(matchedSite)}
+    {@const resolvedOriginName =
+      matchedSite?.name || fallbackSiteName || matrixDetails?.server || "外部服务器"}
+    {@const fallbackServerHref =
+      !isListedSite && !fallbackUrl && matrixDetails?.server
+        ? `https://${matrixDetails.server}`
+        : ""}
     <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
       <div class="flex items-center justify-between text-xs font-semibold text-[var(--chat-meta-color)]">
         <span>归属互联茶室</span>
@@ -1508,6 +1515,8 @@ function previewAvatar(
           <span class="text-[11px] font-normal opacity-80">
             站长: {matchedSite.owner}
           </span>
+        {:else if !isListedSite}
+          <span class="text-[11px] font-normal opacity-80">外部服务器</span>
         {/if}
       </div>
 
@@ -1522,21 +1531,30 @@ function previewAvatar(
           />
         {:else}
           <div class="w-9 h-9 rounded-full bg-(--primary)/15 text-[var(--chat-accent-text)] flex items-center justify-center font-bold text-xs shrink-0">
-            {(matchedSite?.name || fallbackSiteName || "站").slice(0, 1)}
+            {(resolvedOriginName || "站").slice(0, 1)}
           </div>
         {/if}
         <div class="min-w-0 flex-1">
           <div class="font-bold text-xs text-[var(--deep-text)] dark:text-white/90 truncate">
-            {matchedSite?.name || fallbackSiteName}
+            {resolvedOriginName}
           </div>
           <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
-            {matchedSite?.desc || (matchedSite?.chatName && matchedSite.chatName !== matchedSite.name ? `${matchedSite.chatName} · 互联聊天节点` : `来自 ${fallbackSiteName} 互联节点`)}
+            {#if matchedSite}
+              {matchedSite.desc || (matchedSite.chatName && matchedSite.chatName !== matchedSite.name ? `${matchedSite.chatName} · 互联聊天节点` : `来自 ${matchedSite.name} 互联节点`)}
+            {:else if matrixDetails?.server}
+              来自 {matrixDetails.server} 外部 Matrix 服务器
+            {:else}
+              来自 {resolvedOriginName} 外部互联节点
+            {/if}
           </div>
         </div>
       </div>
 
-      {#if matchedSite?.siteUrl || fallbackUrl || matchedSite?.chatUrl}
-        {@const safeExtSiteUrl = sanitizeChatUrl(matchedSite?.siteUrl || fallbackUrl, false)}
+      {#if matchedSite?.siteUrl || fallbackUrl || fallbackServerHref || matchedSite?.chatUrl}
+        {@const safeExtSiteUrl = sanitizeChatUrl(
+          matchedSite?.siteUrl || fallbackUrl || fallbackServerHref,
+          false,
+        )}
         {@const safeExtChatUrl = sanitizeChatUrl(matchedSite?.chatUrl, false)}
         {#if safeExtSiteUrl || safeExtChatUrl}
           <div class="flex flex-wrap items-center gap-1.5">
@@ -1547,7 +1565,7 @@ function previewAvatar(
                 rel="noopener noreferrer"
                 class="flex-1 min-w-0 text-center justify-center px-2.5 py-1.5 text-xs text-[var(--chat-accent-text)] bg-(--primary)/10 hover:bg-(--primary)/20 rounded-lg no-underline font-medium transition-colors inline-flex items-center gap-1"
               >
-                <span>访问主页</span>
+                <span>{isListedSite ? "访问主页" : "访问服务器"}</span>
                 <span class="text-[10px] opacity-75">↗</span>
               </a>
             {/if}
@@ -2009,6 +2027,14 @@ function previewAvatar(
                       style={b.color === 'site' && matchedSite?.color ? `--site-badge-color: ${matchedSite.color};` : undefined}
                     >{b.text}</span>
                   {/each}
+                {/if}
+                {#if !(remoteProfile?.customBadges ?? seed.customBadges ?? []).some((b) => b.color === "site") && (matchedSite?.name || origin.siteName || origin.host)}
+                  <span
+                    class="chat-role-badge chat-role-badge--site"
+                    style={matchedSite?.color ? `--site-badge-color: ${matchedSite.color};` : undefined}
+                  >
+                    {matchedSite?.name || origin.siteName || origin.host}
+                  </span>
                 {/if}
               </div>
               <div class="flex items-center gap-1.5 text-xs text-[var(--chat-meta-color)] mt-1 flex-wrap">
