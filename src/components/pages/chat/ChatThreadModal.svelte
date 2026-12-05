@@ -10,8 +10,11 @@ import type {
 	ChatSessionUser,
 	ChatUserDetailSeed,
 	ImageAttachment,
+	RoomMusicState,
 } from "./chatTypes";
-import type { StickerItem } from "./stickerLoader";
+import type { ChatMusicTrack } from "./musicTypes";
+import type { PlaylistAuth } from "./playlistClient";
+import type { StickerItem, StickerPack } from "./stickerLoader";
 
 interface Props {
 	open: boolean;
@@ -29,10 +32,20 @@ interface Props {
 	chatServerUrl?: string;
 	interconnectSites?: InterconnectSite[];
 	stickerMap: Map<string, StickerItem>;
+	stickerPacks?: StickerPack[];
 	userNameMap?: Map<string, string>;
 	userProfileMap?: Map<string, ChatUserDetailSeed>;
 	readReceipts?: Record<string, ChatReadReceipt[]>;
 	clockOffsetMs?: number;
+	musicState?: RoomMusicState | null;
+	playlistAuth?: PlaylistAuth;
+	onEnqueueTrack?: (
+		track: ChatMusicTrack,
+		anchor?: HTMLElement,
+	) => Promise<boolean> | undefined;
+	onFavoriteChanged?: () => void;
+	onNotify?: (msg: string, tone?: "default" | "error" | "success") => void;
+	onMention?: (name: string, userKey?: string) => void;
 	onClose: () => void;
 	onSendMessage: (
 		content: string,
@@ -72,10 +85,17 @@ const {
 	chatServerUrl = "",
 	interconnectSites = [],
 	stickerMap,
+	stickerPacks = [],
 	userNameMap = new Map(),
 	userProfileMap = new Map(),
 	readReceipts = {},
 	clockOffsetMs = 0,
+	musicState = null,
+	playlistAuth,
+	onEnqueueTrack,
+	onFavoriteChanged,
+	onNotify,
+	onMention,
 	onClose,
 	onSendMessage,
 	onEditMessage,
@@ -145,10 +165,17 @@ const threadSubtitle = $derived.by(() => {
     {chatServerUrl}
     {interconnectSites}
     {stickerMap}
+    {stickerPacks}
     {userNameMap}
     {userProfileMap}
     {readReceipts}
     {clockOffsetMs}
+    {musicState}
+    {playlistAuth}
+    {onEnqueueTrack}
+    {onFavoriteChanged}
+    {onNotify}
+    {onMention}
     {onSendMessage}
     {onEditMessage}
     {onRecallMessage}

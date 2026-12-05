@@ -52,6 +52,8 @@ export interface ChatMusicShareData {
 	provider?: string;
 	sourceId?: string;
 	sourcePlatform?: string;
+	sourceTrackId?: string;
+	isrc?: string;
 	title: string;
 	artist: string;
 	album?: string;

@@ -2,6 +2,7 @@
 import { tick } from "svelte";
 import ChatMessage from "./ChatMessage.svelte";
 import { isChatMessageFromCurrentUser, isMentionedForUser } from "./chatClient";
+import { LX_MUSIC_SHARE_TAG } from "./chatShareProtocol";
 import type { ChatMessageRecord, ChatReadReceipt } from "./chatTypes";
 import { useChat } from "./stores/chatContext.svelte";
 import ChatWindowOverlays from "./window/ChatWindowOverlays.svelte";
@@ -15,7 +16,7 @@ interface Props {
 
 const { roomId, focusUid = "", onJumpToMessage }: Props = $props();
 
-const { config, session, room, engine } = useChat();
+const { config, session, room, music, engine } = useChat();
 
 const RECALL_WINDOW_MS = 5 * 60_000;
 const EMPTY_RECEIPTS: ChatReadReceipt[] = [];
@@ -166,11 +167,17 @@ function handleOpenThreadFromPinned(message: ChatMessageRecord) {
                   canEdit={canEditMsg}
                   canDelete={canDeleteMsg}
                   stickerMap={room.stickerMap}
+                  stickerPacks={room.stickerPacks}
                   chatServerUrl={config.normalizedChatServer}
                   interconnectSites={engine.effectiveInterconnectSites}
                   userNameMap={engine.userNameMap}
                   userProfileMap={engine.userProfileMap}
                   readReceipts={room.readReceipts[msg.msgUid] ?? EMPTY_RECEIPTS}
+                  musicState={msg.content.includes(LX_MUSIC_SHARE_TAG) ? music.musicState : null}
+                  playlistAuth={session.currentAuth}
+                  onEnqueueTrack={(track, anchor) => engine.enqueueTrack(track, anchor)}
+                  onRequireAuth={() => session.openAuthModal()}
+                  onFavoriteChanged={() => music.bumpPlaylistRefresh()}
                   onJumpToMessage={(uid) => onJumpToMessage(uid)}
                   onLocateMain={(uid) => onJumpToMessage(uid)}
                   onOpenThread={handleOpenThreadFromPinned}
@@ -181,6 +188,8 @@ function handleOpenThreadFromPinned(message: ChatMessageRecord) {
                   onVotePoll={(p, a) => engine.votePoll(p, a)}
                   onEndPoll={(p) => engine.endPoll(p)}
                   onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
+                  onMention={(name, userKey) => engine.mentionUser(name, userKey)}
+                  onNotify={(text, tone) => session.showNotice(text, tone)}
                   onViewSource={(m) => session.openSourceModal(m)}
                   onOpenMobileActions={handleOpenMobileActions}
                 />

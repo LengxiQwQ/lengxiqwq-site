@@ -273,10 +273,21 @@ const historyVirtual = $derived.by(() => {
             ? `替代《${entry.track.rotationReplacement.title}》`
             : "",
         ].filter(Boolean).join(" · ")}
+        {@const requesterMatch = !entry.isRotation && entry.lastRequesterName
+          ? mp.historyRequesters.find((r) => r.name === entry.lastRequesterName)
+          : undefined}
+        {@const historyRequesterKey = !entry.isRotation
+          ? (mp.selectedRequesterKey || requesterMatch?.key || "")
+          : ""}
         <MusicTrackRow
           song={entry.track}
           {subtitle}
           countBadge={`${entry.requestCount}次`}
+          context={{
+            source: "history",
+            requesterKey: historyRequesterKey || undefined,
+            requesterName: entry.lastRequesterName || undefined,
+          }}
         />
       {/each}
     </div>

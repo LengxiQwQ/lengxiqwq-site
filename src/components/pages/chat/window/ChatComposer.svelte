@@ -246,6 +246,25 @@ export function focusInput(toEnd = true): void {
 	}
 }
 
+export function insertMention(name: string, userKey?: string): void {
+	if (!inputEl) return;
+	if (userKey) {
+		const candidate = mergedMentionCandidates.find(
+			(member) => member.userKey === userKey,
+		);
+		const label = formatCandidateMentionName(
+			candidate ?? { name, userKey },
+		);
+		insertChatMention(inputEl, label, userKey);
+		syncInputState();
+		return;
+	}
+	const clean = name.trim();
+	if (!clean) return;
+	insertChatMention(inputEl, clean, clean);
+	syncInputState();
+}
+
 function placeCaretAfter(node: Node): void {
 	const sel = window.getSelection();
 	if (!sel) return;

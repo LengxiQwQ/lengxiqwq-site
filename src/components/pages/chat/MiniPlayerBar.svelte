@@ -1,6 +1,11 @@
 <script lang="ts">
+import { onDestroy } from "svelte";
 import ChatTooltip from "./ChatTooltip.svelte";
 import { formatClockSeconds } from "./chatClient";
+import {
+	isCoarseOrMobileViewport,
+	isEditableContextTarget,
+} from "./chatContextMenu";
 import type { CurrentPlayback } from "./chatTypes";
 import { type AudioStatus, audioStatusLabel } from "./roomAudioPlayer";
 import SingleLineLyric, {
@@ -25,6 +30,12 @@ interface Props {
 	onToggleListen: () => void;
 	onSkipTrack: () => void;
 	onVoteSkip: () => void;
+	onOpenTrackMenu?: (coords: {
+		clientX: number;
+		clientY: number;
+		trigger: "contextmenu" | "longpress";
+		anchorEl: HTMLElement | null;
+	}) => void;
 }
 
 const {
@@ -45,7 +56,102 @@ const {
 	onToggleListen,
 	onSkipTrack,
 	onVoteSkip,
+	onOpenTrackMenu,
 }: Props = $props();
+
+let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+let longPressStart = { x: 0, y: 0 };
+let suppressNextClick = false;
+let suppressClickResetTimer: number | null = null;
+
+function cancelLongPress() {
+	if (longPressTimer) {
+		clearTimeout(longPressTimer);
+		longPressTimer = null;
+	}
+}
+
+function handleMiniContextMenu(event: MouseEvent) {
+	if (!currentPlay || !onOpenTrackMenu) return;
+	if (isCoarseOrMobileViewport()) {
+		event.preventDefault();
+		event.stopPropagation();
+		return;
+	}
+	if (event.shiftKey || isEditableContextTarget(event.target)) return;
+	event.preventDefault();
+	event.stopPropagation();
+	onOpenTrackMenu({
+		clientX: event.clientX,
+		clientY: event.clientY,
+		trigger: "contextmenu",
+		anchorEl: event.currentTarget as HTMLElement | null,
+	});
+}
+
+function handleMiniPointerDown(event: PointerEvent) {
+	if (!event.isPrimary || !currentPlay || !onOpenTrackMenu) {
+		return;
+	}
+	const allowLongPress =
+		event.pointerType === "touch" ||
+		(isCoarseOrMobileViewport() && event.button === 0);
+	if (!allowLongPress) return;
+	cancelLongPress();
+	longPressStart = { x: event.clientX, y: event.clientY };
+	const cx = event.clientX;
+	const cy = event.clientY;
+	const anchorEl = event.currentTarget as HTMLElement | null;
+	longPressTimer = setTimeout(() => {
+		longPressTimer = null;
+		suppressNextClick = true;
+		if (suppressClickResetTimer !== null) {
+			window.clearTimeout(suppressClickResetTimer);
+		}
+		suppressClickResetTimer = window.setTimeout(() => {
+			suppressNextClick = false;
+			suppressClickResetTimer = null;
+		}, 450);
+		try {
+			navigator.vibrate?.(12);
+		} catch {}
+		onOpenTrackMenu({
+			clientX: cx,
+			clientY: cy,
+			trigger: "longpress",
+			anchorEl,
+		});
+	}, 360);
+}
+
+function handleMiniPointerMove(event: PointerEvent) {
+	if (!longPressTimer) return;
+	if (
+		Math.abs(event.clientX - longPressStart.x) > 10 ||
+		Math.abs(event.clientY - longPressStart.y) > 10
+	) {
+		cancelLongPress();
+	}
+}
+
+function handleMiniClickCapture(event: MouseEvent) {
+	if (!suppressNextClick) return;
+	suppressNextClick = false;
+	if (suppressClickResetTimer !== null) {
+		window.clearTimeout(suppressClickResetTimer);
+		suppressClickResetTimer = null;
+	}
+	event.preventDefault();
+	event.stopPropagation();
+}
+
+onDestroy(() => {
+	cancelLongPress();
+	if (suppressClickResetTimer !== null) {
+		window.clearTimeout(suppressClickResetTimer);
+		suppressClickResetTimer = null;
+	}
+});
 
 let coverFailed = $state(false);
 
@@ -107,10 +213,17 @@ const skipTooltipText = $derived.by(() => {
 });
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class={variant === "mobile" ? "chat-mobile-global-player" : "chat-mini-player"}
   role="region"
   aria-label={currentPlay ? "当前正在播放" : "点歌台快捷栏"}
+  oncontextmenu={handleMiniContextMenu}
+  onpointerdown={handleMiniPointerDown}
+  onpointermove={handleMiniPointerMove}
+  onpointerup={cancelLongPress}
+  onpointercancel={cancelLongPress}
+  onclickcapture={handleMiniClickCapture}
 >
   {#if currentPlay}
     <div class="chat-mini-progress-bar" aria-hidden="true">

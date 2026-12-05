@@ -2049,5 +2049,21 @@ onMount(() => {
     onToggleListen={() => music.musicPanelRef?.toggleListenControl?.()}
     onSkipTrack={() => engine.skipTrack()}
     onVoteSkip={() => engine.voteSkip()}
+    onOpenTrackMenu={(coords) => {
+      if (music.musicPanelRef?.openCurrentPlayContextMenu) {
+        music.musicPanelRef.openCurrentPlayContextMenu(coords, "mini-player");
+        return;
+      }
+      engine.ensureMusicPanelLoaded();
+      const startedAt = Date.now();
+      const pollTimer = window.setInterval(() => {
+        if (music.musicPanelRef?.openCurrentPlayContextMenu) {
+          window.clearInterval(pollTimer);
+          music.musicPanelRef.openCurrentPlayContextMenu(coords, "mini-player");
+        } else if (Date.now() - startedAt > 2500) {
+          window.clearInterval(pollTimer);
+        }
+      }, 60);
+    }}
   />
 </div>

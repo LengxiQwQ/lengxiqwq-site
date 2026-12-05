@@ -119,6 +119,7 @@ function handleVolumeKeyDown(e: KeyboardEvent) {
       onToggleListen={() => mp.toggleListen()}
       onSkipTrack={() => engine.skipTrack()}
       onVoteSkip={() => engine.voteSkip()}
+      onOpenTrackMenu={(coords) => mp.openCurrentPlayContextMenu(coords, "mini-player")}
     />
   {:else}
     <div class="chat-panel-header">
@@ -237,13 +238,53 @@ function handleVolumeKeyDown(e: KeyboardEvent) {
 {#if mp.activeTab === "player"}
   <div class="flex-1 min-h-0 flex flex-col">
     <div class="px-4 pt-3 pb-1.5 shrink-0">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="flex items-center gap-3 mb-2.5"
-        oncontextmenu={(event) => mp.currentPlay?.track && mp.handleTrackRowContextMenu(event, mp.currentPlay.track)}
-        onpointerdown={(event) => mp.currentPlay?.track && mp.handleTrackRowPointerDown(event, mp.currentPlay.track)}
+        oncontextmenu={(event) => {
+          if (!mp.currentPlay?.track) return;
+          if (event.shiftKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          mp.openCurrentPlayContextMenu(
+            {
+              clientX: event.clientX,
+              clientY: event.clientY,
+              trigger: "contextmenu",
+              anchorEl: event.currentTarget,
+            },
+            "player",
+          );
+        }}
+        onpointerdown={(event) => {
+          if (!mp.currentPlay?.track || event.pointerType !== "touch") return;
+          mp.handleTrackRowPointerDown(event, mp.currentPlay.track, {
+            source: "player",
+            trigger: "longpress",
+            requesterKey:
+              !mp.currentPlay.isFallback &&
+              mp.currentPlay.requesterKey !== "system:fallback"
+                ? mp.currentPlay.requesterKey
+                : undefined,
+            requesterName:
+              !mp.currentPlay.isFallback &&
+              mp.currentPlay.requesterKey !== "system:fallback"
+                ? mp.currentPlay.requesterName
+                : undefined,
+            playlistId: mp.currentPlay.isFallback
+              ? mp.currentPlay.track.sourcePlaylistId ||
+                (music.musicState?.fallbackPlaylistId ?? undefined)
+              : undefined,
+            playlistTitle: mp.currentPlay.isFallback
+              ? mp.currentPlay.track.sourcePlaylistTitle ||
+                mp.currentPlay.requesterName.replace(/\s*[（(]轮播[）)]$/, "")
+              : undefined,
+          });
+        }}
         onpointermove={(event) => mp.handleTrackRowPointerMove(event)}
         onpointerup={() => mp.cancelTrackLongPress()}
         onpointercancel={() => mp.cancelTrackLongPress()}
+        onclickcapture={(event) => mp.handleTrackClickCapture(event)}
       >
         <div class="chat-music-player-cover relative shrink-0 w-20 h-20 rounded-xl overflow-hidden shadow-sm border border-black/5 dark:border-white/10 bg-(--primary)/10 flex items-center justify-center">
           <svg class="w-8 h-8 text-(--primary) opacity-40 absolute" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

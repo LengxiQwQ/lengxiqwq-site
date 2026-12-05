@@ -602,6 +602,8 @@ function placeGlobalToast(node: HTMLDivElement) {
             ? () => { session.mobileDrawer = "none"; }
             : undefined}
         onOpenUserProfile={(seed) => engine.openUserProfile(seed)}
+        onMention={(name, userKey) => engine.mentionUser(name, userKey)}
+        onNotify={(msg, tone) => session.showNotice(msg, tone)}
         onOpenProfile={() => (session.showProfileModal = true)}
         onOpenAuth={() => session.openAuthModal()}
         onToggleDesktopNotification={() => session.toggleDesktopNotification(config.normalizedChatServer)}
@@ -1105,10 +1107,17 @@ function placeGlobalToast(node: HTMLDivElement) {
       chatServerUrl={config.normalizedChatServer}
       interconnectSites={engine.effectiveInterconnectSites}
       stickerMap={room.stickerMap}
+      stickerPacks={room.stickerPacks}
       userNameMap={engine.userNameMap}
       userProfileMap={engine.userProfileMap}
       readReceipts={room.readReceipts}
       clockOffsetMs={music.clockOffsetMs}
+      musicState={music.musicState}
+      playlistAuth={session.currentAuth}
+      onEnqueueTrack={(track, anchor) => engine.enqueueTrack(track, anchor)}
+      onFavoriteChanged={() => music.bumpPlaylistRefresh()}
+      onNotify={(msg, tone) => session.showNotice(msg, tone)}
+      onMention={(name, userKey) => engine.mentionUser(name, userKey)}
       onClose={() => session.closeInspector()}
       onSendMessage={(c, a, m, r, t) => engine.sendMessage(c, a, m, r, t)}
       onEditMessage={(uid, c, m) => engine.editMessage(uid, c, m)}
@@ -1137,7 +1146,7 @@ function placeGlobalToast(node: HTMLDivElement) {
 
   <div
     use:placeGlobalToast
-    class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[2147483647] px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-300 max-w-[90vw] text-center border pointer-events-none select-none inline-flex items-center gap-2 {session.noticeTone === 'error' ? 'bg-red-600/95 dark:bg-red-600/90 border-red-400/50 shadow-red-950/35' : session.noticeTone === 'success' ? 'bg-emerald-600/95 dark:bg-emerald-600/90 border-emerald-400/50 shadow-emerald-950/35' : session.noticeTone === 'share' ? 'bg-amber-500/95 dark:bg-amber-500/90 border-amber-300/60 shadow-amber-950/35' : 'bg-black/85 dark:bg-neutral-800/90 border-white/10'} {session.noticeVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'}"
+    class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[2147483647] px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-300 max-w-[90vw] text-center border pointer-events-none select-none inline-flex items-center gap-2 {session.noticeTone === 'error' ? 'bg-red-600/95 dark:bg-red-600/90 border-red-400/50 shadow-red-950/35' : session.noticeTone === 'warning' ? 'bg-amber-500/95 dark:bg-amber-600/92 border-amber-300/60 shadow-amber-950/35' : session.noticeTone === 'success' ? 'bg-emerald-600/95 dark:bg-emerald-600/90 border-emerald-400/50 shadow-emerald-950/35' : session.noticeTone === 'share' ? 'bg-amber-500/95 dark:bg-amber-500/90 border-amber-300/60 shadow-amber-950/35' : 'bg-black/85 dark:bg-neutral-800/90 border-white/10'} {session.noticeVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'}"
     role="status"
     aria-live="polite"
     aria-hidden={!session.noticeVisible}
@@ -1147,6 +1156,12 @@ function placeGlobalToast(node: HTMLDivElement) {
         <circle cx="12" cy="12" r="10" />
         <line x1="12" y1="8" x2="12" y2="12" />
         <line x1="12" y1="16" x2="12.01" y2="16" />
+      </svg>
+    {:else if session.noticeTone === "warning"}
+      <svg class="w-4 h-4 shrink-0 text-amber-50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+        <line x1="12" y1="9" x2="12" y2="13" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
       </svg>
     {:else if session.noticeTone === "success"}
       <svg class="w-4 h-4 shrink-0 text-emerald-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

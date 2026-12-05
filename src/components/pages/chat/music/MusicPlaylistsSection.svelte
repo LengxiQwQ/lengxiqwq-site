@@ -30,9 +30,17 @@ let playlistOrderOverrides: Record<string, boolean> = $state({});
 
 const activePlaylistId = $derived(mp.selectedPlaylist?.id);
 const supportsPlaylistOrder = $derived(
-	["spotify", "applemusic", "apple_music", "apple", "itunes", "ytmusic", "youtube_music", "youtubemusic", "youtube"].includes(
-		mp.selectedPlaylist?.platform?.toLowerCase() ?? "",
-	),
+	[
+		"spotify",
+		"applemusic",
+		"apple_music",
+		"apple",
+		"itunes",
+		"ytmusic",
+		"youtube_music",
+		"youtubemusic",
+		"youtube",
+	].includes(mp.selectedPlaylist?.platform?.toLowerCase() ?? ""),
 );
 const playlistReversed = $derived(
 	Boolean(
@@ -125,7 +133,16 @@ const playlistVirtual = $derived.by(() => {
 {/snippet}
 
 {#snippet playlistSummaryCard(pl: PlaylistSummary, showOwner = false)}
-  <div class="chat-virtual-card flex items-center gap-2.5 p-2 rounded-xl border border-[var(--chat-divider-color)] bg-[var(--card-bg)]/45 hover:bg-[var(--card-bg)]/80 hover:border-(--primary)/30 transition-all shadow-xs">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="chat-virtual-card flex items-center gap-2.5 p-2 rounded-xl border border-[var(--chat-divider-color)] bg-[var(--card-bg)]/45 hover:bg-[var(--card-bg)]/80 hover:border-(--primary)/30 transition-all shadow-xs"
+    oncontextmenu={(event) => mp.handlePlaylistCardContextMenu(event, pl)}
+    onpointerdown={(event) => mp.handlePlaylistCardPointerDown(event, pl)}
+    onpointermove={(event) => mp.handlePlaylistCardPointerMove(event)}
+    onpointerup={() => mp.cancelPlaylistLongPress()}
+    onpointercancel={() => mp.cancelPlaylistLongPress()}
+    onclickcapture={(event) => mp.handleTrackClickCapture(event)}
+  >
     <button
       type="button"
       class="flex items-center gap-2.5 min-w-0 flex-1 text-left bg-transparent border-none p-0 cursor-pointer"
@@ -783,6 +800,11 @@ const playlistVirtual = $derived.by(() => {
               favoriters={isCollective ? item.favoritedUsers : undefined}
               favoriteCount={isCollective ? item.favCount : undefined}
               durationSec={item.durationSec}
+              context={{
+                source: "playlist",
+                playlistId: mp.selectedPlaylist.id,
+                playlistTitle: isCollective ? "全站收藏" : mp.selectedPlaylist.title,
+              }}
             />
           {/each}
         </div>

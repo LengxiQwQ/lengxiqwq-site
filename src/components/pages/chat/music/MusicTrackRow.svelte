@@ -5,7 +5,10 @@ import type { FavoriteUserItem } from "../chatTypes";
 import type { ChatMusicTrack } from "../musicTypes";
 import { formatClockSeconds } from "../services/format";
 import { getTrackTitleArtistKey, resolveMusicThumbUrl } from "./musicHelpers";
-import { useMusicPanel } from "./musicPanelState.svelte";
+import {
+	type TrackContextMenuContext,
+	useMusicPanel,
+} from "./musicPanelState.svelte";
 
 interface Props {
 	song: ChatMusicTrack;
@@ -14,6 +17,7 @@ interface Props {
 	favoriters?: FavoriteUserItem[];
 	favoriteCount?: number;
 	durationSec?: number;
+	context?: TrackContextMenuContext;
 }
 
 const {
@@ -23,6 +27,7 @@ const {
 	favoriters,
 	favoriteCount,
 	durationSec,
+	context,
 }: Props = $props();
 
 const mp = useMusicPanel();
@@ -30,6 +35,8 @@ const { engine } = mp.chat;
 
 const isCurrent = $derived(mp.isTrackCurrent(song));
 const isQueued = $derived(mp.isTrackQueued(song));
+const isPrivatePlaying = $derived(mp.isTrackPrivatePlaying(song));
+const isPrivateLoading = $derived(mp.isTrackPrivateLoading(song));
 const thumbCover = $derived(resolveMusicThumbUrl(song.cover));
 const isFav = $derived(mp.isTrackFavorited(song));
 const songLookupKey = $derived(
@@ -41,15 +48,30 @@ const isToggling = $derived(
 const hasSparkle = $derived(
 	songLookupKey ? mp.favSparkleTrackIds.has(songLookupKey) : false,
 );
+const favoriteRowKey = $derived(`${songLookupKey}:${song.title}`);
+const resolvedContext = $derived<TrackContextMenuContext>({
+	...context,
+	favoriters:
+		favoriters && favoriters.length > 0 ? favoriters : context?.favoriters,
+	favoriteCount: favoriteCount ?? context?.favoriteCount,
+	onOpenFavoriters:
+		favoriters && favoriters.length > 0
+			? () => {
+					mp.openFavoritersKey = favoriteRowKey;
+				}
+			: context?.onOpenFavoriters,
+});
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="chat-music-track-row flex items-center gap-3 md:gap-2.5 p-2.5 md:p-2 rounded-xl md:rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-  oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, song)}
-  onpointerdown={(event) => mp.handleTrackRowPointerDown(event, song)}
+  oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, song, resolvedContext)}
+  onpointerdown={(event) => mp.handleTrackRowPointerDown(event, song, resolvedContext)}
   onpointermove={(event) => mp.handleTrackRowPointerMove(event)}
   onpointerup={() => mp.cancelTrackLongPress()}
   onpointercancel={() => mp.cancelTrackLongPress()}
+  onclickcapture={(event) => mp.handleTrackClickCapture(event)}
 >
   <div class="chat-music-thumb w-10 h-10 md:w-8 md:h-8 rounded-lg md:rounded-md overflow-hidden shrink-0 relative bg-(--primary)/10 flex items-center justify-center">
     <span class="text-xs text-(--primary)/70 select-none" aria-hidden="true">♪</span>
@@ -75,6 +97,20 @@ const hasSparkle = $derived(
           <span class="chat-eq-bar"></span>
         </span>
       </div>
+    {:else if isPrivateLoading}
+      <div class="absolute inset-0 bg-black/45 flex items-center justify-center text-white" aria-hidden="true">
+        <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.6" opacity="0.3" />
+          <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+        </svg>
+      </div>
+    {:else if isPrivatePlaying}
+      <div class="absolute inset-0 bg-black/45 flex items-center justify-center text-white" aria-hidden="true">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+          <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+        </svg>
+      </div>
     {/if}
   </div>
 
@@ -89,7 +125,6 @@ const hasSparkle = $derived(
       {/if}
       {#if favoriters && favoriters.length > 0}
         {@const count = Math.max(favoriteCount ?? 0, favoriters.length)}
-        {@const favoriteRowKey = `${songLookupKey}:${song.title}`}
         <span aria-hidden="true" class="shrink-0">·</span>
         <span class="chat-read-receipts-wrap shrink-0" data-favoriters-wrap>
           <button

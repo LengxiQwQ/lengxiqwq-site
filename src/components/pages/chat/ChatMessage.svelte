@@ -4,6 +4,7 @@ const bubbleResizeCallbacks = new WeakMap<
 	(entry?: ResizeObserverEntry) => void
 >();
 let sharedBubbleResizeObserver: ResizeObserver | null = null;
+let nextMessageContextMenuSeq = 0;
 
 function observeBubbleResize(
 	node: Element,
@@ -32,11 +33,14 @@ import { onDestroy } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import ChatArticleCard from "./ChatArticleCard.svelte";
 import ChatAudioAttachment from "./ChatAudioAttachment.svelte";
-import ChatAvatar from "./ChatAvatar.svelte";
+import ChatAvatar, { hasAvatarLoadFailed } from "./ChatAvatar.svelte";
 import ChatFileAttachment from "./ChatFileAttachment.svelte";
 import ChatImagePreview from "./ChatImagePreview.svelte";
 import ChatMarkdownContent from "./ChatMarkdownContent.svelte";
 import ChatMessageActivityModal from "./ChatMessageActivityModal.svelte";
+import ChatMessageContextMenu, {
+	type ChatMessageContextMenuState,
+} from "./ChatMessageContextMenu.svelte";
 import ChatMusicCard from "./ChatMusicCard.svelte";
 import ChatStickerPicker from "./ChatStickerPicker.svelte";
 import ChatStickerImage from "./ChatStickerImage.svelte";
@@ -48,15 +52,24 @@ import {
 	getLocalSiteChatBadge,
 	isExternalMatrixIdentity,
 	resolveExternalOrigin,
+	resolveOriginalAvatarTarget,
 	sanitizeChatUrl,
 	stripSiteSuffix,
 } from "./chatClient";
 import type { InterconnectSite } from "./chatConfig";
+import {
+	clampContextMenuPosition,
+	isCoarseOrMobileViewport,
+	isEditableContextTarget,
+	notifyChatContextMenuOpen,
+} from "./chatContextMenu";
 import { positionChatFloating } from "./chatFloating";
+import { openChatAvatarLightbox } from "./chatLightbox";
 import { getChatMessageAttachments } from "./chatMarkdown";
 import { provideChatMediaRetry } from "./chatMediaRetry";
 import {
 	QUICK_REACTION_PRESETS,
+	type ReactionDisplayInfo,
 	resolveReactionDisplay,
 } from "./chatReactions";
 import { parseRecallNotice, parseRoomActivityActor } from "./chatRoomActivity";
@@ -219,6 +232,9 @@ let reactionEl = $state<HTMLElement | null>(null);
 let quickReactionBar = $state<HTMLDivElement | null>(null);
 let reactionMoreButton = $state<HTMLButtonElement | null>(null);
 let moreActionsEl = $state<HTMLElement | null>(null);
+let avatarBtnEl = $state<HTMLButtonElement | null>(null);
+let contextMenu = $state<ChatMessageContextMenuState | null>(null);
+const contextMenuSourceId = `chat-msg-${++nextMessageContextMenuSeq}`;
 
 function closeReactionMenus() {
 	showReactionPicker = false;
@@ -354,8 +370,8 @@ provideChatMediaRetry((retry) => {
 	return () => { mediaRetries.delete(retry); };
 });
 
-function retryMessageMedia(event: MouseEvent) {
-	event.stopPropagation();
+function retryMessageMedia(event?: MouseEvent) {
+	event?.stopPropagation();
 	for (const retry of [...mediaRetries]) retry();
 }
 
@@ -602,6 +618,15 @@ const visibleReadReceipts = $derived.by(() =>
 		return true;
 	}),
 );
+const firstReactionKey = $derived.by(() => {
+	const entries = Object.entries(message.reactions || {}).filter(
+		([_, users]) => Array.isArray(users) && users.length > 0,
+	);
+	return entries[0]?.[0] ?? "";
+});
+const hasActivityDetails = $derived(
+	readReceipts.length > 0 || Boolean(firstReactionKey),
+);
 const showFooterMeta = $derived(
 	Boolean(
 		(showTime && formattedTime) ||
@@ -677,28 +702,65 @@ function handleOpenProfileForReplyTo() {
 	});
 }
 
+function handleOpenAvatarLightbox() {
+	const target = resolveOriginalAvatarTarget(
+		message.avatar,
+		undefined,
+		senderDisplayName || message.name,
+		hasAvatarLoadFailed,
+	);
+	if (!target.src) return;
+	void openChatAvatarLightbox(target.src, {
+		fallbackSrc: target.fallbackSrc,
+		triggerEl: avatarBtnEl,
+	});
+}
+
+function handleOpenAvatarProfile() {
+	if (!onOpenUserProfile || !message.userKey) return;
+	onOpenUserProfile({
+		userKey: message.userKey,
+		authType: (isExternal || message.source === "matrix" || message.userKey.startsWith("matrix:") || message.userKey.startsWith("@"))
+			? undefined
+			: message.userKey.startsWith("waline:") ? "waline" : "guest",
+		name: message.name,
+		avatar: message.avatar,
+		url: message.url,
+		site: message.site,
+		siteUrl: message.siteUrl,
+		badge: roleBadge?.label || message.badge,
+		badgeType: roleBadge?.type || message.badgeType,
+		customBadges: message.customBadges,
+		isAdmin: message.isAdmin,
+	});
+}
+
 function handleAvatarClick() {
 	if (onOpenUserProfile && message.userKey) {
-		onOpenUserProfile({
-			userKey: message.userKey,
-			authType: (isExternal || message.source === "matrix" || message.userKey.startsWith("matrix:") || message.userKey.startsWith("@"))
-				? undefined
-				: message.userKey.startsWith("waline:") ? "waline" : "guest",
-			name: message.name,
-			avatar: message.avatar,
-			url: message.url,
-			site: message.site,
-			siteUrl: message.siteUrl,
-			badge: roleBadge?.label || message.badge,
-			badgeType: roleBadge?.type || message.badgeType,
-			customBadges: message.customBadges,
-			isAdmin: message.isAdmin,
-		});
+		handleOpenAvatarProfile();
 		return;
 	}
 	if (!isSelf && !isExternal) {
 		onMention?.(senderDisplayName || message.name, message.userKey);
 	}
+}
+
+function handleAvatarContextMenu(e: MouseEvent) {
+	if (previewOnly || isPrivilegedRecall) return;
+	if (isCoarseOrMobileViewport() || e.shiftKey) return;
+	e.preventDefault();
+	e.stopPropagation();
+	showMoreActions = false;
+	closeReactionMenus();
+	notifyChatContextMenuOpen(contextMenuSourceId);
+	const { x, y } = clampContextMenuPosition(e.clientX, e.clientY, 224, 180);
+	contextMenu = {
+		kind: "avatar",
+		rawX: e.clientX,
+		rawY: e.clientY,
+		x,
+		y,
+	};
 }
 
 function handleMentionPillClick(userKey: string, text: string) {
@@ -800,8 +862,8 @@ let pointerStartPos: {
 let showActivityModal = $state(false);
 let activityModalTab = $state<string>("read");
 
-function handleOpenReadActivity(e: MouseEvent) {
-	e.stopPropagation();
+function handleOpenReadActivity(e?: MouseEvent) {
+	e?.stopPropagation();
 	activityModalTab = "read";
 	showActivityModal = true;
 }
@@ -809,6 +871,14 @@ function handleOpenReadActivity(e: MouseEvent) {
 function handleOpenReactionActivity(emoji: string) {
 	if (isPrivilegedRecall) return;
 	activityModalTab = emoji;
+	showActivityModal = true;
+}
+
+function handleOpenActivity(initialTab?: string) {
+	if (isPrivilegedRecall) return;
+	activityModalTab =
+		initialTab ||
+		(visibleReadReceipts.length > 0 ? "read" : firstReactionKey || "read");
 	showActivityModal = true;
 }
 
@@ -821,6 +891,7 @@ $effect(() => {
 	closeReactionMenus();
 	showMoreActions = false;
 	showActivityModal = false;
+	contextMenu = null;
 	actionsMounted = false;
 	if (reactionPressTimer !== null) {
 		window.clearTimeout(reactionPressTimer);
@@ -876,8 +947,37 @@ function handleReactionPointerCancel() {
 	reactionPressPos = null;
 }
 
-function handleReactionContextMenu(e: MouseEvent) {
+function handleReactionContextMenu(
+	e: MouseEvent,
+	emoji: string,
+	usersCount: number,
+	isMine: boolean,
+	display: ReactionDisplayInfo,
+) {
+	if (isPrivilegedRecall || previewOnly) return;
+	if (isCoarseOrMobileViewport()) {
+		e.preventDefault();
+		e.stopPropagation();
+		return;
+	}
+	if (e.shiftKey) return;
 	e.preventDefault();
+	e.stopPropagation();
+	showMoreActions = false;
+	closeReactionMenus();
+	notifyChatContextMenuOpen(contextMenuSourceId);
+	const { x, y } = clampContextMenuPosition(e.clientX, e.clientY, 224, 150);
+	contextMenu = {
+		kind: "reaction",
+		rawX: e.clientX,
+		rawY: e.clientY,
+		x,
+		y,
+		emoji,
+		count: usersCount,
+		isMine,
+		display,
+	};
 }
 
 function handleReactionClick(e: MouseEvent, emoji: string) {
@@ -1016,10 +1116,40 @@ function handleMessagePointerUp() {
 }
 
 function handleBubbleContextMenu(e: MouseEvent) {
-	if (isPrivilegedRecall) return;
-	if (!isMobileActionMode()) return;
+	if (isPrivilegedRecall || previewOnly) return;
+	if (isMobileActionMode()) {
+		e.preventDefault();
+		e.stopPropagation();
+		return;
+	}
+	if (isCoarseOrMobileViewport() || e.shiftKey) return;
+	if (isEditableContextTarget(e.target)) return;
+	if ((e.target as Element | null)?.closest(".chat-msg-floating-actions")) {
+		return;
+	}
 	e.preventDefault();
 	e.stopPropagation();
+	showMoreActions = false;
+	closeReactionMenus();
+	const selectedText =
+		typeof window !== "undefined"
+			? (window.getSelection()?.toString().trim() ?? "")
+			: "";
+	const rawHref =
+		(e.target as Element | null)?.closest("a[href]")?.getAttribute("href") ??
+		"";
+	const linkHref = rawHref ? sanitizeChatUrl(rawHref, true) : "";
+	notifyChatContextMenuOpen(contextMenuSourceId);
+	const { x, y } = clampContextMenuPosition(e.clientX, e.clientY, 244, 340);
+	contextMenu = {
+		kind: "message",
+		rawX: e.clientX,
+		rawY: e.clientY,
+		x,
+		y,
+		selectedText,
+		linkHref,
+	};
 }
 
 function handleBubbleClickCapture(e: MouseEvent) {
@@ -1551,7 +1681,7 @@ onDestroy(() => {
             onpointermove={isPrivilegedRecall ? undefined : handleReactionPointerMove}
             onpointerup={isPrivilegedRecall ? undefined : handleReactionPointerUp}
             onpointercancel={isPrivilegedRecall ? undefined : handleReactionPointerCancel}
-            oncontextmenu={isPrivilegedRecall ? undefined : handleReactionContextMenu}
+            oncontextmenu={isPrivilegedRecall ? undefined : (e) => handleReactionContextMenu(e, emoji, users.length, isMine, display)}
             onclick={isPrivilegedRecall ? undefined : (e) => handleReactionClick(e, emoji)}
             aria-label={isPrivilegedRecall ? `${display.alt} ${users.length} 人回应` : `${display.alt} ${users.length} 人回应（长按查看成员）`}
           >
@@ -1906,9 +2036,11 @@ onDestroy(() => {
       <div class="chat-avatar-spacer shrink-0" aria-hidden="true"></div>
     {:else}
       <button
+        bind:this={avatarBtnEl}
         type="button"
         class="p-0 border-none bg-transparent cursor-pointer shrink-0 rounded-full"
         onclick={handleAvatarClick}
+        oncontextmenu={previewOnly ? undefined : handleAvatarContextMenu}
       >
         <ChatAvatar
           src={message.avatar}
@@ -2078,9 +2210,11 @@ onDestroy(() => {
       <div class="chat-avatar-spacer shrink-0" aria-hidden="true"></div>
     {:else}
       <button
+        bind:this={avatarBtnEl}
         type="button"
         class="p-0 border-none bg-transparent cursor-pointer shrink-0 rounded-full"
         onclick={handleAvatarClick}
+        oncontextmenu={previewOnly ? undefined : handleAvatarContextMenu}
       >
         <ChatAvatar
           src={message.avatar}
@@ -2234,6 +2368,48 @@ onDestroy(() => {
       {/if}
     </div>
   </div>
+{/if}
+
+{#if contextMenu && !previewOnly && !isPrivilegedRecall}
+  <ChatMessageContextMenu
+    sourceId={contextMenuSourceId}
+    menu={contextMenu}
+    anchorEl={bubbleWrapEl}
+    {message}
+    {isSelf}
+    {isAdmin}
+    {isPinned}
+    {inThreadView}
+    {currentUserKey}
+    senderName={senderDisplayName || message.name}
+    {canEdit}
+    {canRecall}
+    {canDelete}
+    {hasActivityDetails}
+    mediaRetryCount={mediaRetries.size}
+    {shareData}
+    {isSharedMusicCurrent}
+    {isSharedMusicQueued}
+    {stickerPacks}
+    {chatServerUrl}
+    onClose={() => (contextMenu = null)}
+    {onReaction}
+    {onReply}
+    {onOpenThread}
+    {onMention}
+    onOpenUserProfile={onOpenUserProfile && message.userKey ? handleOpenAvatarProfile : undefined}
+    onPreviewAvatar={handleOpenAvatarLightbox}
+    {onLocateMain}
+    onOpenActivity={handleOpenActivity}
+    onRetryMedia={() => retryMessageMedia()}
+    onEnqueueTrack={onEnqueueTrack ? (track) => onEnqueueTrack(track, bubbleWrapEl ?? undefined) : undefined}
+    {onPin}
+    {onEdit}
+    {onRecall}
+    {onViewSource}
+    {onDelete}
+    {onNotify}
+  />
 {/if}
 
 {#if showActivityModal}

@@ -18,6 +18,12 @@ import {
 	resolveOriginalAvatarTarget,
 	stripSiteSuffix,
 } from "./chatClient";
+import {
+	clampContextMenuPosition,
+	isCoarseOrMobileViewport,
+	isEditableContextTarget,
+	notifyChatContextMenuOpen,
+} from "./chatContextMenu";
 import { openChatAvatarLightbox } from "./chatLightbox";
 import type {
 	ChatDesktopNotificationMode,
@@ -28,6 +34,9 @@ import type {
 	ChatUserDetailSeed,
 	ConnectionState,
 } from "./chatTypes";
+import RoomPanelContextMenu, {
+	type RoomPanelContextMenuState,
+} from "./RoomPanelContextMenu.svelte";
 import { createVirtualWindowMemo } from "./virtualWindow";
 
 interface Props {
@@ -53,6 +62,8 @@ interface Props {
 	onRoomSelect?: (roomId: string) => void;
 	onCloseSplitRoom?: () => void;
 	onOpenUserProfile?: (seed: ChatUserDetailSeed) => void;
+	onMention?: (name: string, userKey?: string) => void;
+	onNotify?: (msg: string, tone?: "default" | "error" | "success") => void;
 	onOpenProfile?: () => void;
 	onOpenAuth?: () => void;
 	onToggleDesktopNotification?: () => void;
@@ -81,6 +92,8 @@ const {
 	onRoomSelect,
 	onCloseSplitRoom,
 	onOpenUserProfile,
+	onMention,
+	onNotify,
 	onOpenProfile,
 	onOpenAuth,
 	onToggleDesktopNotification,
@@ -308,9 +321,168 @@ function handleMemberScroll() {
 	});
 }
 
+const ROOM_PANEL_MENU_SOURCE_ID = "room-panel-contextmenu";
+
+let contextMenu = $state<RoomPanelContextMenuState | null>(null);
+let contextMenuAnchorEl = $state<HTMLElement | null>(null);
+let memberLongPressTimer: ReturnType<typeof setTimeout> | null = null;
+let memberLongPressStart = { x: 0, y: 0 };
+let suppressNextMemberClick = false;
+let suppressMemberClickTimer: number | null = null;
+
+function cancelMemberLongPress() {
+	if (memberLongPressTimer) {
+		clearTimeout(memberLongPressTimer);
+		memberLongPressTimer = null;
+	}
+}
+
+function handleMemberClickCapture(e: MouseEvent) {
+	if (!suppressNextMemberClick) return;
+	suppressNextMemberClick = false;
+	if (suppressMemberClickTimer !== null) {
+		window.clearTimeout(suppressMemberClickTimer);
+		suppressMemberClickTimer = null;
+	}
+	e.preventDefault();
+	e.stopPropagation();
+}
+
+function openMemberMenu(
+	params: {
+		displayName: string;
+		subtitle: string;
+		avatar?: string;
+		userKey: string;
+		isSelf: boolean;
+		profileSeed: ChatUserDetailSeed;
+	},
+	clientX: number,
+	clientY: number,
+	anchorEl: HTMLElement | null,
+	trigger: "contextmenu" | "longpress",
+) {
+	notifyChatContextMenuOpen(ROOM_PANEL_MENU_SOURCE_ID);
+	const { x, y } = clampContextMenuPosition(clientX, clientY, 212, 200);
+	contextMenuAnchorEl = anchorEl;
+	contextMenu = {
+		kind: "member",
+		rawX: clientX,
+		rawY: clientY,
+		x,
+		y,
+		trigger,
+		...params,
+	};
+}
+
+function handleMemberContextMenu(
+	e: MouseEvent,
+	params: {
+		displayName: string;
+		subtitle: string;
+		avatar?: string;
+		userKey: string;
+		isSelf: boolean;
+		profileSeed: ChatUserDetailSeed;
+	},
+) {
+	if (isCoarseOrMobileViewport()) {
+		e.preventDefault();
+		e.stopPropagation();
+		return;
+	}
+	if (e.shiftKey || isEditableContextTarget(e.target)) return;
+	e.preventDefault();
+	e.stopPropagation();
+	openMemberMenu(
+		params,
+		e.clientX,
+		e.clientY,
+		e.currentTarget as HTMLElement | null,
+		"contextmenu",
+	);
+}
+
+function handleMemberPointerDown(
+	e: PointerEvent,
+	params: {
+		displayName: string;
+		subtitle: string;
+		avatar?: string;
+		userKey: string;
+		isSelf: boolean;
+		profileSeed: ChatUserDetailSeed;
+	},
+) {
+	if (!e.isPrimary) return;
+	const allowLongPress =
+		e.pointerType === "touch" || (isCoarseOrMobileViewport() && e.button === 0);
+	if (!allowLongPress) return;
+	cancelMemberLongPress();
+	memberLongPressStart = { x: e.clientX, y: e.clientY };
+	const cx = e.clientX;
+	const cy = e.clientY;
+	const anchorEl = e.currentTarget as HTMLElement | null;
+	memberLongPressTimer = setTimeout(() => {
+		memberLongPressTimer = null;
+		suppressNextMemberClick = true;
+		if (suppressMemberClickTimer !== null) {
+			window.clearTimeout(suppressMemberClickTimer);
+		}
+		suppressMemberClickTimer = window.setTimeout(() => {
+			suppressNextMemberClick = false;
+			suppressMemberClickTimer = null;
+		}, 450);
+		try {
+			navigator.vibrate?.(12);
+		} catch {}
+		openMemberMenu(params, cx, cy, anchorEl, "longpress");
+	}, 360);
+}
+
+function handleMemberPointerMove(e: PointerEvent) {
+	if (!memberLongPressTimer) return;
+	if (
+		Math.abs(e.clientX - memberLongPressStart.x) > 10 ||
+		Math.abs(e.clientY - memberLongPressStart.y) > 10
+	) {
+		cancelMemberLongPress();
+	}
+}
+
+function handleRoomContextMenu(e: MouseEvent, room: ChatRoomMeta) {
+	if (
+		isCoarseOrMobileViewport() ||
+		e.shiftKey ||
+		isEditableContextTarget(e.target)
+	) {
+		return;
+	}
+	e.preventDefault();
+	e.stopPropagation();
+	notifyChatContextMenuOpen(ROOM_PANEL_MENU_SOURCE_ID);
+	const { x, y } = clampContextMenuPosition(e.clientX, e.clientY, 212, 130);
+	contextMenuAnchorEl = e.currentTarget as HTMLElement | null;
+	contextMenu = {
+		kind: "room",
+		rawX: e.clientX,
+		rawY: e.clientY,
+		x,
+		y,
+		room,
+		isCurrent: currentRoom === room.id,
+	};
+}
+
 onMount(() => {
 	syncMemberMetrics();
 	return () => {
+		cancelMemberLongPress();
+		if (suppressMemberClickTimer !== null) {
+			window.clearTimeout(suppressMemberClickTimer);
+			suppressMemberClickTimer = null;
+		}
 		if (memberScrollRaf !== null) {
 			window.cancelAnimationFrame(memberScrollRaf);
 			memberScrollRaf = null;
@@ -599,6 +771,7 @@ function formatOfflineTime(ts?: number): string {
       type="button"
       class="chat-room-item {currentRoom === room.id ? 'active' : ''} text-left w-full border-none"
       onclick={() => onRoomSelect?.(room.id)}
+      oncontextmenu={(e) => handleRoomContextMenu(e, room)}
     >
       {#if hasRoomAvatar}
         <img
@@ -819,7 +992,43 @@ function formatOfflineTime(ts?: number): string {
       : (isOnline
           ? formatOnlineLine(member as ChatOnlineMember, isFocused || isFallbackOnline)
           : offlineTime)}
-    <div class="chat-virtual-row chat-user-item group justify-between w-full text-left {isOnline ? '' : 'opacity-75 hover:opacity-100'}">
+    {@const memberProfileSeed: ChatUserDetailSeed = {
+      userKey: member.userKey,
+      authType: member.authType || (member.userKey.startsWith("waline:") ? "waline" : isLocalMatrixAccountKey(member.userKey) ? "matrix" : "guest"),
+      name: displayName,
+      avatar: member.avatar,
+      url: member.url,
+      site: member.site,
+      siteUrl: member.siteUrl,
+      badge: isExternal ? (member.badge || "互联茶友") : (roleBadge?.label || member.badge || ""),
+      badgeType: isExternal ? "tag" : (roleBadge?.type || "tag"),
+      customBadges: member.customBadges,
+      isAdmin: member.isAdmin,
+      online: isOnline,
+      isFocused,
+      presenceMode,
+      status: member.status,
+      bio: isExternal ? (member.bio || `来自 ${origin?.siteName || "互联茶室"}`) : member.bio,
+      location: member.location,
+    }}
+    {@const memberMenuParams = {
+      displayName,
+      subtitle,
+      avatar: member.avatar,
+      userKey: member.userKey,
+      isSelf: Boolean(currentUser?.userKey && member.userKey === currentUser.userKey),
+      profileSeed: memberProfileSeed,
+    }}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="chat-virtual-row chat-user-item group justify-between w-full text-left {isOnline ? '' : 'opacity-75 hover:opacity-100'}"
+      oncontextmenu={(e) => handleMemberContextMenu(e, memberMenuParams)}
+      onpointerdown={(e) => handleMemberPointerDown(e, memberMenuParams)}
+      onpointermove={handleMemberPointerMove}
+      onpointerup={cancelMemberLongPress}
+      onpointercancel={cancelMemberLongPress}
+      onclickcapture={handleMemberClickCapture}
+    >
       <button
         type="button"
         class="chat-avatar-zoom-btn relative shrink-0"
@@ -847,26 +1056,7 @@ function formatOfflineTime(ts?: number): string {
         type="button"
         class="flex items-center justify-between gap-2 min-w-0 flex-1 text-left border-none bg-transparent p-0 cursor-pointer"
         aria-label={`查看 ${displayName} 的个人资料`}
-        onclick={() =>
-          onOpenUserProfile?.({
-            userKey: member.userKey,
-            authType: member.authType || (member.userKey.startsWith("waline:") ? "waline" : isLocalMatrixAccountKey(member.userKey) ? "matrix" : "guest"),
-            name: displayName,
-            avatar: member.avatar,
-            url: member.url,
-            site: member.site,
-            siteUrl: member.siteUrl,
-            badge: isExternal ? (member.badge || "互联茶友") : (roleBadge?.label || member.badge || ""),
-            badgeType: isExternal ? "tag" : (roleBadge?.type || "tag"),
-            customBadges: member.customBadges,
-            isAdmin: member.isAdmin,
-            online: isOnline,
-            isFocused,
-            presenceMode,
-            status: member.status,
-            bio: isExternal ? (member.bio || `来自 ${origin?.siteName || "互联茶室"}`) : member.bio,
-            location: member.location,
-          })}
+        onclick={() => onOpenUserProfile?.(memberProfileSeed)}
       >
         <div class="min-w-0 flex flex-col flex-1">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -1243,5 +1433,27 @@ function formatOfflineTime(ts?: number): string {
         </section>
       </div>
     </ChatModal>
+  {/if}
+
+  {#if contextMenu}
+    <RoomPanelContextMenu
+      sourceId={ROOM_PANEL_MENU_SOURCE_ID}
+      menu={contextMenu}
+      anchorEl={contextMenuAnchorEl}
+      onClose={() => {
+        contextMenu = null;
+        contextMenuAnchorEl = null;
+      }}
+      onMention={onMention
+        ? (name, userKey) => {
+            onCloseSplitRoom?.();
+            onMention(name, userKey);
+          }
+        : undefined}
+      {onOpenUserProfile}
+      onPreviewAvatar={(av, name) => previewAvatar(av, name, null)}
+      {onRoomSelect}
+      {onNotify}
+    />
   {/if}
 </div>

@@ -1,15 +1,19 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import { formatPrivateMusicSec, privateMusic } from "./chatPrivateMusic.svelte";
 import MusicHistorySection from "./music/MusicHistorySection.svelte";
 import MusicPlayerHeader from "./music/MusicPlayerHeader.svelte";
+import MusicPlaylistContextMenu from "./music/MusicPlaylistContextMenu.svelte";
 import MusicPlaylistsSection from "./music/MusicPlaylistsSection.svelte";
 import MusicRotationModal from "./music/MusicRotationModal.svelte";
 import MusicSearchSection from "./music/MusicSearchSection.svelte";
 import MusicTrackContextMenu from "./music/MusicTrackContextMenu.svelte";
+import { resolveMusicThumbUrl } from "./music/musicHelpers";
 import {
 	MusicPanelController,
 	setMusicPanelContext,
 } from "./music/musicPanelState.svelte";
+import SingleLineLyric from "./SingleLineLyric.svelte";
 import { useChat } from "./stores/chatContext.svelte";
 
 interface Props {
@@ -37,6 +41,18 @@ export function pauseListeningControl(): void {
 
 export function openPlayerTab(): void {
 	mp.activeTab = "player";
+}
+
+export function openCurrentPlayContextMenu(
+	coords: {
+		clientX: number;
+		clientY: number;
+		trigger: "contextmenu" | "longpress";
+		anchorEl?: HTMLElement | null;
+	},
+	source: "player" | "mini-player" = "player",
+): void {
+	mp.openCurrentPlayContextMenu(coords, source);
 }
 
 onMount(() => mp.mountLifecycle());
@@ -184,6 +200,94 @@ $effect(() => {
     <MusicHistorySection />
   {/if}
 
+  {#if privateMusic.activeData && (privateMusic.isPlaying || privateMusic.isLoading || Boolean(privateMusic.audioError) || privateMusic.currentTimeSec > 0)}
+    {@const pvTrack = privateMusic.activeData}
+    {@const pvThumb = resolveMusicThumbUrl(pvTrack.cover, 96)}
+    {@const pvDuration = privateMusic.effectiveDuration}
+    {@const pvProgress = pvDuration > 0 ? Math.min(1, Math.max(0, privateMusic.currentTimeSec / pvDuration)) : 0}
+    {@const pvTopText = privateMusic.audioError
+      ? privateMusic.audioError
+      : privateMusic.isLoading && !privateMusic.isPlaying
+        ? `正在加载《${pvTrack.title}》…`
+        : privateMusic.isPlaying && privateMusic.activeLyricText
+          ? privateMusic.activeLyricText
+          : pvTrack.title}
+    <div
+      class="relative shrink-0 border-t border-[var(--chat-divider-color)] bg-[var(--skin-surface,#ffffff)]/92 px-3 py-2 flex items-center gap-2.5"
+      role="region"
+      aria-label={`私密试听：${pvTrack.title}`}
+    >
+      <div class="absolute left-0 right-0 top-0 h-[2px] bg-black/6 dark:bg-white/10 overflow-hidden pointer-events-none" aria-hidden="true">
+        <div
+          class="h-full bg-(--primary) transition-[width] duration-200"
+          style="width: {pvProgress * 100}%;"
+        ></div>
+      </div>
+
+      <div class="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 border border-black/5 dark:border-white/10 flex items-center justify-center relative">
+        {#if pvThumb}
+          <img src={pvThumb} alt="" decoding="async" class="w-full h-full object-cover" />
+        {:else}
+          <span class="text-xs text-(--primary)">♪</span>
+        {/if}
+      </div>
+
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="shrink-0 text-[10px] font-semibold px-1.5 py-px rounded-full bg-(--primary)/14 text-[var(--chat-accent-text)]">私密试听</span>
+          <SingleLineLyric
+            text={pvTopText}
+            isLyric={Boolean(!privateMusic.audioError && privateMusic.isPlaying && privateMusic.activeLyricText)}
+            timing={privateMusic.activeLyricTiming}
+            class="text-[12.5px] font-bold leading-snug {privateMusic.audioError ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--deep-text)]'}"
+          />
+        </div>
+        <div class="text-[11.5px] text-[var(--chat-meta-color)] truncate mt-0.5 flex items-center gap-1.5 tabular-nums">
+          <span class="truncate">{pvTrack.title} - {pvTrack.artist || "未知歌手"}</span>
+          {#if pvDuration > 0}
+            <span class="shrink-0 opacity-80">· {formatPrivateMusicSec(privateMusic.currentTimeSec)} / {formatPrivateMusicSec(pvDuration)}</span>
+          {/if}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        class="chat-queue-icon-btn w-8! h-8! rounded-lg! shrink-0 text-(--primary) bg-(--primary)/12 hover:bg-(--primary)/20!"
+        aria-label={privateMusic.isPlaying ? `暂停私密试听 ${pvTrack.title}` : `播放私密试听 ${pvTrack.title}`}
+        onclick={() => void privateMusic.toggleActivePlay()}
+      >
+        {#if privateMusic.isLoading && !privateMusic.isPlaying}
+          <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" opacity="0.25" />
+            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
+        {:else if privateMusic.isPlaying}
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="4.5" width="4" height="15" rx="1.4" />
+            <rect x="14" y="4.5" width="4" height="15" rx="1.4" />
+          </svg>
+        {:else}
+          <svg class="w-4 h-4 ml-0.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4" />
+          </svg>
+        {/if}
+      </button>
+
+      <button
+        type="button"
+        class="chat-queue-icon-btn w-8! h-8! rounded-lg! shrink-0 text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]"
+        aria-label="结束私密试听"
+        onclick={() => privateMusic.resetSessionState()}
+      >
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+  {/if}
+
   <MusicRotationModal />
   <MusicTrackContextMenu />
+  <MusicPlaylistContextMenu />
 </aside>

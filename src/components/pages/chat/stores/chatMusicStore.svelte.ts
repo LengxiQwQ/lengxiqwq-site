@@ -36,6 +36,15 @@ export interface MusicPanelHandle {
 	startListeningControl?: () => void;
 	pauseListeningControl?: () => void;
 	openPlayerTab?: () => void;
+	openCurrentPlayContextMenu?: (
+		coords: {
+			clientX: number;
+			clientY: number;
+			trigger: "contextmenu" | "longpress";
+			anchorEl?: HTMLElement | null;
+		},
+		source?: "player" | "mini-player",
+	) => void;
 }
 
 export interface PendingSongRequest {

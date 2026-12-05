@@ -46,7 +46,12 @@ export type ChatInspectorPinnedRoute = {
 export type ChatInspectorRoute =
 	| ChatInspectorThreadRoute
 	| ChatInspectorPinnedRoute;
-export type ChatNoticeTone = "default" | "error" | "success" | "share";
+export type ChatNoticeTone =
+	| "default"
+	| "error"
+	| "warning"
+	| "success"
+	| "share";
 export type ChatAuthToken = { kind: "waline" | "guest"; token: string };
 
 const STATS_MODE_STORAGE_KEY = "fireflyChatStatsMode";
@@ -403,24 +408,30 @@ export class ChatSessionStore {
 		this.noticeText = msg;
 		this.noticeTone =
 			tone ??
-			(/(失败|不可用|异常|错误|无法|未找到|超时|拒绝|拦截|未授予|无效|不能|失效)/.test(
+			(/(失败|不可用|异常|错误|无法|未找到|没找到|超时|拒绝|拦截|未授予|无效|不能|失效|受限|风控|繁忙|冷却|没能准备好)/.test(
 				msg,
 			)
 				? "error"
-				: /(?:已分享|准备分享)/.test(msg)
-					? "share"
-					: /(成功|已加入|已点播|已导入|已刷新|已保存|已删除|已开启|已同步|已移出)/.test(
-								msg,
-							)
-						? "success"
-						: "default");
+				: /(兜底|替代播放|备用线路|代理流|已自动切|已切备用)/.test(msg)
+					? "warning"
+					: /(?:已分享|准备分享)/.test(msg)
+						? "share"
+						: /(成功|已加入|已点播|已导入|已刷新|已保存|已删除|已开启|已同步|已移出)/.test(
+									msg,
+								)
+							? "success"
+							: "default");
 		this.noticeVisible = true;
 		if (this.noticeTimer !== null) window.clearTimeout(this.noticeTimer);
 		this.noticeTimer = window.setTimeout(
 			() => {
 				this.noticeVisible = false;
 			},
-			retry ? 12_000 : 3600,
+			retry
+				? 12_000
+				: this.noticeTone === "error" || this.noticeTone === "warning"
+					? 4600
+					: 3600,
 		);
 	}
 

@@ -1806,11 +1806,12 @@ export class ChatEngine {
 			if (packet.ok) {
 				const status = packet.playImmediately ? "正在播放" : "已加入待播";
 				const song = packet.randomTrack;
+				const usedFallback = Boolean(song?.replacement);
 				session.showNotice(
 					song
-						? `随机抽到《${song.title}》${song.artist ? ` · ${song.artist}` : ""}，${status}${song.replacement ? `（替代《${song.replacement.title}》）` : ""}`
+						? `随机抽到《${song.title}》${song.artist ? ` · ${song.artist}` : ""}，${status}${song.replacement ? `（原曲受限，已兜底替代《${song.replacement.title}》）` : ""}`
 						: `随机点歌成功，${status}`,
-					"success",
+					usedFallback ? "warning" : "success",
 				);
 				if (packet.playImmediately) this.listenAfterSongRequest(packet.roomId);
 			} else {
@@ -1842,6 +1843,7 @@ export class ChatEngine {
 					message,
 				};
 				music.rotationOfferOpen = true;
+				session.showNotice(message, "error");
 			} else if (pending.fromOffer && music.songOfferOrigin) {
 				music.rotationAction = {
 					entryId: pending.track.id,
@@ -1852,11 +1854,9 @@ export class ChatEngine {
 							: undefined,
 					message,
 				};
+				session.showNotice(message, "error");
 			} else {
-				session.showNotice(
-					message,
-					packet.code === "SOURCE_TEMPORARY" ? "default" : "error",
-				);
+				session.showNotice(message, "error");
 			}
 		} else {
 			if (pending.fromOffer) music.clearRotationAction();
@@ -1920,17 +1920,8 @@ export class ChatEngine {
 		};
 		if (packet.offer) this.showVersionOffer(packet.offer);
 		else if (packet.code === "NO_SOURCE") music.rotationOfferOpen = true;
-		if (
-			!music.rotationOfferOpen &&
-			!offer &&
-			!music.musicState?.rotationQueue?.some(
-				(item) => (item.entryId ?? item.id) === music.rotationAction?.entryId,
-			)
-		) {
-			session.showNotice(
-				packet.error ?? "轮播列表已更新",
-				packet.code === "SOURCE_TEMPORARY" ? "default" : "error",
-			);
+		if (!offer) {
+			session.showNotice(packet.error ?? "切播失败，请稍后重试", "error");
 		}
 	}
 
@@ -3255,7 +3246,7 @@ export class ChatEngine {
 					error instanceof Error ? error.message : "暂时没能准备好音频";
 				session.showNotice(
 					`《${track.title}》还没发出。${reason}`,
-					"default",
+					"error",
 					() => {
 						if (stillHere()) void this.shareMusicTrack(track);
 					},
@@ -3315,6 +3306,7 @@ export class ChatEngine {
 				code: "SOURCE_TEMPORARY",
 				message: "连接暂时不可用，请重试",
 			};
+			session.showNotice("连接暂时不可用，请重试", "error");
 			return;
 		}
 		recordMusicEvent(
@@ -3853,6 +3845,18 @@ export class ChatEngine {
 			}
 		};
 
+		const onMusicNotice = (event: Event) => {
+			const detail = (
+				event as CustomEvent<{
+					message?: string;
+					tone?: "warning" | "error";
+				}>
+			).detail;
+			if (detail?.message) {
+				this.session.showNotice(detail.message, detail.tone ?? "error");
+			}
+		};
+
 		document.addEventListener("visibilitychange", handleVisibility);
 		document.addEventListener("freeze", handlePageFreeze);
 		document.addEventListener("resume", handlePageShowOrResume);
@@ -3870,6 +3874,7 @@ export class ChatEngine {
 		window.addEventListener("wheel", resetIdleTimer, { passive: true });
 		window.addEventListener("touchstart", resetIdleTimer, { passive: true });
 		window.addEventListener("lx-chat-music-preview-state", onPreviewState);
+		window.addEventListener("lx-chat-music-notice", onMusicNotice);
 
 		return () => {
 			detachThemeListeners();
@@ -3905,6 +3910,7 @@ export class ChatEngine {
 			window.removeEventListener("wheel", resetIdleTimer);
 			window.removeEventListener("touchstart", resetIdleTimer);
 			window.removeEventListener("lx-chat-music-preview-state", onPreviewState);
+			window.removeEventListener("lx-chat-music-notice", onMusicNotice);
 			mobileLayoutQuery.removeEventListener("change", handleMobileLayoutChange);
 			tabletLayoutQuery.removeEventListener("change", handleMobileLayoutChange);
 			this.clearReconnectTimer();

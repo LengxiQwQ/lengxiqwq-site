@@ -1,7 +1,20 @@
 import { getContext, setContext, tick, untrack } from "svelte";
-import { privateMusic } from "../chatPrivateMusic.svelte";
+import {
+	clampContextMenuPosition,
+	collectContextMenuScrollTargets,
+	isCoarseOrMobileViewport,
+	isEditableContextTarget,
+	notifyChatContextMenuOpen,
+} from "../chatContextMenu";
+import { openChatSingleImageLightbox } from "../chatLightbox";
+import {
+	privateMusic,
+	resolveMusicExternalHref,
+} from "../chatPrivateMusic.svelte";
+import type { ChatMusicShareData } from "../chatShareProtocol";
 import type {
 	CurrentPlayback,
+	FavoriteUserItem,
 	MusicHistoryEntry,
 	PlaylistDetail,
 	PlaylistSummary,
@@ -48,11 +61,35 @@ import {
 	type PlayerPaneMode,
 	parseLrc,
 	playlistAuthKey,
+	resolveMusicOriginalCoverUrl,
 	resolveMusicThumbUrl,
 	SEARCH_PROVIDERS,
 	type SearchProvider,
 	type SearchProviderOption,
 } from "./musicHelpers";
+
+export type TrackContextMenuSource =
+	| "player"
+	| "mini-player"
+	| "queue"
+	| "rotation"
+	| "playlist"
+	| "search"
+	| "history";
+
+export interface TrackContextMenuContext {
+	source?: TrackContextMenuSource;
+	queueEntry?: QueueEntry;
+	rotationItem?: RotationQueueItem;
+	playlistId?: string;
+	playlistTitle?: string;
+	requesterKey?: string;
+	requesterName?: string;
+	favoriters?: FavoriteUserItem[];
+	favoriteCount?: number;
+	onOpenFavoriters?: () => void;
+	trigger?: "contextmenu" | "longpress";
+}
 
 export interface TrackContextMenuState {
 	track: ChatMusicTrack;
@@ -60,6 +97,16 @@ export interface TrackContextMenuState {
 	y: number;
 	rawX: number;
 	rawY: number;
+	context?: TrackContextMenuContext;
+}
+
+export interface PlaylistContextMenuState {
+	playlist: PlaylistSummary;
+	x: number;
+	y: number;
+	rawX: number;
+	rawY: number;
+	trigger: "contextmenu" | "longpress";
 }
 
 const PLAYLIST_CACHE_TTL_MS = 30 * 1000;
@@ -176,6 +223,8 @@ export class MusicPanelController {
 	sharingIds: string[] = $state([]);
 	trackContextMenu: TrackContextMenuState | null = $state(null);
 	trackContextMenuScrollTargets: Set<EventTarget> | null = null;
+	playlistContextMenu: PlaylistContextMenuState | null = $state(null);
+	playlistContextMenuScrollTargets: Set<EventTarget> | null = null;
 
 	// History
 	historySort: HistorySortMode = $state("recent");
@@ -214,6 +263,10 @@ export class MusicPanelController {
 	private searchAbortController: AbortController | null = null;
 	private trackLongPressTimer: ReturnType<typeof setTimeout> | null = null;
 	private trackLongPressStart = { x: 0, y: 0 };
+	private playlistLongPressTimer: ReturnType<typeof setTimeout> | null = null;
+	private playlistLongPressStart = { x: 0, y: 0 };
+	private suppressNextTrackClick = false;
+	private suppressClickResetTimer: number | null = null;
 	private lyricFetchSeq = 0;
 	private lastLoadedLyricUrl = "";
 	private lyricLoadFailed = false;
@@ -1437,36 +1490,86 @@ export class MusicPanelController {
 		}
 	}
 
+	private activateLongPressClickSuppression(): void {
+		this.suppressNextTrackClick = true;
+		if (this.suppressClickResetTimer !== null) {
+			window.clearTimeout(this.suppressClickResetTimer);
+		}
+		this.suppressClickResetTimer = window.setTimeout(() => {
+			this.suppressNextTrackClick = false;
+			this.suppressClickResetTimer = null;
+		}, 450);
+	}
+
+	handleTrackClickCapture(event: MouseEvent): void {
+		if (!this.suppressNextTrackClick) return;
+		this.suppressNextTrackClick = false;
+		if (this.suppressClickResetTimer !== null) {
+			window.clearTimeout(this.suppressClickResetTimer);
+			this.suppressClickResetTimer = null;
+		}
+		event.preventDefault();
+		event.stopPropagation();
+	}
+
 	openTrackContextMenu(
 		track: ChatMusicTrack,
 		clientX: number,
 		clientY: number,
 		anchorEl?: HTMLElement | null,
+		context?: TrackContextMenuContext,
 	): void {
 		if (typeof window === "undefined") return;
-		const scrollTargets = new Set<EventTarget>([window, document]);
-		if (document.documentElement) scrollTargets.add(document.documentElement);
-		if (document.body) scrollTargets.add(document.body);
-		for (
-			let el: HTMLElement | null = anchorEl ?? null;
-			el;
-			el = el.parentElement
-		) {
-			scrollTargets.add(el);
-		}
-		this.trackContextMenuScrollTargets = scrollTargets;
-		const menuW = 196;
-		const menuH = 186;
-		const pad = 10;
-		const x =
-			clientX + menuW + pad > window.innerWidth
-				? Math.max(pad, clientX - menuW)
-				: Math.max(pad, clientX);
-		const y =
-			clientY + menuH + pad > window.innerHeight
-				? Math.max(pad, clientY - menuH)
-				: Math.max(pad, clientY);
-		this.trackContextMenu = { track, x, y, rawX: clientX, rawY: clientY };
+		this.closePlaylistContextMenu();
+		notifyChatContextMenuOpen("music-track-contextmenu");
+		this.trackContextMenuScrollTargets =
+			collectContextMenuScrollTargets(anchorEl);
+		const { x, y } = clampContextMenuPosition(clientX, clientY, 224, 300);
+		this.trackContextMenu = {
+			track,
+			x,
+			y,
+			rawX: clientX,
+			rawY: clientY,
+			context,
+		};
+	}
+
+	openCurrentPlayContextMenu(
+		coords: {
+			clientX: number;
+			clientY: number;
+			trigger: "contextmenu" | "longpress";
+			anchorEl?: HTMLElement | null;
+		},
+		source: "player" | "mini-player" = "player",
+	): void {
+		const active = this.currentPlay;
+		if (!active?.track) return;
+		const isFallback =
+			active.isFallback || active.requesterKey === "system:fallback";
+		const playlistId = isFallback
+			? active.track.sourcePlaylistId ||
+				(this.chat.music.musicState?.fallbackPlaylistId ?? undefined)
+			: undefined;
+		const playlistTitle = isFallback
+			? active.track.sourcePlaylistTitle ||
+				active.requesterName.replace(/\s*[（(]轮播[）)]$/, "")
+			: undefined;
+		this.openTrackContextMenu(
+			active.track,
+			coords.clientX,
+			coords.clientY,
+			coords.anchorEl ?? null,
+			{
+				source,
+				trigger: coords.trigger,
+				requesterKey: !isFallback ? active.requesterKey : undefined,
+				requesterName: !isFallback ? active.requesterName : undefined,
+				playlistId,
+				playlistTitle,
+			},
+		);
 	}
 
 	closeTrackContextMenu(): void {
@@ -1481,7 +1584,17 @@ export class MusicPanelController {
 		}
 	}
 
-	handleTrackRowContextMenu(event: MouseEvent, track: ChatMusicTrack): void {
+	handleTrackRowContextMenu(
+		event: MouseEvent,
+		track: ChatMusicTrack,
+		context?: TrackContextMenuContext,
+	): void {
+		if (isCoarseOrMobileViewport()) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (event.shiftKey || isEditableContextTarget(event.target)) return;
 		event.preventDefault();
 		event.stopPropagation();
 		this.openTrackContextMenu(
@@ -1489,11 +1602,20 @@ export class MusicPanelController {
 			event.clientX,
 			event.clientY,
 			event.currentTarget as HTMLElement | null,
+			{ ...context, trigger: "contextmenu" },
 		);
 	}
 
-	handleTrackRowPointerDown(event: PointerEvent, track: ChatMusicTrack): void {
-		if (event.pointerType !== "touch") return;
+	handleTrackRowPointerDown(
+		event: PointerEvent,
+		track: ChatMusicTrack,
+		context?: TrackContextMenuContext,
+	): void {
+		if (!event.isPrimary) return;
+		const allowLongPress =
+			event.pointerType === "touch" ||
+			(isCoarseOrMobileViewport() && event.button === 0);
+		if (!allowLongPress) return;
 		this.cancelTrackLongPress();
 		this.trackLongPressStart = { x: event.clientX, y: event.clientY };
 		const cx = event.clientX;
@@ -1501,8 +1623,15 @@ export class MusicPanelController {
 		const anchorEl = event.currentTarget as HTMLElement | null;
 		this.trackLongPressTimer = setTimeout(() => {
 			this.trackLongPressTimer = null;
-			this.openTrackContextMenu(track, cx, cy, anchorEl);
-		}, 480);
+			this.activateLongPressClickSuppression();
+			try {
+				navigator.vibrate?.(12);
+			} catch {}
+			this.openTrackContextMenu(track, cx, cy, anchorEl, {
+				...context,
+				trigger: "longpress",
+			});
+		}, 360);
 	}
 
 	handleTrackRowPointerMove(event: PointerEvent): void {
@@ -1515,14 +1644,198 @@ export class MusicPanelController {
 		}
 	}
 
-	async copyTrackInfo(track: ChatMusicTrack): Promise<void> {
-		const text = `${track.title} - ${track.artist || "未知歌手"}`;
+	openPlaylistContextMenu(
+		playlist: PlaylistSummary,
+		clientX: number,
+		clientY: number,
+		anchorEl?: HTMLElement | null,
+		trigger: "contextmenu" | "longpress" = "contextmenu",
+	): void {
+		if (typeof window === "undefined") return;
+		this.closeTrackContextMenu();
+		notifyChatContextMenuOpen("music-playlist-contextmenu");
+		this.playlistContextMenuScrollTargets =
+			collectContextMenuScrollTargets(anchorEl);
+		const { x, y } = clampContextMenuPosition(clientX, clientY, 224, 260);
+		this.playlistContextMenu = {
+			playlist,
+			x,
+			y,
+			rawX: clientX,
+			rawY: clientY,
+			trigger,
+		};
+	}
+
+	closePlaylistContextMenu(): void {
+		this.playlistContextMenuScrollTargets = null;
+		this.playlistContextMenu = null;
+	}
+
+	cancelPlaylistLongPress(): void {
+		if (this.playlistLongPressTimer) {
+			clearTimeout(this.playlistLongPressTimer);
+			this.playlistLongPressTimer = null;
+		}
+	}
+
+	handlePlaylistCardContextMenu(
+		event: MouseEvent,
+		playlist: PlaylistSummary,
+	): void {
+		if (isCoarseOrMobileViewport()) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (event.shiftKey || isEditableContextTarget(event.target)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		this.openPlaylistContextMenu(
+			playlist,
+			event.clientX,
+			event.clientY,
+			event.currentTarget as HTMLElement | null,
+			"contextmenu",
+		);
+	}
+
+	handlePlaylistCardPointerDown(
+		event: PointerEvent,
+		playlist: PlaylistSummary,
+	): void {
+		if (!event.isPrimary) return;
+		const allowLongPress =
+			event.pointerType === "touch" ||
+			(isCoarseOrMobileViewport() && event.button === 0);
+		if (!allowLongPress) return;
+		this.cancelPlaylistLongPress();
+		this.playlistLongPressStart = { x: event.clientX, y: event.clientY };
+		const cx = event.clientX;
+		const cy = event.clientY;
+		const anchorEl = event.currentTarget as HTMLElement | null;
+		this.playlistLongPressTimer = setTimeout(() => {
+			this.playlistLongPressTimer = null;
+			this.activateLongPressClickSuppression();
+			try {
+				navigator.vibrate?.(12);
+			} catch {}
+			this.openPlaylistContextMenu(playlist, cx, cy, anchorEl, "longpress");
+		}, 360);
+	}
+
+	handlePlaylistCardPointerMove(event: PointerEvent): void {
+		if (!this.playlistLongPressTimer) return;
+		if (
+			Math.abs(event.clientX - this.playlistLongPressStart.x) > 10 ||
+			Math.abs(event.clientY - this.playlistLongPressStart.y) > 10
+		) {
+			this.cancelPlaylistLongPress();
+		}
+	}
+
+	toMusicShareData(track: ChatMusicTrack): ChatMusicShareData {
+		const candidateAudioUrl = (track.proxyUrl || track.streamUrl || "").trim();
+		const sharedAudioUrl =
+			candidateAudioUrl &&
+			(candidateAudioUrl.includes("/api/music/stream") ||
+				/^https?:\/\//i.test(candidateAudioUrl))
+				? candidateAudioUrl
+				: undefined;
+		return {
+			kind: "music",
+			id: track.id,
+			provider: track.provider || track.sourcePlatform,
+			sourceId: track.sourceId || track.sourceTrackId,
+			sourcePlatform: track.sourcePlatform || track.provider,
+			sourceTrackId: track.sourceTrackId || track.sourceId,
+			isrc: track.isrc,
+			title: track.title,
+			artist: track.artist || "未知歌手",
+			album: track.album || "",
+			cover: track.cover || "",
+			url: track.url || "",
+			sourceUrl: track.url || "",
+			sharedAudioUrl,
+			durationSec: track.durationSec || 0,
+			host:
+				typeof window !== "undefined" ? window.location.host : "lengxiqwq.com",
+		};
+	}
+
+	resolveTrackExternalHref(track: ChatMusicTrack): string {
+		return resolveMusicExternalHref(this.toMusicShareData(track));
+	}
+
+	isTrackPrivateLoading(track: ChatMusicTrack): boolean {
+		return (
+			privateMusic.isLoading &&
+			!privateMusic.isPlaying &&
+			privateMusic.isTrackMatching(this.toMusicShareData(track))
+		);
+	}
+
+	isTrackPrivatePlaying(track: ChatMusicTrack): boolean {
+		return (
+			(privateMusic.isPlaying || privateMusic.isLoading) &&
+			privateMusic.isTrackMatching(this.toMusicShareData(track))
+		);
+	}
+
+	async previewTrackPrivately(track: ChatMusicTrack): Promise<void> {
+		const shareData = this.toMusicShareData(track);
+		await privateMusic.playOrToggle({
+			data: shareData,
+			chatServerUrl: this.chat.config.normalizedChatServer,
+		});
+	}
+
+	searchTrackInPanel(query: string): void {
+		const q = query.trim();
+		if (!q) return;
+		this.activeTab = "search";
+		if (
+			this.chat.session.isMobileLayout &&
+			this.chat.session.mobileDrawer !== "music"
+		) {
+			this.chat.session.mobileDrawer = "music";
+			this.chat.session.splitRoomOpen = false;
+		}
+		this.searchQuery = q;
+		this.submitSearch(true);
+	}
+
+	openTrackCoverLightbox(
+		track: ChatMusicTrack,
+		triggerEl?: HTMLElement | null,
+	): void {
+		const rawCover = (track.cover || "").trim();
+		if (!rawCover) return;
+		const originalUrl = resolveMusicOriginalCoverUrl(rawCover);
+		const fallbackUrl = rawCover.replace(/^http:\/\//i, "https://");
+		void openChatSingleImageLightbox(originalUrl, {
+			fallbackSrc:
+				fallbackUrl !== originalUrl
+					? fallbackUrl
+					: resolveMusicThumbUrl(rawCover, 200),
+			triggerEl: triggerEl ?? undefined,
+			errorText: "封面加载失败",
+		});
+	}
+
+	async copyTextWithNotice(text: string, label = "内容"): Promise<void> {
+		if (!text) return;
 		try {
 			await navigator.clipboard.writeText(text);
-			this.chat.session.showNotice(`已复制：${text}`, "default");
+			this.chat.session.showNotice(`已复制${label}`, "default");
 		} catch {
 			this.chat.session.showNotice("复制失败，请手动复制", "error");
 		}
+	}
+
+	async copyTrackInfo(track: ChatMusicTrack): Promise<void> {
+		const text = `${track.title} - ${track.artist || "未知歌手"}`;
+		await this.copyTextWithNotice(text, `：${text}`);
 	}
 
 	// ─── Queue & Enqueuing ───────────────────────────────────────────────────
@@ -1918,6 +2231,12 @@ export class MusicPanelController {
 				this.searchFallbackNotice = isFallback
 					? "国内音源未检索到相关曲目，已自动通过 YouTube Music 兜底全网检索"
 					: "";
+				if (isFallback) {
+					this.chat.session.showNotice(
+						"国内音源未检索到或受限，已自动切 YouTube Music 兜底",
+						"warning",
+					);
+				}
 			}
 		} catch (err) {
 			if (
@@ -1934,6 +2253,7 @@ export class MusicPanelController {
 				this.searchError =
 					err instanceof Error ? err.message : "搜索失败，请稍后重试";
 				this.searchFallbackNotice = "";
+				this.chat.session.showNotice(this.searchError, "error");
 			}
 		} finally {
 			if (this.searchAbortController === controller) {
@@ -2044,6 +2364,13 @@ export class MusicPanelController {
 	openPlaylistFromPlayer(playlistId?: string): void {
 		if (!playlistId) return;
 		this.activeTab = "playlist";
+		if (
+			this.chat.session.isMobileLayout &&
+			this.chat.session.mobileDrawer !== "music"
+		) {
+			this.chat.session.mobileDrawer = "music";
+			this.chat.session.splitRoomOpen = false;
+		}
 		void this.openPlaylistDetail(playlistId, false);
 	}
 
@@ -2702,13 +3029,19 @@ export class MusicPanelController {
 	}
 
 	async handleRandomPlayFromPlaylist(detail: PlaylistDetail): Promise<void> {
+		await this.handleRandomPlayFromPlaylistSummary(detail);
+	}
+
+	async handleRandomPlayFromPlaylistSummary(
+		pl: PlaylistSummary,
+	): Promise<void> {
 		if (!this.chat.session.currentUser) {
 			this.chat.session.openAuthModal();
 			return;
 		}
 		if (this.isRandomizing) return;
 		try {
-			await this.chat.engine.randomEnqueue(detail.id);
+			await this.chat.engine.randomEnqueue(pl.id);
 		} catch (error) {
 			console.warn("Unable to request a random song", error);
 			this.chat.session.showNotice("随机点歌请求未能发出，请重试", "error");
@@ -3039,16 +3372,70 @@ export class MusicPanelController {
 
 	syncAudioElement(element: HTMLAudioElement | null): (() => void) | undefined {
 		if (!element) return undefined;
+		let lastSeenTransportUid = "";
+		let lastSeenTransport: "direct" | "proxy" | undefined;
+		let notifiedProxyFallbackUid = "";
+		let notifiedAudioErrorUid = "";
+		let notifiedReplacementUid = "";
 		const controller = untrack(
 			() =>
 				new RoomAudioPlayer(element, {
 					now: () => this.chat.music.serverNow(),
 					status: (status, intent, diagnostic) => {
+						const prevStatus = this.audioStatus;
 						this.audioStatus = status;
 						this.listenIntent = intent;
 						this.isListening = intent && status !== "error";
 						this.chat.music.localAudioDiagnostic = diagnostic;
 						this.updateMediaSessionMetadata();
+						const activeUid = diagnostic?.uid || this.currentPlay?.uid || "";
+						if (activeUid && activeUid !== lastSeenTransportUid) {
+							lastSeenTransportUid = activeUid;
+							lastSeenTransport = diagnostic?.transport;
+						}
+						if (
+							intent &&
+							status === "playing" &&
+							activeUid &&
+							diagnostic?.transport === "proxy" &&
+							lastSeenTransport === "direct" &&
+							notifiedProxyFallbackUid !== activeUid
+						) {
+							notifiedProxyFallbackUid = activeUid;
+							this.chat.session.showNotice(
+								"直链受限，已自动切备用线路收听",
+								"warning",
+							);
+						}
+						if (diagnostic?.transport) {
+							lastSeenTransport = diagnostic.transport;
+						}
+						if (
+							intent &&
+							status === "playing" &&
+							activeUid &&
+							this.currentPlay?.track.rotationReplacement &&
+							notifiedReplacementUid !== activeUid
+						) {
+							notifiedReplacementUid = activeUid;
+							this.chat.session.showNotice(
+								`原曲受限，已自动兜底播放《${this.currentPlay.track.title}》`,
+								"warning",
+							);
+						}
+						if (
+							intent &&
+							status === "error" &&
+							prevStatus !== "error" &&
+							activeUid &&
+							notifiedAudioErrorUid !== activeUid
+						) {
+							notifiedAudioErrorUid = activeUid;
+							this.chat.session.showNotice(
+								"当前歌曲音源受限或加载失败，可点击重试或切歌",
+								"error",
+							);
+						}
 					},
 					error: (uid, revision) =>
 						this.chat.engine.reportError(uid, revision ?? 0),
@@ -3439,6 +3826,11 @@ export class MusicPanelController {
 			this.searchAbortController?.abort();
 			this.searchAbortController = null;
 			this.cancelTrackLongPress();
+			this.cancelPlaylistLongPress();
+			if (this.suppressClickResetTimer !== null) {
+				window.clearTimeout(this.suppressClickResetTimer);
+				this.suppressClickResetTimer = null;
+			}
 			this.cancelPlaylistDetailPrefetch();
 			if (this.confirmDeleteTimer !== null) {
 				window.clearTimeout(this.confirmDeleteTimer);

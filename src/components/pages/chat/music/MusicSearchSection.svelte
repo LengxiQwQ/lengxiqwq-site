@@ -214,6 +214,7 @@ let searchScrollEl: HTMLDivElement | null = $state(null);
             <MusicTrackRow
               {song}
               subtitle={`${song.artist}${song.durationSec ? ` · ${formatClockSeconds(song.durationSec)}` : ""}`}
+              context={{ source: "search" }}
             />
           {/each}
         </div>

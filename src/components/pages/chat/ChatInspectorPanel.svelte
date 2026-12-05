@@ -222,10 +222,17 @@ function handlePanelKeydown(event: KeyboardEvent) {
         chatServerUrl={config.normalizedChatServer}
         interconnectSites={engine.effectiveInterconnectSites}
         stickerMap={room.stickerMap}
+        stickerPacks={room.stickerPacks}
         userNameMap={engine.userNameMap}
         userProfileMap={engine.userProfileMap}
         readReceipts={room.readReceipts}
         clockOffsetMs={music.clockOffsetMs}
+        musicState={music.musicState}
+        playlistAuth={session.currentAuth}
+        onEnqueueTrack={(track, anchor) => engine.enqueueTrack(track, anchor)}
+        onFavoriteChanged={() => music.bumpPlaylistRefresh()}
+        onNotify={(msg, tone) => session.showNotice(msg, tone)}
+        onMention={(name, userKey) => engine.mentionUser(name, userKey)}
         onSendMessage={(c, a, m, r, t) => engine.sendMessage(c, a, m, r, t)}
         onEditMessage={(uid, c, m) => engine.editMessage(uid, c, m)}
         onRecallMessage={(uid) => engine.recallMessage(uid)}

@@ -20,6 +20,9 @@ export interface PrivatePlayRequest {
 export const DEFAULT_CHAT_MUSIC_VOLUME: number = 0.8;
 const CHAT_MUSIC_VOLUME_STORAGE_KEY = "lx_chat_music_volume";
 const PREVIEW_MUTED_STORAGE_KEY = "lx_chat_music_preview_muted";
+// Minimal 1-sample silent WAV used to unlock HTMLAudioElement synchronously inside a user gesture before async fetch
+const SILENT_AUDIO_PRIME_URI =
+	"data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 const cardLyricsCache = new Map<string, PrivateCardLyricLine[]>();
 
 export function readStoredChatMusicVolume(
@@ -72,6 +75,16 @@ function notifyRoomPreviewState(playing: boolean): void {
 	if (typeof window === "undefined") return;
 	window.dispatchEvent(
 		new CustomEvent("lx-chat-music-preview-state", { detail: { playing } }),
+	);
+}
+
+function notifyPrivateMusicToast(
+	message: string,
+	tone: "warning" | "error",
+): void {
+	if (typeof window === "undefined" || !message) return;
+	window.dispatchEvent(
+		new CustomEvent("lx-chat-music-notice", { detail: { message, tone } }),
 	);
 }
 
@@ -140,10 +153,12 @@ export function toChatMusicTrack(
 	return {
 		id:
 			data.id ||
-			`${data.provider || data.sourcePlatform || "track"}:${data.sourceId || data.title}`,
+			`${data.provider || data.sourcePlatform || "track"}:${data.sourceTrackId || data.sourceId || data.title}`,
 		provider: data.provider || data.sourcePlatform || undefined,
-		sourceId: data.sourceId || undefined,
+		sourceId: data.sourceId || data.sourceTrackId || undefined,
 		sourcePlatform: data.sourcePlatform || data.provider || undefined,
+		sourceTrackId: data.sourceTrackId || data.sourceId || undefined,
+		isrc: data.isrc || undefined,
 		title: data.title || "未命名歌曲",
 		artist: data.artist || "未知歌手",
 		album: data.album || "",
@@ -583,13 +598,13 @@ class PrivateMusicController {
 		}
 	}
 
-	private async fetchFallbackPreviewUrl(
+	private async fetchFallbackPreviewUrls(
 		data: ChatMusicShareData,
 		chatServerUrl: string,
-	): Promise<string> {
+	): Promise<{ primaryUrl: string; proxyUrl: string }> {
 		const key = getPrivateTrackKey(data);
 		const base = (chatServerUrl || "").replace(/\/+$/, "");
-		if (!base) return "";
+		if (!base) return { primaryUrl: "", proxyUrl: "" };
 		const resp = await fetch(`${base}/api/music/preview`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -612,8 +627,10 @@ class PrivateMusicController {
 		if (json.durationSec && !this.durationSec && this.activeTrackKey === key) {
 			this.durationSec = json.durationSec;
 		}
-		const nextUrl = json.streamUrl || json.proxyUrl || json.directUrl || "";
-		return nextUrl;
+		const primaryUrl = json.streamUrl || json.proxyUrl || json.directUrl || "";
+		const proxyUrl =
+			json.proxyUrl && json.proxyUrl !== primaryUrl ? json.proxyUrl : "";
+		return { primaryUrl, proxyUrl };
 	}
 
 	async ensureLyricsLoaded(): Promise<void> {
@@ -668,6 +685,7 @@ class PrivateMusicController {
 		player: HTMLAudioElement,
 		allowFallback: boolean,
 		requestSeq: number,
+		backupProxyUrl = "",
 	): void {
 		player.ontimeupdate = () => {
 			if (
@@ -724,34 +742,74 @@ class PrivateMusicController {
 		};
 		player.onerror = async () => {
 			if (this.audioEl !== player || requestSeq !== this.playRequestSeq) return;
+			const trackTitle = this.activeData?.title || "当前歌曲";
+			if (backupProxyUrl && backupProxyUrl !== player.src) {
+				try {
+					this.isLoading = true;
+					this.scheduleSlowBuffering(140);
+					player.src = backupProxyUrl;
+					this.applyVolumeToAudio(player);
+					this.bindAudioEvents(player, allowFallback, requestSeq, "");
+					await player.play();
+					if (requestSeq === this.playRequestSeq) {
+						notifyPrivateMusicToast(
+							`直链受限，已自动切备用线路试听《${trackTitle}》`,
+							"warning",
+						);
+					}
+					return;
+				} catch {
+					if (requestSeq !== this.playRequestSeq) return;
+				}
+			}
 			if (allowFallback && this.activeData) {
 				try {
 					this.isLoading = true;
 					this.scheduleSlowBuffering(140);
-					const fallbackUrl = await this.fetchFallbackPreviewUrl(
-						this.activeData,
-						this.activeChatServerUrl,
-					);
+					const { primaryUrl: fallbackUrl, proxyUrl: fallbackProxy } =
+						await this.fetchFallbackPreviewUrls(
+							this.activeData,
+							this.activeChatServerUrl,
+						);
+					const nextUrl =
+						fallbackUrl && fallbackUrl !== player.src
+							? fallbackUrl
+							: fallbackProxy;
 					if (
 						requestSeq === this.playRequestSeq &&
-						fallbackUrl &&
-						fallbackUrl !== player.src
+						nextUrl &&
+						nextUrl !== player.src
 					) {
-						const fallbackPlayer = new Audio(fallbackUrl);
-						fallbackPlayer.preload = "auto";
-						this.applyVolumeToAudio(fallbackPlayer);
-						this.audioEl = fallbackPlayer;
-						this.bindAudioEvents(fallbackPlayer, false, requestSeq);
-						await fallbackPlayer.play();
+						const remainingProxy = nextUrl === fallbackUrl ? fallbackProxy : "";
+						player.src = nextUrl;
+						this.applyVolumeToAudio(player);
+						this.bindAudioEvents(player, false, requestSeq, remainingProxy);
+						await player.play();
+						if (requestSeq === this.playRequestSeq) {
+							notifyPrivateMusicToast(
+								`原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
+								"warning",
+							);
+						}
 						return;
 					}
-				} catch {
-					// fall through
+				} catch (err) {
+					if (requestSeq === this.playRequestSeq) {
+						this.stop(false, true);
+						const errMsg =
+							err instanceof Error && err.name === "Error"
+								? err.message
+								: "未能取得这首歌的试听音频，请重试或直接点歌";
+						this.audioError = errMsg;
+						notifyPrivateMusicToast(errMsg, "error");
+						return;
+					}
 				}
 			}
 			if (requestSeq === this.playRequestSeq) {
 				this.stop(false, true);
 				this.audioError = "未能取得这首歌的试听音频，请重试或直接点歌";
+				notifyPrivateMusicToast(this.audioError, "error");
 			}
 		};
 	}
@@ -797,11 +855,53 @@ class PrivateMusicController {
 			this.audioEl.onended = null;
 			this.audioEl.onerror = null;
 			this.audioEl.pause();
-			this.audioEl = null;
+			this.audioEl.removeAttribute("src");
+			try {
+				this.audioEl.load();
+			} catch {
+				// ignore
+			}
 		}
 		this.isPlaying = false;
 		this.isLoading = false;
 		this.pendingSeekSec = null;
+	}
+
+	private ensurePrimedAudioElement(): HTMLAudioElement {
+		let player = this.audioEl;
+		if (!player) {
+			player = new Audio();
+			player.preload = "auto";
+			this.audioEl = player;
+		}
+		player.onplaying = null;
+		player.ontimeupdate = null;
+		player.onloadedmetadata = null;
+		player.onseeked = null;
+		player.onwaiting = null;
+		player.onpause = null;
+		player.onended = null;
+		player.onerror = null;
+		// Prime synchronously within the user gesture so mobile Safari keeps autoplay permission after async fetch
+		try {
+			player.muted = true;
+			player.src = SILENT_AUDIO_PRIME_URI;
+			const primePromise = player.play();
+			if (primePromise && typeof primePromise.then === "function") {
+				void primePromise
+					.then(() => {
+						if (player.src === SILENT_AUDIO_PRIME_URI) {
+							player.pause();
+						}
+					})
+					.catch(() => {
+						// ignore prime errors
+					});
+			}
+		} catch {
+			// ignore prime errors
+		}
+		return player;
 	}
 
 	private async startPlayback(seekToSec?: number): Promise<void> {
@@ -822,7 +922,13 @@ class PrivateMusicController {
 
 		const reqSeq = ++this.playRequestSeq;
 
-		if (this.audioEl?.src && !this.audioEl.error) {
+		const existingSrc = this.audioEl?.getAttribute("src") || "";
+		if (
+			this.audioEl &&
+			existingSrc &&
+			existingSrc !== SILENT_AUDIO_PRIME_URI &&
+			!this.audioEl.error
+		) {
 			this.applyVolumeToAudio(this.audioEl);
 			this.applyPendingSeek(this.audioEl);
 			this.isLoading = true;
@@ -840,16 +946,25 @@ class PrivateMusicController {
 		this.isLoading = true;
 		this.scheduleSlowBuffering(140);
 		let primaryUrl = this.activeData.sharedAudioUrl || "";
+		let backupProxyUrl = "";
 		let previewError = "暂无试听音源";
 		let allowFallback = true;
+
+		const player = primaryUrl
+			? (this.audioEl ?? new Audio())
+			: this.ensurePrimedAudioElement();
+		player.preload = "auto";
+		this.audioEl = player;
 
 		if (!primaryUrl) {
 			allowFallback = false;
 			try {
-				primaryUrl = await this.fetchFallbackPreviewUrl(
+				const resolved = await this.fetchFallbackPreviewUrls(
 					this.activeData,
 					this.activeChatServerUrl,
 				);
+				primaryUrl = resolved.primaryUrl;
+				backupProxyUrl = resolved.proxyUrl;
 			} catch (error) {
 				previewError =
 					error instanceof Error && error.name === "Error"
@@ -862,27 +977,123 @@ class PrivateMusicController {
 		if (reqSeq !== this.playRequestSeq) return;
 
 		if (!primaryUrl) {
+			this.clearSlowBuffering();
 			this.isLoading = false;
 			this.audioError = previewError;
 			notifyRoomPreviewState(false);
+			notifyPrivateMusicToast(previewError, "error");
 			return;
 		}
 
-		const player = new Audio(primaryUrl);
-		player.preload = "auto";
-		this.applyVolumeToAudio(player);
-		this.audioEl = player;
-		this.bindAudioEvents(player, allowFallback, reqSeq);
-
-		try {
-			await player.play();
-		} catch {
-			if (reqSeq !== this.playRequestSeq) return;
-			if (!allowFallback) {
-				this.stop(false, true);
-				this.audioError = "试听启动失败";
+		const trackTitle = this.activeData.title || "当前歌曲";
+		let tryingBackupProxy = false;
+		const tryPlayWithFallback = async (
+			initialUrl: string,
+			fallbackProxy: string,
+			allowServerFallback: boolean,
+		): Promise<void> => {
+			player.src = initialUrl;
+			this.applyVolumeToAudio(player);
+			this.bindAudioEvents(player, allowServerFallback, reqSeq, fallbackProxy);
+			try {
+				await player.play();
+				return;
+			} catch (err) {
+				if (reqSeq !== this.playRequestSeq) return;
+				if (err instanceof DOMException && err.name === "NotAllowedError") {
+					this.stop(false, true);
+					this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
+					notifyPrivateMusicToast(this.audioError, "error");
+					return;
+				}
+				// If onerror already swapped to backupProxyUrl, let that load/play proceed
+				if (
+					err instanceof DOMException &&
+					err.name === "AbortError" &&
+					fallbackProxy &&
+					player.src === fallbackProxy
+				) {
+					return;
+				}
+				// Direct streamUrl failed — cleanly fall back to signed proxyUrl
+				if (
+					!tryingBackupProxy &&
+					fallbackProxy &&
+					fallbackProxy !== initialUrl
+				) {
+					tryingBackupProxy = true;
+					try {
+						player.src = fallbackProxy;
+						this.applyVolumeToAudio(player);
+						this.bindAudioEvents(player, allowServerFallback, reqSeq, "");
+						await player.play();
+						if (reqSeq === this.playRequestSeq) {
+							notifyPrivateMusicToast(
+								`直链受限，已自动切备用线路试听《${trackTitle}》`,
+								"warning",
+							);
+						}
+						return;
+					} catch (proxyErr) {
+						if (reqSeq !== this.playRequestSeq) return;
+						if (
+							proxyErr instanceof DOMException &&
+							proxyErr.name === "NotAllowedError"
+						) {
+							this.stop(false, true);
+							this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
+							notifyPrivateMusicToast(this.audioError, "error");
+							return;
+						}
+					}
+				}
+				// If we started from a cached/shared URL, fall back to /api/music/preview
+				if (allowServerFallback && this.activeData) {
+					try {
+						this.isLoading = true;
+						this.scheduleSlowBuffering(140);
+						const resolved = await this.fetchFallbackPreviewUrls(
+							this.activeData,
+							this.activeChatServerUrl,
+						);
+						if (reqSeq !== this.playRequestSeq) return;
+						const nextUrl =
+							resolved.primaryUrl && resolved.primaryUrl !== initialUrl
+								? resolved.primaryUrl
+								: resolved.proxyUrl;
+						if (nextUrl) {
+							tryingBackupProxy = false;
+							const nextProxy =
+								nextUrl === resolved.primaryUrl ? resolved.proxyUrl : "";
+							await tryPlayWithFallback(nextUrl, nextProxy, false);
+							if (reqSeq === this.playRequestSeq && !this.audioError) {
+								notifyPrivateMusicToast(
+									`原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
+									"warning",
+								);
+							}
+							return;
+						}
+					} catch (fetchErr) {
+						if (reqSeq !== this.playRequestSeq) return;
+						this.stop(false, true);
+						this.audioError =
+							fetchErr instanceof Error && fetchErr.name === "Error"
+								? fetchErr.message
+								: "未能取得这首歌的试听音频，请重试或直接点歌";
+						notifyPrivateMusicToast(this.audioError, "error");
+						return;
+					}
+				}
+				if (reqSeq === this.playRequestSeq && !this.isPlaying) {
+					this.stop(false, true);
+					this.audioError = "试听启动失败，请重试";
+					notifyPrivateMusicToast(this.audioError, "error");
+				}
 			}
-		}
+		};
+
+		await tryPlayWithFallback(primaryUrl, backupProxyUrl, allowFallback);
 	}
 
 	async playOrToggle(req: PrivatePlayRequest): Promise<void> {

@@ -189,13 +189,21 @@ const rotationBadgeCount = $derived(
 
 {#snippet queuedTrackRow(item: QueueEntry)}
   {@const cleanReqName = stripSiteSuffix(item.requesterName) || item.requesterName}
+  {@const queueMenuContext = {
+    source: "queue" as const,
+    queueEntry: item,
+    requesterKey: item.requesterKey,
+    requesterName: cleanReqName,
+  }}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-    oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, item.track)}
-    onpointerdown={(event) => mp.handleTrackRowPointerDown(event, item.track)}
+    oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, item.track, queueMenuContext)}
+    onpointerdown={(event) => mp.handleTrackRowPointerDown(event, item.track, queueMenuContext)}
     onpointermove={(event) => mp.handleTrackRowPointerMove(event)}
     onpointerup={() => mp.cancelTrackLongPress()}
     onpointercancel={() => mp.cancelTrackLongPress()}
+    onclickcapture={(event) => mp.handleTrackClickCapture(event)}
   >
     <div class="chat-music-thumb-small w-8 h-8 rounded-md overflow-hidden shrink-0 bg-(--primary)/10 flex items-center justify-center">
       {#if item.track.cover}
@@ -267,13 +275,21 @@ const rotationBadgeCount = $derived(
   }}
   {@const action = music.rotationAction?.entryId === (item.entryId ?? item.id) ? music.rotationAction : undefined}
   {@const isCurrent = item.entryId ? mp.currentPlay?.track.id === item.id : mp.isTrackCurrent(toTrack)}
+  {@const rotationMenuContext = {
+    source: "rotation" as const,
+    rotationItem: item,
+    playlistId: item.sourcePlaylistId,
+    playlistTitle: item.sourcePlaylistTitle,
+  }}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="min-h-[52px] flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-    oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, toTrack)}
-    onpointerdown={(event) => mp.handleTrackRowPointerDown(event, toTrack)}
+    oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, toTrack, rotationMenuContext)}
+    onpointerdown={(event) => mp.handleTrackRowPointerDown(event, toTrack, rotationMenuContext)}
     onpointermove={(event) => mp.handleTrackRowPointerMove(event)}
     onpointerup={() => mp.cancelTrackLongPress()}
     onpointercancel={() => mp.cancelTrackLongPress()}
+    onclickcapture={(event) => mp.handleTrackClickCapture(event)}
   >
     <div class="chat-music-thumb-small w-8 h-8 rounded-md overflow-hidden shrink-0 bg-(--primary)/10 flex items-center justify-center">
       {#if item.pic}

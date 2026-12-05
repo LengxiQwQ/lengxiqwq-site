@@ -14,6 +14,7 @@ import {
 	isGroupedContinuationMessage,
 	isMentionedForUser,
 } from "./chatClient";
+import { LX_MUSIC_SHARE_TAG } from "./chatShareProtocol";
 import type {
 	ChatMentionCandidate,
 	ChatMentionEntity,
@@ -21,11 +22,15 @@ import type {
 	ChatSessionUser,
 	ChatUserDetailSeed,
 	ImageAttachment,
+	RoomMusicState,
 } from "./chatTypes";
+import type { ChatMusicTrack } from "./musicTypes";
+import type { PlaylistAuth } from "./playlistClient";
 import {
 	formatChatReplyPreview,
 	getChatAttachmentKind,
 	type StickerItem,
+	type StickerPack,
 } from "./stickerLoader";
 import ChatComposer from "./window/ChatComposer.svelte";
 import ChatWindowOverlays from "./window/ChatWindowOverlays.svelte";
@@ -48,10 +53,20 @@ interface Props {
 	chatServerUrl?: string;
 	interconnectSites?: InterconnectSite[];
 	stickerMap: Map<string, StickerItem>;
+	stickerPacks?: StickerPack[];
 	userNameMap?: Map<string, string>;
 	userProfileMap?: Map<string, ChatUserDetailSeed>;
 	readReceipts?: Record<string, ChatReadReceipt[]>;
 	clockOffsetMs?: number;
+	musicState?: RoomMusicState | null;
+	playlistAuth?: PlaylistAuth;
+	onEnqueueTrack?: (
+		track: ChatMusicTrack,
+		anchor?: HTMLElement,
+	) => Promise<boolean> | void;
+	onFavoriteChanged?: () => void;
+	onNotify?: (msg: string, tone?: "default" | "error" | "success") => void;
+	onMention?: (name: string, userKey?: string) => void;
 	onSendMessage?: (
 		content: string,
 		attachments: ImageAttachment[],
@@ -90,10 +105,17 @@ const {
 	chatServerUrl = "",
 	interconnectSites = [],
 	stickerMap,
+	stickerPacks = [],
 	userNameMap = new Map(),
 	userProfileMap = new Map(),
 	readReceipts = {},
 	clockOffsetMs = 0,
+	musicState = null,
+	playlistAuth,
+	onEnqueueTrack,
+	onFavoriteChanged,
+	onNotify,
+	onMention,
 	onRecallMessage,
 	onDeleteMessage,
 	onReaction,
@@ -101,6 +123,7 @@ const {
 	onEndPoll,
 	onOpenUserProfile,
 	onViewSource,
+	onRequireAuth,
 }: Props = $props();
 
 const RECALL_WINDOW_MS = 5 * 60_000;
@@ -520,6 +543,18 @@ function handleStartReplyInThread(msg: ChatMessageRecord) {
 	});
 }
 
+function handleMentionInThread(name: string, userKey?: string) {
+	if (!currentUser) {
+		onRequireAuth?.();
+		return;
+	}
+	if (composerRef) {
+		composerRef.insertMention(name, userKey);
+		return;
+	}
+	onMention?.(name, userKey);
+}
+
 function handleStartEditInThread(msg: ChatMessageRecord) {
 	replyingTarget = null;
 	editingTarget = msg;
@@ -676,11 +711,18 @@ const rootPreviewText = $derived.by(() => {
               currentUser && liveRootMessage.kind === "user" && isAdmin && roomId !== "interconnect",
             )}
             stickerMap={stickerMap}
+            stickerPacks={stickerPacks}
             chatServerUrl={chatServerUrl}
             interconnectSites={interconnectSites}
             userNameMap={userNameMap}
             userProfileMap={userProfileMap}
             readReceipts={readReceipts[liveRootMessage.msgUid] ?? EMPTY_RECEIPTS}
+            musicState={liveRootMessage.content.includes(LX_MUSIC_SHARE_TAG) ? musicState : null}
+            playlistAuth={playlistAuth}
+            onEnqueueTrack={onEnqueueTrack}
+            onRequireAuth={onRequireAuth}
+            onFavoriteChanged={onFavoriteChanged}
+            onNotify={onNotify}
             onRecall={onRecallMessage}
             onDelete={onDeleteMessage}
             onEdit={handleStartEditInThread}
@@ -688,6 +730,7 @@ const rootPreviewText = $derived.by(() => {
             onVotePoll={onVotePoll}
             onEndPoll={onEndPoll}
             onOpenUserProfile={onOpenUserProfile}
+            onMention={handleMentionInThread}
             onViewSource={onViewSource}
             onOpenMobileActions={handleOpenMobileActions}
           />
@@ -775,11 +818,18 @@ const rootPreviewText = $derived.by(() => {
               canEdit={canEditReply}
               canDelete={canDeleteReply}
               stickerMap={stickerMap}
+              stickerPacks={stickerPacks}
               chatServerUrl={chatServerUrl}
               interconnectSites={interconnectSites}
               userNameMap={userNameMap}
               userProfileMap={userProfileMap}
               readReceipts={readReceipts[reply.msgUid] ?? EMPTY_RECEIPTS}
+              musicState={reply.content.includes(LX_MUSIC_SHARE_TAG) ? musicState : null}
+              playlistAuth={playlistAuth}
+              onEnqueueTrack={onEnqueueTrack}
+              onRequireAuth={onRequireAuth}
+              onFavoriteChanged={onFavoriteChanged}
+              onNotify={onNotify}
               onRecall={onRecallMessage}
               onDelete={onDeleteMessage}
               onReply={reply.kind === "user" ? handleStartReplyInThread : undefined}
@@ -788,6 +838,7 @@ const rootPreviewText = $derived.by(() => {
               onVotePoll={onVotePoll}
               onEndPoll={onEndPoll}
               onOpenUserProfile={onOpenUserProfile}
+              onMention={handleMentionInThread}
               onViewSource={onViewSource}
               onOpenMobileActions={handleOpenMobileActions}
             />
