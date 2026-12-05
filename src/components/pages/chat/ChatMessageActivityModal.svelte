@@ -271,7 +271,9 @@ const modalSubtitle = $derived.by(() => {
   title={modalTitle}
   subtitle={modalSubtitle}
   size="sm"
-  mobile="full"
+  mobile="expandable"
+  expandOnScroll={true}
+  dialogClass="chat-activity-sheet"
   onClose={onClose}
 >
   <div class="chat-activity-modal-content">

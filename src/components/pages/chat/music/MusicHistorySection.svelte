@@ -1,5 +1,6 @@
 <script lang="ts">
 import ChatAvatar from "../ChatAvatar.svelte";
+import { attachDismissBackdrop } from "../chatContextMenu";
 import { positionChatFloating } from "../chatFloating";
 import type { MusicHistoryEntry } from "../chatTypes";
 import { formatClockSeconds } from "../services/format";
@@ -137,7 +138,7 @@ const historyVirtual = $derived.by(() => {
         </button>
 
         {#if mp.showRequesterFilter}
-          <div data-chat-floating use:positionChatFloating={{ placement: "bottom-end" }} class="chat-requester-menu custom-scrollbar" role="group" aria-label="筛选历史类型或点歌人">
+          <div data-chat-floating use:attachDismissBackdrop={() => (mp.showRequesterFilter = false)} use:positionChatFloating={{ placement: "bottom-end" }} class="chat-requester-menu custom-scrollbar" role="group" aria-label="筛选历史类型或点歌人">
             <div class="px-1 pb-2">
               <div class="flex w-full items-center gap-0.5 rounded-lg bg-[var(--card-bg)]/60 p-0.5 border border-[var(--chat-divider-color)]" role="group" aria-label="历史类型">
                 {#each [{ value: "all", label: "全部" }, { value: "request", label: "点播" }, { value: "rotation", label: "轮播" }] as filter (filter.value)}

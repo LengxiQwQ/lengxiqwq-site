@@ -49,6 +49,7 @@ interface Props {
 	size?: "sm" | "md" | "lg";
 	dialogClass?: string;
 	mobile?: "compact" | "expandable" | "full";
+	expandOnScroll?: boolean;
 	fillHeightOnDesktop?: boolean;
 	lockedMinHeight?: number;
 	topPriority?: boolean;
@@ -71,6 +72,7 @@ const {
 	size = "sm",
 	dialogClass = "",
 	mobile = "full",
+	expandOnScroll = false,
 	fillHeightOnDesktop = false,
 	lockedMinHeight = 0,
 	topPriority = false,
@@ -258,6 +260,16 @@ function handleBackdropClick(e: MouseEvent) {
 	backdropPointerDown = false;
 }
 
+function handleContentScrollCapture(e: Event) {
+	if (!expandOnScroll || mobile !== "expandable" || expanded) return;
+	if (!window.matchMedia("(width < 768px)").matches) return;
+	const target = e.target;
+	if (!(target instanceof HTMLElement)) return;
+	if (target.scrollTop > 4 && target.scrollHeight > target.clientHeight + 2) {
+		expanded = true;
+	}
+}
+
 const sizeClass = $derived(
 	size === "lg"
 		? "chat-dialog-card--lg"
@@ -294,6 +306,7 @@ const sizeClass = $derived(
       aria-modal="true"
       aria-label={ariaLabel || title}
       tabindex="-1"
+      onscrollcapture={handleContentScrollCapture}
     >
       {#if mobile === "expandable"}
         <button

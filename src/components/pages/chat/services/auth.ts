@@ -14,12 +14,37 @@ export {
 export const GUEST_TOKEN_STORAGE_KEY: string = "fireflyChatGuestToken";
 export const GUEST_EMAIL_STORAGE_KEY: string = "fireflyChatGuestMeta";
 export const WALINE_USER_META_KEY: string = "WALINE_USER_META";
+export const WALINE_USER_META_TS_KEY: string = "WALINE_USER_META_TS";
+export const WALINE_PAUSED_STORAGE_KEY: string = "fireflyChatWalinePaused";
 export const CHAT_SESSION_USER_KEY: string = "fireflyChatSessionUser";
 
 export interface StoredGuestMeta {
 	nickname: string;
 	email: string;
 	url: string;
+	updatedAt?: number;
+}
+
+export function isWalineAutoLoginPaused(): boolean {
+	if (typeof localStorage === "undefined") return false;
+	try {
+		return localStorage.getItem(WALINE_PAUSED_STORAGE_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
+
+export function setWalineAutoLoginPaused(paused: boolean): void {
+	if (typeof localStorage === "undefined") return;
+	try {
+		if (paused) {
+			localStorage.setItem(WALINE_PAUSED_STORAGE_KEY, "1");
+		} else {
+			localStorage.removeItem(WALINE_PAUSED_STORAGE_KEY);
+		}
+	} catch {
+		// Ignore
+	}
 }
 
 function dispatchWalineUserStorageEvent(
@@ -144,6 +169,7 @@ export function persistWalineAuth(userData: {
 		const serialized = JSON.stringify(normalizedData);
 		localStorage.setItem("WALINE_USER", serialized);
 		localStorage.setItem("TOKEN", userData.token);
+		setWalineAutoLoginPaused(false);
 		if (userData.type === "administrator" || userData.type === "admin") {
 			localStorage.setItem("WALINE_ADMIN_TOKEN", userData.token);
 		} else {
@@ -212,6 +238,7 @@ export function clearWalineAuth(): void {
 		localStorage.removeItem("WALINE_USER");
 		localStorage.removeItem("WALINE_ADMIN_TOKEN");
 		localStorage.removeItem("TOKEN");
+		setWalineAutoLoginPaused(false);
 		const storedUser = readStoredChatUser();
 		if (storedUser?.authType === "waline") {
 			clearStoredChatUser();
@@ -247,6 +274,7 @@ export async function consumeUrlWalineToken(
 
 	try {
 		localStorage.setItem("TOKEN", urlToken);
+		setWalineAutoLoginPaused(false);
 	} catch {
 		// Ignore storage limits
 	}
@@ -326,11 +354,19 @@ export function readWalineCommentMeta(): StoredGuestMeta {
 			nick?: unknown;
 			mail?: unknown;
 			link?: unknown;
+			updatedAt?: unknown;
 		};
+		const tsRaw = localStorage.getItem(WALINE_USER_META_TS_KEY);
+		const tsFromKey = tsRaw ? Number(tsRaw) : 0;
+		const tsFromBody =
+			typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt)
+				? parsed.updatedAt
+				: 0;
 		return {
 			nickname: typeof parsed.nick === "string" ? parsed.nick.trim() : "",
 			email: typeof parsed.mail === "string" ? parsed.mail.trim() : "",
 			url: typeof parsed.link === "string" ? parsed.link.trim() : "",
+			updatedAt: Math.max(tsFromKey, tsFromBody) || undefined,
 		};
 	} catch {
 		return { nickname: "", email: "", url: "" };
@@ -341,14 +377,17 @@ export function persistWalineCommentMeta(meta: StoredGuestMeta): void {
 	if (typeof localStorage === "undefined") return;
 	try {
 		const existing = readWalineCommentMeta();
+		const now = meta.updatedAt || Date.now();
 		localStorage.setItem(
 			WALINE_USER_META_KEY,
 			JSON.stringify({
 				nick: meta.nickname.trim() || existing.nickname,
 				mail: meta.email.trim() || existing.email,
-				link: meta.url.trim() || existing.url,
+				link: meta.url !== undefined ? meta.url.trim() : existing.url,
+				updatedAt: now,
 			}),
 		);
+		localStorage.setItem(WALINE_USER_META_TS_KEY, String(now));
 	} catch {
 		// Ignore
 	}
@@ -361,10 +400,14 @@ export function persistGuestAuth(
 ): void {
 	if (typeof localStorage === "undefined") return;
 	try {
+		const now = Date.now();
 		localStorage.setItem(GUEST_TOKEN_STORAGE_KEY, token);
-		localStorage.setItem(GUEST_EMAIL_STORAGE_KEY, JSON.stringify(meta));
+		localStorage.setItem(
+			GUEST_EMAIL_STORAGE_KEY,
+			JSON.stringify({ ...meta, updatedAt: now }),
+		);
 		if (!options?.skipCommentMeta) {
-			persistWalineCommentMeta(meta);
+			persistWalineCommentMeta({ ...meta, updatedAt: now });
 		}
 	} catch {
 		// Ignore
@@ -557,16 +600,33 @@ export function readStoredGuestMeta(): StoredGuestMeta {
 		const raw = localStorage.getItem(GUEST_EMAIL_STORAGE_KEY);
 		if (!raw) return commentMeta;
 		const parsed = JSON.parse(raw) as Partial<StoredGuestMeta>;
-		return {
+		const chatMeta: StoredGuestMeta = {
 			nickname:
-				(typeof parsed.nickname === "string" ? parsed.nickname.trim() : "") ||
-				commentMeta.nickname,
-			email:
-				(typeof parsed.email === "string" ? parsed.email.trim() : "") ||
-				commentMeta.email,
-			url:
-				(typeof parsed.url === "string" ? parsed.url.trim() : "") ||
-				commentMeta.url,
+				typeof parsed.nickname === "string" ? parsed.nickname.trim() : "",
+			email: typeof parsed.email === "string" ? parsed.email.trim() : "",
+			url: typeof parsed.url === "string" ? parsed.url.trim() : "",
+			updatedAt:
+				typeof parsed.updatedAt === "number" &&
+				Number.isFinite(parsed.updatedAt)
+					? parsed.updatedAt
+					: 0,
+		};
+		const commentIsNewer =
+			(commentMeta.updatedAt || 0) > (chatMeta.updatedAt || 0) &&
+			Boolean(commentMeta.nickname || commentMeta.email || commentMeta.url);
+		if (commentIsNewer) {
+			return {
+				nickname: commentMeta.nickname || chatMeta.nickname,
+				email: commentMeta.email || chatMeta.email,
+				url: commentMeta.url || chatMeta.url,
+				updatedAt: commentMeta.updatedAt,
+			};
+		}
+		return {
+			nickname: chatMeta.nickname || commentMeta.nickname,
+			email: chatMeta.email || commentMeta.email,
+			url: chatMeta.url || commentMeta.url,
+			updatedAt: chatMeta.updatedAt || commentMeta.updatedAt,
 		};
 	} catch {
 		return commentMeta;
@@ -578,7 +638,7 @@ export function resolveInitialAuth(): {
 	token: string;
 } | null {
 	const walineToken = readStoredWalineToken();
-	if (walineToken) {
+	if (walineToken && !isWalineAutoLoginPaused()) {
 		return { kind: "waline", token: walineToken };
 	}
 	const guestToken = readStoredGuestToken();
@@ -775,7 +835,10 @@ export async function registerGuestSession(
 				ok: false,
 				error: data.error || "访客认证失败",
 				code: data.code,
-				allowSplitGuest: resp.status === 403 ? false : data.allowSplitGuest,
+				allowSplitGuest:
+					typeof data.allowSplitGuest === "boolean"
+						? data.allowSplitGuest
+						: resp.status !== 403,
 			};
 		}
 		persistGuestAuth(
@@ -792,5 +855,37 @@ export async function registerGuestSession(
 		return { ok: true, token: data.token, user: data.user };
 	} catch {
 		return { ok: false, error: "网络异常，无法连接聊天室服务端" };
+	}
+}
+
+export async function verifyWalineTokenWithServer(
+	chatServerUrl: string,
+	token: string,
+): Promise<
+	| { status: "valid"; user: ChatSessionUser }
+	| { status: "invalid" }
+	| { status: "error" }
+> {
+	const base = normalizeServerUrl(chatServerUrl);
+	if (!base || !token.trim()) return { status: "error" };
+	try {
+		const resp = await fetch(`${base}/api/auth/waline-verify`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ token: token.trim() }),
+		});
+		if (resp.status === 401) {
+			return { status: "invalid" };
+		}
+		const data = (await resp.json().catch(() => null)) as {
+			ok?: boolean;
+			user?: ChatSessionUser;
+		} | null;
+		if (resp.ok && data?.ok && data.user) {
+			return { status: "valid", user: data.user };
+		}
+		return { status: "error" };
+	} catch {
+		return { status: "error" };
 	}
 }

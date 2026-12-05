@@ -1,9 +1,11 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
+import ChatAvatar from "./ChatAvatar.svelte";
 import ChatStickerPicker from "./ChatStickerPicker.svelte";
 import {
 	clampContextMenuPosition,
 	collectContextMenuScrollTargets,
+	mountContextMenuBackdrop,
 	portalToChatModalLayer,
 	subscribeChatContextMenuOpen,
 } from "./chatContextMenu";
@@ -130,7 +132,7 @@ const {
 }: Props = $props();
 
 let menuEl: HTMLDivElement | null = $state(null);
-let showInlinePicker = $state(false);
+let standalonePickerPos = $state<{ rawX: number; rawY: number } | null>(null);
 let posX = $state(menu.x);
 let posY = $state(menu.y);
 
@@ -157,27 +159,32 @@ const hasContentGroup = $derived(
 			message.content?.trim() ||
 			hasActivityDetails ||
 			mediaRetryCount > 0 ||
-			musicShare,
+			musicShare ||
+			onViewSource,
 	),
 );
 
 const hasManageGroup = $derived(
 	Boolean(
-		(isAdmin && onPin) ||
-			(canEdit && onEdit && !message.replyTo?.isRecalled) ||
-			(canRecall && onRecall) ||
-			onViewSource ||
-			(canDelete && onDelete),
+		(isAdmin && onPin) || (canEdit && onEdit && !message.replyTo?.isRecalled),
 	),
+);
+
+const hasDangerGroup = $derived(
+	Boolean((canRecall && onRecall) || (canDelete && onDelete)),
 );
 
 function syncPosition(node: HTMLDivElement) {
 	const rect = node.getBoundingClientRect();
+	const rawX = standalonePickerPos ? standalonePickerPos.rawX : menu.rawX;
+	const rawY = standalonePickerPos ? standalonePickerPos.rawY : menu.rawY;
+	const fallbackW = standalonePickerPos ? 376 : 224;
+	const fallbackH = standalonePickerPos ? 320 : 240;
 	const next = clampContextMenuPosition(
-		menu.rawX,
-		menu.rawY,
-		rect.width || 224,
-		rect.height || 240,
+		rawX,
+		rawY,
+		rect.width || fallbackW,
+		rect.height || fallbackH,
 	);
 	posX = next.x;
 	posY = next.y;
@@ -185,6 +192,7 @@ function syncPosition(node: HTMLDivElement) {
 
 function mountContextMenu(node: HTMLDivElement) {
 	menuEl = node;
+	const cleanupBackdrop = mountContextMenuBackdrop(onClose);
 	const cleanupPortal = portalToChatModalLayer(node);
 	syncPosition(node);
 	let ro: ResizeObserver | null = null;
@@ -201,6 +209,7 @@ function mountContextMenu(node: HTMLDivElement) {
 		destroy() {
 			ro?.disconnect();
 			cleanupPortal();
+			cleanupBackdrop();
 			if (menuEl === node) menuEl = null;
 		},
 	};
@@ -209,15 +218,21 @@ function mountContextMenu(node: HTMLDivElement) {
 $effect(() => {
 	void menu.rawX;
 	void menu.rawY;
-	void showInlinePicker;
+	void standalonePickerPos;
 	if (menuEl) syncPosition(menuEl);
 });
 
 $effect(() => {
 	const scrollTargets = collectContextMenuScrollTargets(anchorEl);
 	const handlePointerDown = (e: PointerEvent) => {
-		const target = e.target as Node | null;
-		if (target && menuEl?.contains(target)) return;
+		const target = e.target as HTMLElement | null;
+		if (
+			target &&
+			(menuEl?.contains(target) ||
+				target.hasAttribute?.("data-chat-context-backdrop"))
+		) {
+			return;
+		}
 		onClose();
 	};
 	const handleKeyDown = (e: KeyboardEvent) => {
@@ -260,6 +275,34 @@ onDestroy(() => {
 });
 </script>
 
+{#if standalonePickerPos && onReaction}
+  <div
+    use:mountContextMenu
+    data-chat-context-menu
+    role="dialog"
+    aria-label="选择回应表情"
+    class="chat-context-reaction-picker-wrap"
+    style="left: {posX}px; top: {posY}px;"
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    }}
+  >
+    <div class="chat-emoji-popover chat-sticker-popover chat-reaction-system-picker w-full h-full">
+      <ChatStickerPicker
+        stickerPacks={stickerPacks}
+        chatServerUrl={chatServerUrl}
+        variant="reaction"
+        open={true}
+        onSelect={(emoji) => {
+          onClose();
+          onReaction(message.msgUid, emoji);
+        }}
+        onClose={onClose}
+      />
+    </div>
+  </div>
+{:else}
 <div
   use:mountContextMenu
   data-chat-context-menu
@@ -269,7 +312,7 @@ onDestroy(() => {
     : menu.kind === "reaction"
       ? `回应操作：${menu.display.alt}`
       : "消息操作菜单"}
-  class="chat-context-menu {menu.kind === 'message' && showInlinePicker ? 'chat-context-menu--picker-open' : menu.kind === 'message' ? 'chat-context-menu--wide' : ''}"
+  class="chat-context-menu {menu.kind === 'message' ? 'chat-context-menu--wide' : ''}"
   style="left: {posX}px; top: {posY}px;"
   oncontextmenu={(e) => {
     e.preventDefault();
@@ -277,8 +320,19 @@ onDestroy(() => {
   }}
 >
   {#if menu.kind === "avatar"}
-    <div class="chat-context-menu-header">
-      <div class="chat-context-menu-title">{senderName || "成员"}</div>
+    <div class="chat-context-menu-header flex items-center gap-2.5">
+      <div class="shrink-0">
+        <ChatAvatar
+          src={message.avatar}
+          name={senderName || "成员"}
+          size="sm"
+          class="w-8! h-8!"
+          ring
+        />
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="chat-context-menu-title">{senderName || "成员"}</div>
+      </div>
     </div>
 
     {#if !isSelf && onMention && senderName}
@@ -315,6 +369,10 @@ onDestroy(() => {
         </svg>
         <span>查看个人资料</span>
       </button>
+    {/if}
+
+    {#if ((!isSelf && onMention && senderName) || (onOpenUserProfile && message.userKey)) && (onPreviewAvatar || senderName)}
+      <div class="chat-context-menu-divider"></div>
     {/if}
 
     {#if onPreviewAvatar}
@@ -375,7 +433,7 @@ onDestroy(() => {
       <button
         type="button"
         role="menuitem"
-        class="chat-context-menu-item {menu.isMine ? 'is-accent' : ''}"
+        class="chat-context-menu-item"
         onclick={() => {
           const emoji = menu.emoji;
           onClose();
@@ -432,11 +490,13 @@ onDestroy(() => {
         {/each}
         <button
           type="button"
-          class="chat-context-menu-reaction-btn {showInlinePicker ? 'is-active' : ''}"
+          class="chat-context-menu-reaction-btn"
           aria-label="更多表情回应"
-          aria-expanded={showInlinePicker}
-          onclick={() => {
-            showInlinePicker = !showInlinePicker;
+          onclick={(e) => {
+            standalonePickerPos = {
+              rawX: e.clientX || menu.rawX,
+              rawY: e.clientY || menu.rawY,
+            };
           }}
         >
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -445,25 +505,7 @@ onDestroy(() => {
         </button>
       </div>
 
-      {#if showInlinePicker}
-        <div class="chat-context-menu-sticker-box">
-          <ChatStickerPicker
-            stickerPacks={stickerPacks}
-            chatServerUrl={chatServerUrl}
-            variant="reaction"
-            open={true}
-            onSelect={(emoji) => {
-              onClose();
-              onReaction(message.msgUid, emoji);
-            }}
-            onClose={() => {
-              showInlinePicker = false;
-            }}
-          />
-        </div>
-      {/if}
-
-      {#if menu.selectedText || hasInteractiveGroup || hasContentGroup || hasManageGroup}
+      {#if menu.selectedText || hasInteractiveGroup || hasContentGroup || hasManageGroup || hasDangerGroup}
         <div class="chat-context-menu-divider"></div>
       {/if}
     {/if}
@@ -472,7 +514,7 @@ onDestroy(() => {
       <button
         type="button"
         role="menuitem"
-        class="chat-context-menu-item is-accent"
+        class="chat-context-menu-item"
         onclick={() => {
           const text = menu.selectedText;
           onClose();
@@ -485,7 +527,7 @@ onDestroy(() => {
         </svg>
         <span>复制选中文字</span>
       </button>
-      {#if hasInteractiveGroup || hasContentGroup || hasManageGroup}
+      {#if hasInteractiveGroup || hasContentGroup || hasManageGroup || hasDangerGroup}
         <div class="chat-context-menu-divider"></div>
       {/if}
     {/if}
@@ -585,7 +627,7 @@ onDestroy(() => {
         </button>
       {/if}
 
-      {#if hasContentGroup || hasManageGroup}
+      {#if hasContentGroup || hasManageGroup || hasDangerGroup}
         <div class="chat-context-menu-divider"></div>
       {/if}
     {/if}
@@ -687,7 +729,7 @@ onDestroy(() => {
           <button
             type="button"
             role="menuitem"
-            class="chat-context-menu-item is-accent"
+            class="chat-context-menu-item"
             onclick={() => {
               const track = toChatMusicTrack(musicShare);
               onClose();
@@ -741,7 +783,25 @@ onDestroy(() => {
         {/if}
       {/if}
 
-      {#if hasManageGroup}
+      {#if onViewSource}
+        <button
+          type="button"
+          role="menuitem"
+          class="chat-context-menu-item"
+          onclick={() => {
+            onClose();
+            onViewSource(message);
+          }}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="16 18 22 12 16 6" />
+            <polyline points="8 6 2 12 8 18" />
+          </svg>
+          <span>查看源码</span>
+        </button>
+      {/if}
+
+      {#if hasManageGroup || hasDangerGroup}
         <div class="chat-context-menu-divider"></div>
       {/if}
     {/if}
@@ -751,7 +811,7 @@ onDestroy(() => {
         <button
           type="button"
           role="menuitem"
-          class="chat-context-menu-item {isPinned ? 'is-accent' : ''}"
+          class="chat-context-menu-item"
           onclick={() => {
             onClose();
             onPin(message.msgUid, isPinned);
@@ -782,11 +842,17 @@ onDestroy(() => {
         </button>
       {/if}
 
+      {#if hasDangerGroup}
+        <div class="chat-context-menu-divider"></div>
+      {/if}
+    {/if}
+
+    {#if hasDangerGroup}
       {#if canRecall && onRecall}
         <button
           type="button"
           role="menuitem"
-          class="chat-context-menu-item is-warning"
+          class="chat-context-menu-item is-danger"
           onclick={() => {
             onClose();
             onRecall(message.msgUid);
@@ -797,24 +863,6 @@ onDestroy(() => {
             <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
           </svg>
           <span>撤回消息</span>
-        </button>
-      {/if}
-
-      {#if onViewSource}
-        <button
-          type="button"
-          role="menuitem"
-          class="chat-context-menu-item"
-          onclick={() => {
-            onClose();
-            onViewSource(message);
-          }}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="16 18 22 12 16 6" />
-            <polyline points="8 6 2 12 8 18" />
-          </svg>
-          <span>查看源码</span>
         </button>
       {/if}
 
@@ -839,3 +887,4 @@ onDestroy(() => {
     {/if}
   {/if}
 </div>
+{/if}

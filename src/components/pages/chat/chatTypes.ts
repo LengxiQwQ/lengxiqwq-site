@@ -87,6 +87,7 @@ export interface ChatOnlineMember extends ChatSessionUser {
 	device?: string;
 	connectedAt?: number;
 	isMuted?: boolean;
+	isPrivateListening?: boolean;
 	/** 浏览器/窗口是否处于焦点中（离开焦点或切出页面时为 false） */
 	isFocused?: boolean;
 	/** 在线检测来源（local=本站实时WS，matrix=对方站点正规Matrix状态，fallback=未上报在线状态仅依据近期发言兜底） */
@@ -122,6 +123,7 @@ export interface ChatUserDetailSeed {
 	site?: string;
 	siteUrl?: string;
 	isMuted?: boolean;
+	isPrivateListening?: boolean;
 	disconnectedAt?: number;
 	durationFormatted?: string;
 	roomsVisited?: string[];

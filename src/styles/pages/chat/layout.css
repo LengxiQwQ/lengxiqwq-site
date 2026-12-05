@@ -6,10 +6,19 @@
 html[data-chat-page],
 html[data-chat-page] body {
 	overflow: hidden !important;
+	overflow: clip !important;
+	overscroll-behavior: none !important;
+	scroll-behavior: auto !important;
 	scrollbar-gutter: auto !important;
 	height: 100dvh !important;
 	min-height: 0 !important;
 	max-height: 100dvh !important;
+}
+
+/* 移动端导航抽屉未打开时避免 100lvh 撑出 body 隐式可滚区域 */
+html[data-chat-page] #nav-menu-panel.float-panel-closed {
+	max-height: 100%;
+	overflow: clip;
 }
 
 /* 接管 MainGridLayout 外层框架，实现原生 Swup 无缝切入与切出
@@ -23,6 +32,8 @@ html[data-chat-page] body #content-panel {
 	bottom: 0 !important;
 	width: 100% !important;
 	height: auto !important;
+	overflow: hidden !important;
+	overflow: clip !important;
 	min-height: 0 !important;
 	max-height: none !important;
 	margin-top: 0 !important;
@@ -199,6 +210,7 @@ html[data-chat-page] .scroll-down-indicator {
 	padding: 0 !important;
 	background: var(--skin-canvas);
 	overflow: hidden;
+	overflow: clip;
 	contain: strict;
 }
 
@@ -218,6 +230,7 @@ html[data-chat-page] .scroll-down-indicator {
 	border: 0 !important;
 	box-shadow: none !important;
 	overflow: hidden;
+	overflow: clip;
 	display: flex;
 	flex-direction: column;
 	transition: background-color 160ms ease;
@@ -282,6 +295,7 @@ html[data-chat-page] .chat-panel {
 	border: 0;
 	box-shadow: none;
 	overflow: hidden;
+	overflow: clip;
 }
 
 /* 聊天室四栏独立壁纸层与纹理层（含 container-type 以支持自由移出边界裁剪） */

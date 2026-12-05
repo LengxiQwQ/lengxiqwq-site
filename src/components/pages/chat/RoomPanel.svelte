@@ -21,7 +21,9 @@ import {
 import {
 	clampContextMenuPosition,
 	isCoarseOrMobileViewport,
+	isCompactMobileViewport,
 	isEditableContextTarget,
+	isTouchContextMenuEvent,
 	notifyChatContextMenuOpen,
 } from "./chatContextMenu";
 import { openChatAvatarLightbox } from "./chatLightbox";
@@ -50,6 +52,7 @@ interface Props {
 	totalChatterCount?: number;
 	currentUser: ChatSessionUser | null;
 	selfMuted?: boolean;
+	selfPrivateListening?: boolean;
 	connectionState: ConnectionState;
 	isWindowFocused?: boolean;
 	interconnectSites?: InterconnectSite[];
@@ -80,6 +83,7 @@ const {
 	totalChatterCount = 0,
 	currentUser = null,
 	selfMuted = true,
+	selfPrivateListening = false,
 	connectionState = "idle",
 	isWindowFocused = true,
 	interconnectSites = [],
@@ -387,7 +391,11 @@ function handleMemberContextMenu(
 		profileSeed: ChatUserDetailSeed;
 	},
 ) {
-	if (isCoarseOrMobileViewport()) {
+	if (
+		isCompactMobileViewport() ||
+		isTouchContextMenuEvent(e) ||
+		suppressNextMemberClick
+	) {
 		e.preventDefault();
 		e.stopPropagation();
 		return;
@@ -453,7 +461,8 @@ function handleMemberPointerMove(e: PointerEvent) {
 
 function handleRoomContextMenu(e: MouseEvent, room: ChatRoomMeta) {
 	if (
-		isCoarseOrMobileViewport() ||
+		isCompactMobileViewport() ||
+		isTouchContextMenuEvent(e) ||
 		e.shiftKey ||
 		isEditableContextTarget(e.target)
 	) {
@@ -462,7 +471,7 @@ function handleRoomContextMenu(e: MouseEvent, room: ChatRoomMeta) {
 	e.preventDefault();
 	e.stopPropagation();
 	notifyChatContextMenuOpen(ROOM_PANEL_MENU_SOURCE_ID);
-	const { x, y } = clampContextMenuPosition(e.clientX, e.clientY, 212, 130);
+	const { x, y } = clampContextMenuPosition(e.clientX, e.clientY, 224, 130);
 	contextMenuAnchorEl = e.currentTarget as HTMLElement | null;
 	contextMenu = {
 		kind: "room",
@@ -472,6 +481,46 @@ function handleRoomContextMenu(e: MouseEvent, room: ChatRoomMeta) {
 		y,
 		room,
 		isCurrent: currentRoom === room.id,
+	};
+}
+
+function handleSelfFooterContextMenu(e: MouseEvent) {
+	if (!currentUser) return;
+	if (
+		isCompactMobileViewport() ||
+		isTouchContextMenuEvent(e) ||
+		suppressNextMemberClick
+	) {
+		e.preventDefault();
+		e.stopPropagation();
+		return;
+	}
+	if (e.shiftKey || isEditableContextTarget(e.target)) return;
+	e.preventDefault();
+	e.stopPropagation();
+	notifyChatContextMenuOpen(ROOM_PANEL_MENU_SOURCE_ID);
+	const { x, y } = clampContextMenuPosition(e.clientX, e.clientY, 224, 210);
+	contextMenuAnchorEl = e.currentTarget as HTMLElement | null;
+	const selfBadge = resolveMemberRoleBadge(currentUser);
+	contextMenu = {
+		kind: "self",
+		rawX: e.clientX,
+		rawY: e.clientY,
+		x,
+		y,
+		trigger: "contextmenu",
+		displayName: currentUser.name,
+		subtitle: currentUser.status || selfBadge.label,
+		avatar: currentUser.avatar,
+		profileSeed: {
+			userKey: currentUser.userKey,
+			name: currentUser.name,
+			avatar: currentUser.avatar,
+			isAdmin: currentUser.isAdmin,
+			isRegistered: currentUser.isRegistered,
+			status: currentUser.status,
+			customBadges: currentUser.customBadges,
+		},
 	};
 }
 
@@ -624,11 +673,18 @@ function formatOnlineLine(
 	return `${status} · ${roomName}`;
 }
 
-function isMemberMuted(member: ChatOnlineMember): boolean {
+function isMemberListening(member: ChatOnlineMember): boolean {
 	if (currentUser && member.userKey === currentUser.userKey) {
-		return selfMuted;
+		return !selfMuted;
 	}
-	return member.isMuted !== false;
+	return member.isMuted === false;
+}
+
+function isMemberPrivateListening(member: ChatOnlineMember): boolean {
+	if (currentUser && member.userKey === currentUser.userKey) {
+		return selfPrivateListening;
+	}
+	return member.isPrivateListening === true;
 }
 
 function isMemberFocused(member: ChatOnlineMember): boolean {
@@ -967,9 +1023,37 @@ function formatOfflineTime(ts?: number): string {
   </div>
   </div>
 
+  {#snippet audioStatusIcons(listening: boolean, privateListening: boolean)}
+    {#if listening || privateListening}
+      <span class="shrink-0 inline-flex items-center gap-1 pr-0.5 text-[var(--chat-meta-color)] opacity-65">
+        {#if listening}
+          <span
+            class="inline-flex items-center justify-center"
+            aria-label="正在收听广播"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
+            </svg>
+          </span>
+        {/if}
+        {#if privateListening}
+          <span
+            class="inline-flex items-center justify-center"
+            aria-label="私密收听中"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z" />
+            </svg>
+          </span>
+        {/if}
+      </span>
+    {/if}
+  {/snippet}
+
   {#snippet memberItem(member: ChatOnlineMember | ChatMentionCandidate, isOnline: boolean, isExternal = false, lazyAvatar = false)}
     {@const roleBadge = resolveMemberRoleBadge(member)}
-    {@const muted = isOnline ? isMemberMuted(member as ChatOnlineMember) : false}
+    {@const listening = isOnline ? isMemberListening(member as ChatOnlineMember) : false}
+    {@const privateListening = isOnline ? isMemberPrivateListening(member as ChatOnlineMember) : false}
     {@const isFocused = isOnline ? isMemberFocused(member as ChatOnlineMember) : false}
     {@const presenceMode = member.presenceMode}
     {@const isFallbackOnline = isOnline && (isExternal || isLocalMatrixAccountKey(member.userKey)) && presenceMode === "fallback"}
@@ -1005,6 +1089,8 @@ function formatOfflineTime(ts?: number): string {
       customBadges: member.customBadges,
       isAdmin: member.isAdmin,
       online: isOnline,
+      isMuted: !listening,
+      isPrivateListening: privateListening,
       isFocused,
       presenceMode,
       status: member.status,
@@ -1084,21 +1170,12 @@ function formatOfflineTime(ts?: number): string {
           </span>
         </div>
 
-        {#if muted}
-          <span
-            class="text-[var(--chat-meta-color)] opacity-65 shrink-0 inline-flex items-center justify-center pr-0.5"
-            aria-label="已静音"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z" />
-            </svg>
-          </span>
-        {/if}
+        {@render audioStatusIcons(listening, privateListening)}
       </button>
     </div>
   {/snippet}
 
-  {#snippet observerInfoContent(displayName: string, subtitle: string, muted: boolean, clickable: boolean)}
+  {#snippet observerInfoContent(displayName: string, subtitle: string, listening: boolean, privateListening: boolean, clickable: boolean)}
     <div class="min-w-0 flex flex-col flex-1">
       <div class="flex items-center gap-1.5 min-w-0">
         <span class="truncate font-medium text-[var(--deep-text)] dark:text-white/90 {clickable ? 'group-hover:text-[var(--primary)]' : ''} transition-colors">
@@ -1110,19 +1187,10 @@ function formatOfflineTime(ts?: number): string {
       </span>
     </div>
 
-    {#if muted}
-      <span
-        class="text-[var(--chat-meta-color)] opacity-65 shrink-0 inline-flex items-center justify-center pr-0.5"
-        aria-label="已静音"
-      >
-        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z" />
-        </svg>
-      </span>
-    {/if}
+    {@render audioStatusIcons(listening, privateListening)}
   {/snippet}
 
-  {#snippet observerItemInner(displayName: string, subtitle: string, isFocused: boolean, muted: boolean, clickable: boolean, obs?: ChatOnlineMember | null, onOpenInfo?: () => void)}
+  {#snippet observerItemInner(displayName: string, subtitle: string, isFocused: boolean, listening: boolean, privateListening: boolean, clickable: boolean, obs?: ChatOnlineMember | null, onOpenInfo?: () => void)}
     {@const obsName = obs?.userKey || obs?.name || displayName}
     <button
       type="button"
@@ -1149,11 +1217,11 @@ function formatOfflineTime(ts?: number): string {
         aria-label="查看旁观者信息"
         onclick={onOpenInfo}
       >
-        {@render observerInfoContent(displayName, subtitle, muted, true)}
+        {@render observerInfoContent(displayName, subtitle, listening, privateListening, true)}
       </button>
     {:else}
       <div class="flex items-center justify-between gap-2 min-w-0 flex-1">
-        {@render observerInfoContent(displayName, subtitle, muted, false)}
+        {@render observerInfoContent(displayName, subtitle, listening, privateListening, false)}
       </div>
     {/if}
   {/snippet}
@@ -1170,11 +1238,12 @@ function formatOfflineTime(ts?: number): string {
     {@const visitLabel = obs?.visitCount && obs.visitCount > 1 ? `第 ${obs.visitCount} 次来访` : "初次到访"}
     {@const subtitle = isCurrentUserAdmin ? `${visitLabel} · ${roomName}` : roomName}
     {@const isFocused = obs ? obs.isFocused !== false : true}
-    {@const muted = obs ? obs.isMuted !== false : false}
+    {@const listening = obs ? obs.isMuted === false : false}
+    {@const privateListening = obs ? obs.isPrivateListening === true : false}
     {#if obs}
       {#if isCurrentUserAdmin}
         <div class="chat-user-item group justify-between w-full text-left">
-          {@render observerItemInner(displayName, subtitle, isFocused, muted, true, obs, () =>
+          {@render observerItemInner(displayName, subtitle, isFocused, listening, privateListening, true, obs, () =>
             onOpenUserProfile?.({
               userKey: obs.userKey,
               authType: "guest",
@@ -1192,6 +1261,7 @@ function formatOfflineTime(ts?: number): string {
               connectedAt: obs.connectedAt,
               isFocused: obs.isFocused,
               isMuted: obs.isMuted,
+              isPrivateListening: obs.isPrivateListening,
               visitCount: obs.visitCount || 1,
               totalVisits: obs.visitCount || 1,
               firstSeenAt: obs.firstSeenAt || obs.connectedAt,
@@ -1201,7 +1271,7 @@ function formatOfflineTime(ts?: number): string {
         </div>
       {:else}
         <div class="chat-user-item justify-between w-full text-left select-none cursor-default">
-          {@render observerItemInner(displayName, subtitle, isFocused, muted, false, obs)}
+          {@render observerItemInner(displayName, subtitle, isFocused, listening, privateListening, false, obs)}
         </div>
       {/if}
     {/if}
@@ -1303,6 +1373,7 @@ function formatOfflineTime(ts?: number): string {
         class="flex items-center gap-2.5 flex-1 min-w-0 text-left bg-transparent border-none p-2 -m-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
         aria-label="编辑个人资料"
         onclick={() => onOpenProfile?.()}
+        oncontextmenu={handleSelfFooterContextMenu}
       >
         <div class="relative shrink-0">
           <ChatAvatar
@@ -1450,6 +1521,7 @@ function formatOfflineTime(ts?: number): string {
             onMention(name, userKey);
           }
         : undefined}
+      {onOpenProfile}
       {onOpenUserProfile}
       onPreviewAvatar={(av, name) => previewAvatar(av, name, null)}
       {onRoomSelect}

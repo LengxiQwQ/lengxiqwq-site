@@ -119,6 +119,9 @@ const artistText = $derived((data.artist || "").trim() || "未知歌手");
 const albumText = $derived((data.album || "").trim());
 const externalHref = $derived(resolveMusicExternalHref(data));
 const alreadyInRoom = $derived(isCurrentPlaying || isQueued);
+const sharePlayCount = $derived(
+	msgUid ? (privateMusic.sharePlayCounts[msgUid] ?? 0) : 0,
+);
 
 const isCardPlayingOrActive = $derived(
 	isThisCardActive && (isPlaying || currentTimeSec > 0 || isLoadingAudio),
@@ -181,6 +184,13 @@ const formatSec = formatPrivateMusicSec;
 function toMusicTrack(): ChatMusicTrack {
 	return toChatMusicTrack(data, effectiveDuration || 0);
 }
+
+$effect(() => {
+	const uid = (msgUid || "").trim();
+	const server = (chatServerUrl || "").trim();
+	if (!uid || !server) return;
+	privateMusic.requestSharePlayCount(server, uid);
+});
 
 $effect(() => {
 	const trackId = toChatMusicTrack(data).id || "";
@@ -569,6 +579,10 @@ async function handleEnqueue(event: MouseEvent) {
           </span>
           <span class="opacity-50 shrink-0" aria-hidden="true">·</span>
           <span class="truncate text-neutral-500 dark:text-neutral-400">{platformLabel}</span>
+          {#if msgUid}
+            <span class="opacity-50 shrink-0" aria-hidden="true">·</span>
+            <span class="shrink-0 tabular-nums text-neutral-500 dark:text-neutral-400">{sharePlayCount} 次播放</span>
+          {/if}
         </div>
 
         <!-- 与「分享音乐」/「点歌台」一致的音量调节 -->

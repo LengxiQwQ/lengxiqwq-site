@@ -3,7 +3,9 @@ import {
 	clampContextMenuPosition,
 	collectContextMenuScrollTargets,
 	isCoarseOrMobileViewport,
+	isCompactMobileViewport,
 	isEditableContextTarget,
+	isTouchContextMenuEvent,
 	notifyChatContextMenuOpen,
 } from "../chatContextMenu";
 import { openChatSingleImageLightbox } from "../chatLightbox";
@@ -1589,7 +1591,11 @@ export class MusicPanelController {
 		track: ChatMusicTrack,
 		context?: TrackContextMenuContext,
 	): void {
-		if (isCoarseOrMobileViewport()) {
+		if (
+			isCompactMobileViewport() ||
+			isTouchContextMenuEvent(event) ||
+			this.suppressNextTrackClick
+		) {
 			event.preventDefault();
 			event.stopPropagation();
 			return;
@@ -1683,7 +1689,11 @@ export class MusicPanelController {
 		event: MouseEvent,
 		playlist: PlaylistSummary,
 	): void {
-		if (isCoarseOrMobileViewport()) {
+		if (
+			isCompactMobileViewport() ||
+			isTouchContextMenuEvent(event) ||
+			this.suppressNextTrackClick
+		) {
 			event.preventDefault();
 			event.stopPropagation();
 			return;

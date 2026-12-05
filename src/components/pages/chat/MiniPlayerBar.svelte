@@ -4,7 +4,9 @@ import ChatTooltip from "./ChatTooltip.svelte";
 import { formatClockSeconds } from "./chatClient";
 import {
 	isCoarseOrMobileViewport,
+	isCompactMobileViewport,
 	isEditableContextTarget,
+	isTouchContextMenuEvent,
 } from "./chatContextMenu";
 import type { CurrentPlayback } from "./chatTypes";
 import { type AudioStatus, audioStatusLabel } from "./roomAudioPlayer";
@@ -73,7 +75,11 @@ function cancelLongPress() {
 
 function handleMiniContextMenu(event: MouseEvent) {
 	if (!currentPlay || !onOpenTrackMenu) return;
-	if (isCoarseOrMobileViewport()) {
+	if (
+		isCompactMobileViewport() ||
+		isTouchContextMenuEvent(event) ||
+		suppressNextClick
+	) {
 		event.preventDefault();
 		event.stopPropagation();
 		return;

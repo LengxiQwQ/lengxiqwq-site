@@ -11,6 +11,7 @@ import {
 	previewAvatarFromEmail,
 	readStoredGuestMeta,
 	registerGuestSession,
+	setWalineAutoLoginPaused,
 	verifyEmailRemote,
 } from "./chatClient";
 import type { ChatSessionUser } from "./chatTypes";
@@ -52,6 +53,7 @@ let guestError = $state("");
 let guestBlockedByWaline = $state(false);
 let guestBlockedCanSplit = $state(false);
 let splitGuestLoading = $state(false);
+let prefilledFromMeta = $state(false);
 
 // 访客邮箱实时输入校验与 DNS/临时邮箱检测状态
 let emailInlineError = $state("");
@@ -65,11 +67,13 @@ let authAttemptSeq = 0;
 
 const guestAvatarPreview = $derived(previewAvatarFromEmail(guestEmail));
 
-function hydrateStoredGuestFields() {
+function hydrateStoredGuestFields(forceRefresh = false) {
 	const meta = readStoredGuestMeta();
-	if (!guestNick.trim() && meta.nickname) guestNick = meta.nickname;
-	if (!guestEmail.trim() && meta.email) guestEmail = meta.email;
-	if (!guestUrl.trim() && meta.url) guestUrl = meta.url;
+	if (forceRefresh || !guestNick.trim()) guestNick = meta.nickname || "";
+	if (forceRefresh || !guestEmail.trim()) guestEmail = meta.email || "";
+	if (forceRefresh || !guestUrl.trim()) guestUrl = meta.url || "";
+	prefilledFromMeta = Boolean(meta.nickname);
+	return Boolean(meta.nickname);
 }
 
 function resetInterceptionState() {
@@ -87,7 +91,6 @@ function resetInterceptionState() {
 $effect(() => {
 	if (open && !lastOpenState) {
 		lastOpenState = true;
-		showGuestForm = false;
 		guestError = "";
 		guestLoading = false;
 		walinePopupWaiting = false;
@@ -95,7 +98,7 @@ $effect(() => {
 		walineLoginError = "";
 		walineLoginUrl = buildWalineLoginUrl(walineServerUrl);
 		resetInterceptionState();
-		hydrateStoredGuestFields();
+		showGuestForm = hydrateStoredGuestFields(true);
 	} else if (!open && lastOpenState) {
 		lastOpenState = false;
 		authAttemptSeq += 1;
@@ -201,6 +204,7 @@ function handleOpenWalinePopup() {
 		walineLoginError = "未配置 Waline 服务端地址";
 		return;
 	}
+	setWalineAutoLoginPaused(false);
 	walineLoginUrl = buildWalineLoginUrl(walineServerUrl);
 	walinePopupWaiting = true;
 	walinePopupBlocked = false;
@@ -210,6 +214,7 @@ function handleOpenWalinePopup() {
 	cancelPopup = openWalineLoginPopup(
 		walineServerUrl,
 		(token) => {
+			setWalineAutoLoginPaused(false);
 			walinePopupWaiting = false;
 			walinePopupBlocked = false;
 			cancelPopup = null;
@@ -447,6 +452,7 @@ async function handleSplitGuestEnter() {
               target="_blank"
               rel="noopener noreferrer"
               onclick={() => {
+                setWalineAutoLoginPaused(false);
                 walineLoginError = "";
               }}
               class="inline-flex items-center gap-1 text-[13px] md:text-[11px] font-medium text-(--chat-accent-text) hover:underline"
@@ -504,6 +510,7 @@ async function handleSplitGuestEnter() {
               target="_blank"
               rel="noopener noreferrer"
               onclick={() => {
+                setWalineAutoLoginPaused(false);
                 walineLoginError = "";
               }}
               class="inline-flex items-center gap-0.5 font-medium text-(--chat-accent-text) hover:underline shrink-0"
@@ -530,7 +537,9 @@ async function handleSplitGuestEnter() {
               临时访客进入（无需账号）
             </div>
             <div class="text-[12px] md:text-[10px] text-(--chat-meta-color)/80 truncate max-md:whitespace-normal mt-0.5">
-              仅填昵称与邮箱快速发言，不支持导入与管理个人歌单
+              {prefilledFromMeta && guestNick.trim()
+                ? `已自动带入上次填写的「${guestNick.trim()}」，确认即可进入`
+                : "仅填昵称与邮箱快速发言，不支持导入与管理个人歌单"}
             </div>
           </div>
           <svg

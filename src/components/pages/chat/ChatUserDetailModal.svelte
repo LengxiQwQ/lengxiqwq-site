@@ -1488,7 +1488,18 @@ function previewAvatar(
     </button>
   {/snippet}
 
-  {#snippet siteOriginCard(matchedSite: InterconnectSite | undefined, fallbackSiteName: string, fallbackUrl?: string)}
+  {#snippet siteOriginCard(
+    matchedSite: InterconnectSite | undefined,
+    fallbackSiteName: string,
+    fallbackUrl?: string,
+    matrixDetails?: {
+      accountLabel: string;
+      matrixId?: string | null;
+      relayUserId?: string;
+      server?: string;
+      serverLabel?: string;
+    },
+  )}
     <!-- 归属互联茶室卡片 -->
     <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
       <div class="flex items-center justify-between text-xs font-semibold text-[var(--chat-meta-color)]">
@@ -1553,6 +1564,44 @@ function previewAvatar(
             {/if}
           </div>
         {/if}
+      {/if}
+
+      {#if matrixDetails}
+        <div class="pt-2 border-t border-[var(--chat-divider-color)]/60 text-[11px] text-[var(--chat-meta-color)] space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="shrink-0">{matrixDetails.accountLabel}</span>
+            {#if matrixDetails.matrixId}
+              <div class="flex items-center gap-1 min-w-0">
+                <a
+                  href={`https://matrix.to/#/${encodeURIComponent(matrixDetails.matrixId)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-[var(--chat-accent-text)] hover:underline truncate font-mono select-none"
+                >
+                  {matrixDetails.matrixId}
+                </a>
+                {@render copyIconBtn(matrixDetails.matrixId, matrixDetails.accountLabel)}
+              </div>
+            {:else}
+              <span class="truncate font-mono select-none">待分配</span>
+            {/if}
+          </div>
+          {#if matrixDetails.relayUserId}
+            <div class="flex items-center justify-between gap-2">
+              <span class="shrink-0">原站用户 ID</span>
+              <span class="truncate font-mono">{matrixDetails.relayUserId}</span>
+            </div>
+          {/if}
+          {#if matrixDetails.server}
+            <div class="flex items-center justify-between gap-2">
+              <span class="shrink-0">{matrixDetails.serverLabel || "服务器"}</span>
+              <div class="flex items-center gap-1 min-w-0">
+                <span class="truncate font-mono select-none">{matrixDetails.server}</span>
+                {@render copyIconBtn(matrixDetails.server, "服务器")}
+              </div>
+            </div>
+          {/if}
+        </div>
       {/if}
     </div>
   {/snippet}
@@ -1975,9 +2024,18 @@ function previewAvatar(
           </div>
         </div>
 
-        {@render siteOriginCard(matchedSite, origin.siteName, seed.url)}
+        {@render siteOriginCard(matchedSite, origin.siteName, seed.url, {
+          accountLabel: relayOriginInfo ? "代发节点" : "Matrix 账号",
+          matrixId: extFullId,
+          relayUserId:
+            relayOriginInfo && !relayOriginInfo.userId.startsWith("n_")
+              ? relayOriginInfo.userId
+              : undefined,
+          server: origin.host || undefined,
+          serverLabel: "所属服务器",
+        })}
 
-        <!-- 统计与联邦账号 -->
+        <!-- 互动统计 -->
         <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
           <div class="grid {showExternalTracksTab ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center">
             <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
@@ -2012,38 +2070,6 @@ function previewAvatar(
                 </div>
               {/if}
             </div>
-          </div>
-
-          <div class="pt-2 border-t border-[var(--chat-divider-color)]/60 text-[11px] text-[var(--chat-meta-color)] space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="shrink-0">{relayOriginInfo ? "代发节点" : "Matrix 账号"}</span>
-              <div class="flex items-center gap-1 min-w-0">
-                <a
-                  href={`https://matrix.to/#/${encodeURIComponent(extFullId)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-[var(--chat-accent-text)] hover:underline truncate font-mono select-none"
-                >
-                  {extFullId}
-                </a>
-                {@render copyIconBtn(extFullId, relayOriginInfo ? "代发节点" : "Matrix 账号")}
-              </div>
-            </div>
-            {#if relayOriginInfo && !relayOriginInfo.userId.startsWith("n_")}
-              <div class="flex items-center justify-between gap-2">
-                <span class="shrink-0">原站用户 ID</span>
-                <span class="truncate font-mono">{relayOriginInfo.userId}</span>
-              </div>
-            {/if}
-            {#if origin.host}
-              <div class="flex items-center justify-between gap-2">
-                <span class="shrink-0">所属服务器</span>
-                <div class="flex items-center gap-1 min-w-0">
-                  <span class="truncate font-mono select-none">{origin.host}</span>
-                  {@render copyIconBtn(origin.host, "服务器")}
-                </div>
-              </div>
-            {/if}
           </div>
         </div>
 
@@ -2760,39 +2786,21 @@ function previewAvatar(
               <span class="text-[10px] shrink-0 opacity-85">访问主页 ↗</span>
             </a>
           {/if}
-
-          {#if roomId === "interconnect" && localMatrixInfo}
-            <div class="mt-2 pt-2 border-t border-[var(--chat-divider-color)]/60 text-[11px] text-[var(--chat-meta-color)] space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="shrink-0">Matrix 账号</span>
-                {#if localMatrixInfo.matrixId}
-                  <div class="flex items-center gap-1 min-w-0">
-                    <a
-                      href={`https://matrix.to/#/${encodeURIComponent(localMatrixInfo.matrixId)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-[var(--chat-accent-text)] hover:underline truncate font-mono select-none"
-                    >
-                      {localMatrixInfo.matrixId}
-                    </a>
-                    {@render copyIconBtn(localMatrixInfo.matrixId, "Matrix 账号")}
-                  </div>
-                {:else}
-                  <span class="truncate font-mono select-none">待分配</span>
-                {/if}
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <span class="shrink-0">服务器</span>
-                <div class="flex items-center gap-1 min-w-0">
-                  <span class="truncate font-mono select-none">{localMatrixInfo.server}</span>
-                  {@render copyIconBtn(localMatrixInfo.server, "服务器")}
-                </div>
-              </div>
-            </div>
-          {/if}
         </div>
 
-        {@render siteOriginCard(selfSite, selfSite?.name || "本站")}
+        {@render siteOriginCard(
+          selfSite,
+          selfSite?.name || "本站",
+          undefined,
+          roomId === "interconnect" && localMatrixInfo
+            ? {
+                accountLabel: "Matrix 账号",
+                matrixId: localMatrixInfo.matrixId,
+                server: localMatrixInfo.server,
+                serverLabel: "服务器",
+              }
+            : undefined,
+        )}
 
         <!-- 2x2 互动与活跃统计 -->
         <div class="grid grid-cols-2 gap-2">

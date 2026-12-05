@@ -1369,7 +1369,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 .chat-floating-alerts-stack {
 	position: absolute;
-	top: calc(0.5rem + var(--chat-header-stack-height, 54px));
+	top: 0.5rem;
 	left: 1rem;
 	right: 1rem;
 	z-index: 15;

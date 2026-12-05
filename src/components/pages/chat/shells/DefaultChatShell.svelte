@@ -11,6 +11,7 @@ import ChatWindow from "../ChatWindow.svelte";
 import { trackBgImgAspectRatio } from "../chatAppearance";
 import { readStoredWalineToken } from "../chatClient";
 import { positionChatFloating } from "../chatFloating";
+import { privateMusic } from "../chatPrivateMusic.svelte";
 import { attachEdgeSwipeOpen, attachSwipeDismiss } from "../chatSwipeDismiss";
 import { formatPlatformLabel } from "../playlistClient";
 import RoomPanel from "../RoomPanel.svelte";
@@ -364,7 +365,7 @@ async function toggleSplitRoom(
 		if (isEffectiveSplit && session.splitRoomOpen) {
 			roomPanelEl
 				?.querySelector<HTMLButtonElement>(".chat-split-room-close")
-				?.focus();
+				?.focus({ preventScroll: true });
 		}
 	}
 }
@@ -583,6 +584,7 @@ function placeGlobalToast(node: HTMLDivElement) {
         totalChatterCount={room.totalChatterCount}
         currentUser={session.currentUser}
         selfMuted={music.mobilePlaybackStatus.isMuted}
+        selfPrivateListening={privateMusic.isPlaying && !privateMusic.isMuted && privateMusic.volume > 0}
         connectionState={session.connectionState}
         isWindowFocused={session.isEffectiveFocused}
         interconnectSites={engine.effectiveInterconnectSites}
@@ -1146,7 +1148,7 @@ function placeGlobalToast(node: HTMLDivElement) {
 
   <div
     use:placeGlobalToast
-    class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[2147483647] px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-300 max-w-[90vw] text-center border pointer-events-none select-none inline-flex items-center gap-2 {session.noticeTone === 'error' ? 'bg-red-600/95 dark:bg-red-600/90 border-red-400/50 shadow-red-950/35' : session.noticeTone === 'warning' ? 'bg-amber-500/95 dark:bg-amber-600/92 border-amber-300/60 shadow-amber-950/35' : session.noticeTone === 'success' ? 'bg-emerald-600/95 dark:bg-emerald-600/90 border-emerald-400/50 shadow-emerald-950/35' : session.noticeTone === 'share' ? 'bg-amber-500/95 dark:bg-amber-500/90 border-amber-300/60 shadow-amber-950/35' : 'bg-black/85 dark:bg-neutral-800/90 border-white/10'} {session.noticeVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'}"
+    class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[2147483647] px-4 py-2.5 rounded-xl text-white text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-300 max-w-[90vw] text-center border pointer-events-none select-none inline-flex items-center gap-2 {session.noticeTone === 'error' ? 'bg-red-600/95 dark:bg-red-600/90 border-red-400/50 shadow-red-950/35' : session.noticeTone === 'warning' ? 'bg-amber-500/95 dark:bg-amber-600/92 border-amber-300/60 shadow-amber-950/35' : session.noticeTone === 'success' ? 'bg-emerald-600/95 dark:bg-emerald-600/90 border-emerald-400/50 shadow-emerald-950/35' : session.noticeTone === 'share' ? 'bg-amber-500/95 dark:bg-amber-500/90 border-amber-300/60 shadow-amber-950/35' : 'bg-black/85 dark:bg-neutral-800/90 border-white/10'} {session.noticeVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'}"
     role="status"
     aria-live="polite"
     aria-hidden={!session.noticeVisible}

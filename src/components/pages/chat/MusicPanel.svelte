@@ -1,6 +1,10 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
-import { formatPrivateMusicSec, privateMusic } from "./chatPrivateMusic.svelte";
+import {
+	formatPrivateMusicSec,
+	privateMusic,
+	toChatMusicTrack,
+} from "./chatPrivateMusic.svelte";
 import MusicHistorySection from "./music/MusicHistorySection.svelte";
 import MusicPlayerHeader from "./music/MusicPlayerHeader.svelte";
 import MusicPlaylistContextMenu from "./music/MusicPlaylistContextMenu.svelte";
@@ -202,6 +206,7 @@ $effect(() => {
 
   {#if privateMusic.activeData && (privateMusic.isPlaying || privateMusic.isLoading || Boolean(privateMusic.audioError) || privateMusic.currentTimeSec > 0)}
     {@const pvTrack = privateMusic.activeData}
+    {@const pvChatTrack = toChatMusicTrack(pvTrack)}
     {@const pvThumb = resolveMusicThumbUrl(pvTrack.cover, 96)}
     {@const pvDuration = privateMusic.effectiveDuration}
     {@const pvProgress = pvDuration > 0 ? Math.min(1, Math.max(0, privateMusic.currentTimeSec / pvDuration)) : 0}
@@ -215,7 +220,13 @@ $effect(() => {
     <div
       class="relative shrink-0 border-t border-[var(--chat-divider-color)] bg-[var(--skin-surface,#ffffff)]/92 px-3 py-2 flex items-center gap-2.5"
       role="region"
-      aria-label={`私密试听：${pvTrack.title}`}
+      aria-label={`正在私密播放：${pvTrack.title}`}
+      oncontextmenu={(e) => mp.handleTrackRowContextMenu(e, pvChatTrack)}
+      onpointerdown={(e) => mp.handleTrackRowPointerDown(e, pvChatTrack)}
+      onpointermove={(e) => mp.handleTrackRowPointerMove(e)}
+      onpointerup={() => mp.cancelTrackLongPress()}
+      onpointercancel={() => mp.cancelTrackLongPress()}
+      onpointerleave={() => mp.cancelTrackLongPress()}
     >
       <div class="absolute left-0 right-0 top-0 h-[2px] bg-black/6 dark:bg-white/10 overflow-hidden pointer-events-none" aria-hidden="true">
         <div
@@ -233,8 +244,7 @@ $effect(() => {
       </div>
 
       <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <span class="shrink-0 text-[10px] font-semibold px-1.5 py-px rounded-full bg-(--primary)/14 text-[var(--chat-accent-text)]">私密试听</span>
+        <div class="flex items-center min-w-0">
           <SingleLineLyric
             text={pvTopText}
             isLyric={Boolean(!privateMusic.audioError && privateMusic.isPlaying && privateMusic.activeLyricText)}

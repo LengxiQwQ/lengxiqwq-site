@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
 import type { ChatRoomMeta, InterconnectSite } from "@/types/chatConfig";
+import { privateMusic } from "./chatPrivateMusic.svelte";
 import { updatePlaybackDiagnostic } from "./musicTrace";
 import type { ChatMusicTrack } from "./musicTypes";
 import { normalizeServerUrl } from "./services/format";
@@ -122,6 +123,9 @@ $effect(() => {
 $effect(() => {
 	void session.currentUser?.userKey;
 	void music.mobilePlaybackStatus.isMuted;
+	void privateMusic.isPlaying;
+	void privateMusic.isMuted;
+	void privateMusic.volume;
 	void session.connectionState;
 	void room.currentRoom;
 	engine.reportAudioState();

@@ -1170,17 +1170,21 @@ const config = {
             try {
               localStorage.setItem("WALINE_USER", serialized);
               localStorage.setItem("TOKEN", urlToken);
+              localStorage.removeItem("fireflyChatWalinePaused");
               if (res.data.type === "administrator") {
                 localStorage.setItem("WALINE_ADMIN_TOKEN", urlToken);
               } else {
                 localStorage.removeItem("WALINE_ADMIN_TOKEN");
               }
+              const now = Date.now();
               const meta = {
                 nick: res.data.display_name || "",
                 mail: res.data.email || "",
                 link: res.data.url || "",
+                updatedAt: now,
               };
               localStorage.setItem("WALINE_USER_META", JSON.stringify(meta));
+              localStorage.setItem("WALINE_USER_META_TS", String(now));
               window.dispatchEvent(
                 new StorageEvent("storage", {
                   key: "WALINE_USER",
@@ -1669,10 +1673,84 @@ const config = {
         if (target && target.closest && target.closest("#waline .wl-logout-btn")) {
           setTimeout(() => {
             try {
+              const prevUser = localStorage.getItem("WALINE_USER");
               localStorage.removeItem("TOKEN");
               localStorage.removeItem("WALINE_ADMIN_TOKEN");
+              localStorage.removeItem("fireflyChatWalinePaused");
+              window.dispatchEvent(
+                new StorageEvent("storage", {
+                  key: "WALINE_USER",
+                  newValue: null,
+                  oldValue: prevUser,
+                  storageArea: localStorage,
+                }),
+              );
             } catch (_) {}
           }, 0);
+        }
+      });
+
+      // 访客在评论框手动修改昵称/邮箱/网址时记录最新编辑时间，供聊天室弹窗优先读取最新值
+      const markCommentMetaEdited = (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLInputElement)) return;
+        if (!target.closest("#waline .wl-header")) return;
+        try {
+          localStorage.setItem("WALINE_USER_META_TS", String(Date.now()));
+        } catch (_) {}
+      };
+      document.addEventListener("input", markCommentMetaEdited, true);
+      document.addEventListener("change", markCommentMetaEdited, true);
+
+      // 跨标签页同步：聊天室登录/退出/修改资料后，动态同步当前已打开文章的评论区状态与访客预填
+      window.addEventListener("storage", (e) => {
+        if (!e || (e.key !== "WALINE_USER" && e.key !== "WALINE_USER_META")) return;
+        const container = document.getElementById("waline");
+        if (!container || !container.getAttribute("data-initialized-path")) return;
+
+        if (e.key === "WALINE_USER") {
+          syncWalineUserAvatarAndMeta();
+          try {
+            const prevParsed = e.oldValue ? JSON.parse(e.oldValue) : null;
+            const nextParsed = e.newValue ? JSON.parse(e.newValue) : null;
+            const authChanged = Boolean(prevParsed?.token) !== Boolean(nextParsed?.token);
+            const profileChanged =
+              (prevParsed?.display_name || "") !== (nextParsed?.display_name || "") ||
+              (prevParsed?.avatar || "") !== (nextParsed?.avatar || "");
+            if (authChanged || profileChanged) {
+              container.removeAttribute("data-initialized-path");
+              initWaline();
+            } else {
+              enhanceWalineAvatars(container);
+            }
+          } catch (_) {
+            container.removeAttribute("data-initialized-path");
+            initWaline();
+          }
+          return;
+        }
+
+        if (e.key === "WALINE_USER_META" && !localStorage.getItem("WALINE_USER") && e.newValue) {
+          try {
+            const meta = JSON.parse(e.newValue);
+            const fieldMap = [
+              ["#wl-nick, #waline input[name='nick']", meta?.nick],
+              ["#wl-mail, #waline input[name='mail']", meta?.mail],
+              ["#wl-link, #waline input[name='link']", meta?.link],
+            ];
+            for (const [selector, val] of fieldMap) {
+              if (typeof val !== "string" || !val.trim()) continue;
+              const inputEl = container.querySelector(selector);
+              if (
+                inputEl instanceof HTMLInputElement &&
+                document.activeElement !== inputEl &&
+                inputEl.value !== val
+              ) {
+                inputEl.value = val;
+                inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+              }
+            }
+          } catch (_) {}
         }
       });
     }

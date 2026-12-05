@@ -39,13 +39,16 @@ import {
 	clearWalineAuth,
 	consumeUrlWalineToken,
 	GUEST_TOKEN_STORAGE_KEY,
+	isWalineAutoLoginPaused,
 	persistStoredChatUser,
 	persistWalineCommentMeta,
 	readInitialCachedUser,
 	readStoredWalineToken,
 	resolveCurrentUserEmail,
 	resolveInitialAuth,
+	setWalineAutoLoginPaused,
 	syncChatUserToWalineStorage,
+	verifyWalineTokenWithServer,
 } from "../services/auth";
 import { isMentionedForUser, normalizeServerUrl } from "../services/format";
 import {
@@ -734,15 +737,25 @@ export class ChatEngine {
 	reportAudioState(): void {
 		const userKey = this.session.currentUser?.userKey || "spectator";
 		const muted = this.music.mobilePlaybackStatus.isMuted;
+		const privateListening =
+			privateMusic.isPlaying &&
+			!privateMusic.isMuted &&
+			privateMusic.volume > 0;
 		if (this.session.connectionState !== "connected") {
 			this.lastReportedAudioKey = "";
 			return;
 		}
-		const key = `${this.room.currentRoom}:${userKey}:${muted ? 1 : 0}`;
+		const key = `${this.room.currentRoom}:${userKey}:${muted ? 1 : 0}:${privateListening ? 1 : 0}`;
 		if (key === this.lastReportedAudioKey) return;
 		if (this.ws && this.ws.readyState === WebSocket.OPEN) {
 			this.lastReportedAudioKey = key;
-			this.ws.send(JSON.stringify({ type: "presence:audio", isMuted: muted }));
+			this.ws.send(
+				JSON.stringify({
+					type: "presence:audio",
+					isMuted: muted,
+					isPrivateListening: privateListening,
+				}),
+			);
 		}
 	}
 
@@ -991,14 +1004,15 @@ export class ChatEngine {
 					this.flushStatusUpdate();
 					this.flushPendingProfileUpdate();
 				} else if (session.currentAuth) {
+					const failedAuth = session.currentAuth;
 					clearStoredChatUser();
-					if (session.currentAuth.kind === "waline") {
-						clearWalineAuth();
+					session.currentAuth = null;
+					session.walineToken = "";
+					if (failedAuth.kind === "waline") {
+						this.verifyExpiredWalineSession(failedAuth.token, true);
 					} else {
 						clearGuestAuth();
 					}
-					session.currentAuth = null;
-					session.walineToken = "";
 				}
 				room.messages = mergePrivateRecallMessages(
 					mergeRoomMessages(
@@ -1103,6 +1117,11 @@ export class ChatEngine {
 				this.sampleRoomClock(socket, true);
 				if (packet.mergedGuestHistory) {
 					session.showNotice("已自动合并同邮箱的历史访客记录至当前账号");
+				} else if (packet.justProvisioned && packet.self) {
+					session.showNotice(
+						`已同步评论区账号「${packet.self.name}」自动登录`,
+						"success",
+					);
 				}
 				if (!this.secondaryStartupDone) {
 					window.setTimeout(() => this.runSecondaryStartup(), 0);
@@ -1188,6 +1207,12 @@ export class ChatEngine {
 					this.pendingProfileUpdate = null;
 					this.resetStatusUpdate();
 					clearStoredChatUser();
+					const failedAuth = session.currentAuth;
+					if (failedAuth?.kind === "waline") {
+						session.currentAuth = null;
+						session.walineToken = "";
+						this.verifyExpiredWalineSession(failedAuth.token, false);
+					}
 				}
 				if (packet.user?.authType !== "waline") {
 					session.walineToken = "";
@@ -1228,6 +1253,11 @@ export class ChatEngine {
 				}
 				if (packet.mergedGuestHistory) {
 					session.showNotice("已自动合并同邮箱的历史访客记录至当前账号");
+				} else if (packet.justProvisioned && packet.user) {
+					session.showNotice(
+						`已同步评论区账号「${packet.user.name}」自动登录`,
+						"success",
+					);
 				}
 				if (!this.secondaryStartupDone) {
 					window.setTimeout(() => this.runSecondaryStartup(), 0);
@@ -1636,6 +1666,15 @@ export class ChatEngine {
 			}
 			case "music:state": {
 				this.handleMusicStatePacket(packet);
+				break;
+			}
+			case "music_share_play_count": {
+				if (
+					typeof packet.msgUid === "string" &&
+					typeof packet.count === "number"
+				) {
+					privateMusic.applySharePlayCount(packet.msgUid, packet.count);
+				}
 				break;
 			}
 			case "error": {
@@ -2155,9 +2194,33 @@ export class ChatEngine {
 		this.session.emitMentionEvent(name, userKey);
 	}
 
+	private verifyExpiredWalineSession(
+		token: string,
+		recoverIfValid: boolean,
+	): void {
+		const { session } = this;
+		void verifyWalineTokenWithServer(
+			this.config.normalizedChatServer,
+			token,
+		).then((res) => {
+			if (this.isUnmounted || session.currentAuth || session.currentUser) {
+				return;
+			}
+			if (res.status === "valid" && recoverIfValid) {
+				this.authenticated({ kind: "waline", token }, res.user);
+			} else if (res.status === "invalid") {
+				clearWalineAuth();
+				session.showNotice("评论区账号登录已过期，请重新登录", "warning");
+			} else if (res.status === "error" || res.status === "valid") {
+				session.showNotice("评论区账号校验超时，暂以旁观模式连接", "warning");
+			}
+		});
+	}
+
 	authenticated(auth: ChatAuthToken, user?: ChatSessionUser): void {
 		const { session, music } = this;
 		if (auth.kind === "waline") {
+			setWalineAutoLoginPaused(false);
 			clearGuestAuth();
 		} else {
 			clearWalineAuth();
@@ -2205,9 +2268,10 @@ export class ChatEngine {
 		} finally {
 			session.isPushLoggingOut = false;
 		}
-		if (session.currentAuth?.kind === "waline") {
-			clearWalineAuth();
-		} else if (session.currentAuth?.kind === "guest") {
+		const prevKind = session.currentAuth?.kind;
+		if (prevKind === "waline") {
+			setWalineAutoLoginPaused(true);
+		} else if (prevKind === "guest") {
 			clearGuestAuth();
 		}
 		clearStoredChatUser();
@@ -2219,7 +2283,11 @@ export class ChatEngine {
 		this.lastMarkedServerReadUid = "";
 		music.bumpPlaylistRefresh();
 		this.sendPacket({ type: "auth:logout" });
-		session.showNotice("已退出当前聊天身份，进入只读旁观模式");
+		session.showNotice(
+			prevKind === "waline"
+				? "已退出聊天室登录（博客评论区登录状态保留）"
+				: "已退出当前聊天身份，进入只读旁观模式",
+		);
 	}
 
 	openUserProfile(seed: ChatUserDetailSeed): void {
@@ -3707,12 +3775,47 @@ export class ChatEngine {
 			}
 		};
 
+		const lockChatRootScroll = () => {
+			if (
+				this.isUnmounted ||
+				!document.documentElement.hasAttribute("data-chat-page") ||
+				(window.visualViewport?.scale ?? 1) > 1.01
+			) {
+				return;
+			}
+			const active = document.activeElement;
+			const editingInput =
+				active instanceof HTMLElement &&
+				(active.tagName === "INPUT" ||
+					active.tagName === "TEXTAREA" ||
+					active.isContentEditable);
+			if (!editingInput) {
+				if (window.scrollX !== 0 || window.scrollY !== 0) {
+					window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+				}
+				if (document.documentElement.scrollTop !== 0) {
+					document.documentElement.scrollTop = 0;
+				}
+				if (document.body.scrollTop !== 0) {
+					document.body.scrollTop = 0;
+				}
+			}
+			for (const el of document.querySelectorAll<HTMLElement>(
+				"#content-panel, #chat-page, .chat-mobile-stage, .chat-panel, .chat-panel-center-inner",
+			)) {
+				if (el.scrollTop !== 0) el.scrollTop = 0;
+				if (el.scrollLeft !== 0) el.scrollLeft = 0;
+			}
+		};
+
 		const handleWindowFocus = () => {
+			lockChatRootScroll();
 			session.restoreDocumentTitle();
 			session.refreshPushDisplay();
 			syncFocusState();
 		};
 		const handleWindowBlur = () => {
+			lockChatRootScroll();
 			session.isWindowFocused = false;
 			this.reportFocusState();
 		};
@@ -3823,9 +3926,18 @@ export class ChatEngine {
 				}
 				return;
 			}
+			if (
+				(e.key === "WALINE_USER" ||
+					e.key === "TOKEN" ||
+					e.key === "WALINE_ADMIN_TOKEN") &&
+				e.newValue
+			) {
+				setWalineAutoLoginPaused(false);
+			}
 			const nextToken = readStoredWalineToken();
 			if (
 				nextToken &&
+				!isWalineAutoLoginPaused() &&
 				(session.currentAuth?.kind !== "waline" ||
 					session.currentAuth.token !== nextToken)
 			) {
@@ -3862,6 +3974,11 @@ export class ChatEngine {
 		document.addEventListener("resume", handlePageShowOrResume);
 		window.addEventListener("focus", handleWindowFocus);
 		window.addEventListener("blur", handleWindowBlur);
+		window.addEventListener("scroll", lockChatRootScroll, { passive: true });
+		window.addEventListener("resize", lockChatRootScroll, { passive: true });
+		window.visualViewport?.addEventListener("resize", lockChatRootScroll, {
+			passive: true,
+		});
 		window.addEventListener("pagehide", handlePageHide);
 		window.addEventListener("pageshow", handlePageShowOrResume);
 		window.addEventListener("offline", this.handleNetworkOffline);
@@ -3898,6 +4015,9 @@ export class ChatEngine {
 			document.removeEventListener("resume", handlePageShowOrResume);
 			window.removeEventListener("focus", handleWindowFocus);
 			window.removeEventListener("blur", handleWindowBlur);
+			window.removeEventListener("scroll", lockChatRootScroll);
+			window.removeEventListener("resize", lockChatRootScroll);
+			window.visualViewport?.removeEventListener("resize", lockChatRootScroll);
 			window.removeEventListener("pagehide", handlePageHide);
 			window.removeEventListener("pageshow", handlePageShowOrResume);
 			window.removeEventListener("offline", this.handleNetworkOffline);

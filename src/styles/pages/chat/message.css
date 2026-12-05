@@ -1573,9 +1573,21 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 /* ─── 桌面端统一右键菜单 ──────────────────────────────────── */
+.chat-context-menu-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 1299;
+	pointer-events: auto;
+	background: transparent;
+	cursor: default;
+	touch-action: none;
+}
+
 .chat-context-menu {
 	position: fixed;
 	z-index: 1300;
+	pointer-events: auto;
+	cursor: default;
 	width: 14rem;
 	max-width: calc(100vw - 20px);
 	max-height: min(32rem, calc(100dvh - 20px));
@@ -1607,8 +1619,23 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	width: 15.25rem;
 }
 
-.chat-context-menu--picker-open {
-	width: min(22.5rem, calc(100vw - 20px));
+.chat-context-menu--music {
+	width: 15rem;
+}
+
+.chat-context-reaction-picker-wrap {
+	position: fixed;
+	z-index: 1300;
+	pointer-events: auto;
+	--chat-floating-max-height: min(20rem, 50dvh);
+	width: min(23.5rem, calc(100vw - 20px));
+	height: var(--chat-floating-max-height);
+	animation: chat-popover-in 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.chat-context-reaction-picker-wrap > .chat-reaction-system-picker {
+	width: 100%;
+	height: 100%;
 }
 
 .chat-context-menu-header {
@@ -1674,17 +1701,6 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	background: var(--skin-accent-soft);
 	border-color: color-mix(in oklab, var(--primary) 42%, transparent);
 	color: var(--primary);
-}
-
-.chat-context-menu-sticker-box {
-	margin: 0.25rem 0.15rem 0.35rem;
-	height: min(17.5rem, 44dvh);
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
-	border-radius: 10px;
-	border: 1px solid var(--chat-divider-color);
-	background: var(--skin-surface);
 }
 
 .chat-context-menu-divider {
@@ -1779,8 +1795,55 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	color: #f87171;
 }
 
-@media (prefers-reduced-motion: reduce) {
+/* 平板触屏（>= 768px & pointer: coarse）：悬浮菜单采用触控舒适档，免滚屏且防误触 */
+@media (width >= 768px) and (pointer: coarse) {
 	.chat-context-menu {
+		width: 16rem;
+		padding: 0.45rem;
+		border-radius: 16px;
+		font-size: 14px;
+	}
+
+	.chat-context-menu--wide,
+	.chat-context-menu--music {
+		width: 16.75rem;
+	}
+
+	.chat-context-menu-header {
+		padding: 0.45rem 0.6rem 0.55rem;
+	}
+
+	.chat-context-menu-title {
+		font-size: 13.5px;
+	}
+
+	.chat-context-menu-subtitle {
+		font-size: 12px;
+	}
+
+	.chat-context-menu-item {
+		min-height: 40px;
+		padding: 0.5rem 0.7rem;
+		font-size: 14px;
+		gap: 0.6rem;
+		border-radius: 10px;
+	}
+
+	.chat-context-menu-item > svg {
+		width: 1.0625rem;
+		height: 1.0625rem;
+	}
+
+	.chat-context-menu-reaction-btn {
+		width: 2.2rem;
+		height: 2.2rem;
+		font-size: 1.15rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chat-context-menu,
+	.chat-context-reaction-picker-wrap {
 		animation: none;
 	}
 }

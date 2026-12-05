@@ -2,6 +2,7 @@
 import { untrack } from "svelte";
 import ChatAvatar from "../ChatAvatar.svelte";
 import ChatTooltip from "../ChatTooltip.svelte";
+import { attachDismissBackdrop } from "../chatContextMenu";
 import { positionChatFloating } from "../chatFloating";
 import type { PlaylistSummary, PlaylistTrackItem } from "../chatTypes";
 import { formatPlatformLabel, toEnqueueableTrack } from "../playlistClient";
@@ -325,7 +326,7 @@ const playlistVirtual = $derived.by(() => {
 
 {#if mp.selectedPlaylist}
   {@const safeSourceUrl = resolveSafeExternalUrl(mp.selectedPlaylist.sourceUrl)}
-  {@const hasPlaylistMoreMenuActions = mp.canManagePlaylist(mp.selectedPlaylist)}
+  {@const hasPlaylistMoreMenuActions = mp.canManagePlaylist(mp.selectedPlaylist) || (supportsPlaylistOrder && Boolean(activePlaylistId))}
   {#snippet playlistActionButtons()}
     {#if mp.selectedPlaylist}
       <div class="flex items-center gap-1.5 shrink-0">
@@ -382,6 +383,7 @@ const playlistVirtual = $derived.by(() => {
             {#if mp.showPlaylistMoreMenu}
               <div
                 data-chat-floating
+                use:attachDismissBackdrop={() => (mp.showPlaylistMoreMenu = false)}
                 use:positionChatFloating={{
                   placement: "bottom-end",
                   gap: 6,
@@ -427,6 +429,37 @@ const playlistVirtual = $derived.by(() => {
                       <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
                     </svg>
                     <span>{mp.isRefreshingPlaylistId === mp.selectedPlaylist.id ? "正在同步..." : "刷新同步"}</span>
+                  </button>
+                {/if}
+
+                {#if supportsPlaylistOrder && activePlaylistId}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={playlistReversed ? "当前倒序，点击切换为正序" : "当前正序，点击切换为倒序"}
+                    aria-pressed={playlistReversed}
+                    class="chat-more-action-item"
+                    onclick={() => {
+                      if (activePlaylistId) playlistOrderOverrides[activePlaylistId] = !playlistReversed;
+                      mp.showPlaylistMoreMenu = false;
+                    }}
+                  >
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      {#if playlistReversed}
+                        <path d="M11 5h10" />
+                        <path d="M11 9h7" />
+                        <path d="M11 13h4" />
+                        <path d="m3 17 3 3 3-3" />
+                        <path d="M6 18V4" />
+                      {:else}
+                        <path d="M11 5h4" />
+                        <path d="M11 9h7" />
+                        <path d="M11 13h10" />
+                        <path d="m3 7 3-3 3 3" />
+                        <path d="M6 6v14" />
+                      {/if}
+                    </svg>
+                    <span>{playlistReversed ? "倒序" : "正序"}</span>
                   </button>
                 {/if}
 
@@ -636,6 +669,7 @@ const playlistVirtual = $derived.by(() => {
               {#if mp.showCollectiveUserDropdown}
                 <div
                   data-chat-floating
+                  use:attachDismissBackdrop={() => (mp.showCollectiveUserDropdown = false)}
                   use:positionChatFloating={{ placement: "bottom-end" }}
                   class="chat-requester-menu custom-scrollbar"
                   role="menu"
@@ -733,17 +767,6 @@ const playlistVirtual = $derived.by(() => {
             </button>
           {/if}
         </div>
-        {#if supportsPlaylistOrder && activePlaylistId}
-          <button
-            type="button"
-            class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--chat-divider-color)] bg-[var(--card-bg)]/60 text-[var(--deep-text)] hover:bg-(--primary)/10 cursor-pointer"
-            aria-label={playlistReversed ? "当前倒序，切换为原序" : "当前原序，切换为倒序"}
-            aria-pressed={playlistReversed}
-            onclick={() => {
-              if (activePlaylistId) playlistOrderOverrides[activePlaylistId] = !playlistReversed;
-            }}
-          >{playlistReversed ? "倒序" : "原序"}</button>
-        {/if}
       </div>
 
       {#if !mp.isCompactPlaylistHeader}

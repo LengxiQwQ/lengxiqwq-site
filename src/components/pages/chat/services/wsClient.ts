@@ -20,6 +20,7 @@ export interface RoomInitPacket {
 	interconnectSites?: InterconnectSiteConfig[];
 	roomId: string;
 	self: ChatSessionUser | null;
+	justProvisioned?: boolean;
 	mergedGuestHistory?: boolean;
 	messages: ChatMessageRecord[];
 	activeThreads?: ChatActiveThreadItem[];
@@ -73,6 +74,7 @@ export type ServerPacket =
 	| {
 			type: "auth:result";
 			user: ChatSessionUser | null;
+			justProvisioned?: boolean;
 			mergedGuestHistory?: boolean;
 			roomId?: string;
 			lastReadAt?: number;
@@ -223,6 +225,7 @@ export type ServerPacket =
 			};
 	  }
 	| { type: "playlist:updated" | "playlists:updated"; roomId: string }
+	| { type: "music_share_play_count"; msgUid: string; count: number }
 	| {
 			type: "error";
 			shareUrl?: string;

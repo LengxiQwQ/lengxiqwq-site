@@ -58,9 +58,11 @@ import {
 } from "./chatClient";
 import type { InterconnectSite } from "./chatConfig";
 import {
+	attachDismissBackdrop,
 	clampContextMenuPosition,
-	isCoarseOrMobileViewport,
+	isCompactMobileViewport,
 	isEditableContextTarget,
+	isTouchContextMenuEvent,
 	notifyChatContextMenuOpen,
 } from "./chatContextMenu";
 import { positionChatFloating } from "./chatFloating";
@@ -747,7 +749,9 @@ function handleAvatarClick() {
 
 function handleAvatarContextMenu(e: MouseEvent) {
 	if (previewOnly || isPrivilegedRecall) return;
-	if (isCoarseOrMobileViewport() || e.shiftKey) return;
+	if (isCompactMobileViewport() || isTouchContextMenuEvent(e) || e.shiftKey) {
+		return;
+	}
 	e.preventDefault();
 	e.stopPropagation();
 	showMoreActions = false;
@@ -955,7 +959,7 @@ function handleReactionContextMenu(
 	display: ReactionDisplayInfo,
 ) {
 	if (isPrivilegedRecall || previewOnly) return;
-	if (isCoarseOrMobileViewport()) {
+	if (isCompactMobileViewport() || isTouchContextMenuEvent(e)) {
 		e.preventDefault();
 		e.stopPropagation();
 		return;
@@ -1117,12 +1121,12 @@ function handleMessagePointerUp() {
 
 function handleBubbleContextMenu(e: MouseEvent) {
 	if (isPrivilegedRecall || previewOnly) return;
-	if (isMobileActionMode()) {
+	if (isCompactMobileViewport() || isTouchContextMenuEvent(e)) {
 		e.preventDefault();
 		e.stopPropagation();
 		return;
 	}
-	if (isCoarseOrMobileViewport() || e.shiftKey) return;
+	if (e.shiftKey) return;
 	if (isEditableContextTarget(e.target)) return;
 	if ((e.target as Element | null)?.closest(".chat-msg-floating-actions")) {
 		return;
@@ -1425,6 +1429,7 @@ onDestroy(() => {
           {#if showMoreActions}
             <div
               data-chat-floating
+              use:attachDismissBackdrop={() => (showMoreActions = false)}
               use:positionChatFloating={{
                 placement: isSelfMsg ? "bottom-start" : "bottom-end",
                 onReferenceHidden: () => (showMoreActions = false),

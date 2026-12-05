@@ -5,7 +5,8 @@ import ChatAvatar from "./ChatAvatar.svelte";
 import {
 	clampContextMenuPosition,
 	collectContextMenuScrollTargets,
-	isCoarseOrMobileViewport,
+	isCompactMobileViewport,
+	mountContextMenuBackdrop,
 	portalToChatModalLayer,
 	subscribeChatContextMenuOpen,
 } from "./chatContextMenu";
@@ -32,6 +33,18 @@ export type RoomPanelContextMenuState =
 			profileSeed: ChatUserDetailSeed;
 	  }
 	| {
+			kind: "self";
+			rawX: number;
+			rawY: number;
+			x: number;
+			y: number;
+			trigger: "contextmenu" | "longpress";
+			displayName: string;
+			subtitle: string;
+			avatar?: string;
+			profileSeed: ChatUserDetailSeed;
+	  }
+	| {
 			kind: "room";
 			rawX: number;
 			rawY: number;
@@ -47,6 +60,7 @@ interface Props {
 	anchorEl?: HTMLElement | null;
 	onClose: () => void;
 	onMention?: (name: string, userKey?: string) => void;
+	onOpenProfile?: () => void;
 	onOpenUserProfile?: (seed: ChatUserDetailSeed) => void;
 	onPreviewAvatar?: (avatarUrl: string | undefined, name: string) => void;
 	onRoomSelect?: (roomId: string) => void;
@@ -59,6 +73,7 @@ const {
 	anchorEl = null,
 	onClose,
 	onMention,
+	onOpenProfile,
 	onOpenUserProfile,
 	onPreviewAvatar,
 	onRoomSelect,
@@ -74,8 +89,7 @@ let posX = $state(menu.x);
 let posY = $state(menu.y);
 
 const isMobileSheet = $derived(
-	menu.kind === "member" &&
-		(isCoarseOrMobileViewport() || menu.trigger === "longpress"),
+	(menu.kind === "member" || menu.kind === "self") && isCompactMobileViewport(),
 );
 
 function syncPosition(node: HTMLDivElement) {
@@ -92,6 +106,7 @@ function syncPosition(node: HTMLDivElement) {
 
 function mountDesktopMenu(node: HTMLDivElement) {
 	menuEl = node;
+	const cleanupBackdrop = mountContextMenuBackdrop(onClose);
 	const cleanupPortal = portalToChatModalLayer(node);
 	syncPosition(node);
 	let ro: ResizeObserver | null = null;
@@ -108,6 +123,7 @@ function mountDesktopMenu(node: HTMLDivElement) {
 		destroy() {
 			ro?.disconnect();
 			cleanupPortal();
+			cleanupBackdrop();
 			if (menuEl === node) menuEl = null;
 		},
 	};
@@ -132,7 +148,7 @@ function bindSheetSwipe(sheetEl: HTMLDivElement) {
 	const detach = attachSwipeDismiss(sheetEl, {
 		axis: "y",
 		direction: 1,
-		isActive: () => isCoarseOrMobileViewport(),
+		isActive: () => isCompactMobileViewport(),
 		canStart: () =>
 			sheetEl.scrollTop <= 1 && !window.getSelection()?.toString().trim(),
 		checkScrollBoundary: true,
@@ -175,8 +191,14 @@ $effect(() => {
 
 	const scrollTargets = collectContextMenuScrollTargets(anchorEl);
 	const onPointerDown = (e: PointerEvent) => {
-		const target = e.target as Node | null;
-		if (target && menuEl?.contains(target)) return;
+		const target = e.target as HTMLElement | null;
+		if (
+			target &&
+			(menuEl?.contains(target) ||
+				target.hasAttribute?.("data-chat-context-backdrop"))
+		) {
+			return;
+		}
 		onClose();
 	};
 	const onKeyDown = (e: KeyboardEvent) => {
@@ -219,12 +241,12 @@ onDestroy(() => {
 });
 </script>
 
-{#if isMobileSheet && menu.kind === "member"}
+{#if isMobileSheet && (menu.kind === "member" || menu.kind === "self")}
   <dialog
     use:openMobileSheetDialog
     out:fadeChatSheetBackdrop
     class="chat-mobile-action-sheet-wrap"
-    aria-label={`成员操作：${menu.displayName}`}
+    aria-label={menu.kind === "self" ? "个人资料操作" : `成员操作：${menu.displayName}`}
     oncancel={(e) => {
       e.preventDefault();
       onClose();
@@ -236,7 +258,7 @@ onDestroy(() => {
       style={sheetBackdropAlpha
         ? `opacity: ${sheetBackdropAlpha}; transition: none;`
         : undefined}
-      aria-label="关闭成员操作菜单"
+      aria-label="关闭操作菜单"
       onpointerdown={(e) => (pressedBackdrop = e.currentTarget)}
       onpointercancel={() => (pressedBackdrop = null)}
       onclick={(e) => {
@@ -291,41 +313,85 @@ onDestroy(() => {
       </div>
 
       <div class="chat-mobile-sheet-controls flex flex-col gap-2">
-        {#if !menu.isSelf && onMention}
-          <button
-            type="button"
-            class="chat-mobile-sheet-action-btn is-large is-accent"
-            onclick={() => {
-              const name = menu.displayName;
-              const key = menu.userKey;
-              onClose();
-              onMention(name, key);
-            }}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
-            </svg>
-            <span>提及 Ta</span>
-          </button>
-        {/if}
+        {#if menu.kind === "self"}
+          {#if onOpenProfile}
+            <button
+              type="button"
+              class="chat-mobile-sheet-action-btn is-large"
+              onclick={() => {
+                onClose();
+                onOpenProfile();
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+              </svg>
+              <span>编辑个人资料</span>
+            </button>
+          {/if}
 
-        {#if onOpenUserProfile}
-          <button
-            type="button"
-            class="chat-mobile-sheet-action-btn is-large"
-            onclick={() => {
-              const seed = menu.profileSeed;
-              onClose();
-              onOpenUserProfile(seed);
-            }}
-          >
-            <svg class="text-[var(--skin-accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
-            <span>查看个人资料</span>
-          </button>
+          {#if onOpenUserProfile}
+            <button
+              type="button"
+              class="chat-mobile-sheet-action-btn is-large"
+              onclick={() => {
+                const seed = menu.profileSeed;
+                onClose();
+                onOpenUserProfile(seed);
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span>查看个人名片</span>
+            </button>
+          {/if}
+
+          {#if onOpenProfile || onOpenUserProfile}
+            <div class="h-px bg-[var(--chat-divider-color)] my-0.5"></div>
+          {/if}
+        {:else}
+          {#if !menu.isSelf && onMention}
+            <button
+              type="button"
+              class="chat-mobile-sheet-action-btn is-large"
+              onclick={() => {
+                const name = menu.displayName;
+                const key = menu.userKey;
+                onClose();
+                onMention(name, key);
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+              </svg>
+              <span>提及 Ta</span>
+            </button>
+          {/if}
+
+          {#if onOpenUserProfile}
+            <button
+              type="button"
+              class="chat-mobile-sheet-action-btn is-large"
+              onclick={() => {
+                const seed = menu.profileSeed;
+                onClose();
+                onOpenUserProfile(seed);
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span>查看个人资料</span>
+            </button>
+          {/if}
+
+          {#if (!menu.isSelf && onMention) || onOpenUserProfile}
+            <div class="h-px bg-[var(--chat-divider-color)] my-0.5"></div>
+          {/if}
         {/if}
 
         {#if menu.avatar && onPreviewAvatar}
@@ -339,7 +405,7 @@ onDestroy(() => {
               onPreviewAvatar(av, name);
             }}
           >
-            <svg class="text-[var(--skin-accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="8" />
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
               <line x1="11" y1="8" x2="11" y2="14" />
@@ -358,7 +424,7 @@ onDestroy(() => {
             void copyText(name, "昵称");
           }}
         >
-          <svg class="text-[var(--skin-accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
             <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
           </svg>
@@ -372,61 +438,120 @@ onDestroy(() => {
     use:mountDesktopMenu
     data-room-context-menu
     role="menu"
-    aria-label={menu.kind === "member"
-      ? `成员操作：${menu.displayName}`
-      : `房间操作：${menu.room.name}`}
-    class="chat-context-menu w-52"
+    aria-label={menu.kind === "self"
+      ? "个人资料操作"
+      : menu.kind === "member"
+        ? `成员操作：${menu.displayName}`
+        : `房间操作：${menu.room.name}`}
+    class="chat-context-menu"
     style="left: {posX}px; top: {posY}px;"
     oncontextmenu={(e) => {
       e.preventDefault();
       e.stopPropagation();
     }}
   >
-    {#if menu.kind === "member"}
-      <div class="chat-context-menu-header">
-        <div class="chat-context-menu-title">{menu.displayName}</div>
-        {#if menu.subtitle}
-          <div class="chat-context-menu-subtitle">{menu.subtitle}</div>
-        {/if}
+    {#if menu.kind === "member" || menu.kind === "self"}
+      <div class="chat-context-menu-header flex items-center gap-2.5">
+        <div class="shrink-0">
+          <ChatAvatar
+            src={menu.avatar}
+            name={menu.displayName}
+            size="sm"
+            class="w-8! h-8!"
+            ring
+          />
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="chat-context-menu-title">{menu.displayName}</div>
+          {#if menu.subtitle}
+            <div class="chat-context-menu-subtitle">{menu.subtitle}</div>
+          {/if}
+        </div>
       </div>
 
-      {#if !menu.isSelf && onMention}
-        <button
-          type="button"
-          role="menuitem"
-          class="chat-context-menu-item is-accent"
-          onclick={() => {
-            const name = menu.displayName;
-            const key = menu.userKey;
-            onClose();
-            onMention(name, key);
-          }}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
-          </svg>
-          <span>提及 Ta</span>
-        </button>
-      {/if}
+      {#if menu.kind === "self"}
+        {#if onOpenProfile}
+          <button
+            type="button"
+            role="menuitem"
+            class="chat-context-menu-item"
+            onclick={() => {
+              onClose();
+              onOpenProfile();
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+            </svg>
+            <span>编辑个人资料</span>
+          </button>
+        {/if}
 
-      {#if onOpenUserProfile}
-        <button
-          type="button"
-          role="menuitem"
-          class="chat-context-menu-item"
-          onclick={() => {
-            const seed = menu.profileSeed;
-            onClose();
-            onOpenUserProfile(seed);
-          }}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-            <circle cx="12" cy="7" r="4" />
-          </svg>
-          <span>查看个人资料</span>
-        </button>
+        {#if onOpenUserProfile}
+          <button
+            type="button"
+            role="menuitem"
+            class="chat-context-menu-item"
+            onclick={() => {
+              const seed = menu.profileSeed;
+              onClose();
+              onOpenUserProfile(seed);
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span>查看个人名片</span>
+          </button>
+        {/if}
+
+        {#if onOpenProfile || onOpenUserProfile}
+          <div class="chat-context-menu-divider"></div>
+        {/if}
+      {:else}
+        {#if !menu.isSelf && onMention}
+          <button
+            type="button"
+            role="menuitem"
+            class="chat-context-menu-item"
+            onclick={() => {
+              const name = menu.displayName;
+              const key = menu.userKey;
+              onClose();
+              onMention(name, key);
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+            </svg>
+            <span>提及 Ta</span>
+          </button>
+        {/if}
+
+        {#if onOpenUserProfile}
+          <button
+            type="button"
+            role="menuitem"
+            class="chat-context-menu-item"
+            onclick={() => {
+              const seed = menu.profileSeed;
+              onClose();
+              onOpenUserProfile(seed);
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span>查看个人资料</span>
+          </button>
+        {/if}
+
+        {#if (!menu.isSelf && onMention) || onOpenUserProfile}
+          <div class="chat-context-menu-divider"></div>
+        {/if}
       {/if}
 
       {#if menu.avatar && onPreviewAvatar}
@@ -480,7 +605,7 @@ onDestroy(() => {
         <button
           type="button"
           role="menuitem"
-          class="chat-context-menu-item is-accent"
+          class="chat-context-menu-item"
           onclick={() => {
             const roomId = menu.room.id;
             onClose();

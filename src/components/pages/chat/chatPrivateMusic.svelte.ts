@@ -249,9 +249,101 @@ class PrivateMusicController {
 	private seekIgnoreUntil = 0;
 	private lyricAbort: AbortController | null = null;
 	private playRequestSeq = 0;
+	private reportedPlaySeq = 0;
 	private bufferingSlowTimer: ReturnType<typeof setTimeout> | null = null;
 	private listenerBound = false;
 	private mediaSessionOwned = $state(false);
+	sharePlayCounts: Record<string, number> = $state({});
+	private shareCountFetched = new Set<string>();
+	private shareCountPending = new Set<string>();
+	private shareCountBatchTimer: ReturnType<typeof setTimeout> | null = null;
+	private shareCountServerUrl = "";
+
+	applySharePlayCount(msgUid: string, count: number): void {
+		const uid = (msgUid || "").trim();
+		if (!uid || !Number.isFinite(count) || count < 0) return;
+		const next = Math.floor(count);
+		if (this.sharePlayCounts[uid] !== next) {
+			this.sharePlayCounts[uid] = next;
+		}
+		this.shareCountFetched.add(uid);
+	}
+
+	requestSharePlayCount(chatServerUrl: string, msgUid: string): void {
+		const uid = (msgUid || "").trim();
+		const server = (chatServerUrl || "").trim().replace(/\/+$/, "");
+		if (!uid || !server || this.shareCountFetched.has(uid)) return;
+		this.shareCountServerUrl = server;
+		this.shareCountPending.add(uid);
+		if (this.shareCountBatchTimer !== null) return;
+		this.shareCountBatchTimer = setTimeout(() => {
+			this.shareCountBatchTimer = null;
+			void this.flushSharePlayCountBatch();
+		}, 50);
+	}
+
+	private async flushSharePlayCountBatch(): Promise<void> {
+		const server = this.shareCountServerUrl;
+		if (!server || this.shareCountPending.size === 0) return;
+		const ids = Array.from(this.shareCountPending).slice(0, 100);
+		for (const id of ids) {
+			this.shareCountPending.delete(id);
+			this.shareCountFetched.add(id);
+		}
+		try {
+			const res = await fetch(
+				`${server}/api/music/share-play?msgUids=${encodeURIComponent(ids.join(","))}`,
+				{ credentials: "omit" },
+			);
+			if (!res.ok) return;
+			const body = (await res.json().catch(() => null)) as {
+				ok?: boolean;
+				counts?: Record<string, number>;
+			} | null;
+			if (body?.ok && body.counts) {
+				for (const [uid, raw] of Object.entries(body.counts)) {
+					const val = Number(raw);
+					if (Number.isFinite(val) && val >= 0) {
+						this.sharePlayCounts[uid] = Math.floor(val);
+					}
+				}
+			}
+		} catch {
+			// allow retry later if network hiccupped
+			for (const id of ids) this.shareCountFetched.delete(id);
+		}
+		if (this.shareCountPending.size > 0 && this.shareCountBatchTimer === null) {
+			this.shareCountBatchTimer = setTimeout(() => {
+				this.shareCountBatchTimer = null;
+				void this.flushSharePlayCountBatch();
+			}, 50);
+		}
+	}
+
+	private reportActiveSharePlay(requestSeq: number): void {
+		const uid = (this.activeMsgUid || "").trim();
+		const server = (this.activeChatServerUrl || "").trim().replace(/\/+$/, "");
+		if (!uid || !server || this.reportedPlaySeq === requestSeq) return;
+		this.reportedPlaySeq = requestSeq;
+		void fetch(`${server}/api/music/share-play`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ msgUid: uid }),
+		})
+			.then(async (res) => {
+				if (!res.ok) return;
+				const body = (await res.json().catch(() => null)) as {
+					ok?: boolean;
+					count?: number;
+				} | null;
+				if (body?.ok && typeof body.count === "number") {
+					this.applySharePlayCount(uid, body.count);
+				}
+			})
+			.catch(() => {
+				// ignore non-fatal analytics errors
+			});
+	}
 
 	private clearSlowBuffering(): void {
 		if (this.bufferingSlowTimer !== null) {
@@ -721,6 +813,7 @@ class PrivateMusicController {
 			this.audioError = "";
 			notifyRoomPreviewState(true);
 			this.syncMediaSession();
+			this.reportActiveSharePlay(requestSeq);
 		};
 		player.onwaiting = () => {
 			if (this.audioEl !== player) return;
