@@ -112,19 +112,22 @@ function swallowTrailingClick(): void {
 		ev.stopPropagation();
 		ev.stopImmediatePropagation();
 	};
-	const cleanup = () => {
-		window.removeEventListener("mousedown", block, true);
-		window.removeEventListener("mouseup", block, true);
-		window.removeEventListener("click", block, true);
-		window.clearTimeout(timer);
-	};
 	const blockClickAndClean = (ev: Event) => {
 		block(ev);
 		cleanup();
 	};
+	const cleanup = () => {
+		window.removeEventListener("mousedown", block, true);
+		window.removeEventListener("mouseup", block, true);
+		window.removeEventListener("click", blockClickAndClean, true);
+		window.clearTimeout(timer);
+	};
 	window.addEventListener("mousedown", block, true);
 	window.addEventListener("mouseup", block, true);
-	window.addEventListener("click", blockClickAndClean, true);
+	window.addEventListener("click", blockClickAndClean, {
+		capture: true,
+		once: true,
+	});
 	const timer = window.setTimeout(cleanup, 400);
 }
 
