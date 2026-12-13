@@ -740,6 +740,8 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
       },
     ]}
   >
+    {/* iPhone 主屏幕聊天室的 WebKit 顶部采色层：其余页面和设备保持隐藏。 */}
+    <div id="chat-ios-top-edge" aria-hidden="true" style="display: none"></div>
     <BrowserChrome />
     <!-- 首帧前按运行时壁纸模式翻转卡片透明类（布局已由 data-wallpaper-mode 属性规则接管） -->
     <script is:inline>

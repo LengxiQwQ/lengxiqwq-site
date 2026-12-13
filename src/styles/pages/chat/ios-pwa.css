@@ -1,0 +1,35 @@
+/*
+ * iPhone 主屏幕版聊天室：规避 iOS 26/27 WebKit 顶部 scroll-pocket 模糊。
+ *
+ * WebKit 会从覆盖屏幕顶部的 fixed/sticky 元素读取背景色。
+ * 高于 10px 的无文字采色层保留真实 background-color，
+ * 使用 background-clip: text 不实际绘制色块，不遮住聊天室标题。
+ *
+ * https://github.com/rexdotsh/ios-pwa-top-blur
+ * 注意：这是 WebKit 兼容性处理，不是苹果提供的状态栏控制 API。
+ */
+@media (display-mode: standalone) {
+	html[data-chat-page][data-is-iphone] body > #chat-ios-top-edge {
+		/* Layout.astro 默认 display:none，只有 iPhone 聊天 PWA 开启。 */
+		display: block !important;
+		position: fixed;
+		top: 0;
+		left: 0;
+		right: 0;
+		width: 100%;
+		height: 12px;
+		z-index: 2147483646;
+		pointer-events: none;
+
+		/* 与页面边缘及 BrowserChrome 的 theme-color 共用同一颜色。 */
+		background-color: var(--chat-edge-bg);
+		-webkit-background-clip: text;
+		background-clip: text;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		filter: none;
+		opacity: 1;
+		visibility: visible;
+		transition: none !important;
+	}
+}
