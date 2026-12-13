@@ -4,23 +4,9 @@ import type {
 	ChatReplyRef,
 } from "./chatTypes";
 
-export type StickerCategory = "qq" | "emoji" | "sticker";
-
-export interface StickerItem {
-	code: string;
-	name: string;
-	url: string;
-	category: StickerCategory;
-	lottie?: string;
-}
-
-export interface StickerPack {
-	id: string;
-	name: string;
-	iconUrl: string;
-	category: StickerCategory;
-	items: StickerItem[];
-}
+import { loadManifestPacks } from "@/components/shared/emoji/emojiLoader";
+import type { StickerCategory, StickerItem, StickerPack } from "@/components/shared/emoji/emojiTypes";
+export type { StickerCategory, StickerItem, StickerPack } from "@/components/shared/emoji/emojiTypes";
 
 export type ChatContentSegment =
 	| { kind: "text"; text: string }
@@ -618,29 +604,6 @@ export function getBuiltinAnimalStickerPacks(): StickerPack[] {
 	];
 }
 
-function resolveStickerCategory(
-	baseUrl: string,
-	prefix: string,
-): StickerCategory {
-	const lowerUrl = baseUrl.toLowerCase();
-	const lowerPrefix = prefix.toLowerCase();
-	if (lowerUrl.endsWith("/qq") || lowerPrefix === "qq_") {
-		return "qq";
-	}
-	if (lowerUrl.endsWith("/bmoji") || lowerPrefix === "bmoji_") {
-		return "emoji";
-	}
-	return "sticker";
-}
-
-interface RawStickerManifest {
-	name?: string;
-	prefix?: string;
-	type?: string;
-	icon?: string;
-	items?: string[];
-}
-
 const STICKER_TOKEN_PATTERN =
 	":[A-Za-z0-9_.-]+_[^:\\s<>\"']+?:|\\[lottie:[a-zA-Z0-9-]+\\]|\\[sticker:[a-zA-Z0-9/_-]+\\]";
 
@@ -773,69 +736,15 @@ const DEFAULT_STICKER_PACK_URLS = [
 	"/assets/stickers/miku",
 ];
 
-let cachedPacksPromise: Promise<StickerPack[]> | null = null;
-let cachedPackUrlsKey = "";
+let chatPackUrls = DEFAULT_STICKER_PACK_URLS;
 
-export async function loadStickerPacks(
-	packBaseUrls?: string[],
-): Promise<StickerPack[]> {
-	if (!packBaseUrls && cachedPacksPromise) {
-		return cachedPacksPromise;
+export async function loadStickerPacks(packBaseUrls?: string[]): Promise<StickerPack[]> {
+	if (packBaseUrls) chatPackUrls = packBaseUrls;
+	const packs = await loadManifestPacks(chatPackUrls);
+	for (const pack of getBuiltinAnimalStickerPacks()) {
+		if (!packs.some((p) => p.id === pack.id)) packs.push(pack);
 	}
-	const cleanUrls = (packBaseUrls ?? DEFAULT_STICKER_PACK_URLS)
-		.map((u) => u.trim().replace(/\/+$/, ""))
-		.filter(Boolean);
-	const cacheKey = cleanUrls.join("|");
-	if (cachedPacksPromise && cachedPackUrlsKey === cacheKey) {
-		return cachedPacksPromise;
-	}
-
-	cachedPackUrlsKey = cacheKey;
-	cachedPacksPromise = (async () => {
-		const loaded: StickerPack[] = [];
-		for (const baseUrl of cleanUrls) {
-			try {
-				const separator = baseUrl.includes("?") ? "&" : "?";
-				const resp = await fetch(`${baseUrl}/info.json${separator}v=20261128`);
-				if (!resp.ok) continue;
-				const manifest = (await resp.json()) as RawStickerManifest;
-				const prefix = manifest.prefix || "";
-				const ext = manifest.type || "png";
-				const itemsRaw = Array.isArray(manifest.items) ? manifest.items : [];
-				if (itemsRaw.length === 0) continue;
-
-				const category = resolveStickerCategory(baseUrl, prefix);
-				const items: StickerItem[] = itemsRaw.map((itemName) => ({
-					code: `:${prefix}${itemName}:`,
-					name: itemName,
-					url: `${baseUrl}/${encodeURIComponent(`${prefix}${itemName}`)}.${ext}`,
-					category,
-				}));
-
-				const iconName = manifest.icon || itemsRaw[0];
-				const iconUrl = `${baseUrl}/${encodeURIComponent(`${prefix}${iconName}`)}.${ext}`;
-				loaded.push({
-					id: baseUrl,
-					name: manifest.name || "表情包",
-					iconUrl,
-					category,
-					items,
-				});
-			} catch {
-				// Ignore failed sticker pack manifest
-			}
-		}
-		// 自动挂载岸宝与尤诺宝宝小动物贴纸包
-		const animalPacks = getBuiltinAnimalStickerPacks();
-		for (const ap of animalPacks) {
-			if (!loaded.some((p) => p.id === ap.id)) {
-				loaded.push(ap);
-			}
-		}
-		return loaded;
-	})();
-
-	return cachedPacksPromise;
+	return packs;
 }
 
 export function buildStickerLookup(

@@ -3,8 +3,16 @@
 /* ==========================================================================
    1. 视口锁定、MainGridLayout 容器接管与全站壁纸切换（html[data-chat-page] 在 head 首帧前即生效）
    ========================================================================== */
+/* 背景铺满屏幕。只有紧贴屏幕底边的容器负责避让，内部控件不扩大触摸区域。 */
+html[data-chat-page] {
+	--chat-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 html[data-chat-page],
 html[data-chat-page] body {
+	background-color: var(--chat-edge-bg);
+	/* 边缘与标题栏渐变同时换色，避免全站的背景过渡在上下边缘留下旧色。 */
+	transition: none !important;
 	overflow: hidden !important;
 	overflow: clip !important;
 	overscroll-behavior: none !important;
@@ -523,8 +531,10 @@ html[data-chat-page][data-chat-density="compact"] #chat-page [data-chat-message-
 	transition: background-color 150ms ease;
 }
 
-.chat-user-item:hover {
-	background: var(--btn-plain-bg-hover);
+@media (hover: hover) and (pointer: fine) {
+	.chat-user-item:hover {
+		background: var(--btn-plain-bg-hover);
+	}
 }
 
 .chat-online-dot {

@@ -377,7 +377,7 @@ html[data-chat-page] #chat-page button:not(:disabled):focus-visible .chat-favori
 
 .chat-version-popover--unanchored {
 	position: absolute;
-	inset: auto max(0.75rem, env(safe-area-inset-right)) max(4.75rem, env(safe-area-inset-bottom)) auto;
+	inset: auto max(0.75rem, env(safe-area-inset-right)) calc(4.75rem + var(--chat-safe-bottom)) auto;
 	max-height: min(21rem, 50dvh);
 }
 

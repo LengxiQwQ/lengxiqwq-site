@@ -1,3 +1,5 @@
+import { chatBottomInset } from "./chatViewport";
+
 export const LX_CHAT_CONTEXTMENU_OPEN_EVENT: string =
 	"lx-chat-contextmenu-open";
 
@@ -47,7 +49,7 @@ export function clampContextMenuPosition(
 		return { x: Math.max(pad, rawX), y: Math.max(pad, rawY) };
 	}
 	const vw = window.innerWidth || 1280;
-	const vh = window.innerHeight || 800;
+	const vh = (window.innerHeight || 800) - chatBottomInset();
 	const safeW = Math.max(0, menuWidth);
 	const safeH = Math.max(0, menuHeight);
 	const maxX = Math.max(pad, vw - safeW - pad);
@@ -95,7 +97,7 @@ let activeLongPressEl: HTMLElement | null = null;
 let longPressFeedbackTimer: number | null = null;
 
 /**
- * 给当前长按目标附加按压视觉反馈（与消息气泡 .is-long-pressing 统一缩放手感）。
+ * 列表与播放条长按时仅改变底色。消息气泡单独处理缩放。
  * 延迟 65ms 生效，避免列表正常滑动时产生闪烁。
  */
 export function startLongPressFeedback(el: HTMLElement | null): void {

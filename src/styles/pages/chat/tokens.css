@@ -10,6 +10,8 @@
 
 	/* 浅色模式：中性灰奶灰工作台底色 + 主题色驱动强调色 */
 	--skin-surface: oklch(0.997 0 0);
+	/* Safari 向工具栏延伸的页面底色。透明主题需先与工作台底色合成。 */
+	--chat-edge-bg: var(--skin-surface);
 	/* 复现原导航浅色卡片在底色上的叠色，直接绘制为实底。 */
 	--chat-navbar-bg: color-mix(in srgb, var(--skin-surface), oklch(1 0.01 var(--skin-hue)) 45%);
 	--skin-rail: oklch(0.955 0 0);
@@ -104,7 +106,9 @@
 /* 主题预设 1：glass（极光通透 · 液态毛玻璃） */
 :root[data-chat-page][data-chat-theme="glass"] #chat-page,
 :root[data-chat-page][data-chat-theme="glass"] {
-	--skin-surface: color-mix(in srgb, oklch(0.99 0.008 var(--skin-hue)) 78%, transparent);
+	--chat-glass-tint: oklch(0.99 0.008 var(--skin-hue)) 78%;
+	--skin-surface: color-mix(in srgb, var(--chat-glass-tint), transparent);
+	--chat-edge-bg: color-mix(in srgb, var(--chat-glass-tint), var(--skin-canvas));
 	--skin-rail: color-mix(in srgb, oklch(0.96 0.012 var(--skin-hue)) 70%, transparent);
 	--skin-canvas: oklch(0.96 0.016 var(--skin-hue));
 	--skin-line: color-mix(in srgb, oklch(0.86 0.025 var(--skin-hue)) 55%, transparent);
@@ -119,7 +123,8 @@
 
 :root[data-chat-page][data-chat-theme="glass"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page,
 :root[data-chat-page][data-chat-theme="glass"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
-	--skin-surface: color-mix(in srgb, oklch(0.22 0.02 var(--skin-hue)) 74%, transparent);
+	--chat-glass-tint: oklch(0.22 0.02 var(--skin-hue)) 74%;
+	--skin-surface: color-mix(in srgb, var(--chat-glass-tint), transparent);
 	--skin-rail: color-mix(in srgb, oklch(0.185 0.022 var(--skin-hue)) 68%, transparent);
 	--skin-canvas: oklch(0.14 0.02 var(--skin-hue));
 	--skin-line: color-mix(in srgb, oklch(0.45 0.035 var(--skin-hue)) 42%, transparent);

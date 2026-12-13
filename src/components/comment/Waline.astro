@@ -1,13 +1,29 @@
 ---
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { commentConfig } from "@/config";
-import { KAOMOJI_LIST } from "@/constants/kaomoji";
+import { COMMENT_PACKS } from "@/components/shared/emoji/emojiCatalog";
 
 interface Props {
 	path: string;
 }
 
+// Use the same local snapshot for Waline's shortcode parser and the picker.
+// A missing pack should not disable the toolbar or any other pack.
+const manifests = COMMENT_PACKS.flatMap((folder) => {
+	try {
+		const file = join(process.cwd(), "public", folder, "info.json");
+		const data = JSON.parse(readFileSync(file, "utf8"));
+		if (Array.isArray(data.items) && data.items.length) return [{ ...data, folder }];
+	} catch {
+		console.warn("[Waline] Missing sticker manifest", folder);
+	}
+	return [];
+});
+
 const config = {
 	...commentConfig.waline,
+	emoji: [],
 	el: "#waline",
 	path: Astro.props.path,
 	dark: "html.dark",
@@ -16,7 +32,7 @@ const config = {
 ---
 <!-- Waline Container with Zero-CLS Skeleton -->
 <div class="relative w-full">
-  <div id="waline" data-path={Astro.props.path}>
+  <div id="waline" data-emoji-packs={JSON.stringify(manifests)} data-path={Astro.props.path}>
     <div class="wl-skeleton-placeholder" aria-hidden="true">
       <div class="wl-skeleton-panel">
         <div class="wl-skeleton-header">
@@ -37,31 +53,13 @@ const config = {
     </div>
   </div>
 
-  <script is:inline define:vars={{ config, KAOMOJI_LIST }}>
+  <script is:inline define:vars={{ config }}>
     // 拦截并在提交 Waline 评论前将表情/贴纸 HTML 标签无损转回标准 Markdown 图片语法
     // 彻底解决邮件通知中展示原始 HTML 标签及相对路径无法显示的问题
     if (!window.__walineFetchInterceptorInstalled) {
       window.__walineFetchInterceptorInstalled = true;
       const originalFetch = window.fetch;
       window.fetch = async function (input, init) {
-        // 自动为贴纸包清单（info.json）追加版本号，彻底击穿 EdgeOne CDN 与浏览器 7 天本地强缓存
-        const reqUrl = typeof input === "string" ? input : input instanceof Request ? input.url : "";
-        if (
-          reqUrl &&
-          reqUrl.includes("/assets/stickers/") &&
-          reqUrl.includes("/info.json") &&
-          !reqUrl.includes("?v=") &&
-          !reqUrl.includes("&v=")
-        ) {
-          const separator = reqUrl.includes("?") ? "&" : "?";
-          const newUrl = `${reqUrl}${separator}v=20261128`;
-          if (typeof input === "string") {
-            input = newUrl;
-          } else if (input instanceof Request) {
-            input = new Request(newUrl, input);
-          }
-        }
-
         if (
           init &&
           init.method &&
@@ -172,7 +170,8 @@ const config = {
         let script = document.querySelector('script[data-waline-js="true"]');
         if (!script) {
           script = document.createElement("script");
-          script.src = "/assets/vendor/waline/waline.umd.js?v=83b3a046";
+          // 本地 Waline 在卡片上透出 data-reply-id（pid），升级时保留这一处改动。
+          script.src = "/assets/vendor/waline/waline.umd.js?v=21136775";
           script.async = true;
           script.setAttribute("data-waline-js", "true");
           script.onload = () => resolve();
@@ -691,197 +690,50 @@ const config = {
       });
     }
 
-    function setupKaomoji(container) {
-      const root = container || document.getElementById("waline");
-      if (!root) return;
-
-      // 全局点击监听（仅绑定一次）：点击外部时自动收起所有外置颜文字面板
-      if (!window.__walineKaomojiGlobalInstalled) {
-        window.__walineKaomojiGlobalInstalled = true;
-        document.addEventListener("click", (e) => {
-          if (
-            e.target.closest(".wl-kaomoji-popup") ||
-            e.target.closest(".wl-action-kaomoji")
-          ) {
-            return;
-          }
-          document
-            .querySelectorAll(".wl-kaomoji-popup.display")
-            .forEach((popup) => {
-              popup.classList.remove("display");
-            });
-          document
-            .querySelectorAll(".wl-action-kaomoji.active")
-            .forEach((btn) => {
-              btn.classList.remove("active");
-            });
-        });
+    // 同一楼的回复在 DOM 中是平级的，按 pid 找直接回复对象。
+    function showReplyTargets(root) {
+      for (const item of root.querySelectorAll(".wl-card-item[data-reply-id]")) {
+        const card = item.querySelector(":scope > .wl-card");
+        const content = card?.querySelector(":scope > .wl-content");
+        const current = card?.querySelector(":scope > .wl-reply-context");
+        const parent = document.getElementById(item.dataset.replyId);
+        const original = root.contains(parent) && parent.matches(".wl-card-item")
+          ? parent.querySelector(":scope > .wl-card")
+          : null;
+        const nick = original?.querySelector(":scope > .wl-head .wl-nick")?.textContent.trim();
+        if (!content || !nick || content.querySelector(":scope > .wl-reply-to")) {
+          current?.remove();
+          continue;
+        }
+        const body = original.querySelector(":scope > .wl-content > div");
+        const excerpt = body?.textContent.trim().replace(/\s+/g, " ") ||
+          (body?.querySelector("img") ? "[图片]" : "");
+        const preview = excerpt ? " · " + Array.from(excerpt.slice(0, 128)).slice(0, 48).join("") : "";
+        const label = "回复 @" + nick;
+        const link = current || document.createElement("a");
+        if (current?.hash === "#" + parent.id && current.textContent === label + preview) continue;
+        link.className = "wl-reply-context";
+        link.href = "#" + parent.id;
+        if (!current) link.addEventListener("click", jumpToReplyTarget);
+        const author = document.createElement("strong");
+        author.textContent = label;
+        link.replaceChildren(author, preview);
+        if (!current) content.before(link);
       }
-
-      const panels = root.querySelectorAll(".wl-panel");
-      panels.forEach((panel) => {
-        const actions = panel.querySelector(".wl-actions");
-        if (!actions) return;
-
-        // 1. 确保在 .wl-actions 工具栏中插入独立 [OωO] 按钮
-        let kaomojiBtn = actions.querySelector(".wl-action-kaomoji");
-        if (!kaomojiBtn) {
-          kaomojiBtn = document.createElement("button");
-          kaomojiBtn.type = "button";
-          kaomojiBtn.className = "wl-action wl-action-kaomoji";
-          kaomojiBtn.title = "颜文字 (OωO)";
-          kaomojiBtn.setAttribute("aria-label", "颜文字");
-          kaomojiBtn.innerHTML = '<span class="wl-action-kaomoji-text">OωO</span>';
-          actions.appendChild(kaomojiBtn);
-        }
-
-        // 2. 确保在 .wl-panel 下挂载独立的 .wl-kaomoji-popup 面板（无分类菜单、无推荐条、一页平铺）
-        let popup = panel.querySelector(".wl-kaomoji-popup");
-        if (!popup) {
-          popup = document.createElement("div");
-          popup.className = "wl-kaomoji-popup";
-
-          let contentHtml = '<div class="wl-kaomoji-content">';
-          (KAOMOJI_LIST || []).forEach((item) => {
-            contentHtml += `<button type="button" class="wl-kaomoji-item" data-kaomoji="${encodeURIComponent(item)}" title="${item}">${item}</button>`;
-          });
-          contentHtml += "</div>";
-
-          popup.innerHTML = contentHtml;
-          panel.appendChild(popup);
-
-          // 颜文字点击：纯字符光标就地插入
-          popup.addEventListener("click", (e) => {
-            const itemBtn = e.target.closest(".wl-kaomoji-item");
-            if (!itemBtn) return;
-            e.stopPropagation();
-
-            const encoded = itemBtn.getAttribute("data-kaomoji");
-            const rawText = encoded
-              ? decodeURIComponent(encoded)
-              : itemBtn.textContent.trim();
-            if (!rawText) return;
-
-            const textarea =
-              panel.querySelector(".wl-editor") ||
-              panel.querySelector("textarea") ||
-              document.getElementById("wl-edit");
-            if (!textarea) return;
-
-            textarea.focus();
-            let success = false;
-            try {
-              success = document.execCommand("insertText", false, rawText);
-            } catch (_) {
-              success = false;
-            }
-
-            if (!success) {
-              const start = textarea.selectionStart || 0;
-              const end = textarea.selectionEnd || 0;
-              const val = textarea.value || "";
-              textarea.value = val.slice(0, start) + rawText + val.slice(end);
-              textarea.selectionStart = textarea.selectionEnd =
-                start + rawText.length;
-            }
-
-            textarea.dispatchEvent(new Event("input", { bubbles: true }));
-            textarea.dispatchEvent(new Event("change", { bubbles: true }));
-
-            itemBtn.classList.add("wl-kaomoji-picked");
-            setTimeout(() => itemBtn.classList.remove("wl-kaomoji-picked"), 260);
-          });
-        }
-
-        // 3. 点击独立按钮展开/收起颜文字面板，并与原生表情互斥
-        if (!kaomojiBtn.__kaomojiListenerInstalled) {
-          kaomojiBtn.__kaomojiListenerInstalled = true;
-          kaomojiBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            const isOpen = popup.classList.contains("display");
-            if (isOpen) {
-              popup.classList.remove("display");
-              kaomojiBtn.classList.remove("active");
-            } else {
-              // 关闭当前面板或其他面板上的原生表情弹窗
-              const nativeEmojiBtn = actions.querySelector(
-                'button[title*="Emoji"], button[title*="表情"]'
-              );
-              if (
-                nativeEmojiBtn &&
-                nativeEmojiBtn.classList.contains("active")
-              ) {
-                nativeEmojiBtn.click();
-              }
-              const nativeEmojiPopup = panel.querySelector(".wl-emoji-popup");
-              if (nativeEmojiPopup) {
-                nativeEmojiPopup.classList.remove("display");
-              }
-
-              // 关闭其他可能打开的颜文字弹窗
-              document
-                .querySelectorAll(".wl-kaomoji-popup.display")
-                .forEach((p) => {
-                  if (p !== popup) p.classList.remove("display");
-                });
-              document
-                .querySelectorAll(".wl-action-kaomoji.active")
-                .forEach((b) => {
-                  if (b !== kaomojiBtn) b.classList.remove("active");
-                });
-
-              popup.classList.add("display");
-              kaomojiBtn.classList.add("active");
-            }
-          });
-        }
-
-        // 4. 监听原生表情按钮点击时，全域广播收起所有颜文字面板并重置高亮态
-        const nativeEmojiBtn = actions.querySelector(
-          'button[title*="Emoji"], button[title*="表情"]'
-        );
-        if (nativeEmojiBtn && !nativeEmojiBtn.__kaomojiWatcherInstalled) {
-          nativeEmojiBtn.__kaomojiWatcherInstalled = true;
-          nativeEmojiBtn.addEventListener("click", () => {
-            document
-              .querySelectorAll(".wl-kaomoji-popup.display")
-              .forEach((p) => p.classList.remove("display"));
-            document
-              .querySelectorAll(".wl-action-kaomoji.active")
-              .forEach((b) => b.classList.remove("active"));
-            setTimeout(updateEmojiPopupStickerState, 30);
-          });
-        }
-      });
     }
 
-    function updateEmojiPopupStickerState(container) {
-      const root = container || document.getElementById("waline");
-      if (!root) return;
-      const popups = root.querySelectorAll(".wl-emoji-popup");
-      popups.forEach((popup) => {
-        const hasSticker = !!popup.querySelector(
-          '.wl-tab-wrapper img[src*="/assets/stickers/miku/"]'
-        );
-        popup.classList.toggle("wl-tab-is-sticker", hasSticker);
-      });
-    }
-
-    // 全局监听：当点击表情面板标签页切换（如 Bmoji 与 Miku 贴纸之间切换）时，实时标记状态
-    if (!window.__walineTabWatcherInstalled) {
-      window.__walineTabWatcherInstalled = true;
-      document.addEventListener("click", (e) => {
-        if (
-          e.target.closest(".wl-tabs") ||
-          e.target.closest('button[title*="Emoji"], button[title*="表情"]')
-        ) {
-          setTimeout(updateEmojiPopupStickerState, 30);
-        }
-      });
+    function jumpToReplyTarget(event) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
+          event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const hash = event.currentTarget.hash;
+      if (location.hash !== hash) history.pushState(history.state, "", hash);
+      scrollToHashTarget(hash.slice(1));
     }
 
     // 清理全局 Waline 实例及内部监听
     function cleanupInstance() {
+      document.dispatchEvent(new Event("waline:cleanup"));
       if (window.__walineInstance && typeof window.__walineInstance.destroy === "function") {
         try {
           window.__walineInstance.destroy();
@@ -891,6 +743,7 @@ const config = {
       if (window.__walineDomObserver) {
         try {
           window.__walineDomObserver.disconnect();
+          delete document.getElementById("waline")?.__fancyboxObserverInstalled;
         } catch (_) {}
         window.__walineDomObserver = null;
       }
@@ -1006,6 +859,33 @@ const config = {
       });
     }
 
+    function syncEditorHeight(textarea) {
+      if (!(textarea instanceof HTMLTextAreaElement) || !textarea.isConnected) return;
+      const scrollX = window.scrollX;
+      const scrollY = window.scrollY;
+      textarea.style.height = "auto";
+      const maxHeight = Number.parseFloat(getComputedStyle(textarea).maxHeight) || Infinity;
+      const nextHeight = textarea.scrollHeight;
+      if (nextHeight > maxHeight) {
+        textarea.style.height = `${maxHeight}px`;
+        textarea.style.overflowY = "auto";
+      } else {
+        textarea.style.height = `${nextHeight}px`;
+        textarea.style.overflowY = "hidden";
+      }
+      if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+        window.scrollTo(scrollX, scrollY);
+      }
+    }
+
+    function syncAllWalineEditors(container) {
+      const root = container || document.getElementById("waline");
+      if (!root) return;
+      root.querySelectorAll("textarea.wl-editor").forEach((textarea) => {
+        syncEditorHeight(textarea);
+      });
+    }
+
     function initWaline() {
       const el = document.getElementById("waline");
       if (!el) {
@@ -1042,31 +922,22 @@ const config = {
 
       const dynamicConfig = {
         ...config,
+        emoji: JSON.parse(el.dataset.emojiPacks || "[]"),
         el: "#waline",
+        noRss: true,
         path: currentPath,
         imageUploader: config.imageUploader === false ? false : uploadCommentImage,
       };
 
       try {
         window.__walineInstance = walineLib.init(dynamicConfig);
+        showReplyTargets(el);
         renderCustomStickers(el);
         enhanceCommentImages(el);
         enhanceWalineAvatars(el);
-        setupKaomoji(el);
+        syncAllWalineEditors(el);
+        document.dispatchEvent(new Event("waline:rendered"));
         scrollToHashTarget();
-
-        // 异步初次渲染 CommentBox 兜底扫描
-        let kaomojiAttempts = 0;
-        const ensureKaomoji = () => {
-          setupKaomoji(el);
-          renderCustomStickers(el);
-          enhanceWalineAvatars(el);
-          if (kaomojiAttempts < 10) {
-            kaomojiAttempts++;
-            setTimeout(ensureKaomoji, 150);
-          }
-        };
-        ensureKaomoji();
 
         // 监听评论区 DOM 变动（如拉取评论、分页、发表回复），及时唤醒 Fancybox 灯箱绑定与图片预留排版
         if (!el.__fancyboxObserverInstalled && window.MutationObserver) {
@@ -1077,7 +948,7 @@ const config = {
             if (isProcessingMutations) return;
             let hasAddedNode = false;
             for (const m of mutations) {
-              if (m.addedNodes.length > 0) {
+              if (m.addedNodes.length > 0 || m.removedNodes.length > 0) {
                 hasAddedNode = true;
                 break;
               }
@@ -1088,10 +959,10 @@ const config = {
                 isProcessingMutations = true;
                 try {
                   renderCustomStickers(el);
+                  showReplyTargets(el);
                   enhanceCommentImages(el);
                   enhanceWalineAvatars(el);
-                  setupKaomoji(el);
-                  updateEmojiPopupStickerState(el);
+                  syncAllWalineEditors(el);
                   document.dispatchEvent(new CustomEvent("waline:rendered"));
                 } finally {
                   setTimeout(() => {
@@ -1326,12 +1197,19 @@ const config = {
         aborted: false,
         abort() {
           this.aborted = true;
+          clearTimeout(glowTimer);
+          el.classList.remove("waline-highlight-target");
           cleanup();
         },
       };
       activeScrollController = controller;
 
       let isGlowTriggered = false;
+      let glowTimer = null;
+      const scrollToComment = () => el.scrollIntoView({
+        behavior: "smooth",
+        block: el.offsetHeight > window.innerHeight - 120 ? "start" : "center",
+      });
       let hasScrolled = false;
       let scrollDebounceTimer = null;
       let fallbackTimer = null;
@@ -1359,7 +1237,7 @@ const config = {
         // 如果上方图片刚刚加载导致元素位移且尚未正对视口，允许最多平滑校准 2 次
         if (!isWellPositioned && realignAttempts < 2) {
           realignAttempts++;
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          scrollToComment();
           return;
         }
 
@@ -1389,7 +1267,7 @@ const config = {
         el.classList.remove("waline-highlight-target");
         void el.offsetWidth; // 触发 reflow 重置动画
         el.classList.add("waline-highlight-target");
-        setTimeout(() => {
+        glowTimer = setTimeout(() => {
           el.classList.remove("waline-highlight-target");
         }, 3200);
       };
@@ -1459,7 +1337,7 @@ const config = {
             el.getBoundingClientRect().top + window.scrollY;
           if (Math.abs(currentTargetTop - lastTargetTop) > 10) {
             lastTargetTop = currentTargetTop;
-            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            scrollToComment();
           }
         };
 
@@ -1477,7 +1355,7 @@ const config = {
 
         // 记录起始绝对 Y 坐标并执行平滑滚动定位到评论卡片中央
         lastTargetTop = el.getBoundingClientRect().top + window.scrollY;
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollToComment();
 
         // 兜底：若目标本来就在视口中央无需滚动（未触发 scroll 事件），150ms 后直接判定高亮
         fallbackTimer = setTimeout(() => {
@@ -1615,6 +1493,17 @@ const config = {
 
     if (!window.__walineListenersInstalled) {
       window.__walineListenersInstalled = true;
+
+      document.addEventListener("input", (event) => {
+        const target = event.target;
+        if (target instanceof HTMLTextAreaElement && target.matches("#waline textarea.wl-editor")) {
+          syncEditorHeight(target);
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        syncAllWalineEditors();
+      });
 
       // 切页开始（离开旧页面）：彻底终止所有旧定时器、闲时预载与滚动任务
       const onVisitStart = () => {
@@ -1757,12 +1646,44 @@ const config = {
   </script>
 </div>
 
+<script>
+  import "./commentPicker";
+</script>
+
 <style is:global>
   #waline {
     --waline-theme-color: var(--primary);
     --waline-active-color: var(--primary);
     --waline-border-color: var(--line-divider);
     --waline-avatar-radius: 50%;
+  }
+
+  /* 评论输入框去重底色：移除聚焦时的内层灰底，改为外层卡片统一描边高亮并补足内边距 */
+  #waline .wl-panel {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  #waline .wl-panel:focus-within {
+    border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent);
+  }
+
+  #waline .wl-editor {
+    width: 100%;
+    min-height: 6.5em;
+    max-height: 24rem;
+    margin: 0;
+    padding: 0.875rem 1rem 0.5rem;
+    border-radius: 0;
+    background: transparent;
+    line-height: 1.6;
+    resize: none;
+    overflow-y: hidden;
+  }
+
+  #waline .wl-editor:focus,
+  #waline .wl-input:focus {
+    background: transparent;
   }
 
   /* Waline 骨架屏占位动画（消除首屏 CLS 布局跳动） */
@@ -1916,7 +1837,12 @@ const config = {
     border-width: 0 1px 1px;
   }
 
-  /* 目标评论极光幻境高亮与直接渐隐（纯主题色、单层一体化、精确避让分割线与下层评论） */
+  /* 锚点跳转时只在目标评论上绘制主题高亮，保留内部控件的焦点提示。 */
+  #waline .wl-card-item:focus,
+  #waline .wl-card-item:focus-visible {
+    outline: none;
+  }
+
   .wl-card-item.waline-highlight-target {
     position: relative;
     isolation: isolate;
@@ -1929,6 +1855,11 @@ const config = {
     left: 2px;
     right: 2px;
     bottom: var(--waline-highlight-bottom, calc(0.5em + 4px));
+    border: 2px dashed color-mix(in srgb, var(--primary) 65%, transparent);
+    background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+    box-shadow:
+      0 2px 20px -2px color-mix(in srgb, var(--primary) 35%, transparent),
+      0 0 30px color-mix(in srgb, var(--primary) 20%, transparent);
     border-radius: 14px;
     pointer-events: none;
     z-index: -1;
@@ -1942,78 +1873,26 @@ const config = {
   }
 
   @keyframes waline-aurora-glow {
-    0% {
-      background-color: transparent;
-      box-shadow:
-        0 0 0 0 transparent,
-        0 0 0 0 transparent,
-        0 0 0 0 transparent;
-    }
-    15% {
-      background-color: color-mix(in srgb, var(--primary) 12%, transparent);
-      box-shadow:
-        0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent),
-        0 2px 20px -2px color-mix(in srgb, var(--primary) 35%, transparent),
-        0 0 30px color-mix(in srgb, var(--primary) 20%, transparent);
-    }
-    50% {
-      background-color: color-mix(in srgb, var(--primary) 12%, transparent);
-      box-shadow:
-        0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent),
-        0 2px 20px -2px color-mix(in srgb, var(--primary) 35%, transparent),
-        0 0 30px color-mix(in srgb, var(--primary) 20%, transparent);
-    }
-    100% {
-      background-color: transparent;
-      box-shadow:
-        0 0 0 0 transparent,
-        0 0 0 0 transparent,
-        0 0 0 0 transparent;
-    }
+    0%, 100% { opacity: 0; }
+    15%, 50% { opacity: 1; }
   }
 
   /* ==========================================================================
-     Waline 独立外置颜文字面板系统（无分类菜单、无推荐条、纯文本大字号显示）
+     评论工具栏
      ========================================================================== */
-
-  /* 工具栏整排按钮统一严格垂直居中并按指定顺序排列：
-     1. Markdown 2. 预览 3. 插图片 4. 表情 5. 颜文字 */
   #waline .wl-actions {
     display: flex !important;
     align-items: center !important;
   }
-
-  /* 1. Markdown */
-  #waline .wl-actions a.wl-action {
-    order: 1 !important;
-  }
-
-  /* 2. 预览 */
-  #waline .wl-actions button[title*="预览"],
-  #waline .wl-actions button[title*="preview" i] {
-    order: 2 !important;
-  }
-
-  /* 3. 插图片 */
-  #waline .wl-actions label[for="wl-image-upload"],
-  #waline .wl-actions label.wl-action {
-    order: 3 !important;
-  }
-
-  /* 4. 表情 (原生 Emoji) */
   #waline .wl-actions button[title*="表情"],
-  #waline .wl-actions button[title*="emoji" i] {
-    order: 4 !important;
-  }
+  #waline .wl-actions button[title*="emoji" i] { order: -2 !important; display: inline-flex !important; }
+  #waline .wl-actions label.wl-action { order: -1 !important; }
+  #waline .wl-actions button[aria-expanded="true"] { color: var(--primary); }
+  #waline .wl-emoji-popup { display: none !important; }
 
-  /* 5. GIF 搜索（若存在） */
-  #waline .wl-actions button[title*="GIF" i] {
-    order: 5 !important;
-  }
-
-  /* 6. 颜文字 (OωO) */
-  #waline .wl-actions .wl-action.wl-action-kaomoji {
-    order: 6 !important;
+  /* Markdown 帮助紧跟预览，保持在左侧按钮组。 */
+  #waline .wl-actions a.wl-action {
+    order: 1;
   }
 
   /* 修复 Markdown 图标居中 */
@@ -2032,142 +1911,6 @@ const config = {
   #waline .wl-actions a.wl-action svg {
     display: block !important;
     margin: auto !important;
-  }
-
-  /* 独立颜文字工具栏按钮：纯文本 OωO，精致小巧，视觉大小自然匀称 */
-  #waline .wl-action.wl-action-kaomoji {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: auto;
-    height: 24px;
-    margin: 2px 2px;
-    padding: 0 4px;
-    border: none;
-    background: transparent;
-    color: var(--waline-color, #555);
-    font-size: 15px;
-    font-weight: 600;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    line-height: 1;
-    cursor: pointer;
-    transition: color 0.15s ease, transform 0.15s ease;
-    user-select: none;
-  }
-
-  #waline .wl-action.wl-action-kaomoji .wl-action-kaomoji-text {
-    display: inline-block;
-    line-height: 1;
-    transform: translateY(1.2px); /* 往下微移约 1.2 像素，与整排图标物理中心齐平 */
-  }
-
-  #waline .wl-action.wl-action-kaomoji:hover,
-  #waline .wl-action.wl-action-kaomoji.active {
-    color: var(--primary, var(--waline-theme-color, #27ae60));
-  }
-
-  #waline .wl-action.wl-action-kaomoji:active {
-    transform: scale(0.94);
-  }
-
-  /* 独立颜文字外置弹窗面板：顶级实体浮窗 */
-  #waline .wl-kaomoji-popup {
-    position: absolute;
-    inset-inline-start: 1.25em;
-    top: 100%;
-    z-index: 100 !important;
-    display: none;
-    width: calc(100% - 2.5em);
-    max-width: 526px;
-    border: 1px solid var(--waline-border-color, rgba(0, 0, 0, 0.12)) !important;
-    border-radius: 12px !important;
-    background: var(--card-bg, #ffffff) !important;
-    box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.05) !important;
-    margin-top: 6px;
-    box-sizing: border-box;
-    overflow: hidden;
-  }
-
-  #waline .wl-kaomoji-popup.display {
-    display: block;
-    animation: wlKaomojiFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  @keyframes wlKaomojiFadeIn {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  /* 颜文字滚动内容区：纯平铺，一页显示全部 */
-  #waline .wl-kaomoji-content {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 10px;
-    padding: 12px 14px;
-    max-height: 230px;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    box-sizing: border-box;
-  }
-
-  #waline .wl-kaomoji-content::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  #waline .wl-kaomoji-content::-webkit-scrollbar-track-piece:vertical {
-    border-radius: 6px;
-    background: rgba(0, 0, 0, 0.06);
-  }
-
-  #waline .wl-kaomoji-content::-webkit-scrollbar-thumb:vertical {
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--primary) 40%, rgba(0, 0, 0, 0.2));
-  }
-
-  /* 颜文字单项：无椭圆边框，直接正常文本显示；文字大小统一加大，宽度随字符自适应 */
-  #waline .wl-kaomoji-item {
-    display: inline-flex !important;
-    align-items: center;
-    justify-content: center;
-    border: none !important;
-    background: transparent !important;
-    color: var(--waline-color, #333) !important;
-    font-size: 1.05rem !important;
-    line-height: 1.4 !important;
-    white-space: nowrap !important;
-    padding: 4px 8px !important;
-    margin: 0 !important;
-    width: auto !important;
-    min-width: unset !important;
-    max-width: 100% !important;
-    border-radius: 6px !important;
-    cursor: pointer;
-    transition: color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
-    user-select: none;
-    box-sizing: border-box;
-  }
-
-  #waline .wl-kaomoji-item:hover {
-    color: var(--primary, var(--waline-theme-color, #27ae60)) !important;
-    background: color-mix(in srgb, var(--primary) 12%, transparent) !important;
-    transform: translateY(-1px);
-  }
-
-  #waline .wl-kaomoji-item:active {
-    transform: scale(0.95);
-  }
-
-  #waline .wl-kaomoji-item.wl-kaomoji-picked {
-    color: #ffffff !important;
-    background: var(--primary) !important;
-    transform: scale(0.94);
   }
 
   /* 自定义大贴纸（Miku 静态 / 动态）在评论正文与实时预览中以适中的贴纸尺寸展示，避免被当作行内小文字表情压缩 */
@@ -2213,326 +1956,74 @@ const config = {
   }
 
   /* ==========================================================================
-     顶级实体浮窗标准（Top-Level Elevated Floating Popover）
-     确保电脑端表情面板与颜文字面板具备绝对实体遮挡力、高阶层叠优先级、立体悬浮投影与防透层
+     回复上下文
      ========================================================================== */
-  #waline .wl-panel {
-    position: relative;
-    z-index: 20;
-    overflow: visible !important;
+  #waline .wl-reply-context {
+    display: none;
   }
 
-  #waline .wl-emoji-popup {
-    z-index: 100 !important;
-    width: calc(100% - 2.5em) !important;
-    max-width: 526px !important;
-    box-sizing: border-box !important;
-    background-color: var(--card-bg, #ffffff) !important;
-    border: 1px solid var(--waline-border-color, rgba(0, 0, 0, 0.12)) !important;
-    border-radius: 12px !important;
-    box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.05) !important;
-    backdrop-filter: blur(24px) saturate(180%) !important;
-    -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
-    overflow: visible !important;
-    flex-direction: column !important;
-  }
-
-  #waline .wl-emoji-popup.display {
-    display: flex !important;
-    flex-direction: column !important;
-  }
-
-  /* 无论浅色还是深色模式，内部内容滚动区必须填充纯实体底色，杜绝任何文字穿透泄露 */
-  #waline .wl-emoji-popup .wl-tab-wrapper,
-  #waline .wl-kaomoji-content {
-    background-color: var(--card-bg, #ffffff) !important;
-  }
-
-  /* 暗色模式下适配深度实体背景与环境光辉阴影 */
-  :root.dark #waline .wl-emoji-popup,
-  :root.dark #waline .wl-kaomoji-popup {
-    background-color: var(--card-bg, #1a1a1c) !important;
-    border-color: rgba(255, 255, 255, 0.12) !important;
-    box-shadow: 0 20px 48px -6px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
-  }
-
-  :root.dark #waline .wl-emoji-popup .wl-tab-wrapper,
-  :root.dark #waline .wl-kaomoji-content {
-    background-color: var(--card-bg, #1a1a1c) !important;
-  }
-
-  :root.dark #waline .wl-emoji-popup .wl-tabs {
-    background: color-mix(in srgb, var(--card-bg, #1a1a1c) 80%, black 20%) !important;
-    border-bottom-color: rgba(255, 255, 255, 0.08) !important;
-  }
-
-  :root.dark #waline .wl-emoji-popup .wl-tab.active {
-    background: var(--card-bg, #1a1a1c) !important;
-    border-color: rgba(255, 255, 255, 0.12) !important;
-  }
-
-  /* 全站开启壁纸透明（wallpaper-transparent）时，浮窗必须保持 100% 实体遮挡，绝不半透明 */
-  .wallpaper-transparent #waline .wl-emoji-popup,
-  .wallpaper-transparent #waline .wl-kaomoji-popup,
-  .wallpaper-transparent #waline .wl-emoji-popup .wl-tab-wrapper,
-  .wallpaper-transparent #waline .wl-kaomoji-content {
-    background-color: var(--card-bg, #ffffff) !important;
-    opacity: 1 !important;
-  }
-
-  :root.dark.wallpaper-transparent #waline .wl-emoji-popup,
-  :root.dark.wallpaper-transparent #waline .wl-kaomoji-popup,
-  :root.dark.wallpaper-transparent #waline .wl-emoji-popup .wl-tab-wrapper,
-  :root.dark.wallpaper-transparent #waline .wl-kaomoji-content {
-    background-color: var(--card-bg, #1a1a1c) !important;
-    opacity: 1 !important;
-  }
-
-  /* ==========================================================================
-     表情面板顶部 Tab 栏与固定高度布局（置顶防跳动 + 统一稳定高度）
-     ========================================================================== */
-
-  /* Tab 标签栏置顶：通过 order: -1 视觉排到最上方 */
-  #waline .wl-emoji-popup .wl-tabs {
-    order: -1 !important;
-    display: flex !important;
-    align-items: center !important;
-    padding: 6px 8px !important;
-    gap: 6px !important;
-    background: var(--waline-bg-color-light, #f8f8f8) !important;
-    border-bottom: 1px solid var(--waline-border-color, rgba(0, 0, 0, 0.08)) !important;
-    border-top-left-radius: 11px !important;
-    border-top-right-radius: 11px !important;
-    overflow-x: auto !important;
-    scrollbar-width: none !important;
-    white-space: nowrap !important;
-    flex-shrink: 0 !important;
-  }
-
-  #waline .wl-emoji-popup .wl-tabs::-webkit-scrollbar {
-    display: none !important;
-  }
-
-  /* 移除 Waline 原生位于底部的分割横线伪元素 */
-  #waline .wl-emoji-popup .wl-tabs::before {
-    display: none !important;
-  }
-
-  /* 单个 Tab 按钮卡片/胶囊风格设计 */
-  #waline .wl-emoji-popup .wl-tab {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    border: 1px solid transparent !important;
-    border-radius: 6px !important;
-    padding: 4px 8px !important;
-    margin: 0 !important;
-    background: transparent !important;
-    cursor: pointer !important;
-    transition: all 0.15s ease !important;
-    box-shadow: none !important;
-  }
-
-  #waline .wl-emoji-popup .wl-tab:hover {
-    background: color-mix(in srgb, var(--primary, #27ae60) 10%, transparent) !important;
-  }
-
-  #waline .wl-emoji-popup .wl-tab.active {
-    background: var(--waline-bg-color, #ffffff) !important;
-    border-color: var(--waline-border-color, rgba(0, 0, 0, 0.12)) !important;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06) !important;
-  }
-
-  #waline .wl-emoji-popup .wl-tab .wl-emoji {
-    width: 1.5em !important;
-    height: 1.5em !important;
-    object-fit: contain !important;
-  }
-
-  /* 内容展示区域：统一固定高度，切换 Tab 时面板高度纹丝不动，杜绝来回跳动 */
-  #waline .wl-emoji-popup .wl-tab-wrapper {
-    order: 1 !important;
-    height: 230px !important;
-    min-height: 230px !important;
-    max-height: 230px !important;
-    overflow-y: auto !important;
-    padding: 8px !important;
-    box-sizing: border-box !important;
-    scrollbar-gutter: stable !important;
-    border-bottom-left-radius: 11px !important;
-    border-bottom-right-radius: 11px !important;
-  }
-
-  /* 1. 初音未来等贴纸标签页：采用 7 列等分紧凑网格（5px 间距），彻底消弭右侧留白 */
-  #waline .wl-emoji-popup.wl-tab-is-sticker .wl-tab-wrapper,
-  #waline .wl-emoji-popup .wl-tab-wrapper:has(img[src*="/assets/stickers/miku/"]) {
-    display: grid !important;
-    grid-template-columns: repeat(7, 1fr) !important;
-    gap: 5px !important;
-    align-content: flex-start !important;
-    padding: 8px !important;
-  }
-
-  @media (max-width: 480px) {
-    #waline .wl-emoji-popup.wl-tab-is-sticker .wl-tab-wrapper,
-    #waline .wl-emoji-popup .wl-tab-wrapper:has(img[src*="/assets/stickers/miku/"]) {
-      grid-template-columns: repeat(5, 1fr) !important;
-      gap: 4px !important;
-    }
-  }
-
-  /* 贴纸单元按钮：自适应撑满所在网格，形成等宽正方形 */
-  #waline .wl-emoji-popup.wl-tab-is-sticker .wl-tab-wrapper button,
-  #waline .wl-emoji-popup .wl-tab-wrapper button:has(img[src*="/assets/stickers/miku/"]) {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    width: 100% !important;
-    height: auto !important;
-    aspect-ratio: 1 / 1 !important;
-    min-width: 0 !important;
-    margin: 0 !important;
-    padding: 3px !important;
-    border-radius: 8px !important;
-    box-sizing: border-box !important;
-    transition: background 0.15s ease, transform 0.12s ease !important;
-  }
-
-  #waline .wl-emoji-popup.wl-tab-is-sticker .wl-tab-wrapper button:hover,
-  #waline .wl-emoji-popup .wl-tab-wrapper button:has(img[src*="/assets/stickers/miku/"]):hover {
-    background: color-mix(in srgb, var(--primary, #27ae60) 15%, transparent) !important;
-    transform: scale(1.08) !important;
-    z-index: 2 !important;
-  }
-
-  #waline .wl-emoji-popup.wl-tab-is-sticker .wl-tab-wrapper button:active,
-  #waline .wl-emoji-popup .wl-tab-wrapper button:has(img[src*="/assets/stickers/miku/"]):active {
-    transform: scale(0.96) !important;
-  }
-
-  /* 贴纸图片自身饱满充实 */
-  #waline .wl-emoji-popup.wl-tab-is-sticker .wl-tab-wrapper .wl-emoji,
-  #waline .wl-emoji-popup .wl-tab-wrapper img.wl-emoji[src*="/assets/stickers/miku/"],
-  #waline .wl-emoji-popup .wl-tab-wrapper button img[src*="/assets/stickers/miku/"] {
-    width: 100% !important;
-    height: 100% !important;
-    max-width: 3.35em !important;
-    max-height: 3.35em !important;
-    object-fit: contain !important;
-  }
-
-  /* 2. QQ 经典表情等小图标标签页：自适应等宽自充网格排版（消除原生 inline-block 折行参差不齐） */
-  #waline .wl-emoji-popup:not(.wl-tab-is-sticker) .wl-tab-wrapper,
-  #waline .wl-emoji-popup .wl-tab-wrapper:not(:has(img[src*="/assets/stickers/miku/"])) {
-    display: grid !important;
-    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)) !important;
-    gap: 4px !important;
-    align-content: flex-start !important;
-    padding: 8px !important;
-  }
-
-  #waline .wl-emoji-popup:not(.wl-tab-is-sticker) .wl-tab-wrapper button,
-  #waline .wl-emoji-popup .wl-tab-wrapper:not(:has(img[src*="/assets/stickers/miku/"])) button {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    width: 100% !important;
-    height: auto !important;
-    aspect-ratio: 1 / 1 !important;
-    min-width: 0 !important;
-    margin: 0 !important;
-    padding: 3px !important;
-    border-radius: 6px !important;
-    box-sizing: border-box !important;
-    transition: background 0.15s ease, transform 0.12s ease !important;
-  }
-
-  #waline .wl-emoji-popup:not(.wl-tab-is-sticker) .wl-tab-wrapper button:hover,
-  #waline .wl-emoji-popup .wl-tab-wrapper:not(:has(img[src*="/assets/stickers/miku/"])) button:hover {
-    background: color-mix(in srgb, var(--primary, #27ae60) 15%, transparent) !important;
-    transform: scale(1.14) !important;
-    z-index: 2 !important;
-  }
-
-  #waline .wl-emoji-popup:not(.wl-tab-is-sticker) .wl-tab-wrapper button:active,
-  #waline .wl-emoji-popup .wl-tab-wrapper:not(:has(img[src*="/assets/stickers/miku/"])) button:active {
-    transform: scale(0.94) !important;
-  }
-
-  /* 默认隐藏未指定的普通悬停预览 */
-  #waline .wl-emoji-popup .wl-emoji-preview {
-    display: none !important;
-  }
-
-  /* 移动端或无鼠标悬停特性的触屏设备：彻底禁用悬停预览浮窗，直接点击选取，避免误触与视口遮挡 */
-  @media (max-width: 768px), (hover: none) {
-    #waline .wl-emoji-popup .wl-emoji-preview {
-      display: none !important;
-    }
-  }
-
-  /* 电脑端悬停预览浮窗 1：初音未来大贴纸（/assets/stickers/miku/）大幅高清悬停预览（5.8em / 约 92px） */
-  @media (min-width: 769px) and (hover: hover) {
-    #waline .wl-emoji-popup .wl-emoji-preview[src*="/assets/stickers/miku/"] {
-      display: block !important;
-      z-index: 9999 !important;
-      width: auto !important;
-      height: auto !important;
-      max-width: 5.8em !important;
-      max-height: 5.8em !important;
-      min-width: 4.2em !important;
-      min-height: 4.2em !important;
-      object-fit: contain !important;
-      padding: 6px !important;
-      margin-top: -12px !important;
-      border-radius: 10px !important;
-      border: 1px solid var(--waline-border-color, rgba(0, 0, 0, 0.12)) !important;
-      background: var(--card-bg, #ffffff) !important;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.06) !important;
-      pointer-events: none !important;
-      animation: none !important;
-    }
-
-    :root.dark #waline .wl-emoji-popup .wl-emoji-preview[src*="/assets/stickers/miku/"] {
-      background: var(--card-bg, #1a1a1c) !important;
-      border-color: rgba(255, 255, 255, 0.15) !important;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
-    }
-
-    /* 电脑端悬停预览浮窗 2：QQ 动态表情（/assets/stickers/qq/）小巧精致动态缩略浮窗（3.2em / 约 50px） */
-    #waline .wl-emoji-popup .wl-emoji-preview[src*="/assets/stickers/qq/"] {
-      display: block !important;
-      z-index: 9999 !important;
-      width: auto !important;
-      height: auto !important;
-      max-width: 3.2em !important;
-      max-height: 3.2em !important;
-      min-width: 2.5em !important;
-      min-height: 2.5em !important;
-      object-fit: contain !important;
-      padding: 4px !important;
-      margin-top: -8px !important;
-      border-radius: 8px !important;
-      border: 1px solid var(--waline-border-color, rgba(0, 0, 0, 0.12)) !important;
-      background: var(--card-bg, #ffffff) !important;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.05) !important;
-      pointer-events: none !important;
-      animation: none !important;
-    }
-
-    :root.dark #waline .wl-emoji-popup .wl-emoji-preview[src*="/assets/stickers/qq/"] {
-      background: var(--card-bg, #1a1a1c) !important;
-      border-color: rgba(255, 255, 255, 0.15) !important;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
-    }
-  }
-
-  /* ==========================================================================
-     移动端响应式与内联抽屉流适配（彻底解决表情面板被外层裁剪、下方元素遮挡问题）
-     ========================================================================== */
   @media (max-width: 768px) {
-    /* 1. 提升输入面板交互优先级，聚焦时确保在悬浮按钮之上（z-index: 1001 > 1000） */
+    #waline .wl-card-item.waline-highlight-target::before {
+      inset-inline: -0.5rem;
+    }
+
+    /* 发评论和楼内回复共用同一套布局，登录信息单独占一行。 */
+    #waline .wl-comment {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      row-gap: 0.75rem;
+      padding-block-start: 0.5rem;
+    }
+
+    #waline .wl-card .wl-comment {
+      margin-block-start: 1rem;
+      padding-block-start: 1rem;
+      border-block-start: 1px solid var(--waline-border-color);
+    }
+
+    /* 取消回复和昵称共用一行，未登录时也给关闭按钮留出位置。 */
+    #waline .wl-comment > .wl-close {
+      position: static;
+      grid-area: 1 / 2;
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+    }
+
+    #waline .wl-login-info {
+      grid-area: 1 / 1;
+      display: flex;
+      align-items: center;
+      gap: 0.875rem;
+      max-width: 100%;
+      margin: 0;
+      padding-inline-end: 0.5rem;
+      text-align: start;
+    }
+
+    #waline .wl-avatar {
+      flex: none;
+      width: 2rem;
+      height: 2rem;
+      margin: 0;
+    }
+
+    #waline .wl-avatar > .wl-login-nick {
+      height: 100%;
+    }
+
+    #waline .wl-login-info > .wl-login-nick {
+      font-size: 0.875rem;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
     #waline .wl-panel {
+      grid-column: 1 / -1;
+      box-sizing: border-box;
+      margin: 0;
       overflow: visible !important;
     }
 
@@ -2540,12 +2031,104 @@ const config = {
       z-index: 1001 !important;
     }
 
-    /* 2. 移动端子评论回复框（.wl-panel）拉平缩进，自适应拉满可用宽度，彻底解决细窄变形 */
-    #waline .wl-quote .wl-panel,
-    #waline .wl-card .wl-panel {
-      margin-inline-start: -2.25rem !important;
-      width: calc(100% + 2.25rem) !important;
-      box-sizing: border-box !important;
+    /* 工具按实际宽度排列，空间不够时把提交区整体移到下一行。 */
+    #waline .wl-footer {
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0.625rem;
+    }
+
+    #waline .wl-actions {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+
+    #waline .wl-action {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    #waline .wl-info {
+      flex: 0 0 auto;
+      margin-inline-start: auto;
+      white-space: nowrap;
+    }
+
+    /* 头像只占用作者信息旁的空间，正文和回复框从下一行开始。 */
+    #waline .wl-card-item {
+      /* 昵称及操作栏约 26px，设备标签约 18px。 */
+      --author-size: 42px;
+      display: flow-root;
+      padding-inline: 0;
+    }
+
+    #waline .wl-card-item > .wl-user {
+      --avatar-size: var(--author-size);
+      float: left;
+      float: inline-start;
+      width: var(--avatar-size);
+      margin: 0;
+    }
+
+    #waline .wl-card {
+      width: auto;
+      overflow-wrap: anywhere;
+    }
+
+    #waline .wl-card > :is(.wl-head, .wl-meta) {
+      margin-inline-start: calc(var(--author-size) + 0.75rem);
+    }
+
+    #waline .wl-card > :not(.wl-head, .wl-meta) {
+      clear: both;
+    }
+
+    /* 同一串回复只在最外层留一道引导线，后续各层保持等宽。 */
+    #waline .wl-quote {
+      border-inline-start: 2px solid color-mix(in srgb, var(--primary) 24%, transparent);
+      padding-inline-start: 0.75rem;
+    }
+
+    #waline .wl-quote .wl-card-item {
+      padding-block-end: 0;
+    }
+
+    #waline .wl-quote .wl-card-item:last-child > .wl-card {
+      padding-block-end: 0;
+    }
+
+    #waline .wl-quote .wl-quote {
+      border-inline-start: 0;
+      padding-inline-start: 0;
+    }
+
+    #waline .wl-reply-context {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      margin-block-start: 0.5rem;
+      padding: 0.35rem 0.6rem;
+      border-radius: 0.45rem;
+      background: color-mix(in srgb, var(--primary) 6%, transparent);
+      color: var(--waline-color);
+      font-size: 0.8125rem;
+      line-height: 1.6;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #waline .wl-reply-context strong {
+      font-weight: 600;
+      color: var(--waline-theme-color);
+    }
+
+    /* 触屏松手后仍可能保持 hover，只在按下时改变摘要颜色。 */
+    #waline .wl-reply-context:active,
+    #waline .wl-reply-to a {
+      color: var(--waline-theme-color);
     }
 
     /* 评论和回复沿用全站手机输入字号。 */
@@ -2580,46 +2163,5 @@ const config = {
       border-bottom: 1px dashed var(--waline-border-color, rgba(0, 0, 0, 0.08)) !important;
     }
 
-    /* 4. 表情弹窗与颜文字面板转为内联文档流展开（Inline Fluid Accordion）
-          不再脱离文档流悬浮在外面，展开时自然撑开 .wl-panel 与卡片高度，
-          下方 Profile 卡片自然被平滑下推，100% 消除元素遮挡和边缘裁剪 */
-    #waline .wl-emoji-popup,
-    #waline .wl-kaomoji-popup {
-      position: static !important;
-      inset-inline-start: 0 !important;
-      top: auto !important;
-      width: 100% !important;
-      max-width: 100% !important;
-      margin-top: 0.5rem !important;
-      margin-inline-start: 0 !important;
-      border-radius: 0 0 10px 10px !important;
-      border-left: none !important;
-      border-right: none !important;
-      border-bottom: none !important;
-      border-top: 1px dashed var(--waline-border-color, rgba(0, 0, 0, 0.12)) !important;
-      box-shadow: none !important;
-      transform: none !important;
-    }
-
-    /* 移动端弹窗高度自适应，适应移动端软键盘弹起场景，并锁定内部滚动防止穿透 */
-    #waline .wl-emoji-popup .wl-tab-wrapper {
-      height: 200px !important;
-      min-height: 160px !important;
-      max-height: 220px !important;
-      overscroll-behavior: contain !important;
-    }
-
-    #waline .wl-kaomoji-content {
-      max-height: 180px !important;
-      overscroll-behavior: contain !important;
-    }
-  }
-
-  @media (max-width: 480px) {
-    #waline .wl-quote .wl-panel,
-    #waline .wl-card .wl-panel {
-      margin-inline-start: -2rem !important;
-      width: calc(100% + 2rem) !important;
-    }
   }
 </style>

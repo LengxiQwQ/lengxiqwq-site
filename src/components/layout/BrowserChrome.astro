@@ -1,11 +1,9 @@
 <!-- 仅同步浏览器主题信息，不在网页内部绘制状态栏或渐变覆盖层。 -->
 <script>
-    // theme-color 接受的是单一颜色；渐变由上面的网页边缘层负责。
-    // 取实际 page-bg 并转换成 sRGB，避免旧浏览器不识别 meta 内的 OKLCH。
+    // 统一读取页面边缘的实色并转为 sRGB，兼容不识别 OKLCH 的主题色标签。
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
     const context = canvas.getContext("2d", { willReadFrequently: true });
-    let updatePending = false;
     let themeProbe: HTMLSpanElement | null = null;
     let lastDarkState = document.documentElement.classList.contains("dark");
     let lastHueValue = document.documentElement.style.getPropertyValue("--hue");
@@ -15,14 +13,22 @@
         if (!themeProbe || !themeProbe.isConnected) {
             themeProbe = document.createElement("span");
             themeProbe.setAttribute("aria-hidden", "true");
-            themeProbe.style.cssText = "position:fixed;width:0;height:0;pointer-events:none;visibility:hidden;contain:strict;background-color:var(--page-bg)";
+            // 全局颜色过渡会让首帧读到上一套主题。取色元素必须直接得到目标色。
+            themeProbe.style.cssText = "position:fixed;width:0;height:0;pointer-events:none;visibility:hidden;contain:strict;transition:none!important;background-color:var(--chat-edge-bg,var(--page-bg))";
             document.body.append(themeProbe);
         }
         return themeProbe;
     }
 
     function syncBrowserTheme(): void {
-        updatePending = false;
+        const root = document.documentElement;
+        const scheme = root.classList.contains("dark") ? "dark" : "light";
+        if (root.style.colorScheme !== scheme) root.style.colorScheme = scheme;
+        // 聊天室手动配色可能与系统相反。离开聊天室时恢复全站的双模式声明。
+        const schemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+        const supported = root.hasAttribute("data-chat-page") ? scheme : "light dark";
+        if (schemeMeta && schemeMeta.content !== supported) schemeMeta.content = supported;
+
         const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
         if (!meta || !context) return;
         const probe = getThemeProbe();
@@ -34,26 +40,26 @@
         const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
         const hex = `#${[red, green, blue].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
         if (meta.content !== hex) meta.content = hex;
-        const scheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
-        if (document.documentElement.style.colorScheme !== scheme) document.documentElement.style.colorScheme = scheme;
     }
 
-    function scheduleBrowserTheme(): void {
-        if (updatePending) return;
-        updatePending = true;
-        requestAnimationFrame(syncBrowserTheme);
-    }
-
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((changes) => {
         const darkState = document.documentElement.classList.contains("dark");
         const hueValue = document.documentElement.style.getPropertyValue("--hue");
-        if (darkState === lastDarkState && hueValue === lastHueValue) return;
+        const chatChanged = changes.some(({ attributeName }) =>
+            attributeName === "data-chat-page" || attributeName === "data-chat-theme"
+        );
+        if (!chatChanged && darkState === lastDarkState && hueValue === lastHueValue) return;
         lastDarkState = darkState;
         lastHueValue = hueValue;
-        scheduleBrowserTheme();
+        // MutationObserver 已合并同一轮的修改，在浏览器绘制新背景前同步边缘色。
+        syncBrowserTheme();
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    document.addEventListener("astro:page-load", scheduleBrowserTheme);
-    document.addEventListener("swup:contentReplaced", scheduleBrowserTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-chat-page", "data-chat-theme"] });
+    document.addEventListener("astro:page-load", syncBrowserTheme);
+    document.addEventListener("swup:contentReplaced", syncBrowserTheme);
+    window.addEventListener("pageshow", syncBrowserTheme);
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) syncBrowserTheme();
+    });
     syncBrowserTheme();
 </script>

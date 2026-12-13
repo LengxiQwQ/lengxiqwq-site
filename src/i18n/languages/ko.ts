@@ -399,6 +399,15 @@ export const ko: Translation = {
 
 	// RSS Page
 	[Key.rss]: "RSS 피드",
+	[Key.rssReplies]: "내게 온 답글",
+	[Key.rssPageComments]: "이 페이지의 댓글",
+	[Key.rssSiteComments]: "사이트 전체 댓글",
+	[Key.rssCommentsTitle]: "댓글 구독",
+	[Key.rssSubscribeShort]: "구독",
+	[Key.rssCommentsHint]: "RSS 리더로 새 댓글을 받아보세요",
+	[Key.rssRepliesShort]: "답글",
+	[Key.rssPageShort]: "본문",
+	[Key.rssSiteShort]: "전체",
 	[Key.rssDescription]: "최신 소식을 구독하세요",
 	[Key.rssSubtitle]: "RSS를 구독하여 최신 글과 업데이트를 즉시 받아보세요",
 	[Key.rssLink]: "RSS 링크",
@@ -581,6 +590,7 @@ export const ko: Translation = {
 
 	[Key.shareArticle]: "공유",
 	[Key.generatingPoster]: "포스터 생성 중...",
+	[Key.rssCopyAddress]: "RSS 구독 주소 복사",
 	[Key.copied]: "복사됨",
 	[Key.copyLink]: "링크 복사",
 	[Key.savePoster]: "포스터 저장",

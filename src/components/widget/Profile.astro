@@ -1,5 +1,6 @@
 ---
 import { Icon } from "astro-icon/components";
+import CopyIndicator from "@/components/common/CopyIndicator.astro";
 import ImageWrapper from "@/components/common/ImageWrapper.astro";
 import { profileConfig } from "@/config/profileConfig";
 import { encodeMailto, MAILTO_ONCLICK_SCRIPT } from "@/utils/email-utils";
@@ -138,8 +139,7 @@ const showContactRows: boolean = false;
                                     title="点击复制"
                                     aria-label={`复制 ${item.name}：${item.copyText}`}
                                 >
-                                    <Icon name="material-symbols:content-copy-outline" class="icon-copy text-[0.95rem] absolute inset-0 m-auto pointer-events-none transition-all duration-200" />
-                                    <Icon name="material-symbols:check-rounded" class="icon-check text-[1.05rem] text-(--primary) absolute inset-0 m-auto pointer-events-none transition-all duration-200" />
+                                    <CopyIndicator />
                                 </button>
                                 <!-- 底部指示小三角箭头 -->
                                 <div class:list={[
@@ -254,38 +254,6 @@ const showContactRows: boolean = false;
     /* 复制按钮及打勾动效：严格锁定 24x24 盒模型，零位移、零跳动 */
     .popover-copy-btn {
         box-sizing: border-box;
-    }
-
-    .popover-copy-btn .icon-copy {
-        opacity: 1;
-        transform: scale(1);
-        transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .popover-copy-btn .icon-check {
-        opacity: 0;
-        transform: scale(0.4);
-        pointer-events: none;
-        transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .popover-copy-btn.is-copied .icon-copy {
-        opacity: 0;
-        transform: scale(0.4);
-        pointer-events: none;
-    }
-
-    .popover-copy-btn.is-copied .icon-check {
-        opacity: 1;
-        transform: scale(1);
-        pointer-events: none;
-        animation: checkBounce 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-    }
-
-    @keyframes checkBounce {
-        0% { transform: scale(0.4); opacity: 0; }
-        60% { transform: scale(1.15); opacity: 1; }
-        100% { transform: scale(1); opacity: 1; }
     }
 
     /* 打勾效果放在小框外面：绝对定位 + 零位移平滑微动效 */

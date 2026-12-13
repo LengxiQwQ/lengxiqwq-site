@@ -442,6 +442,10 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         let selectedMap = Object.assign({ left: "", center: "", right: "", input: "" }, wpCfg.defaults || {});
         let devOverrides = null;
         try {
+          const chatTheme = localStorage.getItem("fireflyChatThemePreset")?.trim();
+          if (chatTheme === "glass" || chatTheme === "minimal") {
+            chatRoot.setAttribute("data-chat-theme", chatTheme);
+          }
           const rawChat = localStorage.getItem("fireflyChatAppearance");
           if (rawChat) {
             const chatPrefs = JSON.parse(rawChat);
@@ -524,8 +528,8 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         chatRoot.style.setProperty("--chat-hue", String(chatHueNum));
         chatRoot.style.setProperty("--hue", String(chatHueNum));
         const browserThemeMeta = document.querySelector('meta[name="theme-color"]');
-        if (browserThemeMeta) {
-          browserThemeMeta.setAttribute("content", `hsl(${chatHueNum} 12% ${chatRoot.classList.contains("dark") ? "10%" : "96%"})`);
+        if (browserThemeMeta && getComputedStyle(chatRoot).getPropertyValue("--chat-edge-bg")) {
+          browserThemeMeta.setAttribute("content", getComputedStyle(chatRoot).backgroundColor);
         }
       } else {
         // Load the hue from local storage

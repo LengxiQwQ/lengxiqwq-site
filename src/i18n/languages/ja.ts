@@ -399,6 +399,15 @@ export const ja: Translation = {
 
 	// RSSページ
 	[Key.rss]: "RSSフィード",
+	[Key.rssReplies]: "自分への返信",
+	[Key.rssPageComments]: "このページのコメント",
+	[Key.rssSiteComments]: "サイト全体のコメント",
+	[Key.rssCommentsTitle]: "コメントを購読",
+	[Key.rssSubscribeShort]: "購読",
+	[Key.rssCommentsHint]: "RSS リーダーで新しいコメントを受け取れます",
+	[Key.rssRepliesShort]: "返信",
+	[Key.rssPageShort]: "記事",
+	[Key.rssSiteShort]: "全体",
 	[Key.rssDescription]: "最新の更新を購読する",
 	[Key.rssSubtitle]: "RSSで購読して、最新の記事と更新を第一时间で取得する",
 	[Key.rssLink]: "RSSリンク",
@@ -581,6 +590,7 @@ export const ja: Translation = {
 
 	[Key.shareArticle]: "共有",
 	[Key.generatingPoster]: "ポスター生成中...",
+	[Key.rssCopyAddress]: "RSS フィードの URL をコピー",
 	[Key.copied]: "コピーしました",
 	[Key.copyLink]: "リンクをコピー",
 	[Key.savePoster]: "ポスターを保存",

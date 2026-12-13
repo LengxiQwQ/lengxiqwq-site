@@ -386,6 +386,15 @@ enum I18nKey {
 
 	// RSS页面
 	rss = "rss",
+	rssReplies = "rssReplies",
+	rssPageComments = "rssPageComments",
+	rssSiteComments = "rssSiteComments",
+	rssCommentsTitle = "rssCommentsTitle",
+	rssSubscribeShort = "rssSubscribeShort",
+	rssCommentsHint = "rssCommentsHint",
+	rssRepliesShort = "rssRepliesShort",
+	rssPageShort = "rssPageShort",
+	rssSiteShort = "rssSiteShort",
 	rssDescription = "rssDescription",
 	rssSubtitle = "rssSubtitle",
 	rssLink = "rssLink",
@@ -561,6 +570,7 @@ enum I18nKey {
 
 	shareArticle = "shareArticle",
 	generatingPoster = "generatingPoster",
+	rssCopyAddress = "rssCopyAddress",
 	copied = "copied",
 	copyLink = "copyLink",
 	savePoster = "savePoster",

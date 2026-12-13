@@ -7,6 +7,7 @@ import {
 } from "../aiAssistantAdminClient";
 import ChatInterconnectPopover from "../ChatInterconnectPopover.svelte";
 import ChatModal from "../ChatModal.svelte";
+import ChatUserDetailSkeleton from "../ChatUserDetailSkeleton.svelte";
 import ChatWindow from "../ChatWindow.svelte";
 import { trackBgImgAspectRatio } from "../chatAppearance";
 import { readStoredWalineToken } from "../chatClient";
@@ -36,11 +37,7 @@ const { forceSplitLayout = false }: Props = $props();
 const { config, theme, session, room, music, engine } = useChat();
 
 const isLazyAiDetailSeed = $derived.by(() => {
-	if (
-		!session.showUserDetailModal ||
-		!session.currentUser?.isAdmin ||
-		!session.userDetailSeed
-	) {
+	if (!session.showUserDetailModal || !session.userDetailSeed) {
 		return false;
 	}
 	const token = (session.walineToken || readStoredWalineToken()).trim();
@@ -799,11 +796,11 @@ function placeGlobalToast(node: HTMLDivElement) {
   {#if (session.showProfileModal && !engine.ChatProfileModalComp) || (session.showUserDetailModal && !engine.ChatUserDetailModalComp) || (session.showAuthModal && !engine.ChatAuthModalComp) || (session.showPollCreateModal && !engine.ChatPollCreateModalComp) || (session.showRoomInfoModal && !engine.ChatRoomInfoModalComp) || (session.showStatsModal && !engine.ChatStatsModalComp) || (session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp) || (session.sourceModalMessage && !engine.ChatMessageSourceModalComp)}
     <ChatModal
       open={true}
-      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "个人中心" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : isLazyAiDetailSeed ? "AI 助手" : "成员名片"}
+      title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "个人中心" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : isLazyAiDetailSeed && session.currentUser?.isAdmin ? "AI 助手" : "成员名片"}
       size={session.showProfileModal || session.showUserDetailModal || session.showStatsModal ? "lg" : session.showRoomInfoModal || session.inspectorPlacement === "modal" ? "md" : "sm"}
-      mobile="full"
+      mobile={session.showAuthModal ? "compact" : "full"}
       fillHeightOnDesktop={session.showUserDetailModal || session.showRoomInfoModal || session.showStatsModal || session.inspectorPlacement === "modal"}
-      dialogClass={session.showProfileModal ? "chat-profile-dialog" : session.showUserDetailModal ? (isLazyAiDetailSeed ? "chat-user-detail-dialog chat-user-detail-dialog--ai" : "chat-user-detail-dialog") : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
+      dialogClass={session.showAuthModal ? "chat-auth-sheet" : session.showProfileModal ? "chat-profile-dialog" : session.showUserDetailModal ? (isLazyAiDetailSeed && session.currentUser?.isAdmin ? "chat-user-detail-dialog chat-user-detail-dialog--ai" : "chat-user-detail-dialog") : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
       topPriority={session.showAuthModal || session.showUserDetailModal}
       onClose={() => {
         session.showAuthModal = false;
@@ -820,10 +817,14 @@ function placeGlobalToast(node: HTMLDivElement) {
         }
       }}
     >
-      <div class="flex-1 min-h-0 flex items-center justify-center gap-2 py-10 text-sm text-[var(--chat-meta-color)]" role="status">
-        <svg class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <span>正在加载...</span>
-      </div>
+      {#if session.showUserDetailModal && !engine.ChatUserDetailModalComp}
+        <ChatUserDetailSkeleton section={isLazyAiDetailSeed ? (session.currentUser?.isAdmin ? "admin" : "public") : "member"} />
+      {:else}
+        <div class="flex-1 min-h-0 flex items-center justify-center gap-2 py-10 text-sm text-[var(--chat-meta-color)]" role="status">
+          <svg class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span>正在加载...</span>
+        </div>
+      {/if}
     </ChatModal>
   {/if}
 
@@ -1148,7 +1149,7 @@ function placeGlobalToast(node: HTMLDivElement) {
 
   <div
     use:placeGlobalToast
-    class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[2147483647] px-4 py-2.5 rounded-xl text-white text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-300 max-w-[90vw] text-center border pointer-events-none select-none inline-flex items-center gap-2 {session.noticeTone === 'error' ? 'bg-red-600/95 dark:bg-red-600/90 border-red-400/50 shadow-red-950/35' : session.noticeTone === 'warning' ? 'bg-amber-500/95 dark:bg-amber-600/92 border-amber-300/60 shadow-amber-950/35' : session.noticeTone === 'success' ? 'bg-emerald-600/95 dark:bg-emerald-600/90 border-emerald-400/50 shadow-emerald-950/35' : session.noticeTone === 'share' ? 'bg-amber-500/95 dark:bg-amber-500/90 border-amber-300/60 shadow-amber-950/35' : 'bg-black/85 dark:bg-neutral-800/90 border-white/10'} {session.noticeVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'}"
+    class="fixed bottom-[calc(2rem+var(--chat-safe-bottom))] left-1/2 -translate-x-1/2 z-[2147483647] px-4 py-2.5 rounded-xl text-white text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-300 max-w-[90vw] text-center border pointer-events-none select-none inline-flex items-center gap-2 {session.noticeTone === 'error' ? 'bg-red-600/95 dark:bg-red-600/90 border-red-400/50 shadow-red-950/35' : session.noticeTone === 'warning' ? 'bg-amber-500/95 dark:bg-amber-600/92 border-amber-300/60 shadow-amber-950/35' : session.noticeTone === 'success' ? 'bg-emerald-600/95 dark:bg-emerald-600/90 border-emerald-400/50 shadow-emerald-950/35' : session.noticeTone === 'share' ? 'bg-amber-500/95 dark:bg-amber-500/90 border-amber-300/60 shadow-amber-950/35' : 'bg-black/85 dark:bg-neutral-800/90 border-white/10'} {session.noticeVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'}"
     role="status"
     aria-live="polite"
     aria-hidden={!session.noticeVisible}

@@ -17,6 +17,7 @@ import type {
 import ChatAvatar, { hasAvatarLoadFailed } from "./ChatAvatar.svelte";
 import ChatModal from "./ChatModal.svelte";
 import ChatStickerImage from "./ChatStickerImage.svelte";
+import ChatUserDetailSkeleton from "./ChatUserDetailSkeleton.svelte";
 import {
 	fetchUserDetailMessages,
 	fetchUserDetailProfile,
@@ -117,6 +118,9 @@ let remoteTracks = $state<ChatUserRequestedTrackItem[]>([]);
 let remoteHasMore = $state(false);
 let remoteNextBeforeId = $state(0);
 let isLoading = $state(false);
+let profileLoadFailed = $state(false);
+// 本地消息只覆盖当前窗口。首次加载时预留位置，后台刷新时保留服务器返回过的资料。
+const profilePending = $derived(isLoading && !remoteProfile);
 let isLoadingMore = $state(false);
 let tracksLoadFailed = $state(false);
 let localVisibleLimit = $state(TRACK_PAGE_SIZE);
@@ -137,6 +141,7 @@ let externalDetailTab = $state<"messages" | "tracks" | "badges" | "ai">(
 let userSwitchedExternalTab = false;
 let publicAiInfo = $state<AiAssistantPublicInfo | null>(null);
 let publicAiLoading = $state(false);
+let publicAiScope: AbortController | null = null;
 let publicAiProbing = $state(false);
 let publicAiError = $state("");
 let resolvedAiIdentity = $state<{ userKey: string; botId: string } | null>(
@@ -170,7 +175,6 @@ const verifiedAiBotId = $derived.by(() => {
 const isPendingAiIdentityCheck = $derived(
 	Boolean(
 		open &&
-			currentUser?.isAdmin &&
 			seed &&
 			!verifiedAiBotId &&
 			isCheckingAiIdentity &&
@@ -874,7 +878,7 @@ const totalSongCount = $derived.by<number>(() => {
 });
 
 // 查看矩阵成员时预检是否为本站 AI 助手：站长切入工作台，普通成员展示公开额度与能力说明。
-$effect(() => {
+$effect.pre(() => {
 	const targetKey = seed?.userKey ?? "";
 	const targetMatrixId = seed?.matrixId ?? null;
 	const isActive = open && Boolean(targetKey);
@@ -893,12 +897,7 @@ $effect(() => {
 	const controller = new AbortController();
 	const token = (walineToken || readStoredWalineToken()).trim();
 	const cached = peekCachedAiAssistantIdentity(chatServerUrl, token);
-	const cachedMatch = Boolean(
-		cached?.available &&
-			cached.botId &&
-			matchesAiAssistantSeed(cached.botId, targetKey, targetMatrixId),
-	);
-	isCheckingAiIdentity = !cachedMatch;
+	isCheckingAiIdentity = !cached;
 
 	void (async () => {
 		try {
@@ -932,10 +931,12 @@ $effect(() => {
 });
 
 // 普通用户查看 AI 成员名片时拉取脱敏后的公开额度与能力列表。
-$effect(() => {
+$effect.pre(() => {
 	const active = open && Boolean(verifiedAiBotId) && !isAiAdminMode;
 	const botId = verifiedAiBotId;
 	const serverUrl = chatServerUrl;
+	publicAiScope = null;
+	publicAiProbing = false;
 	if (!active || !botId) {
 		publicAiLoading = false;
 		publicAiError = "";
@@ -947,6 +948,8 @@ $effect(() => {
 	}
 
 	const controller = new AbortController();
+	publicAiScope = controller;
+	if (untrack(() => publicAiInfo?.botId) !== botId) publicAiInfo = null;
 	publicAiLoading = true;
 	publicAiError = "";
 
@@ -978,23 +981,26 @@ $effect(() => {
 });
 
 async function runPublicQuotaProbe() {
-	if (publicAiProbing || !verifiedAiBotId) return;
+	const scope = publicAiScope;
+	if (publicAiProbing || !verifiedAiBotId || !scope) return;
 	publicAiProbing = true;
 	publicAiError = "";
 	try {
 		const res = await probeAiAssistantPublicQuota(chatServerUrl);
+		if (scope.signal.aborted || res.info.botId !== verifiedAiBotId) return;
 		publicAiInfo = res.info;
 		onToast?.(
 			res.cached ? "已刷新最近一次额度快照" : "实时额度检测完成",
 			"success",
 		);
 	} catch (err) {
+		if (scope.signal.aborted) return;
 		const msg =
 			err instanceof Error && err.message ? err.message : "额度检测失败";
 		publicAiError = msg;
 		onToast?.(msg, "error");
 	} finally {
-		publicAiProbing = false;
+		if (!scope.signal.aborted) publicAiProbing = false;
 	}
 }
 
@@ -1031,7 +1037,7 @@ function computePublicMetricPercent(metric: AiAssistantUsageMetric): number {
 	return 0;
 }
 
-$effect(() => {
+$effect.pre(() => {
 	const currentOpen = open;
 	const targetUserKey = seed?.userKey ?? "";
 	const targetRoom = roomId === "assistant" ? "interconnect" : roomId;
@@ -1064,6 +1070,7 @@ $effect(() => {
 	);
 	copiedValue = "";
 	lockedMinHeight = 0;
+	profileLoadFailed = false;
 
 	if (!currentOpen || !targetUserKey) {
 		remoteProfile = null;
@@ -1146,6 +1153,7 @@ $effect(() => {
 	).then((res) => {
 		if (cancelled) return;
 		isLoading = false;
+		profileLoadFailed = !res;
 		if (res) {
 			const cacheEntry = {
 				profile: res,
@@ -1462,7 +1470,22 @@ function previewAvatar(
   {#snippet headerExtra()}
     {#if isLoading && !isAiAdminMode && !isPendingAiIdentityCheck}
       <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0">同步中...</span>
+    {:else if profileLoadFailed}
+      <span class="text-[11px] text-[var(--chat-meta-color)]">
+        {remoteProfile ? "更新失败，显示上次资料" : "同步失败，仅显示本地记录"}
+      </span>
     {/if}
+  {/snippet}
+
+  {#snippet historySkeleton()}
+    <div class="space-y-2" aria-busy="true" aria-label="正在加载历史记录">
+      {#each [1, 2, 3, 4, 5, 6] as row (row)}
+        <div class="p-3 rounded-xl bg-(--btn-regular-bg)/60 motion-safe:animate-pulse space-y-2">
+          <div class="h-4 bg-black/8 dark:bg-white/8 rounded-md {row % 2 ? 'w-4/5' : 'w-3/5'}"></div>
+          <div class="h-3 bg-black/6 dark:bg-white/6 rounded-md w-24"></div>
+        </div>
+      {/each}
+    </div>
   {/snippet}
 
   {#snippet copyIconBtn(value: string, label: string)}
@@ -1631,107 +1654,120 @@ function previewAvatar(
     {@const reactionsReceived = targetProfile?.stats?.reactionsReceivedCount ?? 0}
     {@const topArtist = targetProfile?.topArtists?.[0] ?? null}
     {@const activePeriod = targetProfile?.activePeriod ?? null}
-    {#if topStickers.length > 0 || topReactions.length > 0 || reactionsGiven > 0 || reactionsReceived > 0 || topArtist || activePeriod}
-      <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2">
-        <div class="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--chat-meta-color)]">
-          <span>聊天偏好</span>
-          {#if activePeriod}
-            <span
-              class="px-1.5 py-0.5 rounded-md bg-(--primary)/10 text-[var(--chat-accent-text)] text-[10px] font-medium"
-              title={`主要活跃于 ${activePeriod.range}（${activePeriod.count} 条发言）`}
-            >
-              {activePeriod.label}
-            </span>
-          {/if}
-        </div>
-
-        {#if topStickers.length > 0}
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0">最爱表情</span>
-            <div class="flex items-center gap-1.5 flex-wrap justify-end min-w-0">
-              {#each topStickers as item (`${item.kind}:${item.key}`)}
-                {@const resolvedToken = item.kind === "token" ? resolveExternalOrLocalSticker(item.key, effectiveStickerMap) : null}
-                <span
-                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-black/4 dark:bg-white/6 border border-black/5 dark:border-white/8 text-[11px] text-[var(--deep-text)]"
-                  title={resolvedToken?.name || item.label || item.key}
-                >
-                  {#if item.kind === "token"}
-                    {#if resolvedToken?.lottie}
-                      <ChatStickerImage
-                        src={`/assets/stickers/lottie/${encodeURIComponent(resolvedToken.lottie)}.gif`}
-                        alt={resolvedToken.name}
-                        class="w-4.5 h-4.5 object-contain shrink-0"
-                        loading="lazy"
-                      />
-                    {:else if resolvedToken?.url}
-                      <ChatStickerImage
-                        src={resolvedToken.url}
-                        alt={resolvedToken.name}
-                        class="w-4.5 h-4.5 object-contain shrink-0"
-                        loading="lazy"
-                      />
-                    {:else}
-                      <span class="truncate max-w-16 font-mono text-[10px]">{item.key}</span>
-                    {/if}
-                  {:else if item.kind === "image"}
-                    <ChatStickerImage
-                      src={item.key}
-                      alt={item.label || "贴纸"}
-                      class="w-4.5 h-4.5 object-contain shrink-0 rounded-sm"
-                      loading="lazy"
-                    />
-                  {:else}
-                    <span class="text-sm leading-none">{item.key}</span>
-                  {/if}
-                  <span class="text-[10px] text-[var(--chat-meta-color)] tabular-nums">×{item.count}</span>
-                </span>
-              {/each}
-            </div>
-          </div>
-        {/if}
-
-        {#if topReactions.length > 0}
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0">最爱回应</span>
-            <div class="flex items-center gap-1.5 flex-wrap justify-end min-w-0">
-              {#each topReactions as item (item.key)}
-                {@const disp = resolveReactionDisplay(item.key, chatServerUrl, effectiveStickerMap)}
-                <span
-                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-black/4 dark:bg-white/6 border border-black/5 dark:border-white/8 text-[11px] text-[var(--deep-text)]"
-                  title={disp.alt}
-                >
-                  {#if disp.type === "image" && disp.url}
-                    <ChatStickerImage
-                      src={disp.url}
-                      alt={disp.alt}
-                      class="w-4 h-4 object-contain shrink-0 rounded-sm"
-                      loading="lazy"
-                    />
-                  {:else}
-                    <span class="text-xs leading-none">{disp.text || item.key}</span>
-                  {/if}
-                  <span class="text-[10px] text-[var(--chat-meta-color)] tabular-nums">×{item.count}</span>
-                </span>
-              {/each}
-            </div>
-          </div>
-        {/if}
-
-        {#if reactionsReceived > 0 || reactionsGiven > 0 || topArtist}
-          <div class="pt-1.5 border-t border-(--chat-divider-color)/60 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--chat-meta-color)]">
-            {#if reactionsReceived > 0}
-              <span>收获回应 <strong class="text-[var(--deep-text)] tabular-nums">{reactionsReceived}</strong></span>
-            {/if}
-            {#if reactionsGiven > 0}
-              <span>发出回应 <strong class="text-[var(--deep-text)] tabular-nums">{reactionsGiven}</strong></span>
-            {/if}
-            {#if topArtist}
-              <span class="truncate max-w-full">常点歌手 <strong class="text-[var(--deep-text)]">{topArtist.artist}</strong></span>
-            {/if}
-          </div>
+    {@const hasPreferenceDetails = Boolean(topStickers.length || topReactions.length || reactionsGiven || reactionsReceived || topArtist)}
+    <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2 min-h-[calc(6rem+2px)]" aria-busy={profilePending}>
+      <div class="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--chat-meta-color)]">
+        <span>聊天偏好</span>
+        {#if activePeriod}
+          <span
+            class="px-1.5 py-0.5 rounded-md bg-(--primary)/10 text-[var(--chat-accent-text)] text-[10px] font-medium"
+            title={`主要活跃于 ${activePeriod.range}（${activePeriod.count} 条发言）`}
+          >
+            {activePeriod.label}
+          </span>
         {/if}
       </div>
-    {/if}
+
+      {#if profilePending}
+        <div class="h-5 w-4/5 rounded-md bg-black/6 dark:bg-white/8 motion-safe:animate-pulse"></div>
+        <div class="h-5 w-3/5 rounded-md bg-black/6 dark:bg-white/8 motion-safe:animate-pulse"></div>
+      {:else if !hasPreferenceDetails}
+        <!-- 与加载时两行 h-5 和中间的间距等高，适应手机和桌面不同的标题行高。 -->
+        <div class="min-h-12 flex items-center text-xs text-[var(--chat-meta-color)]">
+          {#if activePeriod}
+            常在 {activePeriod.range} 发言
+          {:else}
+            {profileLoadFailed && !remoteProfile ? "暂时无法获取聊天偏好" : "互动较少，暂未形成聊天偏好"}
+          {/if}
+        </div>
+      {/if}
+
+      {#if topStickers.length > 0}
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0">最爱表情</span>
+          <div class="flex items-center gap-1.5 flex-wrap justify-end min-w-0">
+            {#each topStickers as item (`${item.kind}:${item.key}`)}
+              {@const resolvedToken = item.kind === "token" ? resolveExternalOrLocalSticker(item.key, effectiveStickerMap) : null}
+              <span
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-black/4 dark:bg-white/6 border border-black/5 dark:border-white/8 text-[11px] text-[var(--deep-text)]"
+                title={resolvedToken?.name || item.label || item.key}
+              >
+                {#if item.kind === "token"}
+                  {#if resolvedToken?.lottie}
+                    <ChatStickerImage
+                      src={`/assets/stickers/lottie/${encodeURIComponent(resolvedToken.lottie)}.gif`}
+                      alt={resolvedToken.name}
+                      class="w-4.5 h-4.5 object-contain shrink-0"
+                      loading="lazy"
+                    />
+                  {:else if resolvedToken?.url}
+                    <ChatStickerImage
+                      src={resolvedToken.url}
+                      alt={resolvedToken.name}
+                      class="w-4.5 h-4.5 object-contain shrink-0"
+                      loading="lazy"
+                    />
+                  {:else}
+                    <span class="truncate max-w-16 font-mono text-[10px]">{item.key}</span>
+                  {/if}
+                {:else if item.kind === "image"}
+                  <ChatStickerImage
+                    src={item.key}
+                    alt={item.label || "贴纸"}
+                    class="w-4.5 h-4.5 object-contain shrink-0 rounded-sm"
+                    loading="lazy"
+                  />
+                {:else}
+                  <span class="text-sm leading-none">{item.key}</span>
+                {/if}
+                <span class="text-[10px] text-[var(--chat-meta-color)] tabular-nums">×{item.count}</span>
+              </span>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if topReactions.length > 0}
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="text-[11px] text-[var(--chat-meta-color)] shrink-0">最爱回应</span>
+          <div class="flex items-center gap-1.5 flex-wrap justify-end min-w-0">
+            {#each topReactions as item (item.key)}
+              {@const disp = resolveReactionDisplay(item.key, chatServerUrl, effectiveStickerMap)}
+              <span
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-black/4 dark:bg-white/6 border border-black/5 dark:border-white/8 text-[11px] text-[var(--deep-text)]"
+                title={disp.alt}
+              >
+                {#if disp.type === "image" && disp.url}
+                  <ChatStickerImage
+                    src={disp.url}
+                    alt={disp.alt}
+                    class="w-4 h-4 object-contain shrink-0 rounded-sm"
+                    loading="lazy"
+                  />
+                {:else}
+                  <span class="text-xs leading-none">{disp.text || item.key}</span>
+                {/if}
+                <span class="text-[10px] text-[var(--chat-meta-color)] tabular-nums">×{item.count}</span>
+              </span>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if reactionsReceived > 0 || reactionsGiven > 0 || topArtist}
+        <div class="pt-1.5 border-t border-(--chat-divider-color)/60 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--chat-meta-color)]">
+          {#if reactionsReceived > 0}
+            <span>收获回应 <strong class="text-[var(--deep-text)] tabular-nums">{reactionsReceived}</strong></span>
+          {/if}
+          {#if reactionsGiven > 0}
+            <span>发出回应 <strong class="text-[var(--deep-text)] tabular-nums">{reactionsGiven}</strong></span>
+          {/if}
+          {#if topArtist}
+            <span class="truncate max-w-full">常点歌手 <strong class="text-[var(--deep-text)]">{topArtist.artist}</strong></span>
+          {/if}
+        </div>
+      {/if}
+    </div>
   {/snippet}
 
   {#snippet badgeManagerCard(fixedBadgeLabel: string, fixedBadgeType: string, isLocalOnlyHint: boolean, siteBadgeColor?: string)}
@@ -1903,7 +1939,15 @@ function previewAvatar(
     {@const canMentionExternal = Boolean(currentUser) && (roomId === "interconnect" || roomId === "chat")}
 
     {#snippet aiBadgeManager()}
-      {@render badgeManagerCard("", "accent", true)}
+      {#if profilePending}
+        <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 space-y-3 motion-safe:animate-pulse" aria-busy="true" aria-label="正在加载头衔">
+          <div class="h-4 w-24 rounded bg-black/8 dark:bg-white/8"></div>
+          <div class="h-12 rounded-lg bg-black/6 dark:bg-white/8"></div>
+          <div class="h-8 w-24 ml-auto rounded-lg bg-black/8 dark:bg-white/8"></div>
+        </div>
+      {:else}
+        {@render badgeManagerCard("", "accent", true)}
+      {/if}
     {/snippet}
 
     {#snippet aiSiteOrigin()}
@@ -1925,6 +1969,7 @@ function previewAvatar(
         {isAway}
         statusText={externalStatus}
         customBadges={remoteProfile?.customBadges ?? seed.customBadges ?? []}
+        pendingHistory={profilePending ? historySkeleton : undefined}
         recentMessages={recentMsgs}
         totalMessageCount={remoteProfile?.stats?.messageCount ?? userMessages.length}
         requestedTracks={displayedTracks}
@@ -1946,13 +1991,7 @@ function previewAvatar(
       />
     {/key}
   {:else if isPendingAiIdentityCheck}
-    <div class="flex-1 min-h-0 flex items-center justify-center gap-2 py-12 text-sm text-[var(--chat-meta-color)]" role="status">
-      <svg class="w-5 h-5 animate-spin text-(--primary)" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" opacity="0.25" />
-        <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-      </svg>
-      <span>正在识别成员资料...</span>
-    </div>
+    <ChatUserDetailSkeleton />
   {:else if (matrixUserId || isExternalUser) && seed}
     {@const origin = resolveExternalOrigin({ name: seed.name, userKey: seed.userKey, matrixSender: (seed as { matrixSender?: string }).matrixSender, badge: seed.badge, site: seed.site, siteUrl: seed.siteUrl, url: seed.url }, interconnectSites)}
     {@const cleanName = origin.cleanName || stripSiteSuffix(seed.name) || seed.name}
@@ -1966,11 +2005,10 @@ function previewAvatar(
     {@const firstSeenAt = remoteProfile?.firstSeenAt || userMessages[0]?.createdAt || 0}
     {@const latestMsg = userMessages[userMessages.length - 1]}
     {@const lastSeenAt = onlineMatch ? Date.now() : (remoteProfile?.lastSeenAt || latestMsg?.createdAt || 0)}
-    {@const availability = !isOnline ? formatLastSeen(lastSeenAt) : isAway ? "离开" : "在线"}
+    {@const availability = !isOnline ? (profilePending ? "—" : formatLastSeen(lastSeenAt)) : isAway ? "离开" : "在线"}
     {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
     {@const extFullId = matrixUserId || seed.userKey}
     {@const extSongRequestCount = remoteProfile?.stats?.songRequestCount ?? displayedTracks.length}
-    {@const showExternalTracksTab = Boolean(extSongRequestCount > 0 || displayedTracks.length > 0 || matchesAiAssistantSeed(verifiedAiBotId, seed.userKey, seed.matrixId))}
 
     <div
       class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16.5rem,38%)_minmax(0,62%)] lg:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
@@ -1978,7 +2016,7 @@ function previewAvatar(
     >
       <!-- 左栏：互联成员身份、归属茶室、足迹与固定底部 @ 操作 -->
       <div class="w-full md:min-h-0 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
-        <div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 pb-3 space-y-3">
+        <div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar chat-scrollbar-stable p-4 pb-3 space-y-3">
         <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-3">
           <div class="flex items-center gap-3">
             <button
@@ -2063,33 +2101,31 @@ function previewAvatar(
 
         <!-- 互动统计 -->
         <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
-          <div class="grid {showExternalTracksTab ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center">
+          <div class="grid grid-cols-3 gap-2 text-center">
             <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
               <div class="text-[11px] text-[var(--chat-meta-color)]">茶室发言</div>
-              {#if isLoading && !remoteProfile && totalMessageCount === 0}
-                <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-10 mx-auto mt-1 animate-pulse"></div>
+              {#if profilePending}
+                <div class="h-5 bg-black/8 dark:bg-white/8 rounded w-10 max-w-full mx-auto mt-0.5 motion-safe:animate-pulse"></div>
               {:else}
                 <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
                   {totalMessageCount} 条
                 </div>
               {/if}
             </div>
-            {#if showExternalTracksTab}
-              <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
-                <div class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</div>
-                {#if isLoading && !remoteProfile && extSongRequestCount === 0}
-                  <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-10 mx-auto mt-1 animate-pulse"></div>
-                {:else}
-                  <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
-                    {extSongRequestCount} 首
-                  </div>
-                {/if}
-              </div>
-            {/if}
+            <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
+              <div class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</div>
+              {#if profilePending}
+                <div class="h-5 bg-black/8 dark:bg-white/8 rounded w-10 max-w-full mx-auto mt-0.5 motion-safe:animate-pulse"></div>
+              {:else}
+                <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
+                  {extSongRequestCount} 首
+                </div>
+              {/if}
+            </div>
             <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
               <div class="text-[11px] text-[var(--chat-meta-color)]">初次相识</div>
-              {#if isLoading && !remoteProfile && !firstSeenAt}
-                <div class="h-4 bg-black/8 dark:bg-white/8 rounded w-16 mx-auto mt-1 animate-pulse"></div>
+              {#if profilePending}
+                <div class="h-5 bg-black/8 dark:bg-white/8 rounded w-16 max-w-full mx-auto mt-0.5 motion-safe:animate-pulse"></div>
               {:else}
                 <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 truncate">
                   {firstSeenAt ? formatJoinTime(firstSeenAt) : "本次会话"}
@@ -2123,11 +2159,7 @@ function previewAvatar(
             </div>
 
             {#if publicAiLoading && !publicAiInfo}
-              <div class="space-y-2" aria-busy="true" aria-label="正在加载 AI 额度">
-                <div class="h-3.5 rounded bg-black/6 dark:bg-white/8 w-4/5 animate-pulse"></div>
-                <div class="h-3.5 rounded bg-black/6 dark:bg-white/8 w-3/5 animate-pulse"></div>
-                <div class="h-3.5 rounded bg-black/6 dark:bg-white/8 w-2/3 animate-pulse"></div>
-              </div>
+              <ChatUserDetailSkeleton section="quota" />
             {:else if publicAiInfo}
               {@const quota = publicAiInfo.quota}
               {@const quotaRows = [
@@ -2194,73 +2226,62 @@ function previewAvatar(
       <!-- 右栏：最近发言 / 站长头衔管理 -->
       <div class="w-full md:min-w-0 md:min-h-0 flex flex-col">
         <div class="shrink-0 sticky top-0 z-10 bg-[var(--skin-surface)] backdrop-blur-md md:static flex items-center justify-between gap-2 px-3 py-2 md:px-4 md:py-2.5 border-b border-(--chat-divider-color)">
-          {#if currentUser?.isAdmin || showExternalTracksTab || verifiedAiBotId}
-            <div class="chat-detail-tabs w-full md:w-auto min-w-0" role="tablist" aria-label="茶友详情标签页">
-              {#if verifiedAiBotId}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={externalDetailTab === "ai"}
-                  class="chat-detail-tab {externalDetailTab === 'ai' ? 'is-active' : ''}"
-                  onclick={() => {
-                    userSwitchedExternalTab = true;
-                    externalDetailTab = "ai";
-                  }}
-                >
-                  <span>AI 能力</span>
-                </button>
-              {/if}
+          <div class="chat-detail-tabs w-full md:w-auto min-w-0" role="tablist" aria-label="茶友详情标签页">
+            {#if verifiedAiBotId}
               <button
                 type="button"
                 role="tab"
-                aria-selected={externalDetailTab === "messages"}
-                class="chat-detail-tab {externalDetailTab === 'messages' ? 'is-active' : ''}"
+                aria-selected={externalDetailTab === "ai"}
+                class="chat-detail-tab {externalDetailTab === 'ai' ? 'is-active' : ''}"
                 onclick={() => {
                   userSwitchedExternalTab = true;
-                  externalDetailTab = "messages";
+                  externalDetailTab = "ai";
                 }}
               >
-                <span>最近发言</span>
-                <span class="opacity-80 tabular-nums text-[11px]">{totalMessageCount}</span>
+                <span>AI 能力</span>
               </button>
-              {#if showExternalTracksTab}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={externalDetailTab === "tracks"}
-                  class="chat-detail-tab {externalDetailTab === 'tracks' ? 'is-active' : ''}"
-                  onclick={() => {
-                    userSwitchedExternalTab = true;
-                    externalDetailTab = "tracks";
-                  }}
-                >
-                  <span>点歌历史</span>
-                  <span class="opacity-80 tabular-nums text-[11px]">{extSongRequestCount}</span>
-                </button>
-              {/if}
-              {#if currentUser?.isAdmin}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={externalDetailTab === "badges"}
-                  class="chat-detail-tab {externalDetailTab === 'badges' ? 'is-active' : ''}"
-                  onclick={() => {
-                    userSwitchedExternalTab = true;
-                    externalDetailTab = "badges";
-                  }}
-                >
-                  <span>成员管理</span>
-                </button>
-              {/if}
-            </div>
-          {:else}
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="text-xs font-bold text-[var(--deep-text)]">最近茶室发言</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-(--primary)/12 text-[var(--chat-accent-text)] tabular-nums">
-                共 {totalMessageCount} 条
-              </span>
-            </div>
-          {/if}
+            {/if}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={externalDetailTab === "messages"}
+              class="chat-detail-tab {externalDetailTab === 'messages' ? 'is-active' : ''}"
+              onclick={() => {
+                userSwitchedExternalTab = true;
+                externalDetailTab = "messages";
+              }}
+            >
+              <span>最近发言</span>
+              <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">{profilePending ? "—" : totalMessageCount}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={externalDetailTab === "tracks"}
+              class="chat-detail-tab {externalDetailTab === 'tracks' ? 'is-active' : ''}"
+              onclick={() => {
+                userSwitchedExternalTab = true;
+                externalDetailTab = "tracks";
+              }}
+            >
+              <span>点歌历史</span>
+              <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">{profilePending ? "—" : extSongRequestCount}</span>
+            </button>
+            {#if currentUser?.isAdmin}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={externalDetailTab === "badges"}
+                class="chat-detail-tab {externalDetailTab === 'badges' ? 'is-active' : ''}"
+                onclick={() => {
+                  userSwitchedExternalTab = true;
+                  externalDetailTab = "badges";
+                }}
+              >
+                <span>成员管理</span>
+              </button>
+            {/if}
+          </div>
         </div>
 
         <div
@@ -2271,14 +2292,7 @@ function previewAvatar(
             {@render badgeManagerCard("", "tag", true, matchedSite?.color)}
           {:else if verifiedAiBotId && externalDetailTab === "ai"}
             {#if publicAiLoading && !publicAiInfo}
-              <div class="space-y-2.5" aria-busy="true" aria-label="正在加载 AI 能力说明">
-                {#each [1, 2, 3, 4] as sk (sk)}
-                  <div class="rounded-xl bg-(--btn-regular-bg)/70 p-3 space-y-1.5 animate-pulse">
-                    <div class="h-3.5 w-1/3 rounded bg-black/8 dark:bg-white/8"></div>
-                    <div class="h-3 w-4/5 rounded bg-black/6 dark:bg-white/6"></div>
-                  </div>
-                {/each}
-              </div>
+              <ChatUserDetailSkeleton section="capabilities" />
             {:else if publicAiInfo}
               {@const caps = publicAiInfo.capabilities}
               {@const capabilityItems = [
@@ -2344,8 +2358,8 @@ function previewAvatar(
                 <div class="text-xs text-[var(--chat-meta-color)] mt-1">{publicAiError || "请稍后重试"}</div>
               </div>
             {/if}
-          {:else if showExternalTracksTab && externalDetailTab === "tracks"}
-            {#if isLoading && !remoteProfile && displayedTracks.length === 0}
+          {:else if externalDetailTab === "tracks"}
+            {#if profilePending}
               <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在加载点歌历史">
                 {#each [1, 2, 3, 4] as skeletonIdx (skeletonIdx)}
                   <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/60 animate-pulse">
@@ -2359,8 +2373,7 @@ function previewAvatar(
               </div>
             {:else if displayedTracks.length === 0}
               <div class="flex flex-col items-center justify-center py-12 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
-                <div class="text-sm font-medium text-[var(--deep-text)]/80">暂无点歌记录</div>
-                <div class="text-xs text-[var(--chat-meta-color)] mt-1">它还没有在本房间点过歌~</div>
+                <div class="text-sm font-medium text-[var(--deep-text)]/80">{profileLoadFailed && !remoteProfile ? "暂时无法获取点歌记录" : "暂无点歌记录"}</div>
               </div>
             {:else}
               <div class="space-y-1.5" style="contain: layout style;">
@@ -2422,15 +2435,8 @@ function previewAvatar(
                 {/if}
               </div>
             {/if}
-          {:else if isLoading && !remoteProfile && displayedMessages.length === 0}
-            <div class="space-y-2 py-1" aria-busy="true" aria-label="正在统计历史发言">
-              {#each [1, 2, 3, 4] as skeletonIdx (skeletonIdx)}
-                <div class="p-3 rounded-xl bg-(--btn-regular-bg)/60 animate-pulse space-y-2">
-                  <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-4/5"></div>
-                  <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-24"></div>
-                </div>
-              {/each}
-            </div>
+          {:else if profilePending}
+            {@render historySkeleton()}
           {:else if displayedMessages.length === 0}
             <div class="flex flex-col items-center justify-center py-12 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
               <div class="text-sm font-medium text-[var(--deep-text)]/80">暂无发言记录</div>
@@ -2699,7 +2705,7 @@ function previewAvatar(
     >
       <!-- 左栏：名片核心、互动四格统计与固定底部操作 -->
       <div class="w-full md:min-h-0 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
-        <div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 pb-3 space-y-3">
+        <div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar chat-scrollbar-stable p-4 pb-3 space-y-3">
         <!-- 头部名片与签名 -->
         <div class="rounded-xl bg-(--btn-regular-bg) p-3.5 space-y-2.5">
           <div class="flex items-center gap-3">
@@ -2753,7 +2759,7 @@ function previewAvatar(
               </div>
               <div class="text-[11px] text-[var(--chat-meta-color)] mt-1 truncate flex items-center gap-1.5 flex-wrap">
                 {#if showBasePresence}
-                  <span>{profileIsOnline ? (profileIsFallback || profileIsFocused ? "在线" : "离开") : formatLastSeen(profile.lastSeenAt)}</span>
+                  <span>{profileIsOnline ? (profileIsFallback || profileIsFocused ? "在线" : "离开") : profilePending ? "—" : formatLastSeen(profile.lastSeenAt)}</span>
                 {/if}
 
                 {#if customStatusText}
@@ -2792,8 +2798,10 @@ function previewAvatar(
           </div>
 
           <div class="chat-user-detail-subcard text-xs leading-relaxed text-[var(--deep-text)]/90 px-2.5 py-2 rounded-lg break-words">
-            <div class="chat-member-card-bio">
-              {#if profile.bio?.trim()}
+            <div class="chat-member-card-bio min-h-[1lh]">
+              {#if profilePending && !profile.bio?.trim()}
+                <span class="inline-block align-middle h-3 w-3/4 rounded bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></span>
+              {:else if profile.bio?.trim()}
                 {profile.bio.trim()}
               {:else}
                 <span class="text-[var(--chat-meta-color)] opacity-80">这个人很懒，还没有填写个人简介~</span>
@@ -2830,9 +2838,9 @@ function previewAvatar(
 
         <!-- 2x2 互动与活跃统计 -->
         <div class="grid grid-cols-2 gap-2">
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
             <span class="text-[11px] text-[var(--chat-meta-color)]">聊天发言</span>
-            {#if isLoading && !remoteProfile && profile.stats.messageCount === 0}
+            {#if profilePending}
               <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
             {:else}
               <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
@@ -2840,9 +2848,9 @@ function previewAvatar(
               </span>
             {/if}
           </div>
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
             <span class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</span>
-            {#if isLoading && !remoteProfile && profile.stats.songRequestCount === 0}
+            {#if profilePending}
               <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
             {:else}
               <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
@@ -2850,9 +2858,9 @@ function previewAvatar(
               </span>
             {/if}
           </div>
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
             <span class="text-[11px] text-[var(--chat-meta-color)]">初次来访</span>
-            {#if isLoading && !remoteProfile && !profile.firstSeenAt}
+            {#if profilePending}
               <span class="inline-block w-14 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
             {:else}
               <span class="text-[11px] font-bold text-[var(--deep-text)] tabular-nums truncate">
@@ -2860,9 +2868,9 @@ function previewAvatar(
               </span>
             {/if}
           </div>
-          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2">
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
             <span class="text-[11px] text-[var(--chat-meta-color)]">最近活跃</span>
-            {#if isLoading && !remoteProfile && !profileIsOnline && !profile.lastSeenAt}
+            {#if profilePending}
               <span class="inline-block w-10 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
             {:else}
               <span class="text-[11px] font-bold tabular-nums truncate {profileIsOnline ? (profileIsFallback ? 'text-[var(--chat-meta-color)]' : profileIsFocused ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400') : 'text-[var(--deep-text)]'}">
@@ -2927,10 +2935,8 @@ function previewAvatar(
               onclick={() => (localDetailTab = "messages")}
             >
               <span>最近发言</span>
-              <span class="opacity-80 tabular-nums text-[11px]">
-                {isLoading && !remoteProfile && profile.stats.messageCount === 0
-                  ? "…"
-                  : profile.stats.messageCount}
+              <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">
+                {profilePending ? "—" : profile.stats.messageCount}
               </span>
             </button>
             <button
@@ -2941,26 +2947,20 @@ function previewAvatar(
               onclick={() => (localDetailTab = "tracks")}
             >
               <span>点过的歌</span>
-              <span class="opacity-80 tabular-nums text-[11px]">
-                {typeof remoteProfile?.stats?.distinctTrackCount === "number"
-                  ? totalSongCount
-                  : isLoading && !remoteProfile
-                    ? "…"
-                    : totalSongCount}
+              <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">
+                {profilePending ? "—" : totalSongCount}
               </span>
             </button>
-            {#if profile.playlists.length > 0}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={localDetailTab === "playlists"}
-                class="chat-detail-tab {localDetailTab === 'playlists' ? 'is-active' : ''}"
-                onclick={() => (localDetailTab = "playlists")}
-              >
-                <span>歌单</span>
-                <span class="opacity-80 tabular-nums text-[11px]">{profile.playlists.length}</span>
-              </button>
-            {/if}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={localDetailTab === "playlists"}
+              class="chat-detail-tab {localDetailTab === 'playlists' ? 'is-active' : ''}"
+              onclick={() => (localDetailTab = "playlists")}
+            >
+              <span>歌单</span>
+              <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">{remoteProfile ? profile.playlists.length : "—"}</span>
+            </button>
             {#if currentUser?.isAdmin}
               <button
                 type="button"
@@ -3003,8 +3003,10 @@ function previewAvatar(
           onscroll={(e) => handleScrollNearBottom(e.currentTarget)}
         >
           {#if localDetailTab === "tracks"}
-            {#if topArtists.length > 0}
-              <div class="flex flex-wrap items-center gap-1.5">
+            {#if profilePending}
+              <div class="h-5 w-2/3 rounded-full bg-black/6 dark:bg-white/8 motion-safe:animate-pulse"></div>
+            {:else}
+              <div class="flex min-h-5 flex-wrap items-center gap-1.5">
                 <span class="text-[11px] font-medium text-[var(--chat-meta-color)] mr-0.5">常点歌手</span>
                 {#each topArtists as item (item.artist)}
                   <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-(--btn-regular-bg) text-[11px] font-medium text-[var(--deep-text)]">
@@ -3013,12 +3015,14 @@ function previewAvatar(
                       {item.count} 次
                     </span>
                   </span>
+                {:else}
+                  <span class="text-[11px] text-[var(--chat-meta-color)]">{profileLoadFailed && !remoteProfile ? "暂时无法获取" : "暂无点歌偏好"}</span>
                 {/each}
               </div>
             {/if}
 
             {#if trackTab === "recent"}
-              {#if isLoading && !remoteProfile}
+              {#if profilePending}
                 <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在同步点歌记录">
                   {#each [1, 2, 3, 4, 5] as skeletonIdx (skeletonIdx)}
                     <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/50 animate-pulse">
@@ -3103,7 +3107,7 @@ function previewAvatar(
                 </div>
               {/if}
             {:else if trackTab === "top"}
-              {#if isLoading && !remoteProfile}
+              {#if profilePending}
                 <div class="space-y-1.5 py-0.5" aria-busy="true" aria-label="正在同步点歌排行">
                   {#each [1, 2, 3, 4, 5] as skeletonIdx (skeletonIdx)}
                     <div class="flex items-center gap-2.5 p-2 rounded-xl bg-(--btn-regular-bg)/50 animate-pulse">
@@ -3161,15 +3165,8 @@ function previewAvatar(
               {/if}
             {/if}
           {:else if localDetailTab === "messages"}
-            {#if isLoading && !remoteProfile && displayedMessages.length === 0}
-              <div class="space-y-2 py-1" aria-busy="true" aria-label="正在加载近期发言">
-                {#each [1, 2, 3, 4] as skeletonIdx (skeletonIdx)}
-                  <div class="p-3 rounded-xl bg-(--btn-regular-bg)/60 animate-pulse space-y-2">
-                    <div class="h-3.5 bg-black/8 dark:bg-white/8 rounded-md w-4/5"></div>
-                    <div class="h-2.5 bg-black/6 dark:bg-white/6 rounded-md w-24"></div>
-                  </div>
-                {/each}
-              </div>
+            {#if profilePending}
+              {@render historySkeleton()}
             {:else if displayedMessages.length === 0}
               <div class="flex flex-col items-center justify-center py-12 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60">
                 <div class="text-xs font-medium text-[var(--deep-text)]/80">暂无近期发言</div>
@@ -3226,33 +3223,41 @@ function previewAvatar(
               </div>
             {/if}
           {:else if localDetailTab === "playlists"}
-            <div class="space-y-2">
-              {#each profile.playlists as pl, idx (`${pl.id}:${idx}`)}
-                <button
-                  type="button"
-                  class="w-full flex items-center gap-3 p-2.5 rounded-xl bg-(--btn-regular-bg)/75 hover:bg-(--btn-regular-bg) transition-colors text-left border border-black/5 dark:border-white/8 cursor-pointer"
-                  onclick={() => {
-                    onClose();
-                    onOpenPlaylist?.(pl.id, pl);
-                  }}
-                >
-                  <div class="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
-                    {#if pl.coverUrl}
-                      <img src={pl.coverUrl} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-                    {:else}
-                      <span class="text-sm text-(--primary)">♪</span>
-                    {/if}
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="text-xs font-semibold text-[var(--deep-text)] truncate">{pl.title}</div>
-                    <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
-                      {formatPlatformLabel(pl.platform)} · {pl.trackCount} 首
+            {#if profilePending}
+              {@render historySkeleton()}
+            {:else if profile.playlists.length === 0}
+              <div class="py-10 px-4 text-center rounded-xl bg-(--btn-regular-bg)/60 text-xs text-[var(--chat-meta-color)]">
+                {remoteProfile ? "暂无公开歌单" : "暂时无法获取歌单"}
+              </div>
+            {:else}
+              <div class="space-y-2">
+                {#each profile.playlists as pl, idx (`${pl.id}:${idx}`)}
+                  <button
+                    type="button"
+                    class="w-full flex items-center gap-3 p-2.5 rounded-xl bg-(--btn-regular-bg)/75 hover:bg-(--btn-regular-bg) transition-colors text-left border border-black/5 dark:border-white/8 cursor-pointer"
+                    onclick={() => {
+                      onClose();
+                      onOpenPlaylist?.(pl.id, pl);
+                    }}
+                  >
+                    <div class="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-(--primary)/12 flex items-center justify-center">
+                      {#if pl.coverUrl}
+                        <img src={pl.coverUrl} alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                      {:else}
+                        <span class="text-sm text-(--primary)">♪</span>
+                      {/if}
                     </div>
-                  </div>
-                  <span class="chat-detail-row-action">查看 →</span>
-                </button>
-              {/each}
-            </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="text-xs font-semibold text-[var(--deep-text)] truncate">{pl.title}</div>
+                      <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5">
+                        {formatPlatformLabel(pl.platform)} · {pl.trackCount} 首
+                      </div>
+                    </div>
+                    <span class="chat-detail-row-action">查看 →</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
           {:else if localDetailTab === "badges" && currentUser?.isAdmin}
             {@render badgeManagerCard(
               profile.badge,

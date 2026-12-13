@@ -128,7 +128,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	z-index: 20;
 	border-top: 1px solid var(--skin-line);
 	background: var(--skin-surface);
-	padding: 0;
+	padding: 0 0 var(--chat-safe-bottom);
 	flex-shrink: 0;
 	transition: border-color 160ms ease;
 	--panel-bg-fit: var(--chat-bg-input-fit, cover);
@@ -391,7 +391,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 @media (max-width: 767px) {
 	.chat-input-toolbar {
-		padding: 0.2rem 0.75rem max(0.55rem, env(safe-area-inset-bottom, 0px));
+		padding: 0.2rem 0.75rem 0.55rem;
 	}
 }
 

@@ -236,7 +236,7 @@ function handleVolumeKeyDown(e: KeyboardEvent) {
 
 <!-- Tab 1：歌词 & 正在播放视图 -->
 {#if mp.activeTab === "player"}
-  <div class="flex-1 min-h-0 flex flex-col">
+  <div class="chat-music-player-pane flex-1 min-h-0 flex flex-col">
     <div class="px-4 pt-3 pb-1.5 shrink-0">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
@@ -668,7 +668,7 @@ function handleVolumeKeyDown(e: KeyboardEvent) {
     </div>
 
     <!-- 歌词滚动 + 即将播放容器 -->
-    <div class="flex-1 min-h-0 flex flex-col mx-2.5">
+    <div class="chat-music-player-content flex-1 min-h-0 flex flex-col mx-2.5">
       {#if mp.playerPaneMode !== "queue"}
         <div
           class="min-h-0 flex flex-col border-t border-[var(--chat-divider-color)]"

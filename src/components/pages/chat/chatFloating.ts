@@ -9,6 +9,7 @@ import {
 	shift,
 	size,
 } from "@floating-ui/dom";
+import { chatBottomInset } from "./chatViewport";
 
 interface ChatFloatingOptions {
 	enabled?: boolean;
@@ -95,14 +96,17 @@ export function positionChatFloating(
 		const messageViewport = reference.closest("[data-chat-message-scroll]");
 		// A message menu must fit above the composer even though the document viewport extends below it.
 		const boundary = messageViewport ?? "clippingAncestors";
-		const boundaries = {
-			boundary: options.fitViewport ? [] : boundary,
-			altBoundary: !options.fitViewport,
-			padding: 6,
-		} as const;
 		let request = 0;
 		refreshPosition = () => {
 			const current = ++request;
+			// 消息列表本身已在输入区上方，贴视口定位的浮层才需要避让底部。
+			const bottom =
+				messageViewport && !options.fitViewport ? 0 : chatBottomInset();
+			const boundaries = {
+				boundary: options.fitViewport ? [] : boundary,
+				altBoundary: !options.fitViewport,
+				padding: { top: 6, right: 6, bottom: 6 + bottom, left: 6 },
+			} as const;
 			const strategy = options.strategy ?? "absolute";
 			const sizeToAvailableSpace = options.sizeToAvailableSpace ?? true;
 			if (strategy === "fixed") {

@@ -23,6 +23,7 @@ import type {
 } from "./aiAssistantAdminTypes";
 import ChatAvatar from "./ChatAvatar.svelte";
 import ChatAvatarCropModal from "./ChatAvatarCropModal.svelte";
+import ChatUserDetailSkeleton from "./ChatUserDetailSkeleton.svelte";
 import { positionChatFloating } from "./chatFloating";
 import { mxcToHttp } from "./chatReactions";
 import {
@@ -57,6 +58,7 @@ interface Props {
 	isAway?: boolean;
 	statusText?: string;
 	customBadges?: ChatCustomBadge[];
+	pendingHistory?: Snippet;
 	recentMessages?: ChatUserRecentMessage[];
 	totalMessageCount?: number;
 	requestedTracks?: ChatUserRequestedTrackItem[];
@@ -88,6 +90,7 @@ let {
 	isAway = false,
 	statusText = "",
 	customBadges = [],
+	pendingHistory,
 	recentMessages = [],
 	totalMessageCount = 0,
 	requestedTracks = [],
@@ -105,6 +108,7 @@ let identityVerified = $state(false);
 let matchedBotId = $state("");
 let dashboard = $state<AiAssistantAdminDashboard | null>(null);
 let dashboardLoading = $state(false);
+const dashboardPending = $derived(dashboardLoading && !dashboard);
 let dashboardError = $state("");
 let actionError = $state("");
 let actionNotice = $state("");
@@ -369,7 +373,7 @@ function applyCustomAiStatus(event: SubmitEvent) {
 	statusDropdownOpen = false;
 }
 
-$effect(() => {
+$effect.pre(() => {
 	const targetUserKey = userKey;
 	const targetMatrixId = matrixId;
 	const presetBotId = botId.trim();
@@ -1100,7 +1104,7 @@ const secondaryButtonClass =
 	>
 		<!-- 左栏：身份状态卡 + 今日额度 + 固定底部 @ 快捷操作 -->
 		<aside class="w-full md:min-h-0 border-b md:border-b-0 md:border-r border-(--chat-divider-color) flex flex-col">
-			<div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 pb-3 space-y-3">
+			<div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar chat-scrollbar-stable p-4 pb-3 space-y-3">
 			<!-- 1. 身份与运行状态卡 -->
 			<div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-3">
 				<div class="flex items-start gap-3">
@@ -1191,6 +1195,8 @@ const secondaryButtonClass =
 									</svg>
 								</button>
 							</div>
+						{:else if dashboardPending}
+							<div class="h-6 w-20 rounded-full bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
 						{:else}
 							<div class="text-xs text-[var(--chat-meta-color)] truncate">
 								{statusText || (isOnline ? (isAway ? "离开" : "在线") : "离线")}
@@ -1206,11 +1212,18 @@ const secondaryButtonClass =
 							{dashboardLoading ? "重试中…" : "重试加载"}
 						</button>
 					</div>
-				{:else if dashboardLoading && !dashboard}
-					<div class="space-y-2 pt-1" aria-busy="true" aria-label="正在加载服务状态">
-						<div class="h-4 rounded-md bg-black/5 animate-pulse dark:bg-white/5 w-4/5"></div>
-						<div class="h-4 rounded-md bg-black/5 animate-pulse dark:bg-white/5 w-3/5"></div>
-						<div class="h-4 rounded-md bg-black/5 animate-pulse dark:bg-white/5 w-2/3"></div>
+				{:else if dashboardPending}
+					<div class="pt-2.5 border-t border-(--chat-divider-color)/60 space-y-2 text-xs" aria-busy="true" aria-label="正在加载服务状态">
+						{#each ["Matrix 账号", "当前模型", "任务队列", "累计点歌"] as label, index (label)}
+							<div class="flex items-center justify-between gap-2 {index === 0 ? 'min-h-5' : ''}">
+								<span class="text-[var(--chat-meta-color)]">{label}</span>
+								<div class="h-3 rounded bg-black/8 dark:bg-white/8 motion-safe:animate-pulse {index < 2 ? 'w-1/2' : 'w-1/4'}"></div>
+							</div>
+						{/each}
+					</div>
+					<div class="pt-2.5 border-t border-(--chat-divider-color)/60 flex items-center justify-between gap-2">
+						<span class="text-xs font-medium text-[var(--deep-text)]">启用 AI 助手</span>
+						<div class="h-5 w-9 rounded-full bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
 					</div>
 				{:else if dashboard}
 					{#if dashboard.configuration.profileSync.state === 'failed' || dashboard.configuration.profileSync.error}
@@ -1262,7 +1275,7 @@ const secondaryButtonClass =
 						<div class="flex items-center justify-between gap-2">
 							<dt class="text-[var(--chat-meta-color)] shrink-0">累计点歌</dt>
 							<dd class="m-0 text-[var(--deep-text)] tabular-nums">
-								{formatCount(totalSongRequests)} 首
+								{pendingHistory ? "—" : formatCount(totalSongRequests)} 首
 							</dd>
 						</div>
 					</dl>
@@ -1295,7 +1308,15 @@ const secondaryButtonClass =
 			{@render siteOrigin?.()}
 
 			<!-- 2. 今日额度 -->
-			{#if dashboard}
+			{#if dashboardPending}
+				<div class="rounded-xl bg-(--btn-regular-bg) p-3.5 border border-black/5 dark:border-white/10 space-y-2.5">
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-xs font-bold text-[var(--deep-text)]">今日额度</span>
+						<div class="h-6 w-20 rounded-md bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
+					</div>
+					<ChatUserDetailSkeleton section="quota" />
+				</div>
+			{:else if dashboard}
 				{@const quota = dashboard.runtime.quota}
 				{@const quotaRows = [
 					{ label: "每日请求", metric: quota.dailyRequests },
@@ -1457,7 +1478,7 @@ const secondaryButtonClass =
 			{/if}
 
 			<!-- 右栏主滚动内容区 -->
-			<div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 space-y-4">
+			<div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar chat-scrollbar-stable p-4 space-y-4">
 				{#if activeTab === "badges" && badgeManager}
 					{@render badgeManager()}
 				{:else if dashboardError && !dashboard}
@@ -1468,11 +1489,42 @@ const secondaryButtonClass =
 						</button>
 					</div>
 				{:else if !dashboard || !settingsDraft}
-					<div class="space-y-3" aria-busy="true" aria-label="正在加载 AI 配置">
-						<div class="h-10 rounded-xl bg-black/5 animate-pulse dark:bg-white/5"></div>
-						<div class="h-28 rounded-xl bg-black/5 animate-pulse dark:bg-white/5"></div>
-						<div class="h-24 rounded-xl bg-black/5 animate-pulse dark:bg-white/5"></div>
-					</div>
+					{#if activeTab === "persona"}
+						<ChatUserDetailSkeleton section="persona" />
+					{:else if activeTab === "behavior"}
+						<div class="space-y-4" aria-busy="true" aria-label="正在加载行为设置">
+							<div class="space-y-2.5">
+								<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">功能开关</h4>
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+									{#each Array(9) as _, index (index)}
+										<div class="flex items-center justify-between gap-2 rounded-xl border border-black/5 bg-(--btn-regular-bg) px-3.5 py-2.5 dark:border-white/10 motion-safe:animate-pulse">
+											<div class="h-3 w-1/2 rounded bg-black/8 dark:bg-white/8"></div>
+											<div class="h-5 w-9 rounded-full bg-black/8 dark:bg-white/8"></div>
+										</div>
+									{/each}
+								</div>
+							</div>
+							{#each ["触发方式与主动插话", "访问范围", "上下文与输出预算"] as title (title)}
+								<div class="space-y-2.5">
+									<h4 class="m-0 text-xs font-bold text-[var(--deep-text)]">{title}</h4>
+									<div class="h-32 rounded-xl bg-(--btn-regular-bg) motion-safe:animate-pulse"></div>
+								</div>
+							{/each}
+						</div>
+					{:else if activeTab === "preview"}
+						<div class="space-y-1.5" aria-busy="true">
+							<span class="text-xs font-bold text-[var(--deep-text)]">测试输入</span>
+							<div class="h-24 rounded-lg bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
+							<div class="ml-auto h-8 w-20 rounded-lg bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
+						</div>
+					{:else}
+						<div class="space-y-3" aria-busy="true" aria-label="正在加载任务记录">
+							<div class="h-8 w-full rounded-lg bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
+							{#each [1, 2, 3, 4] as row (row)}
+								<div class="h-20 rounded-xl bg-(--btn-regular-bg) motion-safe:animate-pulse"></div>
+							{/each}
+						</div>
+					{/if}
 				{:else if activeTab === "persona"}
 					<div class="space-y-4">
 						<!-- 卡片 1：基础资料 -->
@@ -2063,7 +2115,7 @@ const secondaryButtonClass =
 								onclick={() => (runtimeSubTab = "tracks")}
 							>
 								<span>点歌历史</span>
-								<span class="text-[11px] tabular-nums {runtimeSubTab === 'tracks' ? 'opacity-85' : 'opacity-70'}">{totalSongRequests}</span>
+								<span class="text-[11px] tabular-nums {runtimeSubTab === 'tracks' ? 'opacity-85' : 'opacity-70'}">{pendingHistory ? "—" : totalSongRequests}</span>
 							</button>
 							<button
 								type="button"
@@ -2082,11 +2134,13 @@ const secondaryButtonClass =
 								onclick={() => (runtimeSubTab = "messages")}
 							>
 								<span>最近发言</span>
-								<span class="text-[11px] tabular-nums {runtimeSubTab === 'messages' ? 'opacity-85' : 'opacity-70'}">{totalMessageCount}</span>
+								<span class="text-[11px] tabular-nums {runtimeSubTab === 'messages' ? 'opacity-85' : 'opacity-70'}">{pendingHistory ? "—" : totalMessageCount}</span>
 							</button>
 						</div>
 
-						{#if runtimeSubTab === "tasks"}
+						{#if pendingHistory && (runtimeSubTab === "tracks" || runtimeSubTab === "messages")}
+							{@render pendingHistory()}
+						{:else if runtimeSubTab === "tasks"}
 							{#if taskNotice}
 								<p class="m-0 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300" role="status">
 									{taskNotice}
@@ -2365,7 +2419,15 @@ const secondaryButtonClass =
 			</div>
 
 			<!-- 底部常驻保存条（仅在编辑类 Tab 显示） -->
-			{#if dashboard && settingsDraft && (activeTab === "persona" || activeTab === "behavior")}
+			{#if dashboardPending && (activeTab === "persona" || activeTab === "behavior")}
+				<footer class="chat-admin-sticky-footer" aria-hidden="true">
+					<div class="h-4 w-20 rounded bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
+					<div class="flex gap-2">
+						<div class="h-8 w-20 rounded-lg bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
+						<div class="h-8 w-20 rounded-lg bg-black/8 dark:bg-white/8 motion-safe:animate-pulse"></div>
+					</div>
+				</footer>
+			{:else if dashboard && settingsDraft && (activeTab === "persona" || activeTab === "behavior")}
 				<footer class="chat-admin-sticky-footer">
 					<div class="flex items-center gap-2 min-w-0 text-xs text-[var(--chat-meta-color)]">
 						<span class="font-mono tabular-nums">v{dashboard.configuration.revision}</span>

@@ -1,0 +1,194 @@
+---
+import CopyIndicator from "@/components/common/CopyIndicator.astro";
+import Key from "@/i18n/i18nKey";
+import { i18n } from "@/i18n/translation";
+
+interface Props {
+	serverURL: string;
+	path: string;
+}
+
+const { serverURL, path } = Astro.props;
+const feed = serverURL.replace(/\/+$/, "") + "/api/comment/rss";
+const feeds = [
+	["personal", i18n(Key.rssReplies), i18n(Key.rssRepliesShort)],
+	["page", i18n(Key.rssPageComments), i18n(Key.rssPageShort)],
+	["site", i18n(Key.rssSiteComments), i18n(Key.rssSiteShort)],
+];
+---
+
+<comment-rss class="relative ml-auto" data-feed={feed} data-path={path}
+  data-success={i18n(Key.copied)}>
+  <div class="feeds" role="group" aria-label={i18n(Key.rssCommentsTitle)} aria-description={i18n(Key.rssCommentsHint)}>
+    <span class="feed-title text-75 font-medium">
+      <span class="label">{i18n(Key.rssCommentsTitle)}</span><span class="short">{i18n(Key.rssSubscribeShort)}</span>
+    </span>
+    {feeds.map(([kind, label, short]) => (
+      <div data-kind={kind} hidden={kind === "personal"}>
+        <a class="btn-plain rounded-md" target="_blank" rel="noopener noreferrer" data-no-swup aria-label={label}>
+          <span class="label">{label}</span><span class="label short">{short}</span>
+        </a>
+        <button type="button" class="btn-plain relative rounded-md cursor-pointer"
+          aria-label={label + " · " + i18n(Key.rssCopyAddress)}>
+          <CopyIndicator rss />
+          <span role="tooltip" class="copy-tip">{i18n(Key.rssCopyAddress)}</span>
+        </button>
+      </div>
+    ))}
+  </div>
+  <span class="sr-only" role="status"></span>
+  <div class="feedback" hidden>
+    <p>{i18n(Key.rssCopyFailed)}</p>
+    <input readonly aria-label={i18n(Key.rssLink)} />
+  </div>
+</comment-rss>
+
+<script>
+	if (!customElements.get("comment-rss")) {
+		customElements.define("comment-rss", class extends HTMLElement {
+			private events?: AbortController;
+
+			connectedCallback() {
+				this.events?.abort();
+				this.events = new AbortController();
+				const { signal } = this.events;
+				const feedback = this.querySelector<HTMLElement>(".feedback")!;
+				const status = this.querySelector('[role="status"]')!;
+				const input = this.querySelector("input")!;
+				const update = () => {
+					let id = "";
+					try {
+						const user = JSON.parse(localStorage.getItem("WALINE_USER") || "null");
+						if (user?.token && user.objectId) id = String(user.objectId);
+					} catch { /* 未登录时仅展示公开订阅 */ }
+					const path = new URLSearchParams(location.search).get("path") || this.dataset.path!;
+					for (const row of this.querySelectorAll<HTMLElement>("[data-kind]")) {
+						const kind = row.dataset.kind;
+						const link = row.querySelector("a")!;
+						row.hidden = kind === "personal" && !id;
+						if (row.hidden) {
+							link.removeAttribute("href");
+							continue;
+						}
+						const url = new URL(this.dataset.feed!, location.href);
+						if (kind === "personal") url.searchParams.set("user_id", id);
+						if (kind === "page") url.searchParams.set("path", path.replace(/\/$/, "") || "/");
+						link.href = url.href;
+					}
+					feedback.hidden = true;
+					input.value = "";
+					status.textContent = "";
+				};
+				window.addEventListener("storage", (e) => {
+					if (e.key === "WALINE_USER" || !e.key) update();
+				}, { signal });
+				const dismiss = () => {
+					feedback.hidden = true;
+					status.textContent = "";
+				};
+				document.addEventListener("pointerdown", (e) => {
+					if (!this.contains(e.target as Node)) dismiss();
+				}, { signal });
+				this.addEventListener("keydown", (e) => {
+					if (e.key === "Escape") dismiss();
+				}, { signal });
+				for (const button of this.querySelectorAll("button")) {
+					const link = button.parentElement!.querySelector("a")!;
+					let timer: number | undefined;
+					signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+					button.addEventListener("click", async () => {
+						const feed = link.href;
+						if (!feed) return;
+						dismiss();
+						try {
+							await navigator.clipboard.writeText(feed);
+							status.textContent = button.getAttribute("aria-label") + " · " + this.dataset.success;
+							clearTimeout(timer);
+							button.classList.add("is-copied");
+							timer = window.setTimeout(() => button.classList.remove("is-copied"), 2000);
+						} catch {
+							button.classList.remove("is-copied");
+							input.value = feed;
+							feedback.hidden = false;
+							input.select();
+						}
+					}, { signal });
+				}
+				update();
+			}
+
+			disconnectedCallback() {
+				this.events?.abort();
+			}
+		});
+	}
+</script>
+
+<style>
+  comment-rss { max-width: 65%; flex: none; }
+  .feeds {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: 13px;
+  }
+  [data-kind]:not([hidden]) { display: flex; align-items: center; }
+  .feed-title { margin-inline-end: 6px; }
+  a { min-height: 32px; padding-inline: 6px; }
+  button { width: 28px; height: 32px; }
+  button :global(.icon-copy) { translate: 0 -1px; }
+  .copy-tip {
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 50%;
+    translate: -50% 0;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgb(0 0 0 / 80%);
+    color: white;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+  }
+  [data-kind="site"] .copy-tip { left: auto; right: 0; translate: none; }
+  @media (hover: hover) and (pointer: fine) {
+    button:not(.is-copied):is(:hover, :focus-visible) .copy-tip {
+      visibility: visible;
+      opacity: 1;
+    }
+  }
+  button :global(.icon-check) { font-size: 16px; }
+  .feeds :is(a, button):not(:hover, :focus-visible) { color: var(--content-meta); }
+  .short { display: none; }
+  @container (max-width: 620px) {
+    .feed-title { margin-inline-end: 2px; }
+    .label:first-child { display: none; }
+    .short { display: inline; }
+    a { padding-inline: 4px; }
+  }
+  @container (max-width: 365px) {
+    .feeds { gap: 2px; font-size: 12px; }
+    button { width: 24px; }
+    a { padding-inline: 1px; }
+  }
+  .feedback {
+    position: absolute;
+    inset-inline-end: 0;
+    top: calc(100% + 0.25rem);
+    width: max-content;
+    max-width: 78vw;
+    color: var(--btn-content);
+    background: var(--card-bg);
+    border-radius: 0.5rem;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+    font-size: 0.85rem;
+  }
+  p, input { padding: 0.5rem 0.75rem; }
+  input { width: 100%; }
+</style>

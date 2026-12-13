@@ -396,6 +396,15 @@ export const zh_TW: Translation = {
 
 	// RSS頁面
 	[Key.rss]: "RSS 訂閱",
+	[Key.rssReplies]: "我的回覆",
+	[Key.rssPageComments]: "本文留言",
+	[Key.rssSiteComments]: "全站留言",
+	[Key.rssCommentsTitle]: "訂閱留言",
+	[Key.rssSubscribeShort]: "訂閱",
+	[Key.rssCommentsHint]: "透過 RSS 閱讀器訂閱留言更新",
+	[Key.rssRepliesShort]: "回覆",
+	[Key.rssPageShort]: "本文",
+	[Key.rssSiteShort]: "全站",
 	[Key.rssDescription]: "訂閱獲取最新更新",
 	[Key.rssSubtitle]: "通過 RSS 訂閱，第一時間獲取最新文章和動態",
 	[Key.rssLink]: "RSS 鏈接",
@@ -574,6 +583,7 @@ export const zh_TW: Translation = {
 
 	[Key.shareArticle]: "分享",
 	[Key.generatingPoster]: "海報生成中...",
+	[Key.rssCopyAddress]: "複製 RSS 訂閱網址",
 	[Key.copied]: "已複製",
 	[Key.copyLink]: "複製連結",
 	[Key.savePoster]: "保存海報",

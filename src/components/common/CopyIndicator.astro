@@ -1,0 +1,33 @@
+---
+import { Icon } from "astro-icon/components";
+interface Props { rss?: boolean }
+const { rss = false } = Astro.props;
+---
+
+<span class:list={["copy-indicator pointer-events-none", rss ? "relative size-4 shrink-0" : "absolute inset-0"]} aria-hidden="true">
+  {rss
+    ? <Icon name="material-symbols:rss-feed-rounded" class="icon-copy text-[1rem] absolute inset-0 m-auto" />
+    : <Icon name="material-symbols:content-copy-outline" class="icon-copy text-[0.95rem] absolute inset-0 m-auto" />}
+  <Icon name="material-symbols:check-rounded" class="icon-check text-[1.05rem] text-(--primary) absolute inset-0 m-auto" />
+</span>
+
+<style>
+  .copy-indicator :global(svg) {
+    transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .copy-indicator :global(.icon-check),
+  :global(.is-copied) > .copy-indicator :global(.icon-copy) {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  :global(.is-copied) > .copy-indicator :global(.icon-check) {
+    opacity: 1;
+    transform: scale(1);
+    animation: checkBounce 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+  @keyframes checkBounce {
+    0% { transform: scale(0.4); opacity: 0; }
+    60% { transform: scale(1.15); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+</style>

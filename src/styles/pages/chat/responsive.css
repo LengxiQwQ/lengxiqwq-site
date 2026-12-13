@@ -231,6 +231,45 @@
 	}
 }
 
+/* 横屏手机和平板也可能有底部手势区，不能只按屏幕宽度判断。 */
+.chat-panel-left,
+.chat-panel-right:not(:has(.chat-private-preview-dock)),
+.chat-private-preview-dock,
+.chat-inspector-root:not(:has(.chat-input-dock)) {
+	padding-bottom: var(--chat-safe-bottom);
+}
+
+/* 横屏和键盘弹起时，播放器内容在自己的区域滚动，避免越过下方的私密播放条。 */
+@media (height < 560px) and (pointer: coarse) {
+	.chat-music-player-pane {
+		overflow-y: auto;
+		overscroll-behavior-y: contain;
+	}
+
+	.chat-music-player-pane > .chat-music-player-content {
+		min-height: 12rem;
+	}
+}
+
+/* Safari 切换主题时可能沿用全屏 fixed 图层的旧底色。body 已锁定在 100dvh，
+   让外框和弹窗跟随它，滚动仍留在各自面板内。横屏触屏设备也需要这项处理。 */
+@media (width < 768px), (pointer: coarse) {
+	html[data-chat-page] body {
+		position: relative;
+	}
+
+	/* 与全站动态导航处于同一层，覆盖其 fixed 定位。 */
+	@layer utilities {
+		html[data-chat-page] body :is(#content-panel, #top-row, #chat-modal-layer) {
+			position: absolute !important;
+		}
+	}
+
+	html[data-chat-page] .top-gradient-highlight {
+		display: none;
+	}
+}
+
 /* 窄屏（< 768px）：全屏单页聊天视窗 + 左右双滑出抽屉 + 顶栏下置播放条 + 全面触屏放大 */
 @media (width < 768px) {
 	html[data-chat-page] body #top-row {
@@ -244,7 +283,10 @@
 	}
 
 	html[data-chat-page] body #content-panel {
-		top: env(safe-area-inset-top, 0px) !important;
+		/* 露出页面的实际底色，只把内部控件移到状态栏下方。 */
+		top: 0 !important;
+		padding-top: env(safe-area-inset-top, 0px) !important;
+		background-color: transparent;
 	}
 
 	.chat-page-container {
@@ -281,6 +323,15 @@
 		overflow: clip;
 	}
 
+	/* 抽屉外的关闭按钮也不响应手势区的触碰，不改变其遮罩颜色。 */
+	.chat-mobile-stage:has(.chat-mobile-drawer-backdrop)::after {
+		content: "";
+		position: absolute;
+		inset: auto 0 0;
+		height: var(--chat-safe-bottom);
+		z-index: 56;
+	}
+
 	/* 中心聊天视窗：始终作为 100% 唯一主画布 */
 	.chat-panel-center {
 		display: flex !important;
@@ -302,7 +353,6 @@
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
-		padding-bottom: env(safe-area-inset-bottom, 0px);
 		border-right: 1px solid var(--skin-line) !important;
 		transform: translate3d(-104%, 0, 0);
 		pointer-events: none;
@@ -327,7 +377,6 @@
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
-		padding-bottom: env(safe-area-inset-bottom, 0px);
 		border-left: none !important;
 		transform: translate3d(100%, 0, 0);
 		pointer-events: none;
@@ -340,10 +389,6 @@
 		transform: translate3d(0, 0, 0);
 		pointer-events: auto;
 		box-shadow: none;
-	}
-
-	.chat-panel-right:has(.chat-private-preview-bar) {
-		padding-bottom: 0;
 	}
 
 	.chat-panel-left.chat-drawer-dragging,
@@ -559,9 +604,19 @@
 		height: 4.5rem !important;
 		padding-inline: 16px !important;
 		gap: 4px;
-		background: color-mix(in oklab, var(--skin-surface) 88%, transparent) !important;
+		background: linear-gradient(to bottom, var(--chat-edge-bg), transparent 65%),
+			color-mix(in oklab, var(--skin-surface) 88%, transparent) !important;
 		-webkit-backdrop-filter: blur(8px) !important;
 		backdrop-filter: blur(8px) !important;
+	}
+
+	/* 在壁纸层内收淡图片，文字、按钮与按压动画不参与渐变。 */
+	.chat-input-dock > .chat-panel-bg-layer::after {
+		content: "";
+		position: absolute;
+		inset: auto 0 0;
+		height: calc(1.5rem + var(--chat-safe-bottom));
+		background: linear-gradient(to top, var(--chat-edge-bg) var(--chat-safe-bottom), transparent);
 	}
 
 	.chat-window-header .chat-window-header-actions {
@@ -923,7 +978,9 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
-	padding: 0.65rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+	padding: 0.65rem 1rem 1rem;
+	/* 透明边框延续菜单背景，滚动内容会被裁在边框以内。 */
+	border-bottom: var(--chat-safe-bottom) solid transparent;
 	border-radius: 0;
 	background: var(--skin-surface);
 	border-top: 1px solid var(--skin-line);
@@ -1050,7 +1107,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	.chat-mobile-action-sheet-wrap[open] {
 		justify-content: center;
 		align-items: center;
-		padding: 1.5rem;
+		padding: 1.5rem 1.5rem max(1.5rem, var(--chat-safe-bottom));
 	}
 
 	.chat-mobile-action-sheet {
@@ -1077,24 +1134,6 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	.chat-share-popover {
 		width: calc(100vw - 1rem);
 		--chat-share-ideal-height: min(30rem, 68dvh);
-	}
-
-	.chat-kaomoji-item {
-		padding: 0.42rem 0.7rem;
-		border-radius: 0.55rem;
-		font-size: var(--mobile-type-label);
-		min-height: 32px;
-	}
-
-	.chat-picker-tab {
-		min-width: 44px;
-		height: 38px;
-		font-size: var(--mobile-type-meta);
-	}
-
-	.chat-picker-body :is(.text-\[10px\], .text-\[11px\]) {
-		font-size: var(--mobile-type-meta);
-		line-height: 1.35;
 	}
 
 	.chat-mobile-action-sheet .chat-sheet-primary {
@@ -1630,25 +1669,40 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 		-webkit-touch-callout: none;
 	}
 
-	/* 触屏端消息流气泡禁止系统长按选字与放大镜；输入框、源码与操作菜单解锁后保留原生选中复制 */
-	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-msg-bubble-wrap {
-		transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
-		transform-origin: center;
+	/* 只有消息气泡需要在弹出预览前轻微缩小。 */
+	@media (prefers-reduced-motion: no-preference) {
+		html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-msg-bubble-wrap {
+			transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+			transform-origin: center;
+		}
+
+		html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-msg-bubble-wrap.is-long-pressing {
+			transform: scale(0.972);
+		}
 	}
 
-	html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-msg-bubble-wrap.is-long-pressing {
-		transform: scale(0.972);
+	/* 列表、歌单和播放条保留原来的底色、轮廓及位置，只在背景上叠一层淡色。 */
+	html[data-chat-page] :is(#chat-page, #chat-modal-layer) :is(
+		[data-chat-long-pressing],
+		.chat-reaction-pill:enabled:active
+	) {
+		background-image: linear-gradient(var(--btn-regular-bg), var(--btn-regular-bg)) !important;
 	}
 
-	/* 触屏端其他长按目标（歌曲行、歌单卡片、播放器条、私密播放条、成员行、个人资料）统一按压反馈 */
+	/* 播放中由整条提供反馈，避免歌名按钮再出现一块圆角底色。 */
+	.chat-mini-progress-bar + .chat-mini-player-info {
+		background-color: transparent;
+	}
+
+	/* 这些入口已有自定义反馈，避免 Safari 再高亮内部按钮。 */
+	.chat-mini-progress-bar + .chat-mini-player-info,
+	.chat-user-item > button,
+	.chat-virtual-card > button:first-child,
+	.chat-reaction-pill {
+		-webkit-tap-highlight-color: transparent;
+	}
+
 	html[data-chat-page] :is(#chat-page, #chat-modal-layer) [data-chat-long-pressing] {
-		transform: scale(0.972) !important;
-		background-color: color-mix(in oklab, var(--skin-accent) 9%, transparent) !important;
-		border-radius: 12px;
-		transition:
-			transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
-			background-color 150ms ease !important;
-		transform-origin: center;
 		-webkit-touch-callout: none !important;
 		-webkit-user-select: none !important;
 		user-select: none !important;

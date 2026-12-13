@@ -400,6 +400,15 @@ export const en: Translation = {
 
 	// RSS Page
 	[Key.rss]: "RSS Feed",
+	[Key.rssReplies]: "Replies to me",
+	[Key.rssPageComments]: "Comments on this page",
+	[Key.rssSiteComments]: "All site comments",
+	[Key.rssCommentsTitle]: "Subscribe to comments",
+	[Key.rssSubscribeShort]: "Subscribe",
+	[Key.rssCommentsHint]: "Follow new comments in your RSS reader",
+	[Key.rssRepliesShort]: "Replies",
+	[Key.rssPageShort]: "Page",
+	[Key.rssSiteShort]: "Site",
 	[Key.rssDescription]: "Subscribe to get latest updates",
 	[Key.rssSubtitle]:
 		"Subscribe via RSS to get the latest articles and updates imediately",
@@ -584,6 +593,7 @@ export const en: Translation = {
 
 	[Key.shareArticle]: "Share",
 	[Key.generatingPoster]: "Generating Poster...",
+	[Key.rssCopyAddress]: "Copy RSS feed URL",
 	[Key.copied]: "Copied",
 	[Key.copyLink]: "Copy Link",
 	[Key.savePoster]: "Save Poster",

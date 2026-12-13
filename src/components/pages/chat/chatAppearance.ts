@@ -434,14 +434,6 @@ export function applyChatAppearanceToDocument(
 	// 聊天页下同步导航栏与全局 --hue，但绝不写入全站 localStorage.hue
 	if (root.hasAttribute("data-chat-page")) {
 		root.style.setProperty("--hue", String(hue));
-		const browserThemeMeta = document.querySelector('meta[name="theme-color"]');
-		if (browserThemeMeta) {
-			const isDark = root.classList.contains("dark");
-			browserThemeMeta.setAttribute(
-				"content",
-				`hsl(${hue} 12% ${isDark ? "10%" : "96%"})`,
-			);
-		}
 	}
 
 	if (persist) {

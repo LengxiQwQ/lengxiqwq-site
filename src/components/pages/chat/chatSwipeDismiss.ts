@@ -1,3 +1,5 @@
+import { startsInBottomInset } from "./chatViewport";
+
 /**
  * 移动端 / 平板端触摸滑动关闭与遮罩联动工具
  * 统一管理方向锁、滚动边界检测、瞬时速度判定与进度计算，避免各组件重复编写手势状态机。
@@ -135,7 +137,7 @@ export function attachSwipeDismiss(
 
 	const onTouchStart = (e: TouchEvent) => {
 		if (!isActive()) return;
-		if (e.touches.length !== 1) {
+		if (e.touches.length !== 1 || startsInBottomInset(e.touches[0])) {
 			if (captured) onCancel?.();
 			resetState();
 			return;
@@ -272,7 +274,11 @@ export function attachEdgeSwipeOpen(
 	let start: { x: number; y: number; time: number } | null = null;
 
 	const onTouchStart = (e: TouchEvent) => {
-		if (!isActive() || e.touches.length !== 1) {
+		if (
+			!isActive() ||
+			e.touches.length !== 1 ||
+			startsInBottomInset(e.touches[0])
+		) {
 			start = null;
 			return;
 		}

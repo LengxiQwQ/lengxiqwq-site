@@ -401,6 +401,15 @@ export const ru: Translation = {
 
 	// RSS Страница
 	[Key.rss]: "RSS лента",
+	[Key.rssReplies]: "Ответы мне",
+	[Key.rssPageComments]: "Комментарии на странице",
+	[Key.rssSiteComments]: "Все комментарии сайта",
+	[Key.rssCommentsTitle]: "Подписка на комментарии",
+	[Key.rssSubscribeShort]: "Подписка",
+	[Key.rssCommentsHint]: "Читайте новые комментарии в RSS-ридере",
+	[Key.rssRepliesShort]: "Ответы",
+	[Key.rssPageShort]: "Запись",
+	[Key.rssSiteShort]: "Сайт",
 	[Key.rssDescription]: "Подпишитесь, чтобы получать последние обновления",
 	[Key.rssSubtitle]:
 		"Подписаться через RSS, чтобы сразу получать последние статьи и обновления",
@@ -586,6 +595,7 @@ export const ru: Translation = {
 
 	[Key.shareArticle]: "Поделиться",
 	[Key.generatingPoster]: "Создание постера...",
+	[Key.rssCopyAddress]: "Копировать адрес RSS-ленты",
 	[Key.copied]: "Скопировано",
 	[Key.copyLink]: "Копировать ссылку",
 	[Key.savePoster]: "Сохранить постер",
