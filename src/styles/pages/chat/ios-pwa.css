@@ -57,11 +57,35 @@
 	 * 这只是容器内部的滚动尾距，不会产生固定空白底栏。
 	 */
 	html[data-chat-page][data-is-iphone] .chat-music-panel
-	:is(.chat-virtual-scroll, .chat-music-queue-scroll) {
+	:is(.chat-virtual-scroll, .chat-music-queue-scroll, .chat-music-playlist-directory-scroll) {
 		--chat-music-scroll-tail: max(4.25rem, calc(var(--chat-safe-bottom) + 2rem));
 		padding-block-end: var(--chat-music-scroll-tail);
 		scroll-padding-block-end: var(--chat-music-scroll-tail);
 		overscroll-behavior-y: contain;
+	}
+
+	/*
+	 * 歌单目录不是 .chat-virtual-scroll。iOS Safari 中用实际的
+	 * 滚动末尾占位元素，保证最后一张歌单卡片能向上多滚一截。
+	 * 目录自身原本的 pb-4 不再重复叠加，避免底部出现两块留白。
+	 */
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	.chat-music-playlist-directory-scroll {
+		padding-block-end: 0;
+	}
+
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	.chat-music-playlist-directory-scroll::after {
+		content: "";
+		display: block;
+		block-size: var(--chat-music-scroll-tail);
+		pointer-events: none;
+	}
+
+	/* 待播队列通常只有几行，压缩不必要的末尾空隙，但保留底部手势安全区。 */
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	.chat-music-queue-scroll {
+		--chat-music-scroll-tail: max(3rem, calc(var(--chat-safe-bottom) + 0.75rem));
 	}
 }
 
