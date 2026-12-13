@@ -35,15 +35,32 @@
 }
 
 /*
- * 歌单、搜索、历史与队列仍在原本的滚动区交互；在滚动内容尾部
- * 留出足够的可滚动空间，让最后一首歌能滚至 Safari 工具栏上方。
- * 安全区由外层面板处理，这里只增加滚动末端留白，不扩张屏幕高度。
+ * 歌单、搜索、历史与队列仍在原本的滚动区交互。
+ * 将右侧音乐抽屉的滚动区域延伸到底部手势区，并通过内容末尾的
+ * 滚动留白，使最后一首歌能完整回到容易点击的安全区域。
+ * Safari 系统工具栏的透视及点击仍由浏览器自身决定。
  */
 @media (width < 768px) {
+	/*
+	 * 让音乐抽屉的滚动内容真正覆盖 iPhone 底部手势区域。
+	 * responsive.css 原先的安全区 padding 会提前缩短整张点歌台，
+	 * 导致即使内部滚动容器有尾部留白，也看不到系统区域后的歌曲。
+	 * 私密试听底栏仍由自身的 safe-area padding 避开系统手势。
+	 */
+	html[data-chat-page][data-is-iphone]
+	.chat-panel-right.mobile-drawer-open:not(:has(.chat-private-preview-dock)) {
+		padding-block-end: 0;
+	}
+
+	/*
+	 * 列表正常滚动时延伸到底边；滚到末尾则保留安全区加适当手指空间。
+	 * 这只是容器内部的滚动尾距，不会产生固定空白底栏。
+	 */
 	html[data-chat-page][data-is-iphone] .chat-music-panel
 	:is(.chat-virtual-scroll, .chat-music-queue-scroll) {
-		padding-block-end: 4.25rem;
-		scroll-padding-block-end: 4.25rem;
+		--chat-music-scroll-tail: max(4.25rem, calc(var(--chat-safe-bottom) + 2rem));
+		padding-block-end: var(--chat-music-scroll-tail);
+		scroll-padding-block-end: var(--chat-music-scroll-tail);
 		overscroll-behavior-y: contain;
 	}
 }
