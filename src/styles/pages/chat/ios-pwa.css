@@ -33,3 +33,31 @@
 		transition: none !important;
 	}
 }
+
+/*
+ * iPhone 全屏聊天室的底边：在独立 Web App 中没有可折叠的浏览器工具栏。
+ * 用 large viewport 避免 WebKit 冷启动时 100dvh 少算顶部安全区，
+ * 但普通 Safari 继续使用 layout.css 的 100dvh，以跟随地址栏伸缩。
+ */
+@media (width < 768px) and (display-mode: standalone) {
+	html[data-chat-page][data-is-iphone],
+	html[data-chat-page][data-is-iphone] body {
+		height: 100lvh !important;
+		max-height: 100lvh !important;
+	}
+}
+
+/*
+ * 只给手机点歌台的歌曲滚动区留一点末端空间。
+ * 底部系统安全区已经由外层 .chat-panel-right / 试听栏处理，
+ * 这里不要重复叠加 safe-area-inset-bottom，避免出现大块空白。
+ * Safari 工具栏由浏览器绘制；滚动项目和按钮始终停留在网页可操作区域。
+ */
+@media (width < 768px) {
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	:is(.chat-virtual-scroll, .chat-music-queue-scroll) {
+		padding-block-end: 16px;
+		scroll-padding-block-end: 16px;
+		overscroll-behavior-y: contain;
+	}
+}
