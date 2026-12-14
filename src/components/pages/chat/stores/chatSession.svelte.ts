@@ -205,6 +205,7 @@ export class ChatSessionStore {
 	connectionState: ConnectionState = $state("idle");
 	isWindowFocused: boolean = $state(false);
 	isIdleAway: boolean = $state(false);
+	lastUserActivityAt: number = $state(Date.now());
 
 	// Status sync
 	pendingStatusUpdate: {

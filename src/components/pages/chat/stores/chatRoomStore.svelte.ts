@@ -22,8 +22,40 @@ import {
 } from "../stickerLoader";
 
 const LAST_SEEN_PREFIX = "lengxi_chat_last_seen:";
+const SEEN_PINS_PREFIX = "lengxi_chat_seen_pins:";
 const LAST_ROOM_STORAGE_KEY = "lengxi_chat_last_room";
 const MAX_CACHED_MSGS_PER_ROOM = 120;
+
+function readStoredSeenPins(roomId: string): string[] {
+	if (typeof localStorage === "undefined" || !roomId) return [];
+	try {
+		const raw = localStorage.getItem(`${SEEN_PINS_PREFIX}${roomId}`);
+		if (!raw) return [];
+		const parsed = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		return parsed.filter(
+			(uid): uid is string => typeof uid === "string" && uid.length > 0,
+		);
+	} catch {
+		return [];
+	}
+}
+
+function persistStoredSeenPins(roomId: string, uids: string[]): void {
+	if (typeof localStorage === "undefined" || !roomId) return;
+	try {
+		if (uids.length === 0) {
+			localStorage.removeItem(`${SEEN_PINS_PREFIX}${roomId}`);
+		} else {
+			localStorage.setItem(
+				`${SEEN_PINS_PREFIX}${roomId}`,
+				JSON.stringify(uids),
+			);
+		}
+	} catch {
+		// Ignore
+	}
+}
 
 export interface HistoryBuffer {
 	batches: ChatMessageRecord[][];
@@ -196,6 +228,8 @@ export class ChatRoomStore {
 	// Room metadata & feeds
 	pinnedUids: string[] = $state([]);
 	pinnedDetails: ChatMessageRecord[] = $state([]);
+	seenPinnedUids: string[] = $state([]);
+	pinnedCollectSeq: number = $state(0);
 	roomTopic: string = $state("");
 	roomAvatars: Record<string, string> = $state({});
 	matrixRoomNames: Record<string, string> = $state({
@@ -255,6 +289,24 @@ export class ChatRoomStore {
 	private _baseFilteredMessages: ChatMessageRecord[] = $derived(
 		this.messages.filter((msg) => !isMusicNoticeMessage(msg)),
 	);
+
+	private _pinnedMessages: ChatMessageRecord[] = $derived.by(() => {
+		if (!this.pinnedUids || this.pinnedUids.length === 0) return [];
+		return this.pinnedUids
+			.map(
+				(uid) =>
+					this.messages.find((m) => m.msgUid === uid) ??
+					this.pinnedDetails.find((m) => m.msgUid === uid),
+			)
+			.filter((m): m is ChatMessageRecord => Boolean(m));
+	});
+
+	private _unreadPinnedMessages: ChatMessageRecord[] = $derived.by(() => {
+		if (this._pinnedMessages.length === 0) return [];
+		if (this.seenPinnedUids.length === 0) return this._pinnedMessages;
+		const seenSet = new Set(this.seenPinnedUids);
+		return this._pinnedMessages.filter((m) => !seenSet.has(m.msgUid));
+	});
 
 	private _roomUnreadCounts: Record<string, number> = $derived.by(() => {
 		const counts: Record<string, number> = {};
@@ -336,6 +388,18 @@ export class ChatRoomStore {
 
 	get baseFilteredMessages(): ChatMessageRecord[] {
 		return this._baseFilteredMessages;
+	}
+
+	get pinnedMessages(): ChatMessageRecord[] {
+		return this._pinnedMessages;
+	}
+
+	get unreadPinnedMessages(): ChatMessageRecord[] {
+		return this._unreadPinnedMessages;
+	}
+
+	get unreadPinnedCount(): number {
+		return this._unreadPinnedMessages.length;
 	}
 
 	get roomUnreadCounts(): Record<string, number> {
@@ -592,6 +656,60 @@ export class ChatRoomStore {
 		if (!hasNewSinceBaseline && lastReadAt > 0 && lastReadAt > localSeen) {
 			this.persistUserLastSeen(roomId, userKey, lastReadAt);
 		}
+	}
+
+	loadSeenPinnedForRoom(roomId: string): void {
+		this.seenPinnedUids = readStoredSeenPins(roomId);
+	}
+
+	syncPinnedState(
+		roomId: string,
+		pinnedUids: string[],
+		pinnedDetails?: ChatMessageRecord[],
+		pruneSeen = true,
+	): void {
+		const nextUids = Array.isArray(pinnedUids) ? pinnedUids : [];
+		this.pinnedUids = nextUids;
+		if (pinnedDetails !== undefined) {
+			this.pinnedDetails = pinnedDetails;
+		}
+		const stored = readStoredSeenPins(roomId);
+		if (pruneSeen) {
+			// 清理已取消置顶的历史记录，确保若未来重新置顶该消息时能再次作为新置顶提醒
+			const activeSet = new Set(nextUids);
+			const pruned = stored.filter((uid) => activeSet.has(uid));
+			if (pruned.length !== stored.length) {
+				persistStoredSeenPins(roomId, pruned);
+			}
+			this.seenPinnedUids = pruned;
+		} else {
+			this.seenPinnedUids = stored;
+		}
+	}
+
+	markPinnedRead(targetUids?: string[]): void {
+		const roomId = this.currentRoom;
+		if (!roomId || this.pinnedUids.length === 0) return;
+		const activeSet = new Set(this.pinnedUids);
+		const candidates = (targetUids ?? this.pinnedUids).filter(
+			(uid) => typeof uid === "string" && activeSet.has(uid),
+		);
+		if (candidates.length === 0) return;
+		const seenSet = new Set(
+			this.seenPinnedUids.filter((uid) => activeSet.has(uid)),
+		);
+		let newlyRead = 0;
+		for (const uid of candidates) {
+			if (!seenSet.has(uid)) {
+				seenSet.add(uid);
+				newlyRead += 1;
+			}
+		}
+		if (newlyRead === 0) return;
+		const nextSeen = Array.from(seenSet);
+		this.seenPinnedUids = nextSeen;
+		persistStoredSeenPins(roomId, nextSeen);
+		this.pinnedCollectSeq += 1;
 	}
 
 	readStoredRoom(): string {

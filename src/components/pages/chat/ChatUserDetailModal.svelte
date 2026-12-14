@@ -14,7 +14,12 @@ import type {
 	AiAssistantPublicInfo,
 	AiAssistantUsageMetric,
 } from "./aiAssistantAdminTypes";
-import ChatAvatar, { hasAvatarLoadFailed } from "./ChatAvatar.svelte";
+import ChatAvatar, {
+	canCorsDownscaleAvatar,
+	downscaleImgElementInPlace,
+	getDownscaledAvatarUrl,
+	hasAvatarLoadFailed,
+} from "./ChatAvatar.svelte";
 import ChatModal from "./ChatModal.svelte";
 import ChatStickerImage from "./ChatStickerImage.svelte";
 import ChatUserDetailSkeleton from "./ChatUserDetailSkeleton.svelte";
@@ -1611,11 +1616,13 @@ function previewAvatar(
       <div class="flex items-center gap-2.5 bg-black/3 dark:bg-white/5 p-2.5 rounded-lg border border-black/5 dark:border-white/5">
         {#if matchedSite?.avatar}
           <img
-            src={matchedSite.avatar}
+            src={getDownscaledAvatarUrl(matchedSite.avatar, 128) || matchedSite.avatar}
             alt={matchedSite.name}
             loading="lazy"
             decoding="async"
+            crossorigin={!getDownscaledAvatarUrl(matchedSite.avatar, 128) && canCorsDownscaleAvatar(matchedSite.avatar) ? "anonymous" : undefined}
             class="w-9 h-9 rounded-full object-cover shrink-0"
+            onload={(event) => matchedSite?.avatar && downscaleImgElementInPlace(event.currentTarget, matchedSite.avatar, 128)}
           />
         {:else}
           <div class="w-9 h-9 rounded-full bg-(--primary)/15 text-[var(--chat-accent-text)] flex items-center justify-center font-bold text-xs shrink-0">

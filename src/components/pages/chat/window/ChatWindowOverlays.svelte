@@ -341,6 +341,7 @@ function releaseMobileActions() {
       {/if}
 
       <div class="grid grid-cols-2 gap-2">
+        <!-- 1. 回复相关 -->
         {#if !activeIsPrivilegedRecall && activeMsg.kind === "user"}
           <button
             type="button"
@@ -359,6 +360,62 @@ function releaseMobileActions() {
           </button>
         {/if}
 
+        {#if !inThreadView && onOpenThread && !activeIsPrivilegedRecall && activeMsg.kind === "user"}
+          <button
+            type="button"
+            class="chat-mobile-sheet-action-btn"
+            onclick={() => {
+              const target = activeMsg;
+              releaseMobileActions();
+              onOpenThread(target);
+            }}
+          >
+            <svg class="w-4.5 h-4.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              <path d="M8 9h8" />
+              <path d="M8 13h5" />
+            </svg>
+            <span>线程回复</span>
+          </button>
+        {/if}
+
+        <!-- 2. 编辑与撤回 -->
+        {#if !activeIsPrivilegedRecall && mobileActionTarget.canEdit}
+          <button
+            type="button"
+            class="chat-mobile-sheet-action-btn"
+            onclick={() => {
+              const m = activeMsg;
+              releaseMobileActions();
+              onStartEdit(m);
+            }}
+          >
+            <svg class="w-4.5 h-4.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+            </svg>
+            <span>编辑消息</span>
+          </button>
+        {/if}
+
+        {#if !activeIsPrivilegedRecall && mobileActionTarget.canRecall}
+          <button
+            type="button"
+            class="chat-mobile-sheet-action-btn is-warning"
+            onclick={() => {
+              const uid = activeMsg.msgUid;
+              closeMobileActions();
+              engine.recallMessage(uid);
+            }}
+          >
+            <svg class="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="1 4 1 10 7 10" />
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+            </svg>
+            <span>撤回消息</span>
+          </button>
+        {/if}
+
+        <!-- 3. 常用内容与互动 -->
         {#if !activeIsPrivilegedRecall && activeMsg.content && activeMsg.content.trim()}
           <button
             type="button"
@@ -382,25 +439,6 @@ function releaseMobileActions() {
           </button>
         {/if}
 
-        {#if !inThreadView && onOpenThread && !activeIsPrivilegedRecall && activeMsg.kind === "user"}
-          <button
-            type="button"
-            class="chat-mobile-sheet-action-btn"
-            onclick={() => {
-              const target = activeMsg;
-              releaseMobileActions();
-              onOpenThread(target);
-            }}
-          >
-            <svg class="w-4.5 h-4.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              <path d="M8 9h8" />
-              <path d="M8 13h5" />
-            </svg>
-            <span>线程回复</span>
-          </button>
-        {/if}
-
         {#if !activeIsPrivilegedRecall && !mobileActionTarget.isSelf && activeMsg.name}
           <button
             type="button"
@@ -417,23 +455,7 @@ function releaseMobileActions() {
           </button>
         {/if}
 
-        {#if !activeIsPrivilegedRecall && mobileActionTarget.canEdit}
-          <button
-            type="button"
-            class="chat-mobile-sheet-action-btn"
-            onclick={() => {
-              const m = activeMsg;
-              releaseMobileActions();
-              onStartEdit(m);
-            }}
-          >
-            <svg class="w-4.5 h-4.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-            </svg>
-            <span>编辑消息</span>
-          </button>
-        {/if}
-
+        <!-- 4. 资料与管理 -->
         {#if !activeIsPrivilegedRecall && activeMsg.userKey}
           <button
             type="button"
@@ -482,6 +504,7 @@ function releaseMobileActions() {
           </button>
         {/if}
 
+        <!-- 5. 低频与危险操作 -->
         {#if !activeIsPrivilegedRecall}
           <button
             type="button"
@@ -497,24 +520,6 @@ function releaseMobileActions() {
               <polyline points="8 6 2 12 8 18" />
             </svg>
             <span>查看源码</span>
-          </button>
-        {/if}
-
-        {#if !activeIsPrivilegedRecall && mobileActionTarget.canRecall}
-          <button
-            type="button"
-            class="chat-mobile-sheet-action-btn is-warning"
-            onclick={() => {
-              const uid = activeMsg.msgUid;
-              closeMobileActions();
-              engine.recallMessage(uid);
-            }}
-          >
-            <svg class="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="1 4 1 10 7 10" />
-              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-            </svg>
-            <span>撤回消息</span>
           </button>
         {/if}
 

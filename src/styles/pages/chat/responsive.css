@@ -1868,11 +1868,13 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 }
 
 /* ==========================================================================
-   13. 移动端 / iOS 软键盘弹出适配（对齐 visualViewport 并保持聚焦输入区几何稳定）
+   13. 移动端 / 平板软键盘弹出适配（对齐 visualViewport 并保持多栏焦点隔离）
    ========================================================================== */
 @media (width < 768px) {
-	html[data-chat-page][data-chat-keyboard-open] body #content-panel,
-	html[data-chat-page][data-chat-keyboard-open] body #chat-modal-layer {
+	/* 仅在浏览器走 resizes-visual（未自行缩 Layout Viewport）时做可见高度同步；
+	   打开弹窗时仅调整弹窗层，避免底层聊天室消息流随之无意义重排。 */
+	html[data-chat-page][data-chat-keyboard-overlay]:not([data-chat-modal-open]) body #content-panel,
+	html[data-chat-page][data-chat-keyboard-overlay] body #chat-modal-layer {
 		top: var(--chat-vv-top, 0px) !important;
 		bottom: auto !important;
 		height: var(--chat-vv-height, 100dvh) !important;
@@ -1906,21 +1908,45 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 	}
 }
 
-@media (width >= 768px) and (pointer: coarse) {
-	html[data-chat-page][data-chat-keyboard-open] body #top-row {
+@media (width >= 768px) {
+	/*
+	 * 平板 / 宽屏多栏触控设备软键盘适配（仅 resizes-visual 覆盖态启用）：
+	 * 1. 顶栏与工作台外框紧贴 visualViewport 顶部，但外框维持完整高度，不粗暴压扁所有栏；
+	 * 2. 通过 :focus-within 仅让「包含当前焦点的那一栏」底部让出精确键盘高度
+	 *    max(0px, calc(100dvh - var(--chat-vv-height)))，壁纸层继续铺满整栏零穿帮；
+	 *    - 点右栏粘贴歌单/搜歌：只缩右栏并把聚焦框滚入可视区，中栏主聊天输入框原地不动；
+	 *    - 点中栏主聊天框：只缩中栏，主输入框贴紧键盘上沿，左右两栏纹丝不动；
+	 *    - 点弹窗内输入框：仅调整 #chat-modal-layer，底层三栏零跳动、零重排。
+	 */
+	html[data-chat-page][data-chat-keyboard-overlay] body #top-row {
 		top: var(--chat-vv-top, 0px) !important;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open] body #content-panel {
+	html[data-chat-page][data-chat-keyboard-overlay] body #content-panel {
 		top: calc(var(--chat-vv-top, 0px) + 4.5rem) !important;
 		bottom: auto !important;
-		height: max(0px, calc(var(--chat-vv-height, 100dvh) - 4.5rem)) !important;
+		height: calc(100dvh - 4.5rem) !important;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open] body #chat-modal-layer {
+	html[data-chat-page][data-chat-keyboard-overlay] body #chat-modal-layer {
 		top: var(--chat-vv-top, 0px) !important;
 		bottom: auto !important;
 		height: var(--chat-vv-height, 100dvh) !important;
+	}
+
+	html[data-chat-page][data-chat-keyboard-overlay]:not([data-chat-modal-open])
+	:is(
+		.chat-panel-left,
+		.chat-panel-center,
+		.chat-panel-inspector,
+		.chat-panel-right
+	):focus-within {
+		padding-bottom: max(0px, calc(100dvh - var(--chat-vv-height, 100dvh)));
+	}
+
+	html[data-chat-page][data-chat-keyboard-open] .chat-input-box,
+	html[data-chat-page][data-chat-keyboard-open] .chat-input-preview-box {
+		max-height: min(35dvh, calc(var(--chat-vv-height, 100dvh) * 0.32));
 	}
 }
 

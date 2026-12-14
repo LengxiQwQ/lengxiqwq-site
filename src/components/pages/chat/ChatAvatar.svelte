@@ -6,8 +6,14 @@ const corsDisabledAvatarUrls = new Set<string>();
 const pendingDownscaleUrls = new Map<string, Promise<string | null>>();
 const MAX_AVATAR_URL_CACHE = 500;
 const MAX_DOWNSCALED_CACHE = 300;
-const AVATAR_THUMB_SIZE = 96;
+const AVATAR_THUMB_SIZE = 128;
+const AVATAR_LG_THUMB_SIZE = 192;
 let sharedThumbCanvas: HTMLCanvasElement | null = null;
+let sharedScratchCanvas: HTMLCanvasElement | null = null;
+
+function getDownscaledCacheKey(url: string, targetSize: number): string {
+	return `${targetSize}:${url}`;
+}
 
 function markAvatarFailed(url: string): void {
 	if (!url) return;
@@ -29,16 +35,20 @@ export function hasAvatarLoadFailed(url: string): boolean {
 	return Boolean(url && failedAvatarUrls.has(url));
 }
 
-export function getDownscaledAvatarUrl(url: string): string {
+export function getDownscaledAvatarUrl(
+	url: string,
+	targetSize = AVATAR_THUMB_SIZE,
+): string {
+	const cacheKey = getDownscaledCacheKey(url, targetSize);
 	if (!url || !canAttemptCorsDownscale(url)) {
-		if (url && downscaledAvatarUrls.has(url)) {
-			const old = downscaledAvatarUrls.get(url);
+		if (url && downscaledAvatarUrls.has(cacheKey)) {
+			const old = downscaledAvatarUrls.get(cacheKey);
 			if (old) URL.revokeObjectURL(old);
-			downscaledAvatarUrls.delete(url);
+			downscaledAvatarUrls.delete(cacheKey);
 		}
 		return "";
 	}
-	return downscaledAvatarUrls.get(url) || "";
+	return downscaledAvatarUrls.get(cacheKey) || "";
 }
 
 export function canCorsDownscaleAvatar(url: string): boolean {
@@ -48,11 +58,15 @@ export function canCorsDownscaleAvatar(url: string): boolean {
 export function downscaleImgElementInPlace(
 	img: HTMLImageElement,
 	rawUrl: string,
+	targetSize = AVATAR_THUMB_SIZE,
 ): void {
 	if (!rawUrl || !canAttemptCorsDownscale(rawUrl)) return;
-	if (img.naturalWidth <= 160 && img.naturalHeight <= 160) return;
+	const minSourceSize = Math.round(targetSize * 1.35);
+	if (img.naturalWidth <= minSourceSize && img.naturalHeight <= minSourceSize) {
+		return;
+	}
 	const initialSrc = img.currentSrc || img.src;
-	void downscaleAvatarToBlobUrl(img, rawUrl).then((blobUrl) => {
+	void downscaleAvatarToBlobUrl(img, rawUrl, targetSize).then((blobUrl) => {
 		if (
 			blobUrl &&
 			img.isConnected &&
@@ -88,48 +102,93 @@ function canAttemptCorsDownscale(url: string): boolean {
 function downscaleAvatarToBlobUrl(
 	img: HTMLImageElement,
 	sourceUrl: string,
+	targetSize = AVATAR_THUMB_SIZE,
 ): Promise<string | null> {
 	if (!sourceUrl || !canAttemptCorsDownscale(sourceUrl)) {
 		return Promise.resolve(null);
 	}
-	const existing = downscaledAvatarUrls.get(sourceUrl);
+	const cacheKey = getDownscaledCacheKey(sourceUrl, targetSize);
+	const existing = downscaledAvatarUrls.get(cacheKey);
 	if (existing) return Promise.resolve(existing);
-	const inflight = pendingDownscaleUrls.get(sourceUrl);
+	const inflight = pendingDownscaleUrls.get(cacheKey);
 	if (inflight) return inflight;
 
 	const task = new Promise<string | null>((resolve) => {
 		try {
 			const w = img.naturalWidth;
 			const h = img.naturalHeight;
-			if (!w || !h || (w <= 160 && h <= 160)) {
+			const minSourceSize = Math.round(targetSize * 1.35);
+			if (!w || !h || (w <= minSourceSize && h <= minSourceSize)) {
 				resolve(null);
 				return;
 			}
 			if (!sharedThumbCanvas) {
 				sharedThumbCanvas = document.createElement("canvas");
-				sharedThumbCanvas.width = AVATAR_THUMB_SIZE;
-				sharedThumbCanvas.height = AVATAR_THUMB_SIZE;
 			}
+			sharedThumbCanvas.width = targetSize;
+			sharedThumbCanvas.height = targetSize;
 			const ctx = sharedThumbCanvas.getContext("2d");
 			if (!ctx) {
 				resolve(null);
 				return;
 			}
-			ctx.clearRect(0, 0, AVATAR_THUMB_SIZE, AVATAR_THUMB_SIZE);
+			ctx.clearRect(0, 0, targetSize, targetSize);
+			ctx.imageSmoothingEnabled = true;
+			ctx.imageSmoothingQuality = "high";
+
 			const side = Math.min(w, h);
 			const sx = Math.floor((w - side) / 2);
 			const sy = Math.floor((h - side) / 2);
-			ctx.drawImage(
-				img,
-				sx,
-				sy,
-				side,
-				side,
-				0,
-				0,
-				AVATAR_THUMB_SIZE,
-				AVATAR_THUMB_SIZE,
-			);
+
+			// 逐级 2x 降采样，避免高分辨率头像单步缩放到小尺寸时产生锯齿
+			if (side > targetSize * 2) {
+				if (!sharedScratchCanvas) {
+					sharedScratchCanvas = document.createElement("canvas");
+				}
+				const sctx = sharedScratchCanvas.getContext("2d");
+				if (sctx) {
+					let curSize = Math.max(targetSize, Math.floor(side / 2));
+					sharedScratchCanvas.width = curSize;
+					sharedScratchCanvas.height = curSize;
+					sctx.imageSmoothingEnabled = true;
+					sctx.imageSmoothingQuality = "high";
+					sctx.drawImage(img, sx, sy, side, side, 0, 0, curSize, curSize);
+
+					while (curSize > targetSize * 2) {
+						const nextSize = Math.max(targetSize, Math.floor(curSize / 2));
+						sctx.drawImage(
+							sharedScratchCanvas,
+							0,
+							0,
+							curSize,
+							curSize,
+							0,
+							0,
+							nextSize,
+							nextSize,
+						);
+						curSize = nextSize;
+					}
+
+					ctx.drawImage(
+						sharedScratchCanvas,
+						0,
+						0,
+						curSize,
+						curSize,
+						0,
+						0,
+						targetSize,
+						targetSize,
+					);
+					sharedScratchCanvas.width = 1;
+					sharedScratchCanvas.height = 1;
+				} else {
+					ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+				}
+			} else {
+				ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+			}
 			sharedThumbCanvas.toBlob(
 				(blob) => {
 					if (!blob) {
@@ -145,21 +204,21 @@ function downscaleAvatarToBlobUrl(
 						}
 					}
 					const blobUrl = URL.createObjectURL(blob);
-					downscaledAvatarUrls.set(sourceUrl, blobUrl);
+					downscaledAvatarUrls.set(cacheKey, blobUrl);
 					resolve(blobUrl);
 				},
 				"image/webp",
-				0.86,
+				0.9,
 			);
 		} catch {
 			corsDisabledAvatarUrls.add(sourceUrl);
 			resolve(null);
 		}
 	}).finally(() => {
-		pendingDownscaleUrls.delete(sourceUrl);
+		pendingDownscaleUrls.delete(cacheKey);
 	});
 
-	pendingDownscaleUrls.set(sourceUrl, task);
+	pendingDownscaleUrls.set(cacheKey, task);
 	return task;
 }
 </script>
@@ -280,11 +339,16 @@ $effect(() => {
 	useAlternate = false;
 });
 
+const thumbTargetSize = $derived(
+	size === "lg" ? AVATAR_LG_THUMB_SIZE : AVATAR_THUMB_SIZE,
+);
+
 $effect(() => {
 	const cur = resolvedSrc;
+	const targetSize = thumbTargetSize;
 	imgError = Boolean(cur && failedAvatarUrls.has(cur));
 	disableCorsForCurrent = false;
-	downscaledSrc = size === "lg" ? "" : getDownscaledAvatarUrl(cur);
+	downscaledSrc = getDownscaledAvatarUrl(cur, targetSize);
 	imgLoaded = Boolean(cur && loadedAvatarUrls.has(cur));
 });
 
@@ -297,24 +361,37 @@ $effect(() => {
 const useCors = $derived(!downscaledSrc && !disableCorsForCurrent && canCorsDownscaleAvatar(resolvedSrc));
 
 function handleAvatarLoad(img: HTMLImageElement): void {
-	if (!resolvedSrc) return;
-	markAvatarLoaded(resolvedSrc);
+	const targetUrl = resolvedSrc;
+	if (!targetUrl) return;
+	markAvatarLoaded(targetUrl);
 	if (ring) {
 		tryExtractRingColor(img);
 	}
 	imgLoaded = true;
-	if (size !== "lg" && useCors && (img.naturalWidth > 160 || img.naturalHeight > 160)) {
-		void downscaleAvatarToBlobUrl(img, resolvedSrc);
+	const targetSize = thumbTargetSize;
+	const minSourceSize = Math.round(targetSize * 1.35);
+	if (
+		useCors &&
+		(img.naturalWidth > minSourceSize || img.naturalHeight > minSourceSize)
+	) {
+		void downscaleAvatarToBlobUrl(img, targetUrl, targetSize).then(
+			(blobUrl) => {
+				if (blobUrl && resolvedSrc === targetUrl && thumbTargetSize === targetSize) {
+					downscaledSrc = blobUrl;
+				}
+			},
+		);
 	}
 }
 
 function handleAvatarError(): void {
 	const raw = resolvedSrc;
+	const cacheKey = getDownscaledCacheKey(raw, thumbTargetSize);
 	imgLoaded = false;
 	if (downscaledSrc) {
-		if (downscaledAvatarUrls.get(raw) === downscaledSrc) {
+		if (downscaledAvatarUrls.get(cacheKey) === downscaledSrc) {
 			URL.revokeObjectURL(downscaledSrc);
-			downscaledAvatarUrls.delete(raw);
+			downscaledAvatarUrls.delete(cacheKey);
 		}
 		downscaledSrc = "";
 		disableCorsForCurrent = true;

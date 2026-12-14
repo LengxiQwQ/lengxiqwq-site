@@ -1,7 +1,11 @@
 <script lang="ts">
 import { onDestroy, tick, untrack } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
-import ChatAvatar from "./ChatAvatar.svelte";
+import ChatAvatar, {
+	canCorsDownscaleAvatar,
+	downscaleImgElementInPlace,
+	getDownscaledAvatarUrl,
+} from "./ChatAvatar.svelte";
 import ChatAvatarCropModal from "./ChatAvatarCropModal.svelte";
 import ChatModal from "./ChatModal.svelte";
 import { resolveExternalOrigin } from "./chatClient";
@@ -773,10 +777,12 @@ const guestInfo = $derived(describeGuestAccess(roomMeta?.guestAccess));
             <div class="relative w-14 h-14 rounded-2xl overflow-hidden ring-1 ring-black/10 dark:ring-white/15 bg-black/5 dark:bg-white/10 flex items-center justify-center shadow-xs">
               {#if roomAvatar && !avatarFailed}
                 <img
-                  src={roomAvatar}
+                  src={getDownscaledAvatarUrl(roomAvatar, 128) || roomAvatar}
                   alt={isInterconnect ? effectiveMatrixRoomName : roomName}
                   decoding="async"
+                  crossorigin={!getDownscaledAvatarUrl(roomAvatar, 128) && canCorsDownscaleAvatar(roomAvatar) ? "anonymous" : undefined}
                   class="w-full h-full object-cover block"
+                  onload={(event) => downscaleImgElementInPlace(event.currentTarget, roomAvatar, 128)}
                   onerror={() => {
                     avatarFailed = true;
                   }}
@@ -798,10 +804,12 @@ const guestInfo = $derived(describeGuestAccess(roomMeta?.guestAccess));
           <div class="shrink-0 w-14 h-14 rounded-2xl overflow-hidden ring-1 ring-black/10 dark:ring-white/15 bg-black/5 dark:bg-white/10 flex items-center justify-center select-none shadow-xs">
             {#if roomAvatar && !avatarFailed}
               <img
-                src={roomAvatar}
+                src={getDownscaledAvatarUrl(roomAvatar, 128) || roomAvatar}
                 alt={isInterconnect ? effectiveMatrixRoomName : roomName}
                 decoding="async"
+                crossorigin={!getDownscaledAvatarUrl(roomAvatar, 128) && canCorsDownscaleAvatar(roomAvatar) ? "anonymous" : undefined}
                 class="w-full h-full object-cover block"
+                onload={(event) => downscaleImgElementInPlace(event.currentTarget, roomAvatar, 128)}
                 onerror={() => {
                   avatarFailed = true;
                 }}

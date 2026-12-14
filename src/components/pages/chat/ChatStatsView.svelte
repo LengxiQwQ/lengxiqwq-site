@@ -74,12 +74,6 @@ const {
 	onOpenUserProfile,
 }: Props = $props();
 
-const ROOM_OPTIONS: Array<{ id: ChatStatsRoomScope; label: string }> = [
-	{ id: "interconnect", label: "互联茶室" },
-	{ id: "chat", label: "闲聊" },
-	{ id: "all", label: "全站汇总" },
-];
-
 const RANGE_OPTIONS: Array<{ id: ChatStatsRange; label: string }> = [
 	{ id: "day", label: "按天" },
 	{ id: "3d", label: "近3天" },
@@ -97,7 +91,9 @@ const SORT_COLUMNS: Array<{ id: LeaderboardSort; label: string }> = [
 	{ id: "interactionScore", label: "互动" },
 ];
 
-let room = $state<ChatStatsRoomScope>(initialRoom);
+const room = $derived<ChatStatsRoomScope>(
+	initialRoom === "chat" ? "chat" : "interconnect",
+);
 let selectedSite = $state<string>("all");
 let range = $state<ChatStatsRange>(initialRange);
 let anchorDay = $state<string>(initialDate || getLocalDayKey());
@@ -279,7 +275,6 @@ function animateKpis(target: {
 
 let activeController: AbortController | null = null;
 let loadedRequestKey = "";
-let prefetchTimer: number | null = null;
 
 async function loadStats(force = false) {
 	const effectiveSite = room === "chat" ? "all" : selectedSite;
@@ -317,16 +312,6 @@ async function loadStats(force = false) {
 		stats = res;
 		if (force) animSeq += 1;
 		animateKpis(res.summary);
-		if (!force) {
-			if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
-			prefetchTimer = window.setTimeout(() => {
-				prefetchTimer = null;
-				if (!active) return;
-				if (range !== "day") prefetchRange("day");
-				if (range !== "3d") prefetchRange("3d");
-				if (range !== "week") prefetchRange("week");
-			}, 120);
-		}
 	} catch (err) {
 		if (controller.signal.aborted) return;
 		errorMessage = err instanceof Error ? err.message : "统计数据加载失败";
@@ -350,10 +335,6 @@ function prefetchRange(nextRange: ChatStatsRange) {
 $effect(() => {
 	const cleanupActive = () => {
 		activeController?.abort();
-		if (prefetchTimer !== null) {
-			window.clearTimeout(prefetchTimer);
-			prefetchTimer = null;
-		}
 		if (countUpRaf !== null) {
 			cancelAnimationFrame(countUpRaf);
 			countUpRaf = null;
@@ -364,8 +345,9 @@ $effect(() => {
 		loadedRequestKey = "";
 		return;
 	}
+	const curRoom = room;
+	void curRoom;
 	untrack(() => {
-		room = initialRoom;
 		selectedSite = "all";
 		range = initialRange;
 		anchorDay = initialDate || getLocalDayKey();
@@ -849,22 +831,13 @@ function resolveStickerUrl(
     <div class="md:sticky md:top-0 md:z-20 px-4 sm:px-6 py-2.5 border-b border-[var(--chat-divider-color)]/80 bg-[var(--skin-surface)]/92 md:backdrop-blur-md flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2">
       <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full md:w-auto">
         <div class="flex items-center justify-between gap-2 w-full sm:w-auto">
-          <div class="chat-stats-segmented shrink-0" role="tablist" aria-label="统计房间范围">
-            {#each ROOM_OPTIONS as opt (opt.id)}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={room === opt.id}
-                class="chat-stats-seg-btn {room === opt.id ? 'is-active' : ''}"
-                onclick={() => {
-                  room = opt.id;
-                  if (opt.id === "chat") selectedSite = "all";
-                }}
-              >
-                {opt.label}
-              </button>
-            {/each}
-          </div>
+          <span
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-black/5 dark:bg-white/8 text-[var(--deep-text)] dark:text-white/90 shrink-0"
+            aria-label="当前统计房间"
+          >
+            <span class="w-1.5 h-1.5 rounded-full bg-[var(--skin-accent)]" aria-hidden="true"></span>
+            <span>{room === "chat" ? "#闲聊" : "#互联茶室"}</span>
+          </span>
 
           {#if room !== "chat" && dropdownSites.length > 1}
             <div bind:this={siteDropdownEl} class="chat-stats-site-dropdown relative sm:order-3">

@@ -1719,18 +1719,18 @@ onDestroy(() => {
               role="dialog"
               aria-label={`${display.alt} 回应成员`}
             >
-              <div class="text-[0.6875rem] font-semibold text-[var(--deep-text)] dark:text-white/90 px-1 pb-1 mb-1 border-b border-[var(--chat-divider-color)] flex items-center justify-between gap-2">
-                <span class="flex items-center gap-1.5 min-w-0">
+              <div class="text-[0.6875rem] font-semibold text-[var(--deep-text)] dark:text-white/90 px-1 pb-1.5 mb-1 border-b border-[var(--chat-divider-color)] flex items-center justify-between gap-2">
+                <span class="flex items-center gap-2 min-w-0">
                   {#if display.type === "image"}
                     <img
                       src={display.url}
                       alt={display.alt}
-                      class="w-4 h-4 object-contain inline-block shrink-0 rounded-xs"
+                      class="w-9 h-9 object-contain inline-block shrink-0 rounded-md"
                       loading="lazy"
                       decoding="async"
                     />
                   {:else}
-                    <span class="shrink-0">{display.text}</span>
+                    <span class="text-lg leading-none shrink-0">{display.text}</span>
                   {/if}
                   <span class="truncate">回应成员</span>
                 </span>

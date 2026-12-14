@@ -292,8 +292,22 @@ const activePrivatePlatformLabel = $derived.by(() => {
 });
 
 const pinnedCount = $derived(room.pinnedUids?.length ?? 0);
+const unreadPinnedCount = $derived(room.unreadPinnedCount);
 const isPinnedInspectorOpen = $derived(Boolean(session.activePinnedRoute));
 const hasHeaderPinned = $derived(pinnedCount > 0 || isPinnedInspectorOpen);
+let justCollectedPinned = $state(false);
+let lastPinnedCollectSeq = 0;
+
+$effect(() => {
+	const seq = room.pinnedCollectSeq;
+	if (seq <= 0 || seq === lastPinnedCollectSeq) return;
+	lastPinnedCollectSeq = seq;
+	justCollectedPinned = true;
+	const timer = window.setTimeout(() => {
+		justCollectedPinned = false;
+	}, 420);
+	return () => window.clearTimeout(timer);
+});
 const hasHeaderThreads = $derived(mergedActiveThreads.length > 0);
 const hasHeaderMentions = $derived(
 	Boolean(session.currentUser && mentionsToMe.length),
@@ -608,6 +622,9 @@ function togglePinnedInspector() {
 	if (session.activePinnedRoute) {
 		session.closeInspector();
 	} else {
+		if (room.unreadPinnedCount > 0) {
+			room.markPinnedRead();
+		}
 		session.openPinnedInspector(room.currentRoom);
 	}
 }
@@ -1638,6 +1655,24 @@ onMount(() => {
           class="chat-header-room-dropdown chat-header-stats-trigger chat-desktop-only"
           class:active={session.centerViewMode === "stats"}
           aria-label="打开茶室数据统计"
+          onpointerenter={() =>
+            engine.ensureModalLoaded(
+              session.statsDisplayMode === "modal" ||
+                session.isMobileLayout ||
+                (session.isTabletLayout && !session.statsModeExplicitInSession)
+                ? "statsModal"
+                : "statsView",
+            )
+          }
+          onfocus={() =>
+            engine.ensureModalLoaded(
+              session.statsDisplayMode === "modal" ||
+                session.isMobileLayout ||
+                (session.isTabletLayout && !session.statsModeExplicitInSession)
+                ? "statsModal"
+                : "statsView",
+            )
+          }
           onclick={() => session.openStatsView(false)}
         >
           <svg class="w-3.5 h-3.5 shrink-0 text-[var(--primary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1679,12 +1714,20 @@ onMount(() => {
 
     {#if hasHeaderPinned}
       <div class="relative shrink-0">
-        <ChatTooltip text="置顶消息" position="bottom" disabled={!compactHeaderPills || (viewportWidth > 0 && viewportWidth < 768)}>
+        <ChatTooltip
+          text={unreadPinnedCount > 0 ? `置顶消息（${unreadPinnedCount} 条未读）` : "置顶消息"}
+          position="bottom"
+          disabled={!compactHeaderPills || (viewportWidth > 0 && viewportWidth < 768)}
+        >
           <button
             type="button"
-            class="chat-header-pill-btn chat-mobile-header-action {isPinnedInspectorOpen ? 'active is-active' : ''}"
+            class="chat-header-pill-btn chat-mobile-header-action {isPinnedInspectorOpen ? 'active is-active' : ''} {unreadPinnedCount > 0 ? 'has-unread' : ''} {justCollectedPinned ? 'is-just-collected' : ''}"
             aria-pressed={isPinnedInspectorOpen}
-            aria-label={pinnedCount > 0 ? `查看置顶消息，共 ${pinnedCount} 条` : "置顶消息"}
+            aria-label={pinnedCount > 0
+              ? unreadPinnedCount > 0
+                ? `查看置顶消息，共 ${pinnedCount} 条，其中 ${unreadPinnedCount} 条未读`
+                : `查看置顶消息，共 ${pinnedCount} 条`
+              : "置顶消息"}
             onclick={togglePinnedInspector}
           >
             <svg class="w-3.5 h-3.5 shrink-0 md:text-[var(--primary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1692,7 +1735,9 @@ onMount(() => {
               <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
             </svg>
             <span class="chat-header-pill-label chat-mention-label font-bold text-[var(--primary)]">置顶消息</span>
-            {#if pinnedCount > 0}
+            {#if unreadPinnedCount > 0}
+              <span class="chat-mention-unread-badge tabular-nums">{unreadPinnedCount}</span>
+            {:else if pinnedCount > 0}
               <span class="chat-mention-count text-[11px] md:text-[10px] opacity-75 tabular-nums">{pinnedCount}</span>
             {/if}
           </button>
@@ -1832,6 +1877,8 @@ onMount(() => {
             type="button"
             role="menuitem"
             class="chat-mobile-more-item"
+            onpointerenter={() => engine.ensureModalLoaded("statsModal")}
+            onfocus={() => engine.ensureModalLoaded("statsModal")}
             onclick={() => {
               closeAllHeaderMenus();
               session.openStatsView(false);

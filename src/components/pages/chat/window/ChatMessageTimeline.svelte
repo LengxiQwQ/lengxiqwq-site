@@ -114,19 +114,15 @@ const SCROLL_SETTLE_DELAY_MS = hasTouchPointer ? 300 : 220;
 const EDGE_CHECK_STEP_PX = 96;
 const MAX_MEASURED_HEIGHTS = 4000;
 
-type UnfocusedArrival = {
+type LiveUnreadAnchor = {
 	firstUid: string;
 	firstAt: number;
-	lastUid: string;
-	count: number;
+	awayWaveActive: boolean;
 };
 
 let unreadBarDismissed = $state(false);
-let unfocusedArrival = $state.raw<UnfocusedArrival | null>(null);
-let unfocusedReadBoundary = $state.raw<{
-	firstUid: string;
-	firstAt: number;
-} | null>(null);
+let sessionDividerDismissed = $state(false);
+let liveUnreadAnchor = $state.raw<LiveUnreadAnchor | null>(null);
 let isLocatingTargetMessage = $state(false);
 let timelineJump = $state.raw<{ uid?: string } | null>(null);
 const isJumpingToUnread = $derived(timelineJump !== null && !timelineJump.uid);
@@ -842,24 +838,43 @@ const firstUnreadMsgUid = $derived.by(() => {
 		: "";
 });
 
-const unfocusedDividerUid = $derived.by(() => {
-	const boundary = unfocusedReadBoundary;
-	if (!boundary) return "";
+const awayDividerUid = $derived.by(() => {
+	const anchor = liveUnreadAnchor;
+	if (!anchor) return "";
 	const first =
-		ungroupedMessages.find((message) => message.msgUid === boundary.firstUid) ??
-		ungroupedMessages.find((message) => message.createdAt >= boundary.firstAt);
+		ungroupedMessages.find((message) => message.msgUid === anchor.firstUid) ??
+		ungroupedMessages.find((message) => message.createdAt >= anchor.firstAt);
 	return first
 		? (activityTimeline.rowByEvent.get(first.msgUid) ?? first.msgUid)
 		: "";
 });
 
 const sessionDividerUid = $derived(
-	unfocusedDividerUid && unreadBarDismissed ? "" : firstUnreadMsgUid,
+	awayDividerUid || sessionDividerDismissed ? "" : firstUnreadMsgUid,
 );
 
+const activeUnreadDividerUid = $derived(awayDividerUid || sessionDividerUid);
+
 function hasHistoryDivider(uid: string): boolean {
-	return uid === sessionDividerUid || uid === unfocusedDividerUid;
+	return Boolean(uid) && uid === activeUnreadDividerUid;
 }
+
+let prevActiveUnreadDividerUid = "";
+$effect(() => {
+	const nextUid = activeUnreadDividerUid;
+	if (nextUid !== prevActiveUnreadDividerUid) {
+		if (prevActiveUnreadDividerUid) {
+			measuredMsgHeights.delete(prevActiveUnreadDividerUid);
+		}
+		if (nextUid) {
+			measuredMsgHeights.delete(nextUid);
+		}
+		prevActiveUnreadDividerUid = nextUid;
+		void tick().then(() => {
+			measureMountedRows();
+		});
+	}
+});
 
 const groupedState = $derived.by(() => {
 	const continuations = new Set<string>();
@@ -1004,7 +1019,6 @@ function snapScrollToBottom() {
 	isStickyAtBottom = true;
 	showScrollBottomBtn = false;
 	newMessagesWhileScrolled = 0;
-	updateUnfocusedBoundary();
 	markCurrentRoomReadIfReady();
 }
 
@@ -1017,49 +1031,9 @@ function atStartOfRoomHistory(container: HTMLElement): boolean {
 	);
 }
 
-function updateUnfocusedBoundary(manualScroll = false) {
-	const arrival = unfocusedArrival;
-	const container = messageContainer;
-	if (
-		!arrival ||
-		!container?.clientHeight ||
-		timelineJump ||
-		isSmoothScrolling ||
-		!isChatPaneFocused()
-	) {
-		return;
-	}
-	const bounds = container.getBoundingClientRect();
-	const viewportTop = bounds.top;
-	const atHistoryStart = manualScroll && atStartOfRoomHistory(container);
-	const first = container.querySelector(
-		`[data-vrow-uid="${CSS.escape(arrival.firstUid)}"]`,
-	);
-	const last = container.querySelector(
-		`[data-vrow-uid="${CSS.escape(arrival.lastUid)}"]`,
-	);
-	const firstBounds = first?.getBoundingClientRect();
-	const startVisible =
-		firstBounds &&
-		firstBounds.top >= viewportTop - BOTTOM_SCROLL_TOLERANCE &&
-		firstBounds.top + Math.min(16, firstBounds.height) <= bounds.bottom;
-	const allVisible =
-		startVisible &&
-		last &&
-		last.getBoundingClientRect().bottom <=
-			bounds.bottom + BOTTOM_SCROLL_TOLERANCE;
-	if (!allVisible && !atHistoryStart) {
-		unfocusedReadBoundary = {
-			firstUid: arrival.firstUid,
-			firstAt: arrival.firstAt,
-		};
-	}
-	unfocusedArrival = null;
-}
-
 function updateUnreadDividerVisibility(manualScroll = false) {
 	const container = messageContainer;
-	const divider = sessionDividerUid
+	const divider = activeUnreadDividerUid
 		? container?.querySelector<HTMLElement>("[data-unread-divider]")
 		: null;
 	const bounds = container?.getBoundingClientRect();
@@ -1083,8 +1057,17 @@ function updateUnreadDividerVisibility(manualScroll = false) {
 }
 
 function updateHistoryAfterManualScroll() {
-	updateUnfocusedBoundary(true);
 	updateUnreadDividerVisibility(true);
+}
+
+export function clearUnreadDivider(): void {
+	liveUnreadAnchor = null;
+	sessionDividerDismissed = true;
+	unreadBarDismissed = true;
+	highlightUnreadDivider = false;
+	if (isChatPaneFocused()) {
+		markCurrentRoomReadIfReady();
+	}
 }
 
 function clearReadSettleTimer(): void {
@@ -1151,7 +1134,6 @@ function markCurrentRoomReadIfReady(): void {
 		messageContainer.clientHeight <= 0 ||
 		session.targetMessageUid ||
 		timelineJump ||
-		unfocusedArrival ||
 		isSmoothScrolling ||
 		isShiftingWindow ||
 		scrollDeviation !== 0 ||
@@ -1183,13 +1165,19 @@ function markCurrentRoomReadIfReady(): void {
 	if (readTs <= 0) return;
 	const userKey = session.currentUser?.userKey || "guest";
 	const seenKey = `${room.currentRoom}:${userKey}:${receiptMsg?.msgUid || ""}:${readTs}`;
-	if (seenKey === lastWrittenSeenMsgKey) return;
-	if (!engine.markRead(readTs, receiptMsg?.msgUid)) return;
-	lastWrittenSeenMsgKey = seenKey;
+	if (seenKey !== lastWrittenSeenMsgKey) {
+		if (!engine.markRead(readTs, receiptMsg?.msgUid)) return;
+		lastWrittenSeenMsgKey = seenKey;
+	}
 	isStickyAtBottom = true;
 	showScrollBottomBtn = false;
 	newMessagesWhileScrolled = 0;
 	unreadBarDismissed = true;
+	// 上报已读后温和保留当前横杠供用户对照，仅结束本轮离开状态；
+	// 下一次再离开产生新消息时，会自动切换到新一轮横杠。
+	if (liveUnreadAnchor?.awayWaveActive) {
+		liveUnreadAnchor = { ...liveUnreadAnchor, awayWaveActive: false };
+	}
 }
 
 function handleMessageScroll() {
@@ -1239,7 +1227,7 @@ function handleMessageScroll() {
 		!timelineJump &&
 		!isSmoothScrolling &&
 		isChatPaneFocused() &&
-		(unfocusedArrival || showUnreadJumpBar)
+		showUnreadJumpBar
 	) {
 		checkingHistoryAfterScroll = true;
 		updateHistoryAfterManualScroll();
@@ -1926,14 +1914,14 @@ $effect(() => {
 		unreadMentionUids = [];
 		alertBannerUid = null;
 		unreadBarDismissed = false;
+		sessionDividerDismissed = false;
 		isUnreadDividerInView = false;
 		hasVisitedUnreadDivider = false;
 		highlightUnreadDivider = false;
 		showScrollBottomBtn = false;
 		newMessagesWhileScrolled = 0;
 		maxKnownCreatedAt = 0;
-		unfocusedArrival = null;
-		unfocusedReadBoundary = null;
+		liveUnreadAnchor = null;
 		if (!session.targetMessageUid) {
 			void scrollToBottom();
 		}
@@ -1952,6 +1940,7 @@ $effect(() => {
 		reachedBottomByUser = false;
 		if (isFirstHydration) {
 			unreadBarDismissed = false;
+			sessionDividerDismissed = false;
 			isUnreadDividerInView = false;
 			hasVisitedUnreadDivider = false;
 		}
@@ -2147,33 +2136,46 @@ $effect(() => {
 
 		if (liveIncoming.length > 0) {
 			const focused = isChatPaneFocused();
+			const isSelfIncoming = (m: ChatMessageRecord): boolean =>
+				Boolean(
+					session.currentUser &&
+						(m.userKey === session.currentUser.userKey ||
+							(session.currentUser.isAdmin &&
+								(m.isAdmin ||
+									m.userKey === "waline:1" ||
+									m.userKey === "@lengxiqwq:matrix.lengxiqwq.com" ||
+									m.userKey === "matrix:@lengxiqwq:matrix.lengxiqwq.com"))),
+				);
 			const visibleIncoming = liveIncoming.filter(
 				(m) =>
 					!isMusicNoticeMessage(m) &&
 					(!m.threadRootUid || !loadedMainRootIds.has(m.threadRootUid)) &&
 					(activityTimeline.rowByEvent.get(m.msgUid) ?? m.msgUid) === m.msgUid,
 			);
-			if (!focused && visibleIncoming.length > 0) {
-				const previous = unfocusedArrival;
-				unfocusedArrival = {
-					firstUid: previous?.firstUid ?? visibleIncoming[0].msgUid,
-					firstAt: previous?.firstAt ?? visibleIncoming[0].createdAt,
-					lastUid: visibleIncoming[visibleIncoming.length - 1].msgUid,
-					count: (previous?.count ?? 0) + visibleIncoming.length,
-				};
-			}
-			const hasSelfMessage = liveIncoming.some(
+			const hasSelfMessage = liveIncoming.some(isSelfIncoming);
+			const otherVisibleIncoming = visibleIncoming.filter(
 				(m) =>
-					session.currentUser &&
-					(m.userKey === session.currentUser.userKey ||
-						(session.currentUser.isAdmin &&
-							(m.isAdmin ||
-								m.userKey === "waline:1" ||
-								m.userKey === "@lengxiqwq:matrix.lengxiqwq.com" ||
-								m.userKey === "matrix:@lengxiqwq:matrix.lengxiqwq.com"))),
+					!isSelfIncoming(m) &&
+					(m.kind === "user" || m.kind === "poll"),
 			);
+
+			// 离开 / 失焦 / 挂机 / 分屏 / 抽屉或弹窗遮挡期间：只要收到 >=1 条别人的新消息，
+			// 立刻在第一条新消息上方挂出横杠，且锁定视口不自动滚到底，防止把横杠顶飞。
+			if (!focused && !hasSelfMessage && otherVisibleIncoming.length > 0) {
+				if (!liveUnreadAnchor?.awayWaveActive) {
+					liveUnreadAnchor = {
+						firstUid: otherVisibleIncoming[0].msgUid,
+						firstAt: otherVisibleIncoming[0].createdAt,
+						awayWaveActive: true,
+					};
+					sessionDividerDismissed = true;
+					unreadBarDismissed = true;
+				}
+			}
+
 			const canFollowLive =
-				(followsLayoutAtBottom || hasSelfMessage) && !isUserTouching;
+				(hasSelfMessage || (focused && followsLayoutAtBottom)) &&
+				!isUserTouching;
 			const canAutoReadLive =
 				focused && canFollowLive && !hasUnreadBlockingAutoRead();
 			for (const m of liveIncoming) {
@@ -2189,7 +2191,7 @@ $effect(() => {
 			}
 
 			if (!virtualEnabled && visLen > VIRTUAL_ENABLE_THRESHOLD) {
-				if (isStickyAtBottom || hasSelfMessage) {
+				if (canFollowLive) {
 					measureMountedRows();
 					virtualEnabled = true;
 					windowEnd = visLen;
@@ -2201,7 +2203,7 @@ $effect(() => {
 					}
 				}
 			} else if (virtualEnabled) {
-				if (isStickyAtBottom || hasSelfMessage) {
+				if (canFollowLive) {
 					windowEnd = visLen;
 					if (windowEnd - windowStart > WINDOW_MAX_COUNT) {
 						measureMountedRows();
@@ -2221,6 +2223,8 @@ $effect(() => {
 					if (hasSelfMessage) {
 						isStickyAtBottom = true;
 						reachedBottomByUser = true;
+						liveUnreadAnchor = null;
+						sessionDividerDismissed = true;
 						unreadBarDismissed = true;
 						newMessagesWhileScrolled = 0;
 						showScrollBottomBtn = false;
@@ -2231,8 +2235,13 @@ $effect(() => {
 						(m) => m.kind === "user" || m.kind === "poll",
 					).length;
 					if (countableIncomingCount > 0) {
+						isStickyAtBottom = false;
 						newMessagesWhileScrolled += countableIncomingCount;
-						showScrollBottomBtn = true;
+						void tick().then(() => {
+							if (getScrollGap() > BOTTOM_SCROLL_TOLERANCE) {
+								showScrollBottomBtn = true;
+							}
+						});
 					}
 				}
 			}
@@ -2273,6 +2282,37 @@ $effect(() => {
 	}
 });
 
+let prevIdleAway = false;
+$effect(() => {
+	const idleNow = session.isIdleAway;
+	const justBecameIdle = idleNow && !prevIdleAway;
+	prevIdleAway = idleNow;
+	if (!justBecameIdle || !room.isRoomReady || liveUnreadAnchor?.awayWaveActive) {
+		return;
+	}
+	// 解决“人走开但没切窗口”的 60 秒黑洞：进入空闲态时回溯最后一次真实交互之后到达的别人新消息，
+	// 自动补挂本地未读横杠并停止自动跟底。
+	const idleBaselineServerMs = session.lastUserActivityAt + music.clockOffsetMs;
+	const recentCutoffServerMs = Date.now() + music.clockOffsetMs - 180_000;
+	const cutoff = Math.max(idleBaselineServerMs, recentCutoffServerMs);
+	const missedWhileSteppingAway = ungroupedMessages.find(
+		(m) =>
+			(m.kind === "user" || m.kind === "poll") &&
+			m.createdAt > cutoff &&
+			!isChatMessageFromCurrentUser(m, session.currentUser),
+	);
+	if (missedWhileSteppingAway) {
+		liveUnreadAnchor = {
+			firstUid: missedWhileSteppingAway.msgUid,
+			firstAt: missedWhileSteppingAway.createdAt,
+			awayWaveActive: true,
+		};
+		sessionDividerDismissed = true;
+		unreadBarDismissed = true;
+		isStickyAtBottom = false;
+	}
+});
+
 $effect(() => {
 	const focused = isChatPaneFocused();
 	if (!focused) {
@@ -2290,7 +2330,7 @@ $effect(() => {
 	void hasVisitedUnreadDivider;
 	void unreadBarDismissed;
 	void isStickyAtBottom;
-	void unfocusedArrival;
+	void liveUnreadAnchor;
 	void room.isLoadingHistory;
 	void tick().then(() => {
 		if (checkingHistoryAfterScroll && !room.isLoadingHistory) {
@@ -2299,11 +2339,6 @@ $effect(() => {
 		} else {
 			updateUnreadDividerVisibility();
 		}
-		if (unfocusedArrival && followsLayoutAtBottom && isChatPaneFocused()) {
-			snapScrollToBottom();
-			return;
-		}
-		updateUnfocusedBoundary();
 		markCurrentRoomReadIfReady();
 	});
 });
@@ -2365,29 +2400,20 @@ $effect(() => {
 
 $effect(() => {
 	const container = messageContainer;
-	const markerUid = sessionDividerUid;
-	const awayMarkerUid = unfocusedReadBoundary ? unfocusedDividerUid : "";
+	const markerUid = activeUnreadDividerUid;
 	void renderedMessages;
 	const divider = markerUid
 		? container?.querySelector("[data-unread-divider]")
 		: null;
-	const awayDivider = awayMarkerUid
-		? container?.querySelector("[data-away-divider]")
-		: null;
 	if (!divider) {
 		isUnreadDividerInView = false;
 	}
-	if (
-		!container ||
-		(!divider && !awayDivider) ||
-		typeof IntersectionObserver === "undefined"
-	) {
+	if (!container || !divider || typeof IntersectionObserver === "undefined") {
 		return;
 	}
 	const observer = new IntersectionObserver(
 		() => {
 			updateUnreadDividerVisibility();
-			updateUnfocusedBoundary();
 		},
 		{
 			root: container,
@@ -2395,8 +2421,7 @@ $effect(() => {
 			threshold: [0, 1],
 		},
 	);
-	if (divider) observer.observe(divider);
-	if (awayDivider && awayDivider !== divider) observer.observe(awayDivider);
+	observer.observe(divider);
 	return () => observer.disconnect();
 });
 
@@ -2755,14 +2780,26 @@ $effect(() => {
           <div class="chat-message-row {isGrouped ? 'chat-message-row--grouped' : ''}" data-vrow-uid={msg.msgUid}>
             {#if hasHistoryDivider(msg.msgUid)}
               <div
-                data-unread-divider={sessionDividerUid === msg.msgUid ? "" : undefined}
-                data-away-divider={unfocusedDividerUid === msg.msgUid ? "" : undefined}
-                class="chat-unread-divider {(sessionDividerUid === msg.msgUid && highlightUnreadDivider) || (unfocusedDividerUid === msg.msgUid && highlightedMsgUid === msg.msgUid) ? 'highlight' : ''}"
+                data-unread-divider=""
+                class="chat-unread-divider {(sessionDividerUid === msg.msgUid && highlightUnreadDivider) || (awayDividerUid === msg.msgUid && highlightedMsgUid === msg.msgUid) ? 'highlight' : ''}"
                 role="separator"
               >
                 <span class="chat-unread-divider-line"></span>
-                <span class="chat-unread-divider-label">
-                  {unfocusedDividerUid === msg.msgUid ? "上次看到这里" : `上次 ${formatUnreadTime(room.sessionUnreadSince)} 阅读到这里`}
+                <span class="chat-unread-divider-pill">
+                  <span class="chat-unread-divider-label">
+                    {awayDividerUid === msg.msgUid ? "以下为未读消息" : `上次 ${formatUnreadTime(room.sessionUnreadSince)} 阅读到这里`}
+                  </span>
+                  <button
+                    type="button"
+                    class="chat-unread-divider-dismiss"
+                    aria-label="清除未读分割线"
+                    onclick={clearUnreadDivider}
+                  >
+                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
                 </span>
                 <span class="chat-unread-divider-line"></span>
               </div>

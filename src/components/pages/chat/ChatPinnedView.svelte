@@ -69,6 +69,13 @@ function triggerHighlight(uid: string) {
 }
 
 $effect(() => {
+	// 打开置顶面板即视为已浏览当前房间的新置顶，收起顶部横幅并同步已读状态
+	if (room.currentRoom === roomId && room.unreadPinnedCount > 0) {
+		room.markPinnedRead();
+	}
+});
+
+$effect(() => {
 	const targetUid = focusUid;
 	if (!targetUid) return;
 	const exists = pinnedMessages.some((m) => m.msgUid === targetUid);

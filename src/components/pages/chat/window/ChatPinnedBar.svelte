@@ -1,40 +1,75 @@
 <script lang="ts">
+import { slide } from "svelte/transition";
 import ChatTooltip from "../ChatTooltip.svelte";
-import type { ChatMessageRecord } from "../chatTypes";
 import { useChat } from "../stores/chatContext.svelte";
 
-const { room, session, engine } = useChat();
+const { room, session } = useChat();
 
 let activePinIndex = $state(0);
+let lastRoomId = "";
 
 const isPinnedSidebarOpen = $derived(Boolean(session.activePinnedRoute));
-
-const pinnedMessages = $derived.by(() => {
-	if (!room.pinnedUids || room.pinnedUids.length === 0) return [];
-	return room.pinnedUids
-		.map(
-			(uid) =>
-				room.messages.find((m) => m.msgUid === uid) ??
-				room.pinnedDetails.find((m) => m.msgUid === uid),
-		)
-		.filter((m): m is ChatMessageRecord => Boolean(m));
-});
+const unreadPinnedMessages = $derived(room.unreadPinnedMessages);
 
 const currentPinnedMsg = $derived.by(() => {
-	if (pinnedMessages.length === 0) return null;
-	const safeIndex = activePinIndex % pinnedMessages.length;
-	return pinnedMessages[safeIndex] ?? pinnedMessages[0];
+	if (unreadPinnedMessages.length === 0) return null;
+	const safeIndex = activePinIndex % unreadPinnedMessages.length;
+	return unreadPinnedMessages[safeIndex] ?? unreadPinnedMessages[0];
 });
+
+$effect(() => {
+	const currentRoomId = room.currentRoom;
+	if (lastRoomId !== currentRoomId) {
+		lastRoomId = currentRoomId;
+		activePinIndex = 0;
+	}
+});
+
+$effect(() => {
+	if (unreadPinnedMessages.length === 0) {
+		activePinIndex = 0;
+	} else if (activePinIndex >= unreadPinnedMessages.length) {
+		activePinIndex = 0;
+	}
+});
+
+function getSlideDuration(): number {
+	if (
+		typeof window !== "undefined" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches
+	) {
+		return 0;
+	}
+	return 170;
+}
+
+function handleOpenCurrentPinned(): void {
+	const target = currentPinnedMsg;
+	if (!target) return;
+	const targetUid = target.msgUid;
+	const targetRoom = room.currentRoom;
+	room.markPinnedRead();
+	session.openPinnedInspector(targetRoom, targetUid);
+}
+
+function handleDismissCurrentPinned(): void {
+	const target = currentPinnedMsg;
+	if (!target) return;
+	room.markPinnedRead([target.msgUid]);
+}
 </script>
 
 {#if currentPinnedMsg}
-  <div class="chat-pinned-banner">
+  <div
+    class="chat-pinned-banner"
+    transition:slide={{ duration: getSlideDuration() }}
+  >
     <button
       type="button"
       class="flex items-center gap-1.5 md:gap-2 truncate flex-1 chat-pinned-btn text-left bg-transparent border-none p-0 text-[var(--skin-text)] cursor-pointer min-w-0"
-      aria-label="在侧边栏查看置顶消息"
+      aria-label="查看新置顶消息并收起到右上角"
       aria-pressed={isPinnedSidebarOpen}
-      onclick={() => session.openPinnedInspector(room.currentRoom, currentPinnedMsg.msgUid)}
+      onclick={handleOpenCurrentPinned}
     >
       <svg class="w-3.5 h-3.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="12" y1="17" x2="12" y2="22" />
@@ -46,16 +81,16 @@ const currentPinnedMsg = $derived.by(() => {
       </span>
     </button>
     <div class="flex items-center gap-1 md:gap-1.5 shrink-0 ml-1.5 md:ml-2">
-      {#if pinnedMessages.length > 1}
+      {#if unreadPinnedMessages.length > 1}
         <span class="text-[11px] md:text-xs text-[var(--chat-meta-color)] tabular-nums px-0.5 select-none">
-          {(activePinIndex % pinnedMessages.length) + 1}/{pinnedMessages.length}
+          {(activePinIndex % unreadPinnedMessages.length) + 1}/{unreadPinnedMessages.length}
         </span>
-        <ChatTooltip text="查看下一条置顶">
+        <ChatTooltip text="查看下一条新置顶">
           <button
             type="button"
             class="chat-pinned-action-btn"
-            aria-label="查看下一条置顶"
-            onclick={() => (activePinIndex = (activePinIndex + 1) % pinnedMessages.length)}
+            aria-label="查看下一条新置顶"
+            onclick={() => (activePinIndex = (activePinIndex + 1) % unreadPinnedMessages.length)}
           >
             <svg class="chat-pinned-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m9 18 6-6-6-6" />
@@ -63,21 +98,18 @@ const currentPinnedMsg = $derived.by(() => {
           </button>
         </ChatTooltip>
       {/if}
-      {#if session.currentUser?.isAdmin}
-        <ChatTooltip text="取消置顶">
-          <button
-            type="button"
-            class="chat-pinned-action-btn is-close"
-            aria-label="取消置顶"
-            onclick={() => engine.pinMessage(currentPinnedMsg.msgUid, true)}
-          >
-            <svg class="chat-pinned-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </ChatTooltip>
-      {/if}
+      <ChatTooltip text="已读，收进右上角">
+        <button
+          type="button"
+          class="chat-pinned-action-btn is-read"
+          aria-label="已读并收起到右上角"
+          onclick={handleDismissCurrentPinned}
+        >
+          <svg class="chat-pinned-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        </button>
+      </ChatTooltip>
     </div>
   </div>
 {/if}

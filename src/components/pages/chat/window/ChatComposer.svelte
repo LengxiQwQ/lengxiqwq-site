@@ -9,13 +9,18 @@ interface ThreadComposerDraftEntry {
 }
 
 const threadComposerDrafts = new Map<string, ThreadComposerDraftEntry>();
+
+type ChatShareModalComponent =
+	typeof import("../ChatShareModal.svelte").default;
+let cachedShareModalComp: ChatShareModalComponent | null = null;
+let cachedPreloadShareData: (() => void) | null = null;
+let inflightShareModalImport: Promise<ChatShareModalComponent> | null = null;
 </script>
 
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import ChatAvatar from "../ChatAvatar.svelte";
 import ChatMarkdownContent from "../ChatMarkdownContent.svelte";
-import ChatShareModal, { preloadChatShareData } from "../ChatShareModal.svelte";
 import ChatStickerPicker from "../ChatStickerPicker.svelte";
 import ChatTooltip from "../ChatTooltip.svelte";
 import {
@@ -43,10 +48,7 @@ import type {
 	ChatMentionEntity,
 	ChatMessageRecord,
 } from "../chatTypes";
-import {
-	ensureLottieLibrary,
-	preloadLottieData,
-} from "../LottieSticker.svelte";
+import { preloadLottieData } from "../LottieSticker.svelte";
 import {
 	isExternalMatrixIdentity,
 	resolveExternalOrigin,
@@ -110,6 +112,10 @@ let inputDragActive = $state(false);
 let activePopover = $state<"none" | "emoji" | "share">("none");
 let composerPickerMounted = $state(false);
 let sharePopoverMounted = $state(false);
+let ChatShareModalComp = $state<ChatShareModalComponent | null>(
+	cachedShareModalComp,
+);
+let shareModalLoadError = $state(false);
 let mentionMenuOpen = $state(false);
 let mentionQuery = $state("");
 let mentionActiveIndex = $state(-1);
@@ -461,6 +467,39 @@ export function closePopovers(): void {
 
 export function containsTarget(target: Node | null): boolean {
 	return Boolean(target && dockEl?.contains(target));
+}
+
+function ensureShareModalLoaded(preloadData = true): void {
+	if (ChatShareModalComp) {
+		if (preloadData) cachedPreloadShareData?.();
+		return;
+	}
+	if (cachedShareModalComp) {
+		ChatShareModalComp = cachedShareModalComp;
+		if (preloadData) cachedPreloadShareData?.();
+		return;
+	}
+	shareModalLoadError = false;
+	if (!inflightShareModalImport) {
+		inflightShareModalImport = import("../ChatShareModal.svelte")
+			.then((mod) => {
+				cachedShareModalComp = mod.default;
+				cachedPreloadShareData = mod.preloadChatShareData;
+				return mod.default;
+			})
+			.finally(() => {
+				inflightShareModalImport = null;
+			});
+	}
+	void inflightShareModalImport
+		.then((comp) => {
+			ChatShareModalComp = comp;
+			if (preloadData) cachedPreloadShareData?.();
+		})
+		.catch((err) => {
+			console.error("[chat] Failed to load ChatShareModal:", err);
+			shareModalLoadError = true;
+		});
 }
 
 function onSelectEmojiOrSticker(
@@ -1061,13 +1100,7 @@ onMount(() => {
 	isAndroidDevice = /Android/i.test(navigator.userAgent);
 	const spriteImg = new Image();
 	spriteImg.src = LOTTIE_SPRITE_URL;
-	const idleLottieTimer = window.setTimeout(() => {
-		void ensureLottieLibrary();
-		preloadChatShareData();
-		sharePopoverMounted = true;
-	}, 900);
 	return () => {
-		window.clearTimeout(idleLottieTimer);
 		if (typingTimer) clearTimeout(typingTimer);
 	};
 });
@@ -1145,14 +1178,45 @@ onMount(() => {
       }}
       class="chat-share-popover"
     >
-      <ChatShareModal
-        open={activePopover === "share"}
-        onClose={() => {
-          activePopover = "none";
-          focusInput(false);
-        }}
-        onShare={handleShareBlogContent}
-      />
+      {#if ChatShareModalComp}
+        <ChatShareModalComp
+          open={activePopover === "share"}
+          onClose={() => {
+            activePopover = "none";
+            focusInput(false);
+          }}
+          onShare={handleShareBlogContent}
+        />
+      {:else if activePopover === "share"}
+        <div
+          class="chat-share-popover-content flex flex-col flex-1 min-h-0 items-center justify-center p-6 text-xs text-[var(--chat-meta-color)] gap-2 select-none"
+          role="dialog"
+          tabindex="-1"
+          aria-label="分享文章、说说、友链与朋友圈"
+          onclick={(e) => e.stopPropagation()}
+          onkeydown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              activePopover = "none";
+              focusInput(false);
+            }
+          }}
+        >
+          {#if shareModalLoadError}
+            <p class="m-0 text-rose-500">分享面板加载失败，请重试</p>
+            <button
+              type="button"
+              class="px-3 py-1 rounded-lg bg-[var(--skin-accent)] text-[var(--skin-on-accent)] text-xs font-semibold border-none cursor-pointer"
+              onclick={() => ensureShareModalLoaded(true)}
+            >
+              重新加载
+            </button>
+          {:else}
+            <div class="w-5 h-5 rounded-full border-2 border-[var(--skin-accent)]/30 border-t-[var(--skin-accent)] animate-spin" aria-hidden="true"></div>
+            <span>正在加载分享内容...</span>
+          {/if}
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -1605,11 +1669,11 @@ onMount(() => {
             aria-expanded={activePopover === "share"}
             aria-haspopup="dialog"
             onpointerenter={() => {
-              preloadChatShareData();
+              ensureShareModalLoaded(true);
               sharePopoverMounted = true;
             }}
             onfocus={() => {
-              preloadChatShareData();
+              ensureShareModalLoaded(true);
               sharePopoverMounted = true;
             }}
             onclick={() => {
@@ -1617,7 +1681,7 @@ onMount(() => {
                 session.openAuthModal();
                 return;
               }
-              preloadChatShareData();
+              ensureShareModalLoaded(true);
               sharePopoverMounted = true;
               activePopover = activePopover === "share" ? "none" : "share";
             }}

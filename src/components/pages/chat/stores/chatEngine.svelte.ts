@@ -159,6 +159,8 @@ export class ChatEngine {
 	private isUnmounted = false;
 	private secondaryStartupDone = false;
 	private secondaryStartupTimer: number | null = null;
+	private idleModalWarmupHandle: number | null = null;
+	private idleModalWarmupMode: "idle" | "timeout" | null = null;
 	private musicPanelLoading = false;
 
 	private lastMarkedServerReadAt = 0;
@@ -650,6 +652,66 @@ export class ChatEngine {
 		}
 	}
 
+	private clearIdleModalWarmup(): void {
+		if (this.idleModalWarmupHandle === null) return;
+		if (
+			this.idleModalWarmupMode === "idle" &&
+			typeof window.cancelIdleCallback === "function"
+		) {
+			window.cancelIdleCallback(this.idleModalWarmupHandle);
+		} else {
+			window.clearTimeout(this.idleModalWarmupHandle);
+		}
+		this.idleModalWarmupHandle = null;
+		this.idleModalWarmupMode = null;
+	}
+
+	private scheduleIdleModalWarmup(batchIndex = 0): void {
+		if (this.isUnmounted) return;
+		const batches: Array<Array<() => void>> = [
+			[
+				() => this.ensureModalLoaded("userDetail"),
+				() => this.ensureModalLoaded("roomInfo"),
+			],
+			[
+				() => this.ensureModalLoaded("statsView"),
+				() => this.ensureModalLoaded("statsModal"),
+			],
+			[
+				() => this.ensureModalLoaded("profile"),
+				() => this.ensureModalLoaded("inspector"),
+				() => this.ensureModalLoaded("threadModal"),
+			],
+		];
+		const batch = batches[batchIndex];
+		if (!batch) return;
+
+		const runBatch = () => {
+			this.idleModalWarmupHandle = null;
+			this.idleModalWarmupMode = null;
+			if (this.isUnmounted) return;
+			for (const task of batch) {
+				task();
+			}
+			if (batchIndex + 1 < batches.length) {
+				this.scheduleIdleModalWarmup(batchIndex + 1);
+			}
+		};
+
+		if (typeof window.requestIdleCallback === "function") {
+			this.idleModalWarmupMode = "idle";
+			this.idleModalWarmupHandle = window.requestIdleCallback(runBatch, {
+				timeout: batchIndex === 0 ? 4000 : 2500,
+			});
+		} else {
+			this.idleModalWarmupMode = "timeout";
+			this.idleModalWarmupHandle = window.setTimeout(
+				runBatch,
+				batchIndex === 0 ? 2500 : 400,
+			);
+		}
+	}
+
 	runSecondaryStartup(): void {
 		if (this.secondaryStartupDone || this.isUnmounted) return;
 		this.secondaryStartupDone = true;
@@ -659,55 +721,6 @@ export class ChatEngine {
 		}
 		this.theme.enablePanelBackgroundsSoon();
 		this.ensureMusicPanelLoaded();
-		void import("../ChatUserDetailModal.svelte")
-			.then((mod) => {
-				if (!this.isUnmounted && !this.ChatUserDetailModalComp) {
-					this.ChatUserDetailModalComp = mod.default;
-				}
-			})
-			.catch(() => {});
-		void import("../ChatProfileModal.svelte")
-			.then((mod) => {
-				if (!this.isUnmounted && !this.ChatProfileModalComp) {
-					this.ChatProfileModalComp = mod.default;
-				}
-			})
-			.catch(() => {});
-		void import("../ChatRoomInfoModal.svelte")
-			.then((mod) => {
-				if (!this.isUnmounted && !this.ChatRoomInfoModalComp) {
-					this.ChatRoomInfoModalComp = mod.default;
-				}
-			})
-			.catch(() => {});
-		void import("../ChatStatsModal.svelte")
-			.then((mod) => {
-				if (!this.isUnmounted && !this.ChatStatsModalComp) {
-					this.ChatStatsModalComp = mod.default;
-				}
-			})
-			.catch(() => {});
-		void import("../ChatInspectorPanel.svelte")
-			.then((mod) => {
-				if (!this.isUnmounted && !this.ChatInspectorPanelComp) {
-					this.ChatInspectorPanelComp = mod.default;
-				}
-			})
-			.catch(() => {});
-		void import("../ChatThreadModal.svelte")
-			.then((mod) => {
-				if (!this.isUnmounted && !this.ChatThreadModalComp) {
-					this.ChatThreadModalComp = mod.default;
-				}
-			})
-			.catch(() => {});
-		void import("../ChatStatsView.svelte")
-			.then((mod) => {
-				if (!this.isUnmounted && !this.ChatStatsViewComp) {
-					this.ChatStatsViewComp = mod.default;
-				}
-			})
-			.catch(() => {});
 		void loadStickerPacks(this.config.stickerPackUrls).then((packs) => {
 			if (!this.isUnmounted) this.room.stickerPacks = packs;
 		});
@@ -720,6 +733,7 @@ export class ChatEngine {
 				}
 			},
 		);
+		this.scheduleIdleModalWarmup(0);
 	}
 
 	sendPacket(packet: Record<string, unknown>): boolean {
@@ -1070,8 +1084,12 @@ export class ChatEngine {
 				room.activeThreads = packet.activeThreads ?? [];
 				room.recentMentions = packet.recentMentions ?? [];
 				room.recentShares = packet.recentShares ?? [];
-				room.pinnedUids = packet.pinnedUids ?? [];
-				room.pinnedDetails = packet.pinnedDetails ?? [];
+				room.syncPinnedState(
+					packet.roomId,
+					packet.pinnedUids ?? [],
+					packet.pinnedDetails ?? [],
+					true,
+				);
 				room.roomTopic = packet.topic ?? "";
 				if (packet.roomAvatars || typeof packet.roomAvatar === "string") {
 					room.roomAvatars = {
@@ -1547,10 +1565,12 @@ export class ChatEngine {
 			}
 			case "chat:pinned_update": {
 				if (packet.roomId === room.currentRoom) {
-					room.pinnedUids = packet.pinnedUids || [];
-					if (packet.pinnedDetails) {
-						room.pinnedDetails = packet.pinnedDetails;
-					}
+					room.syncPinnedState(
+						packet.roomId,
+						packet.pinnedUids || [],
+						packet.pinnedDetails,
+						true,
+					);
 				}
 				break;
 			}
@@ -2157,6 +2177,7 @@ export class ChatEngine {
 		room.finishHistoryLoad();
 		room.pinnedUids = [];
 		room.pinnedDetails = [];
+		room.loadSeenPinnedForRoom(roomId);
 		room.roomTopic = "";
 		room.readReceipts = {};
 		room.clearAllTypingTimers();
@@ -3752,6 +3773,11 @@ export class ChatEngine {
 				lastMouseY = event.clientY;
 			}
 			const now = Date.now();
+			// 仅真实交互事件（含内部滚动、鼠标移动、按键、触摸、点击）更新活跃时间戳，
+			// 用于挂机 60 秒超时后精准回溯离开期间漏看的消息。
+			if (event) {
+				session.lastUserActivityAt = now;
+			}
 			if (session.isIdleAway) {
 				session.isIdleAway = false;
 				this.reportFocusState();
@@ -3764,6 +3790,18 @@ export class ChatEngine {
 				session.isIdleAway = true;
 				this.reportFocusState();
 			}, IDLE_AWAY_MS);
+		};
+
+		const handleCaptureScrollActivity = (event: Event) => {
+			// 内部滚动容器的 scroll 不冒泡，捕获阶段监听可覆盖拖动滚动条/触控板翻看历史
+			const target = event.target;
+			if (!(target instanceof HTMLElement)) return;
+			if (
+				target.hasAttribute("data-chat-message-scroll") ||
+				target.closest("#chat-page, #chat-modal-layer")
+			) {
+				resetIdleTimer(event);
+			}
 		};
 
 		const syncFocusState = () => {
@@ -3988,6 +4026,10 @@ export class ChatEngine {
 		window.addEventListener("keydown", resetIdleTimer, { passive: true });
 		window.addEventListener("wheel", resetIdleTimer, { passive: true });
 		window.addEventListener("touchstart", resetIdleTimer, { passive: true });
+		document.addEventListener("scroll", handleCaptureScrollActivity, {
+			passive: true,
+			capture: true,
+		});
 		window.addEventListener("lx-chat-music-preview-state", onPreviewState);
 		window.addEventListener("lx-chat-music-notice", onMusicNotice);
 
@@ -4003,6 +4045,7 @@ export class ChatEngine {
 				window.clearTimeout(this.secondaryStartupTimer);
 				this.secondaryStartupTimer = null;
 			}
+			this.clearIdleModalWarmup();
 			window.clearInterval(presenceTimer);
 			window.clearInterval(memberTimer);
 			window.clearInterval(playlistTimer);
@@ -4027,6 +4070,7 @@ export class ChatEngine {
 			window.removeEventListener("keydown", resetIdleTimer);
 			window.removeEventListener("wheel", resetIdleTimer);
 			window.removeEventListener("touchstart", resetIdleTimer);
+			document.removeEventListener("scroll", handleCaptureScrollActivity, true);
 			window.removeEventListener("lx-chat-music-preview-state", onPreviewState);
 			window.removeEventListener("lx-chat-music-notice", onMusicNotice);
 			mobileLayoutQuery.removeEventListener("change", handleMobileLayoutChange);
