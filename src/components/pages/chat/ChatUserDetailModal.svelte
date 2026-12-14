@@ -877,6 +877,71 @@ const totalSongCount = $derived.by<number>(() => {
 		: (fallbackData?.allTracks.length ?? 0);
 });
 
+const externalUserMessages = $derived.by(() => {
+	if (!seed?.userKey) return [];
+	return messages.filter(
+		(m) => m.kind === "user" && m.userKey === seed.userKey,
+	);
+});
+const externalTotalMessageCount = $derived(
+	remoteProfile?.stats?.messageCount ?? externalUserMessages.length,
+);
+const externalSongRequestCount = $derived(
+	remoteProfile?.stats?.songRequestCount ?? displayedTracks.length,
+);
+const externalHasMessages = $derived(
+	externalTotalMessageCount > 0 || displayedMessages.length > 0,
+);
+const externalHasTracks = $derived(
+	externalSongRequestCount > 0 || displayedTracks.length > 0,
+);
+const externalTracksDisabled = $derived(!profilePending && !externalHasTracks);
+const externalMessagesDisabled = $derived(
+	!profilePending &&
+		!externalHasMessages &&
+		(Boolean(verifiedAiBotId) || externalHasTracks),
+);
+
+const localHasMessages = $derived(
+	Boolean(
+		profile && (profile.stats.messageCount > 0 || displayedMessages.length > 0),
+	),
+);
+const localHasTracks = $derived(
+	totalSongCount > 0 || displayedTracks.length > 0,
+);
+const localHasPlaylists = $derived(
+	Boolean(profile && profile.playlists.length > 0),
+);
+const localTracksDisabled = $derived(!profilePending && !localHasTracks);
+const localPlaylistsDisabled = $derived(!profilePending && !localHasPlaylists);
+const localMessagesDisabled = $derived(
+	!profilePending && !localHasMessages && (localHasTracks || localHasPlaylists),
+);
+
+// 数据加载完成后，若当前停留的标签页无内容且存在可用内容页，自动切换至可用标签页。
+$effect(() => {
+	if (!open || profilePending || isAiAdminMode || isSpectator) return;
+	if (matrixUserId || isExternalUser) {
+		if (externalDetailTab === "messages" && externalMessagesDisabled) {
+			externalDetailTab = verifiedAiBotId ? "ai" : "tracks";
+		} else if (externalDetailTab === "tracks" && externalTracksDisabled) {
+			externalDetailTab = verifiedAiBotId ? "ai" : "messages";
+		}
+		return;
+	}
+	if (!profile) return;
+	if (localDetailTab === "messages" && localMessagesDisabled) {
+		localDetailTab = localHasTracks ? "tracks" : "playlists";
+	} else if (localDetailTab === "tracks" && localTracksDisabled) {
+		localDetailTab =
+			localHasMessages || !localHasPlaylists ? "messages" : "playlists";
+	} else if (localDetailTab === "playlists" && localPlaylistsDisabled) {
+		localDetailTab =
+			localHasMessages || !localHasTracks ? "messages" : "tracks";
+	}
+});
+
 // 查看矩阵成员时预检是否为本站 AI 助手：站长切入工作台，普通成员展示公开额度与能力说明。
 $effect.pre(() => {
 	const targetKey = seed?.userKey ?? "";
@@ -1996,19 +2061,19 @@ function previewAvatar(
     {@const origin = resolveExternalOrigin({ name: seed.name, userKey: seed.userKey, matrixSender: (seed as { matrixSender?: string }).matrixSender, badge: seed.badge, site: seed.site, siteUrl: seed.siteUrl, url: seed.url }, interconnectSites)}
     {@const cleanName = origin.cleanName || stripSiteSuffix(seed.name) || seed.name}
     {@const matchedSite = origin.site}
-    {@const userMessages = messages.filter((m) => m.kind === "user" && m.userKey === seed.userKey)}
+    {@const userMessages = externalUserMessages}
     {@const onlineMatch = onlineMembers.find((m) => m.userKey === seed.userKey)}
     {@const isOnline = Boolean(onlineMatch ?? seed.online)}
     {@const isAway = (onlineMatch?.presenceMode ?? profile?.presenceMode ?? seed.presenceMode) !== "fallback" && (onlineMatch ? onlineMatch.isFocused === false : profile?.isFocused === false)}
     {@const externalStatus = ((remoteProfile?.userKey === seed.userKey ? remoteProfile.status : undefined) ?? onlineMatch?.status ?? seed.status ?? "").trim()}
-    {@const totalMessageCount = remoteProfile?.stats?.messageCount ?? userMessages.length}
+    {@const totalMessageCount = externalTotalMessageCount}
     {@const firstSeenAt = remoteProfile?.firstSeenAt || userMessages[0]?.createdAt || 0}
     {@const latestMsg = userMessages[userMessages.length - 1]}
     {@const lastSeenAt = onlineMatch ? Date.now() : (remoteProfile?.lastSeenAt || latestMsg?.createdAt || 0)}
     {@const availability = !isOnline ? (profilePending ? "—" : formatLastSeen(lastSeenAt)) : isAway ? "离开" : "在线"}
     {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
     {@const extFullId = matrixUserId || seed.userKey}
-    {@const extSongRequestCount = remoteProfile?.stats?.songRequestCount ?? displayedTracks.length}
+    {@const extSongRequestCount = externalSongRequestCount}
 
     <div
       class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16.5rem,38%)_minmax(0,62%)] lg:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
@@ -2245,8 +2310,10 @@ function previewAvatar(
               type="button"
               role="tab"
               aria-selected={externalDetailTab === "messages"}
+              disabled={externalMessagesDisabled}
               class="chat-detail-tab {externalDetailTab === 'messages' ? 'is-active' : ''}"
               onclick={() => {
+                if (externalMessagesDisabled) return;
                 userSwitchedExternalTab = true;
                 externalDetailTab = "messages";
               }}
@@ -2258,8 +2325,10 @@ function previewAvatar(
               type="button"
               role="tab"
               aria-selected={externalDetailTab === "tracks"}
+              disabled={externalTracksDisabled}
               class="chat-detail-tab {externalDetailTab === 'tracks' ? 'is-active' : ''}"
               onclick={() => {
+                if (externalTracksDisabled) return;
                 userSwitchedExternalTab = true;
                 externalDetailTab = "tracks";
               }}
@@ -2931,8 +3000,11 @@ function previewAvatar(
               type="button"
               role="tab"
               aria-selected={localDetailTab === "messages"}
+              disabled={localMessagesDisabled}
               class="chat-detail-tab {localDetailTab === 'messages' ? 'is-active' : ''}"
-              onclick={() => (localDetailTab = "messages")}
+              onclick={() => {
+                if (!localMessagesDisabled) localDetailTab = "messages";
+              }}
             >
               <span>最近发言</span>
               <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">
@@ -2943,8 +3015,11 @@ function previewAvatar(
               type="button"
               role="tab"
               aria-selected={localDetailTab === "tracks"}
+              disabled={localTracksDisabled}
               class="chat-detail-tab {localDetailTab === 'tracks' ? 'is-active' : ''}"
-              onclick={() => (localDetailTab = "tracks")}
+              onclick={() => {
+                if (!localTracksDisabled) localDetailTab = "tracks";
+              }}
             >
               <span>点过的歌</span>
               <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">
@@ -2955,8 +3030,11 @@ function previewAvatar(
               type="button"
               role="tab"
               aria-selected={localDetailTab === "playlists"}
+              disabled={localPlaylistsDisabled}
               class="chat-detail-tab {localDetailTab === 'playlists' ? 'is-active' : ''}"
-              onclick={() => (localDetailTab = "playlists")}
+              onclick={() => {
+                if (!localPlaylistsDisabled) localDetailTab = "playlists";
+              }}
             >
               <span>歌单</span>
               <span class="min-w-[3ch] text-center opacity-80 tabular-nums text-[11px]">{remoteProfile ? profile.playlists.length : "—"}</span>

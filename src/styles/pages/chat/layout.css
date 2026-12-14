@@ -343,6 +343,23 @@ html[data-chat-page] .chat-panel {
 	-webkit-user-drag: none;
 }
 
+/* 拖拽调整任意栏宽期间暂停背景模糊与半透明毛玻璃重采样，消除整图重绘掉帧 */
+html[data-chat-page] [data-chat-inspector-resizing] .chat-panel {
+	transition: none !important;
+}
+
+html[data-chat-page] [data-chat-inspector-resizing] .chat-panel-bg-img {
+	filter: none !important;
+	transition: none !important;
+	will-change: transform;
+}
+
+html[data-chat-page] [data-chat-inspector-resizing] :is(.chat-window-header, .chat-input-dock, .chat-pinned-bar, .chat-composer-toolbar) {
+	-webkit-backdrop-filter: none !important;
+	backdrop-filter: none !important;
+	background: var(--skin-surface) !important;
+}
+
 .chat-panel-bg-img[data-has-ratio="true"] {
 	width: max(100cqw, calc(100cqh * var(--img-ratio)));
 	height: max(100cqh, calc(100cqw / var(--img-ratio)));

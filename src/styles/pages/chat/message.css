@@ -1330,9 +1330,9 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 .chat-reaction-picker-floating-wrap {
-	--chat-floating-max-height: min(20rem, 50dvh);
+	--chat-floating-max-height: min(22rem, 52dvh);
 	z-index: 50;
-	width: min(23.5rem, calc(100vw - 1.5rem));
+	width: min(36rem, calc(100vw - 1.5rem));
 	height: var(--chat-floating-max-height);
 	margin: 0;
 	padding: 0;
@@ -1353,8 +1353,8 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 .chat-reaction-system-picker {
-	width: min(23.5rem, calc(100vw - 1.5rem));
-	--chat-floating-max-height: min(20rem, 50vh);
+	width: min(36rem, calc(100vw - 1.5rem));
+	--chat-floating-max-height: min(22rem, 52dvh);
 	box-shadow: 0 12px 36px -6px rgba(0, 0, 0, 0.24), 0 4px 10px rgba(0, 0, 0, 0.08);
 	border-radius: 14px;
 }
@@ -1647,8 +1647,8 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	position: fixed;
 	z-index: 1300;
 	pointer-events: auto;
-	--chat-floating-max-height: min(20rem, 50dvh);
-	width: min(23.5rem, calc(100vw - 20px));
+	--chat-floating-max-height: min(22rem, 52dvh);
+	width: min(36rem, calc(100vw - 1.5rem));
 	height: var(--chat-floating-max-height);
 	animation: chat-popover-in 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }

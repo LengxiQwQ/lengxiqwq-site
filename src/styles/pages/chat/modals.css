@@ -1473,10 +1473,10 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	line-height: 1.25;
 	white-space: nowrap;
 	cursor: pointer;
-	transition: background-color 140ms ease, color 140ms ease;
+	transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
 }
 
-.chat-detail-tab:hover {
+.chat-detail-tab:hover:not(:disabled) {
 	color: var(--skin-text);
 	background: var(--btn-regular-bg);
 }
@@ -1485,6 +1485,13 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	background: var(--skin-accent);
 	color: var(--skin-on-accent);
 	font-weight: 600;
+}
+
+.chat-detail-tab:disabled {
+	color: var(--skin-text-mute);
+	opacity: 0.45;
+	cursor: not-allowed;
+	background: transparent;
 }
 
 @media (max-width: 767px) {
@@ -1522,13 +1529,18 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
 }
 
-.chat-detail-row-action:hover,
-button:hover > .chat-detail-row-action {
+.chat-detail-row-action:hover:not(:disabled),
+button:hover:not(:disabled) > .chat-detail-row-action {
 	background: color-mix(in oklch, var(--primary) 18%, transparent);
 }
 
-.chat-detail-row-action:active {
+.chat-detail-row-action:active:not(:disabled) {
 	transform: scale(0.96);
+}
+
+.chat-detail-row-action:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
 }
 
 .chat-admin-sticky-footer {

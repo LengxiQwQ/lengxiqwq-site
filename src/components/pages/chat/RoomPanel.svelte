@@ -562,7 +562,9 @@ $effect(() => {
 	if (!el) return;
 	const observer = new ResizeObserver(() => {
 		if (el.clientHeight > 0) memberViewportH = el.clientHeight;
-		measureOfflineOffset();
+		if (!el.closest("[data-chat-inspector-resizing]")) {
+			measureOfflineOffset();
+		}
 	});
 	observer.observe(el);
 	return () => observer.disconnect();

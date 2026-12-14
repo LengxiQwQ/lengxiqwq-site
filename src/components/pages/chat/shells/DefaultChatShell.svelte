@@ -23,8 +23,13 @@ import {
 	describeVersionDuration,
 } from "../stores/chatMusicStore.svelte";
 import {
+	DEFAULT_INSPECTOR_SPLIT_RATIO,
 	MAX_INSPECTOR_SPLIT_RATIO,
+	MAX_LEFT_PANEL_WIDTH,
+	MAX_RIGHT_PANEL_WIDTH,
 	MIN_INSPECTOR_SPLIT_RATIO,
+	MIN_LEFT_PANEL_WIDTH,
+	MIN_RIGHT_PANEL_WIDTH,
 } from "../stores/chatSession.svelte";
 import { formatCandidateMentionName } from "../window/windowHelpers";
 
@@ -84,6 +89,10 @@ let centerPanelEl: HTMLDivElement | null = $state(null);
 let inspectorPanelEl: HTMLDivElement | null = $state(null);
 let resizerEl: HTMLDivElement | null = $state(null);
 let resizerBadgeEl: HTMLSpanElement | null = $state(null);
+let leftResizerEl: HTMLDivElement | null = $state(null);
+let leftResizerBadgeEl: HTMLSpanElement | null = $state(null);
+let rightResizerEl: HTMLDivElement | null = $state(null);
+let rightResizerBadgeEl: HTMLSpanElement | null = $state(null);
 let rightPanelEl: HTMLDivElement | null = $state(null);
 let roomPanelEl: HTMLDivElement | undefined = $state(undefined);
 let splitRoomTrigger: HTMLButtonElement | undefined;
@@ -91,9 +100,424 @@ let previousMobileDrawer: "none" | "room" | "music" = "none";
 
 const MIN_CENTER_SPLIT_PX = 360;
 const MIN_INSPECTOR_SPLIT_PX = 280;
+const SIDE_PANEL_KEYBOARD_STEP_PX = 16;
+const RESIZE_SNAP_THRESHOLD_PX = 10;
 let resizeFrameId: number | null = null;
-let pendingResizeRatio: number | null = null;
+let pendingResizeTarget: { ratio: number; snappedToDefault: boolean } | null =
+	null;
 let activeResizeCleanup: ((cancelled: boolean) => void) | null = null;
+let sideResizeFrameId: number | null = null;
+let pendingSideResize: {
+	side: "left" | "right";
+	width: number;
+	snappedToDefault: boolean;
+} | null = null;
+let activeSideResizeSide: "left" | "right" | null = null;
+let activeSideResizeCleanup: ((cancelled: boolean) => void) | null = null;
+let isLeftResizerSnapped = $state(false);
+let isRightResizerSnapped = $state(false);
+let isInspectorResizerSnapped = $state(false);
+
+function getMinCenterWorkspacePx(stageWidth: number): number {
+	const targetMin =
+		session.inspectorPlacement === "split"
+			? MIN_CENTER_SPLIT_PX + MIN_INSPECTOR_SPLIT_PX
+			: MIN_CENTER_SPLIT_PX;
+	if (stageWidth <= 0) return targetMin;
+	if (session.inspectorPlacement === "split") {
+		return Math.min(
+			targetMin,
+			Math.max(MIN_CENTER_SPLIT_PX, stageWidth - MIN_RIGHT_PANEL_WIDTH - 16),
+		);
+	}
+	return Math.min(targetMin, Math.max(260, Math.round(stageWidth * 0.42)));
+}
+
+function getSidePanelBounds(
+	side: "left" | "right",
+	stageWidth: number,
+	otherWidth: number,
+): { min: number; max: number } {
+	const min = side === "left" ? MIN_LEFT_PANEL_WIDTH : MIN_RIGHT_PANEL_WIDTH;
+	const hardMax =
+		side === "left" ? MAX_LEFT_PANEL_WIDTH : MAX_RIGHT_PANEL_WIDTH;
+	if (stageWidth <= 0) return { min, max: hardMax };
+	const dividerPx = isEffectiveSplit ? 1 : 2;
+	const minCenterPx = getMinCenterWorkspacePx(stageWidth);
+	const availableMax = Math.floor(
+		stageWidth - otherWidth - minCenterPx - dividerPx,
+	);
+	return {
+		min,
+		max: Math.min(hardMax, Math.max(min, availableMax)),
+	};
+}
+
+function clampSidePanelWidth(
+	side: "left" | "right",
+	width: number,
+	stageWidth: number,
+	otherWidth: number,
+): number {
+	const { min, max } = getSidePanelBounds(side, stageWidth, otherWidth);
+	const safe = Number.isFinite(width) ? width : min;
+	return Math.min(max, Math.max(min, Math.round(safe)));
+}
+
+function getDefaultSidePanelWidth(
+	side: "left" | "right",
+	stageWidth: number,
+): number {
+	if (side === "left") {
+		return stageWidth > 0 && stageWidth <= 1200 ? 280 : 335;
+	}
+	if (isEffectiveSplit) {
+		return stageWidth > 0
+			? Math.min(340, Math.max(280, Math.round(stageWidth * 0.32)))
+			: 320;
+	}
+	return stageWidth > 0 && stageWidth <= 1200 ? 340 : 380;
+}
+
+const effectiveStageSideWidths = $derived.by(() => {
+	const stageWidth = session.stageContentRect?.width ?? 0;
+	const storedLeft = isEffectiveSplit ? null : session.leftPanelWidth;
+	const storedRight = session.rightPanelWidth;
+
+	const defaultLeft = isEffectiveSplit
+		? 0
+		: getDefaultSidePanelWidth("left", stageWidth);
+	const defaultRight = getDefaultSidePanelWidth("right", stageWidth);
+
+	const leftForRightBound = isEffectiveSplit ? 0 : (storedLeft ?? defaultLeft);
+	const rightMaxBounds = getSidePanelBounds(
+		"right",
+		stageWidth,
+		leftForRightBound,
+	);
+	const effectiveRight =
+		storedRight !== null
+			? clampSidePanelWidth("right", storedRight, stageWidth, leftForRightBound)
+			: null;
+
+	const rightForLeftBound = effectiveRight ?? defaultRight;
+	const leftMaxBounds = getSidePanelBounds(
+		"left",
+		stageWidth,
+		rightForLeftBound,
+	);
+	const effectiveLeft =
+		storedLeft !== null
+			? clampSidePanelWidth("left", storedLeft, stageWidth, rightForLeftBound)
+			: null;
+
+	return {
+		stageWidth,
+		effectiveLeft,
+		effectiveRight,
+		maxLeft: leftMaxBounds.max,
+		maxRight: rightMaxBounds.max,
+	};
+});
+
+function formatSidePanelBadgeText(
+	width: number,
+	stageWidth: number,
+	snapped = false,
+): string {
+	const rounded = Math.round(width);
+	const base =
+		stageWidth <= 0
+			? `${rounded}px`
+			: `${rounded}px · ${Math.round((rounded / stageWidth) * 100)}%`;
+	return snapped ? `${base} · 默认` : base;
+}
+
+function resolveSidePanelDragTarget(
+	side: "left" | "right",
+	rawWidth: number,
+	stageWidth: number,
+	otherWidth: number,
+	defaultWidth: number,
+): { width: number; snappedToDefault: boolean } {
+	const clamped = clampSidePanelWidth(side, rawWidth, stageWidth, otherWidth);
+	const clampedDefault = clampSidePanelWidth(
+		side,
+		defaultWidth,
+		stageWidth,
+		otherWidth,
+	);
+	if (Math.abs(clamped - clampedDefault) <= RESIZE_SNAP_THRESHOLD_PX) {
+		return { width: clampedDefault, snappedToDefault: true };
+	}
+	return { width: clamped, snappedToDefault: false };
+}
+
+function applySidePanelWidthToDom(
+	side: "left" | "right",
+	width: number | null,
+	stageWidth: number,
+	snapped = false,
+) {
+	const panelEl = side === "left" ? roomPanelEl : rightPanelEl;
+	const targetResizer = side === "left" ? leftResizerEl : rightResizerEl;
+	const targetBadge =
+		side === "left" ? leftResizerBadgeEl : rightResizerBadgeEl;
+	if (panelEl) {
+		if (width === null) {
+			panelEl.style.removeProperty("width");
+		} else {
+			panelEl.style.width = `${Math.round(width)}px`;
+		}
+	}
+	targetResizer?.classList.toggle("is-snapped", snapped);
+	if (width === null) return;
+	const rounded = Math.round(width);
+	targetResizer?.setAttribute("aria-valuenow", String(rounded));
+	if (targetBadge) {
+		targetBadge.textContent = formatSidePanelBadgeText(
+			rounded,
+			stageWidth,
+			snapped,
+		);
+	}
+}
+
+function cancelScheduledSideResize() {
+	if (sideResizeFrameId !== null) {
+		cancelAnimationFrame(sideResizeFrameId);
+		sideResizeFrameId = null;
+	}
+	pendingSideResize = null;
+}
+
+function stopActiveSideResize(cancelled = false, onlySide?: "left" | "right") {
+	if (onlySide && activeSideResizeSide && activeSideResizeSide !== onlySide) {
+		return;
+	}
+	if (activeSideResizeCleanup) {
+		activeSideResizeCleanup(cancelled);
+		return;
+	}
+	cancelScheduledSideResize();
+	if (!onlySide || onlySide === "left") session.isLeftPanelResizing = false;
+	if (!onlySide || onlySide === "right") session.isRightPanelResizing = false;
+}
+
+function startSidePanelResize(
+	side: "left" | "right",
+	event: PointerEvent & { currentTarget: HTMLDivElement },
+) {
+	const panelEl = side === "left" ? roomPanelEl : rightPanelEl;
+	if (event.button !== 0 || !stageEl || !panelEl) return;
+	if (session.isMobileLayout || (side === "left" && isEffectiveSplit)) return;
+
+	const stageWidth = stageEl.getBoundingClientRect().width;
+	const startWidth = panelEl.getBoundingClientRect().width;
+	const otherWidth =
+		side === "left"
+			? (rightPanelEl?.getBoundingClientRect().width ?? 0)
+			: isEffectiveSplit
+				? 0
+				: (roomPanelEl?.getBoundingClientRect().width ?? 0);
+	if (stageWidth <= 0) return;
+
+	event.preventDefault();
+	stopActiveSideResize(true);
+
+	const target = event.currentTarget;
+	const pointerId = event.pointerId;
+	const startX = event.clientX;
+	const defaultWidth = clampSidePanelWidth(
+		side,
+		getDefaultSidePanelWidth(side, stageWidth),
+		stageWidth,
+		otherWidth,
+	);
+	const startClamped = clampSidePanelWidth(
+		side,
+		startWidth,
+		stageWidth,
+		otherWidth,
+	);
+	let currentWidth = startClamped;
+	let currentSnapped = Math.abs(startClamped - defaultWidth) <= 1;
+
+	try {
+		target.setPointerCapture(pointerId);
+	} catch {
+		// Ignore capture failures on synthetic or unsupported pointers
+	}
+
+	activeSideResizeSide = side;
+	(side === "left" ? leftResizerEl : rightResizerEl)?.classList.toggle(
+		"is-snapped",
+		currentSnapped,
+	);
+	if (side === "left") {
+		isLeftResizerSnapped = currentSnapped;
+		session.isLeftPanelResizing = true;
+	} else {
+		isRightResizerSnapped = currentSnapped;
+		session.isRightPanelResizing = true;
+	}
+
+	const flushSideFrame = () => {
+		sideResizeFrameId = null;
+		if (!pendingSideResize || pendingSideResize.side !== side) return;
+		currentWidth = pendingSideResize.width;
+		currentSnapped = pendingSideResize.snappedToDefault;
+		pendingSideResize = null;
+		applySidePanelWidthToDom(side, currentWidth, stageWidth, currentSnapped);
+	};
+
+	const onPointerMove = (moveEvent: PointerEvent) => {
+		if (moveEvent.pointerId !== pointerId) return;
+		const dx = moveEvent.clientX - startX;
+		const rawWidth = side === "left" ? startWidth + dx : startWidth - dx;
+		const resolved = resolveSidePanelDragTarget(
+			side,
+			rawWidth,
+			stageWidth,
+			otherWidth,
+			defaultWidth,
+		);
+		pendingSideResize = {
+			side,
+			width: resolved.width,
+			snappedToDefault: resolved.snappedToDefault,
+		};
+		if (sideResizeFrameId === null) {
+			sideResizeFrameId = requestAnimationFrame(flushSideFrame);
+		}
+	};
+
+	const finish = (cancelled: boolean) => {
+		window.removeEventListener("pointermove", onPointerMove);
+		window.removeEventListener("pointerup", onPointerUp);
+		window.removeEventListener("pointercancel", onPointerCancel);
+		window.removeEventListener("blur", onWindowBlur);
+		window.removeEventListener("keydown", onWindowKeydown, true);
+		try {
+			if (target.hasPointerCapture(pointerId)) {
+				target.releasePointerCapture(pointerId);
+			}
+		} catch {
+			// Ignore capture release failures
+		}
+		activeSideResizeCleanup = null;
+		activeSideResizeSide = null;
+		const pendingForSide =
+			pendingSideResize?.side === side ? pendingSideResize : null;
+		const finalWidth = pendingForSide?.width ?? currentWidth;
+		const finalSnapped = pendingForSide?.snappedToDefault ?? currentSnapped;
+		cancelScheduledSideResize();
+		if (side === "left") {
+			isLeftResizerSnapped = false;
+			session.isLeftPanelResizing = false;
+		} else {
+			isRightResizerSnapped = false;
+			session.isRightPanelResizing = false;
+		}
+		if (cancelled) {
+			const fallbackStored =
+				side === "left"
+					? effectiveStageSideWidths.effectiveLeft
+					: effectiveStageSideWidths.effectiveRight;
+			applySidePanelWidthToDom(side, fallbackStored, stageWidth, false);
+		} else if (finalSnapped) {
+			applySidePanelWidthToDom(side, null, stageWidth, false);
+			if (side === "left") {
+				session.resetLeftPanelWidth();
+			} else {
+				session.resetRightPanelWidth();
+			}
+		} else {
+			applySidePanelWidthToDom(side, finalWidth, stageWidth, false);
+			if (side === "left") {
+				session.setLeftPanelWidth(finalWidth, true);
+			} else {
+				session.setRightPanelWidth(finalWidth, true);
+			}
+		}
+	};
+
+	const onPointerUp = (upEvent: PointerEvent) => {
+		if (upEvent.pointerId !== pointerId) return;
+		finish(false);
+	};
+
+	const onPointerCancel = (cancelEvent: PointerEvent) => {
+		if (cancelEvent.pointerId !== pointerId) return;
+		finish(true);
+	};
+
+	const onWindowBlur = () => {
+		finish(true);
+	};
+
+	const onWindowKeydown = (keyEvent: KeyboardEvent) => {
+		if (keyEvent.key === "Escape") {
+			keyEvent.preventDefault();
+			finish(true);
+		}
+	};
+
+	activeSideResizeCleanup = finish;
+	window.addEventListener("pointermove", onPointerMove);
+	window.addEventListener("pointerup", onPointerUp);
+	window.addEventListener("pointercancel", onPointerCancel);
+	window.addEventListener("blur", onWindowBlur);
+	window.addEventListener("keydown", onWindowKeydown, true);
+}
+
+function handleSideResizerKeydown(
+	side: "left" | "right",
+	event: KeyboardEvent,
+) {
+	if (event.key === "Home" || event.key === "Enter") {
+		event.preventDefault();
+		if (side === "left") {
+			session.resetLeftPanelWidth();
+		} else {
+			session.resetRightPanelWidth();
+		}
+		return;
+	}
+	if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+	const panelEl = side === "left" ? roomPanelEl : rightPanelEl;
+	const stageWidth =
+		stageEl?.getBoundingClientRect().width ??
+		effectiveStageSideWidths.stageWidth;
+	const currentWidth =
+		panelEl?.getBoundingClientRect().width ??
+		getDefaultSidePanelWidth(side, stageWidth);
+	const otherWidth =
+		side === "left"
+			? (rightPanelEl?.getBoundingClientRect().width ?? 0)
+			: isEffectiveSplit
+				? 0
+				: (roomPanelEl?.getBoundingClientRect().width ?? 0);
+	const delta = (
+		side === "left"
+			? event.key === "ArrowRight"
+			: event.key === "ArrowLeft"
+	)
+		? SIDE_PANEL_KEYBOARD_STEP_PX
+		: -SIDE_PANEL_KEYBOARD_STEP_PX;
+	event.preventDefault();
+	const next = clampSidePanelWidth(
+		side,
+		currentWidth + delta,
+		stageWidth,
+		otherWidth,
+	);
+	if (side === "left") {
+		session.setLeftPanelWidth(next, true);
+	} else {
+		session.setRightPanelWidth(next, true);
+	}
+}
 
 function clampRatioForWidth(ratio: number, combinedWidth: number): number {
 	const safeRatio = Number.isFinite(ratio)
@@ -118,16 +542,41 @@ function clampRatioForWidth(ratio: number, combinedWidth: number): number {
 	return Math.min(maxForScreen, Math.max(minForScreen, baseClamped));
 }
 
-function applySplitRatioToDom(ratio: number) {
+function formatInspectorBadgeText(ratio: number, snapped = false): string {
+	const sidePct = Math.round(ratio * 100);
+	const mainPct = 100 - sidePct;
+	const base = `${mainPct}% : ${sidePct}%`;
+	return snapped ? `${base} · 默认` : base;
+}
+
+function resolveInspectorDragTarget(
+	rawRatio: number,
+	combinedWidth: number,
+): { ratio: number; snappedToDefault: boolean } {
+	const clamped = clampRatioForWidth(rawRatio, combinedWidth);
+	const clampedDefault = clampRatioForWidth(
+		DEFAULT_INSPECTOR_SPLIT_RATIO,
+		combinedWidth,
+	);
+	if (
+		Math.abs((clamped - clampedDefault) * combinedWidth) <=
+		RESIZE_SNAP_THRESHOLD_PX
+	) {
+		return { ratio: clampedDefault, snappedToDefault: true };
+	}
+	return { ratio: clamped, snappedToDefault: false };
+}
+
+function applySplitRatioToDom(ratio: number, snapped = false) {
 	const inspectorGrow = (ratio * 100).toFixed(3);
 	const centerGrow = ((1 - ratio) * 100).toFixed(3);
 	if (centerPanelEl) centerPanelEl.style.flexGrow = centerGrow;
 	if (inspectorPanelEl) inspectorPanelEl.style.flexGrow = inspectorGrow;
 	const sidePct = Math.round(ratio * 100);
-	const mainPct = 100 - sidePct;
 	resizerEl?.setAttribute("aria-valuenow", String(sidePct));
+	resizerEl?.classList.toggle("is-snapped", snapped);
 	if (resizerBadgeEl) {
-		resizerBadgeEl.textContent = `${mainPct}% : ${sidePct}%`;
+		resizerBadgeEl.textContent = formatInspectorBadgeText(ratio, snapped);
 	}
 }
 
@@ -136,7 +585,7 @@ function cancelScheduledInspectorResize() {
 		cancelAnimationFrame(resizeFrameId);
 		resizeFrameId = null;
 	}
-	pendingResizeRatio = null;
+	pendingResizeTarget = null;
 }
 
 function stopActiveInspectorResize(cancelled = false) {
@@ -145,6 +594,7 @@ function stopActiveInspectorResize(cancelled = false) {
 		return;
 	}
 	cancelScheduledInspectorResize();
+	resizerEl?.classList.remove("is-snapped");
 	session.isInspectorResizing = false;
 }
 
@@ -168,7 +618,13 @@ function startInspectorResize(
 		startInspectorWidth / combinedWidth,
 		combinedWidth,
 	);
+	const defaultRatio = clampRatioForWidth(
+		DEFAULT_INSPECTOR_SPLIT_RATIO,
+		combinedWidth,
+	);
 	let currentRatio = startRatio;
+	let currentSnapped =
+		Math.abs((startRatio - defaultRatio) * combinedWidth) <= 1;
 
 	try {
 		target.setPointerCapture(pointerId);
@@ -176,21 +632,24 @@ function startInspectorResize(
 		// Ignore capture failures on synthetic or unsupported pointers
 	}
 
+	resizerEl?.classList.toggle("is-snapped", currentSnapped);
+	isInspectorResizerSnapped = currentSnapped;
 	session.isInspectorResizing = true;
 
 	const flushResizeFrame = () => {
 		resizeFrameId = null;
-		if (pendingResizeRatio === null) return;
-		currentRatio = pendingResizeRatio;
-		pendingResizeRatio = null;
-		applySplitRatioToDom(currentRatio);
+		if (!pendingResizeTarget) return;
+		currentRatio = pendingResizeTarget.ratio;
+		currentSnapped = pendingResizeTarget.snappedToDefault;
+		pendingResizeTarget = null;
+		applySplitRatioToDom(currentRatio, currentSnapped);
 	};
 
 	const onPointerMove = (moveEvent: PointerEvent) => {
 		if (moveEvent.pointerId !== pointerId) return;
 		const dx = moveEvent.clientX - startX;
 		const rawRatio = (startInspectorWidth - dx) / combinedWidth;
-		pendingResizeRatio = clampRatioForWidth(rawRatio, combinedWidth);
+		pendingResizeTarget = resolveInspectorDragTarget(rawRatio, combinedWidth);
 		if (resizeFrameId === null) {
 			resizeFrameId = requestAnimationFrame(flushResizeFrame);
 		}
@@ -210,13 +669,19 @@ function startInspectorResize(
 			// Ignore capture release failures
 		}
 		activeResizeCleanup = null;
-		const finalRatio = pendingResizeRatio ?? currentRatio;
+		const finalRatio = pendingResizeTarget?.ratio ?? currentRatio;
+		const finalSnapped =
+			pendingResizeTarget?.snappedToDefault ?? currentSnapped;
 		cancelScheduledInspectorResize();
+		isInspectorResizerSnapped = false;
 		session.isInspectorResizing = false;
 		if (cancelled) {
-			applySplitRatioToDom(session.inspectorSplitRatio);
+			applySplitRatioToDom(session.inspectorSplitRatio, false);
+		} else if (finalSnapped) {
+			applySplitRatioToDom(defaultRatio, false);
+			session.resetInspectorSplitRatio();
 		} else {
-			applySplitRatioToDom(finalRatio);
+			applySplitRatioToDom(finalRatio, false);
 			session.setInspectorSplitRatio(finalRatio, true);
 		}
 	};
@@ -338,8 +803,17 @@ $effect(() => {
 	}
 });
 
+$effect(() => {
+	if (session.isMobileLayout) {
+		stopActiveSideResize(true);
+	} else if (isEffectiveSplit) {
+		stopActiveSideResize(true, "left");
+	}
+});
+
 onDestroy(() => {
 	stopActiveInspectorResize(true);
+	stopActiveSideResize(true);
 });
 
 function closeSplitRoom(restoreFocus = false) {
@@ -518,7 +992,7 @@ function placeGlobalToast(node: HTMLDivElement) {
     bind:contentRect={session.stageContentRect}
     data-chat-split-layout={isEffectiveSplit ? "" : undefined}
     data-chat-inspector-split={session.inspectorPlacement === "split" ? "" : undefined}
-    data-chat-inspector-resizing={session.isInspectorResizing ? "" : undefined}
+    data-chat-inspector-resizing={session.isAnyPanelResizing ? "" : undefined}
   >
     {#if session.mobileDrawer !== "none"}
       <button
@@ -535,6 +1009,9 @@ function placeGlobalToast(node: HTMLDivElement) {
       class="chat-panel chat-panel-left {session.mobileDrawer === 'room' ? 'mobile-drawer-open' : ''}"
       class:chat-split-room-open={isEffectiveSplit && session.splitRoomOpen}
       class:chat-drawer-dragging={session.isDrawerDragging && (session.drawerDragTarget === "room" || session.drawerDragTarget === "split-room")}
+      style:width={!session.isMobileLayout && !isEffectiveSplit && effectiveStageSideWidths.effectiveLeft !== null
+        ? `${effectiveStageSideWidths.effectiveLeft}px`
+        : undefined}
       style:transform={session.drawerDragTarget === "room" || session.drawerDragTarget === "split-room"
         ? `translate3d(${session.drawerDragX}px, 0, 0)`
         : undefined}
@@ -607,6 +1084,30 @@ function placeGlobalToast(node: HTMLDivElement) {
         onOpenAuth={() => session.openAuthModal()}
         onToggleDesktopNotification={() => session.toggleDesktopNotification(config.normalizedChatServer)}
       />
+    </div>
+
+    <div
+      bind:this={leftResizerEl}
+      class="chat-stage-resizer chat-stage-resizer--left cursor-col-resize"
+      class:is-resizing={session.isLeftPanelResizing}
+      role="separator"
+      tabindex={session.isMobileLayout || isEffectiveSplit ? -1 : 0}
+      aria-orientation="vertical"
+      aria-label="调整左侧房间栏宽度（双击恢复默认）"
+      aria-valuemin={MIN_LEFT_PANEL_WIDTH}
+      aria-valuemax={effectiveStageSideWidths.maxLeft}
+      aria-valuenow={effectiveStageSideWidths.effectiveLeft ?? getDefaultSidePanelWidth("left", effectiveStageSideWidths.stageWidth)}
+      onpointerdown={(e) => startSidePanelResize("left", e)}
+      ondblclick={() => session.resetLeftPanelWidth()}
+      onkeydown={(e) => handleSideResizerKeydown("left", e)}
+    >
+      <span class="chat-inspector-resizer-handle" aria-hidden="true"></span>
+      {#if session.isLeftPanelResizing}
+        {@const liveLeftWidth = roomPanelEl?.getBoundingClientRect().width ?? effectiveStageSideWidths.effectiveLeft ?? getDefaultSidePanelWidth("left", effectiveStageSideWidths.stageWidth)}
+        <span bind:this={leftResizerBadgeEl} class="chat-inspector-resizer-badge" aria-hidden="true">
+          {formatSidePanelBadgeText(liveLeftWidth, effectiveStageSideWidths.stageWidth, isLeftResizerSnapped)}
+        </span>
+      {/if}
     </div>
 
     <div class="chat-panel chat-center-workspace relative flex-1 min-w-0 min-h-0">
@@ -710,9 +1211,9 @@ function placeGlobalToast(node: HTMLDivElement) {
         >
           <span class="chat-inspector-resizer-handle" aria-hidden="true"></span>
           {#if session.isInspectorResizing}
-            {@const sidePct = Math.round(session.inspectorSplitRatio * 100)}
-            {@const mainPct = 100 - sidePct}
-            <span bind:this={resizerBadgeEl} class="chat-inspector-resizer-badge" aria-hidden="true">{mainPct}% : {sidePct}%</span>
+            <span bind:this={resizerBadgeEl} class="chat-inspector-resizer-badge" aria-hidden="true">
+              {formatInspectorBadgeText(session.inspectorSplitRatio, isInspectorResizerSnapped)}
+            </span>
           {/if}
         </div>
 
@@ -734,9 +1235,36 @@ function placeGlobalToast(node: HTMLDivElement) {
     </div>
 
     <div
+      bind:this={rightResizerEl}
+      class="chat-stage-resizer chat-stage-resizer--right cursor-col-resize"
+      class:is-resizing={session.isRightPanelResizing}
+      role="separator"
+      tabindex={session.isMobileLayout ? -1 : 0}
+      aria-orientation="vertical"
+      aria-label="调整右侧点歌台宽度（双击恢复默认）"
+      aria-valuemin={MIN_RIGHT_PANEL_WIDTH}
+      aria-valuemax={effectiveStageSideWidths.maxRight}
+      aria-valuenow={effectiveStageSideWidths.effectiveRight ?? getDefaultSidePanelWidth("right", effectiveStageSideWidths.stageWidth)}
+      onpointerdown={(e) => startSidePanelResize("right", e)}
+      ondblclick={() => session.resetRightPanelWidth()}
+      onkeydown={(e) => handleSideResizerKeydown("right", e)}
+    >
+      <span class="chat-inspector-resizer-handle" aria-hidden="true"></span>
+      {#if session.isRightPanelResizing}
+        {@const liveRightWidth = rightPanelEl?.getBoundingClientRect().width ?? effectiveStageSideWidths.effectiveRight ?? getDefaultSidePanelWidth("right", effectiveStageSideWidths.stageWidth)}
+        <span bind:this={rightResizerBadgeEl} class="chat-inspector-resizer-badge" aria-hidden="true">
+          {formatSidePanelBadgeText(liveRightWidth, effectiveStageSideWidths.stageWidth, isRightResizerSnapped)}
+        </span>
+      {/if}
+    </div>
+
+    <div
       bind:this={rightPanelEl}
       class="chat-panel chat-panel-right {session.mobileDrawer === 'music' ? 'mobile-drawer-open' : ''}"
       class:chat-drawer-dragging={session.isDrawerDragging && session.drawerDragTarget === "music"}
+      style:width={!session.isMobileLayout && effectiveStageSideWidths.effectiveRight !== null
+        ? `${effectiveStageSideWidths.effectiveRight}px`
+        : undefined}
       style:transform={session.drawerDragTarget === "music"
         ? `translate3d(${session.drawerDragX}px, 0, 0)`
         : undefined}
@@ -788,7 +1316,7 @@ function placeGlobalToast(node: HTMLDivElement) {
         </div>
       {/if}
     </div>
-    {#if session.isInspectorResizing}
+    {#if session.isAnyPanelResizing}
       <div class="chat-inspector-drag-shield" aria-hidden="true"></div>
     {/if}
   </div>

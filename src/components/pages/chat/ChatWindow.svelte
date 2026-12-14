@@ -13,7 +13,6 @@ import { getChatAttachmentKind } from "./stickerLoader";
 import { useChat } from "./stores/chatContext.svelte";
 import ChatComposer from "./window/ChatComposer.svelte";
 import ChatMessageTimeline from "./window/ChatMessageTimeline.svelte";
-import ChatPinnedBar from "./window/ChatPinnedBar.svelte";
 import ChatWindowHeader from "./window/ChatWindowHeader.svelte";
 import ChatWindowOverlays from "./window/ChatWindowOverlays.svelte";
 import type { MobileActionTarget } from "./window/windowHelpers";
@@ -529,7 +528,6 @@ onMount(() => {
       onLocateFeedMessage={(msg) => void timelineRef?.locateFeedMessage(msg)}
       onJumpToMessage={(uid, smooth) => void timelineRef?.jumpToMessage(uid, smooth)}
     />
-    <ChatPinnedBar />
   </div>
 
   <ChatMessageTimeline

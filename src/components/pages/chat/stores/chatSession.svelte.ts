@@ -59,12 +59,46 @@ const THREAD_MODE_STORAGE_KEY = "fireflyChatThreadMode";
 const SEND_KEY_MODE_STORAGE_KEY = "fireflyChatSendKeyMode";
 const MENTION_SOUND_STORAGE_KEY = "fireflyChatMentionSound";
 const INSPECTOR_RATIO_STORAGE_KEY = "fireflyChatInspectorRatio";
+const LEFT_PANEL_WIDTH_STORAGE_KEY = "fireflyChatLeftPanelWidth";
+const RIGHT_PANEL_WIDTH_STORAGE_KEY = "fireflyChatRightPanelWidth";
 const NOTIFICATION_MODE_STORAGE_KEY = "fireflyChatDesktopNotificationMode";
 const NOTIFICATION_STORAGE_KEY = "fireflyChatDesktopNotification";
 
 export const DEFAULT_INSPECTOR_SPLIT_RATIO = 0.4;
 export const MIN_INSPECTOR_SPLIT_RATIO = 0.25;
 export const MAX_INSPECTOR_SPLIT_RATIO = 0.62;
+export const MIN_LEFT_PANEL_WIDTH = 240;
+export const MAX_LEFT_PANEL_WIDTH = 520;
+export const MIN_RIGHT_PANEL_WIDTH = 260;
+export const MAX_RIGHT_PANEL_WIDTH = 600;
+
+function clampPanelWidth(
+	value: number,
+	minWidth: number,
+	maxWidth: number,
+): number {
+	return Math.min(maxWidth, Math.max(minWidth, Math.round(value)));
+}
+
+function loadStoredPanelWidth(
+	storageKey: string,
+	minWidth: number,
+	maxWidth: number,
+): number | null {
+	if (typeof window === "undefined") return null;
+	try {
+		const raw = localStorage.getItem(storageKey);
+		if (raw !== null) {
+			const parsed = Number(raw);
+			if (Number.isFinite(parsed) && parsed > 0) {
+				return clampPanelWidth(parsed, minWidth, maxWidth);
+			}
+		}
+	} catch {
+		// Ignore
+	}
+	return null;
+}
 
 function clampInspectorRatio(value: number): number {
 	if (!Number.isFinite(value)) return DEFAULT_INSPECTOR_SPLIT_RATIO;
@@ -224,6 +258,30 @@ export class ChatSessionStore {
 	inspectorUnreadMainCount: number = $state(0);
 	inspectorSplitRatio: number = $state(loadStoredInspectorRatio());
 	isInspectorResizing: boolean = $state(false);
+	leftPanelWidth: number | null = $state(
+		loadStoredPanelWidth(
+			LEFT_PANEL_WIDTH_STORAGE_KEY,
+			MIN_LEFT_PANEL_WIDTH,
+			MAX_LEFT_PANEL_WIDTH,
+		),
+	);
+	rightPanelWidth: number | null = $state(
+		loadStoredPanelWidth(
+			RIGHT_PANEL_WIDTH_STORAGE_KEY,
+			MIN_RIGHT_PANEL_WIDTH,
+			MAX_RIGHT_PANEL_WIDTH,
+		),
+	);
+	isLeftPanelResizing: boolean = $state(false);
+	isRightPanelResizing: boolean = $state(false);
+
+	get isAnyPanelResizing(): boolean {
+		return (
+			this.isInspectorResizing ||
+			this.isLeftPanelResizing ||
+			this.isRightPanelResizing
+		);
+	}
 	sourceModalMessage: ChatMessageRecord | null = $state(null);
 	userDetailSeed: ChatUserDetailSeed | null = $state(null);
 	externalPlaylistRequest:
@@ -628,6 +686,57 @@ export class ChatSessionStore {
 
 	resetInspectorSplitRatio(): void {
 		this.setInspectorSplitRatio(DEFAULT_INSPECTOR_SPLIT_RATIO, true);
+	}
+
+	private setSidePanelWidth(
+		side: "left" | "right",
+		width: number | null,
+		persist = true,
+	): void {
+		const storageKey =
+			side === "left"
+				? LEFT_PANEL_WIDTH_STORAGE_KEY
+				: RIGHT_PANEL_WIDTH_STORAGE_KEY;
+		const minWidth =
+			side === "left" ? MIN_LEFT_PANEL_WIDTH : MIN_RIGHT_PANEL_WIDTH;
+		const maxWidth =
+			side === "left" ? MAX_LEFT_PANEL_WIDTH : MAX_RIGHT_PANEL_WIDTH;
+		const next =
+			width !== null && Number.isFinite(width)
+				? clampPanelWidth(width, minWidth, maxWidth)
+				: null;
+		if (side === "left") {
+			this.leftPanelWidth = next;
+		} else {
+			this.rightPanelWidth = next;
+		}
+		if (persist && typeof window !== "undefined") {
+			try {
+				if (next === null) {
+					localStorage.removeItem(storageKey);
+				} else {
+					localStorage.setItem(storageKey, String(next));
+				}
+			} catch {
+				// Ignore
+			}
+		}
+	}
+
+	setLeftPanelWidth(width: number | null, persist = true): void {
+		this.setSidePanelWidth("left", width, persist);
+	}
+
+	resetLeftPanelWidth(): void {
+		this.setSidePanelWidth("left", null, true);
+	}
+
+	setRightPanelWidth(width: number | null, persist = true): void {
+		this.setSidePanelWidth("right", width, persist);
+	}
+
+	resetRightPanelWidth(): void {
+		this.setSidePanelWidth("right", null, true);
 	}
 
 	openSourceModal(message: ChatMessageRecord): void {

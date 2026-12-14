@@ -155,6 +155,15 @@ const rotationVirtual = $derived.by(() => {
 const rotationBadgeCount = $derived(
 	mp.rotationPoolTotal || mp.rotationDeckTotal,
 );
+
+const hasAnyQueueItem = $derived(
+	mp.queue.length > 0 || mp.displayedRotationQueue.length > 0,
+);
+
+const playerQueueFixedHeight = $derived(
+	mp.playerPaneMode === "queue" ||
+		(mp.playerPaneMode === "split" && hasAnyQueueItem),
+);
 </script>
 
 {#snippet queuedPlayButton(item: QueueEntry)}
@@ -461,13 +470,17 @@ const rotationBadgeCount = $derived(
 
 {#if variant === "player"}
   <div
-    class="min-h-0 flex flex-col border-t border-[var(--chat-divider-color)] pt-2 {mp.playerPaneMode === 'lyrics' ? 'pb-1.5' : 'pb-2'} transition-[max-height] duration-200"
+    class="min-h-0 flex flex-col border-t border-[var(--chat-divider-color)] pt-2 {mp.playerPaneMode === 'lyrics'
+      ? 'pb-2.5'
+      : hasAnyQueueItem
+        ? 'pb-0'
+        : 'pb-3'}"
     style={mp.playerPaneMode === "lyrics"
       ? "flex: 0 0 auto;"
       : mp.playerPaneMode === "split"
-        ? (mp.queueTab === "request" ? mp.queue.length === 0 : mp.displayedRotationQueue.length === 0)
-          ? "flex: 0 0 auto;"
-          : "flex: 0 1 auto; max-height: 42%;"
+        ? hasAnyQueueItem
+          ? "flex: 0 0 42%; height: 42%;"
+          : "flex: 0 0 auto;"
         : "flex: 1 1 0%;"}
   >
     <div class="flex items-center justify-between gap-2 {mp.playerPaneMode === 'lyrics' ? 'mb-0' : 'mb-1.5'} shrink-0 px-0.5">
@@ -557,7 +570,7 @@ const rotationBadgeCount = $derived(
     {#if mp.playerPaneMode !== "lyrics"}
       {#if mp.queueTab === "request"}
         {#if mp.queue.length === 0}
-          <div class="{mp.playerPaneMode === 'queue' ? 'flex-1' : 'min-h-[96px]'} flex flex-col items-center justify-center gap-1.5 text-center px-3 py-4">
+          <div class="{playerQueueFixedHeight ? 'flex-1 min-h-0' : 'h-[7.25rem]'} flex flex-col items-center justify-center gap-1.5 text-center px-3 py-3">
             {#if mp.currentPlay?.isFallback}
               <span class="text-[13.5px] xl:text-[12px] font-medium text-[var(--deep-text)]">
                 正在歌单轮播
@@ -598,7 +611,7 @@ const rotationBadgeCount = $derived(
             {/if}
           </div>
         {:else}
-          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1">
+          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pb-2">
             {#each mp.queue as item (item.uid)}
               {@render queuedTrackRow(item)}
             {/each}
@@ -606,7 +619,7 @@ const rotationBadgeCount = $derived(
         {/if}
       {:else}
         {#if mp.displayedRotationQueue.length === 0}
-          <div class="{mp.playerPaneMode === 'queue' ? 'flex-1' : 'min-h-[96px]'} flex flex-col items-center justify-center gap-1.5 text-center px-3 py-4">
+          <div class="{playerQueueFixedHeight ? 'flex-1 min-h-0' : 'h-[7.25rem]'} flex flex-col items-center justify-center gap-1.5 text-center px-3 py-3">
             <span class="text-[13px] xl:text-[12px] text-[var(--chat-meta-color)]">
               {mp.rotationEmptyMessage}
             </span>
@@ -625,7 +638,7 @@ const rotationBadgeCount = $derived(
         {:else}
           <div
             bind:this={rotationScrollEl}
-            class="chat-virtual-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar"
+            class="chat-virtual-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar pb-2"
             onscroll={handleRotationScroll}
           >
             {@render rotationListContent()}

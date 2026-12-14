@@ -23,6 +23,9 @@ const activeThread = $derived(
 const activePinned = $derived(
 	activeRoute?.kind === "pinned" ? activeRoute : null,
 );
+const isMobilePinned = $derived(
+	Boolean(activePinned && session.isMobileLayout),
+);
 const isInterconnectRoom = $derived(room.currentRoom === "interconnect");
 const pinnedCount = $derived(room.pinnedUids?.length ?? 0);
 
@@ -92,35 +95,46 @@ function handlePanelKeydown(event: KeyboardEvent) {
 >
   <header class="chat-panel-header chat-inspector-header shrink-0 px-3.5 sm:px-4">
     <div class="flex items-center gap-2 min-w-0 flex-1">
-      {#if session.canInspectorGoBack}
+      {#if isMobilePinned}
         <button
           type="button"
-          class="chat-stats-back-btn shrink-0"
-          aria-label="返回上一级面板"
-          onclick={() => session.popInspector()}
-        >
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          <span>返回</span>
-        </button>
-      {:else if placement === "center"}
-        <button
-          type="button"
-          class="chat-stats-back-btn shrink-0 {session.inspectorUnreadMainCount > 0 ? 'has-unread' : ''}"
+          class="chat-tool-btn w-11! h-11! rounded-[10px]! shrink-0"
+          aria-label="关闭置顶消息"
           onclick={() => session.closeInspector()}
         >
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m15 18-6-6 6-6" />
+          <svg class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" />
           </svg>
-          <span>返回主线</span>
-          {#if session.inspectorUnreadMainCount > 0}
-            <span class="chat-stats-back-badge">
-              {session.inspectorUnreadMainCount > 99 ? "99+" : session.inspectorUnreadMainCount}
-            </span>
-          {/if}
         </button>
-      {/if}
+      {:else if session.canInspectorGoBack}
+          <button
+            type="button"
+            class="chat-stats-back-btn shrink-0"
+            aria-label="返回上一级面板"
+            onclick={() => session.popInspector()}
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+            <span>返回</span>
+          </button>
+        {:else if placement === "center"}
+          <button
+            type="button"
+            class="chat-stats-back-btn shrink-0 {session.inspectorUnreadMainCount > 0 ? 'has-unread' : ''}"
+            onclick={() => session.closeInspector()}
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+            <span>返回主线</span>
+            {#if session.inspectorUnreadMainCount > 0}
+              <span class="chat-stats-back-badge">
+                {session.inspectorUnreadMainCount > 99 ? "99+" : session.inspectorUnreadMainCount}
+              </span>
+            {/if}
+          </button>
+        {/if}
 
       <div class="min-w-0 flex items-center gap-2">
         <span class="chat-inspector-title-icon shrink-0" aria-hidden="true">

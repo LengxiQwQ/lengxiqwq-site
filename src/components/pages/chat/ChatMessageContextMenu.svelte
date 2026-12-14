@@ -178,8 +178,14 @@ function syncPosition(node: HTMLDivElement) {
 	const rect = node.getBoundingClientRect();
 	const rawX = standalonePickerPos ? standalonePickerPos.rawX : menu.rawX;
 	const rawY = standalonePickerPos ? standalonePickerPos.rawY : menu.rawY;
-	const fallbackW = standalonePickerPos ? 376 : 224;
-	const fallbackH = standalonePickerPos ? 320 : 240;
+	const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+	const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+	const fallbackW = standalonePickerPos
+		? Math.min(576, Math.max(240, vw - 24))
+		: 224;
+	const fallbackH = standalonePickerPos
+		? Math.min(352, Math.round(vh * 0.52))
+		: 240;
 	const next = clampContextMenuPosition(
 		rawX,
 		rawY,

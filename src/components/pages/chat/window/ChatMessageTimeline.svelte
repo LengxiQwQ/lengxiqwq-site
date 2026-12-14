@@ -1227,7 +1227,7 @@ function handleMessageScroll() {
 	if (
 		followsLayoutAtBottom &&
 		!isUserTouching &&
-		(session.isInspectorResizing ||
+		(session.isAnyPanelResizing ||
 			(layoutChanged && (!movedUpward || clampedByLayout)))
 	) {
 		return;
@@ -1669,7 +1669,7 @@ onMount(() => {
 	setChatLightboxSourceProvider(collectChatImageSources);
 
 	const updateImageConstraints = () => {
-		if (session.isInspectorResizing || !messageContentEl?.clientWidth) return;
+		if (session.isAnyPanelResizing || !messageContentEl?.clientWidth) return;
 		const style = getComputedStyle(messageContentEl);
 		const bubbleWidth =
 			messageContentEl.clientWidth *
@@ -1697,13 +1697,13 @@ onMount(() => {
 	void scrollToBottom();
 
 	const followBottomAfterLayout = () => {
-		if (!session.isInspectorResizing) {
+		if (!session.isAnyPanelResizing) {
 			updateImageConstraints();
 		}
 		if (
 			followsLayoutAtBottom &&
 			!isUserTouching &&
-			(!isActivelyScrolling || session.isInspectorResizing) &&
+			(!isActivelyScrolling || session.isAnyPanelResizing) &&
 			!isSmoothScrolling &&
 			!isShiftingWindow
 		) {
@@ -1883,7 +1883,7 @@ onMount(() => {
 
 let wasInspectorResizing = false;
 $effect(() => {
-	const resizing = session.isInspectorResizing;
+	const resizing = session.isAnyPanelResizing;
 	if (wasInspectorResizing && !resizing) {
 		syncTimelineConstraints?.();
 	}

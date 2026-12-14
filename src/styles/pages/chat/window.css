@@ -256,7 +256,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 		max-height: 45dvh;
 		resize: none;
 		padding: 0.55rem 0.95rem 0.2rem;
-		font-size: 0.9375rem;
+		font-size: 1rem;
 		line-height: 1.48;
 	}
 }
@@ -337,7 +337,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 		min-height: 2.65rem;
 		max-height: 45dvh;
 		padding: 0.5rem 0.95rem 0.35rem;
-		font-size: 15px;
+		font-size: 1rem;
 		line-height: 1.48;
 	}
 }

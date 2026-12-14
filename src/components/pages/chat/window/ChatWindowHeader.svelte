@@ -291,6 +291,9 @@ const activePrivatePlatformLabel = $derived.by(() => {
 	return activePrivateTrack.host || (p ? p.toUpperCase() : "音乐");
 });
 
+const pinnedCount = $derived(room.pinnedUids?.length ?? 0);
+const isPinnedInspectorOpen = $derived(Boolean(session.activePinnedRoute));
+const hasHeaderPinned = $derived(pinnedCount > 0 || isPinnedInspectorOpen);
 const hasHeaderThreads = $derived(mergedActiveThreads.length > 0);
 const hasHeaderMentions = $derived(
 	Boolean(session.currentUser && mentionsToMe.length),
@@ -317,6 +320,7 @@ const compactHeaderPills = $derived.by(() => {
 		90;
 	const rightEstimate =
 		(hasHeaderThreads ? 104 : 0) +
+		(hasHeaderPinned ? 104 : 0) +
 		(hasHeaderMentions ? 92 : 0) +
 		(hasHeaderShares ? 104 : 0) +
 		(hasHeaderSharedMusic ? 104 : 0) +
@@ -334,6 +338,7 @@ const hideHeaderStats = $derived.by(() => {
 		(hasSplitTrigger ? 44 : 0) + 156 + (hasInterconnectPill ? 54 : 0) + 40;
 	const compactRightEstimate =
 		(hasHeaderThreads ? 50 : 0) +
+		(hasHeaderPinned ? 38 : 0) +
 		(hasHeaderMentions ? 38 : 0) +
 		(hasHeaderShares ? 38 : 0) +
 		(hasHeaderSharedMusic ? 38 : 0) +
@@ -349,7 +354,11 @@ const mobileOnlineLabel = $derived(
 const mobileOnlineAriaLabel = $derived(`${room.totalOnlineCount} 人在线`);
 const mobileHeaderTarget = 44;
 const mobileRoomBudget = $derived(
-	chatHeaderWidth - mobileHeaderEndWidth - mobileHeaderTarget - 36,
+	chatHeaderWidth -
+		mobileHeaderEndWidth -
+		mobileHeaderTarget -
+		(hasHeaderPinned ? mobileHeaderTarget : 0) -
+		36,
 );
 const mobileRoomButtonWidth = $derived(mobileRoomContentWidth + 8);
 const threadInMore = $derived(mobileHeaderEndWidth > 0 && hasHeaderThreads);
@@ -591,6 +600,15 @@ function toggleMobileMoreMenu() {
 	} else {
 		closeAllHeaderMenus();
 		showMobileMoreMenu = true;
+	}
+}
+
+function togglePinnedInspector() {
+	closeAllHeaderMenus();
+	if (session.activePinnedRoute) {
+		session.closeInspector();
+	} else {
+		session.openPinnedInspector(room.currentRoom);
 	}
 }
 
@@ -1656,6 +1674,29 @@ onMount(() => {
         {#if showThreadListMenu && !threadInMore}
           {@render headerThreadList()}
         {/if}
+      </div>
+    {/if}
+
+    {#if hasHeaderPinned}
+      <div class="relative shrink-0">
+        <ChatTooltip text="置顶消息" position="bottom" disabled={!compactHeaderPills || (viewportWidth > 0 && viewportWidth < 768)}>
+          <button
+            type="button"
+            class="chat-header-pill-btn chat-mobile-header-action {isPinnedInspectorOpen ? 'active is-active' : ''}"
+            aria-pressed={isPinnedInspectorOpen}
+            aria-label={pinnedCount > 0 ? `查看置顶消息，共 ${pinnedCount} 条` : "置顶消息"}
+            onclick={togglePinnedInspector}
+          >
+            <svg class="w-3.5 h-3.5 shrink-0 md:text-[var(--primary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="17" x2="12" y2="22" />
+              <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+            </svg>
+            <span class="chat-header-pill-label chat-mention-label font-bold text-[var(--primary)]">置顶消息</span>
+            {#if pinnedCount > 0}
+              <span class="chat-mention-count text-[11px] md:text-[10px] opacity-75 tabular-nums">{pinnedCount}</span>
+            {/if}
+          </button>
+        </ChatTooltip>
       </div>
     {/if}
 

@@ -140,6 +140,71 @@ let avatarUploadError = $state("");
 let avatarUploadNotice = $state("");
 let activeTab = $state<AdminTab>("persona");
 let runtimeSubTab = $state<RuntimeSubTab>("tasks");
+
+const runtimeHasTasks = $derived((dashboard?.tasks.length ?? 0) > 0);
+const runtimeHasActions = $derived((dashboard?.actionLogs?.length ?? 0) > 0);
+const runtimeHasTracks = $derived(
+	totalSongRequests > 0 || requestedTracks.length > 0,
+);
+const runtimeHasBreakdown = $derived(
+	Boolean(
+		dashboard?.runtime.quota.breakdown &&
+			dashboard.runtime.quota.breakdown.length > 0,
+	),
+);
+const runtimeHasMessages = $derived(
+	totalMessageCount > 0 || recentMessages.length > 0,
+);
+const runtimeHasAnyTab = $derived(
+	runtimeHasTasks ||
+		runtimeHasActions ||
+		runtimeHasTracks ||
+		runtimeHasBreakdown ||
+		runtimeHasMessages,
+);
+const runtimeTasksDisabled = $derived(
+	Boolean(dashboard) && !runtimeHasTasks && runtimeHasAnyTab,
+);
+const runtimeActionsDisabled = $derived(
+	Boolean(dashboard) && !runtimeHasActions,
+);
+const runtimeTracksDisabled = $derived(!pendingHistory && !runtimeHasTracks);
+const runtimeBreakdownDisabled = $derived(
+	Boolean(dashboard) && !runtimeHasBreakdown,
+);
+const runtimeMessagesDisabled = $derived(
+	!pendingHistory && !runtimeHasMessages,
+);
+
+function getRuntimeSubTabClass(active: boolean, disabled: boolean): string {
+	if (active) {
+		return "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors bg-(--primary) text-white";
+	}
+	if (disabled) {
+		return "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-not-allowed transition-colors bg-transparent text-[var(--skin-text-mute)] opacity-45";
+	}
+	return "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]";
+}
+
+$effect(() => {
+	const disabledMap: Record<RuntimeSubTab, boolean> = {
+		tasks: runtimeTasksDisabled,
+		actions: runtimeActionsDisabled,
+		tracks: runtimeTracksDisabled,
+		breakdown: runtimeBreakdownDisabled,
+		messages: runtimeMessagesDisabled,
+	};
+	if (!disabledMap[runtimeSubTab]) return;
+	const order: RuntimeSubTab[] = [
+		"tasks",
+		"actions",
+		"tracks",
+		"breakdown",
+		"messages",
+	];
+	const fallback = order.find((tab) => !disabledMap[tab]);
+	if (fallback) runtimeSubTab = fallback;
+});
 let statusDropdownOpen = $state(false);
 let statusTriggerEl = $state<HTMLButtonElement | null>(null);
 let statusMenuEl = $state<HTMLDivElement | null>(null);
@@ -2091,8 +2156,11 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "tasks"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'tasks' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-								onclick={() => (runtimeSubTab = "tasks")}
+								disabled={runtimeTasksDisabled}
+								class={getRuntimeSubTabClass(runtimeSubTab === "tasks", runtimeTasksDisabled)}
+								onclick={() => {
+									if (!runtimeTasksDisabled) runtimeSubTab = "tasks";
+								}}
 							>
 								<span>最近任务</span>
 								<span class="text-[11px] tabular-nums {runtimeSubTab === 'tasks' ? 'opacity-85' : 'opacity-70'}">{dashboard.tasks.length}</span>
@@ -2101,8 +2169,11 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "actions"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'actions' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-								onclick={() => (runtimeSubTab = "actions")}
+								disabled={runtimeActionsDisabled}
+								class={getRuntimeSubTabClass(runtimeSubTab === "actions", runtimeActionsDisabled)}
+								onclick={() => {
+									if (!runtimeActionsDisabled) runtimeSubTab = "actions";
+								}}
 							>
 								<span>操作记录</span>
 								<span class="text-[11px] tabular-nums {runtimeSubTab === 'actions' ? 'opacity-85' : 'opacity-70'}">{dashboard.actionLogs?.length ?? 0}</span>
@@ -2111,8 +2182,11 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "tracks"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'tracks' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-								onclick={() => (runtimeSubTab = "tracks")}
+								disabled={runtimeTracksDisabled}
+								class={getRuntimeSubTabClass(runtimeSubTab === "tracks", runtimeTracksDisabled)}
+								onclick={() => {
+									if (!runtimeTracksDisabled) runtimeSubTab = "tracks";
+								}}
 							>
 								<span>点歌历史</span>
 								<span class="text-[11px] tabular-nums {runtimeSubTab === 'tracks' ? 'opacity-85' : 'opacity-70'}">{pendingHistory ? "—" : totalSongRequests}</span>
@@ -2121,8 +2195,11 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "breakdown"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'breakdown' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-								onclick={() => (runtimeSubTab = "breakdown")}
+								disabled={runtimeBreakdownDisabled}
+								class={getRuntimeSubTabClass(runtimeSubTab === "breakdown", runtimeBreakdownDisabled)}
+								onclick={() => {
+									if (!runtimeBreakdownDisabled) runtimeSubTab = "breakdown";
+								}}
 							>
 								<span>今日明细</span>
 							</button>
@@ -2130,8 +2207,11 @@ const secondaryButtonClass =
 								type="button"
 								role="tab"
 								aria-selected={runtimeSubTab === "messages"}
-								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-colors {runtimeSubTab === 'messages' ? 'bg-(--primary) text-white' : 'bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)]'}"
-								onclick={() => (runtimeSubTab = "messages")}
+								disabled={runtimeMessagesDisabled}
+								class={getRuntimeSubTabClass(runtimeSubTab === "messages", runtimeMessagesDisabled)}
+								onclick={() => {
+									if (!runtimeMessagesDisabled) runtimeSubTab = "messages";
+								}}
 							>
 								<span>最近发言</span>
 								<span class="text-[11px] tabular-nums {runtimeSubTab === 'messages' ? 'opacity-85' : 'opacity-70'}">{pendingHistory ? "—" : totalMessageCount}</span>

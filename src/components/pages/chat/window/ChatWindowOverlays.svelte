@@ -322,7 +322,7 @@ function releaseMobileActions() {
         </div>
 
         {#if mobileShowMoreReactions}
-          <div class="mb-3 flex h-[min(260px,45dvh)] flex-col overflow-hidden rounded-xl border border-[var(--chat-divider-color)] bg-[var(--card-bg)]">
+          <div class="chat-mobile-reaction-picker mb-3 flex h-[min(22rem,52dvh)] flex-col overflow-hidden rounded-xl border border-[var(--chat-divider-color)] bg-[var(--card-bg)]">
             <ChatStickerPicker
               variant="reaction"
               stickerPacks={room.stickerPacks}
