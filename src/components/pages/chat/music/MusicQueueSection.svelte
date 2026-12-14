@@ -27,7 +27,21 @@ let rotationScrollEl: HTMLDivElement | null = $state(null);
 let rotationListHostEl: HTMLDivElement | null = $state(null);
 let rotationScrollTop = $state(0);
 let rotationViewportH = $state(320);
+let rotationHostOffsetTop = 0;
 let lastRotationLoadCheck = Number.NEGATIVE_INFINITY;
+
+function measureRotationHostOffset(el: HTMLElement | null): void {
+	if (!el || !rotationListHostEl) {
+		rotationHostOffsetTop = 0;
+		return;
+	}
+	rotationHostOffsetTop = Math.max(
+		0,
+		rotationListHostEl.getBoundingClientRect().top -
+			el.getBoundingClientRect().top +
+			el.scrollTop,
+	);
+}
 
 function maybeLoadMoreRotation(el: HTMLElement): void {
 	const now = performance.now();
@@ -67,30 +81,47 @@ $effect(() => {
 	const el = scrollContainer;
 	if (!el) return;
 
-	const syncFromContainer = () => {
+	const syncOffsets = () => {
 		if (el.clientHeight > 0) rotationViewportH = el.clientHeight;
-		const offsetTop = rotationListHostEl
-			? Math.max(
-					0,
-					rotationListHostEl.getBoundingClientRect().top -
-						el.getBoundingClientRect().top +
-						el.scrollTop,
-				)
-			: 0;
-		const relTop = Math.max(0, el.scrollTop - offsetTop);
+		measureRotationHostOffset(el);
+	};
+
+	const syncFromContainer = () => {
+		if (el.clientHeight > 0 && el.clientHeight !== rotationViewportH) {
+			rotationViewportH = el.clientHeight;
+		}
+		const relTop = Math.max(0, el.scrollTop - rotationHostOffsetTop);
 		rotationScrollTop = relTop;
 		mp.isUserBrowsingRotation = relTop > 40;
 		maybeLoadMoreRotation(el);
 	};
 
+	syncOffsets();
 	syncFromContainer();
 	el.addEventListener("scroll", syncFromContainer, { passive: true });
-	const observer = new ResizeObserver(syncFromContainer);
+	const observer = new ResizeObserver(() => {
+		syncOffsets();
+		syncFromContainer();
+	});
 	observer.observe(el);
+	if (rotationListHostEl) observer.observe(rotationListHostEl);
 	return () => {
 		el.removeEventListener("scroll", syncFromContainer);
 		observer.disconnect();
 	};
+});
+
+$effect(() => {
+	if (variant !== "search" || mp.queueTab !== "rotation") return;
+	void mp.displayedBrowseTracks.length;
+	void mp.isSearching;
+	void mp.searchFallbackNotice;
+	void mp.searchError;
+	const el = scrollContainer;
+	if (!el) return;
+	measureRotationHostOffset(el);
+	const relTop = Math.max(0, el.scrollTop - rotationHostOffsetTop);
+	rotationScrollTop = relTop;
 });
 
 $effect(() => {
@@ -100,14 +131,9 @@ $effect(() => {
 	if (variant === "player") {
 		rotationScrollEl?.scrollTo({ top: 0 });
 	} else if (scrollContainer && rotationListHostEl) {
-		const offsetTop = Math.max(
-			0,
-			rotationListHostEl.getBoundingClientRect().top -
-				scrollContainer.getBoundingClientRect().top +
-				scrollContainer.scrollTop,
-		);
-		if (scrollContainer.scrollTop > offsetTop) {
-			scrollContainer.scrollTo({ top: offsetTop });
+		measureRotationHostOffset(scrollContainer);
+		if (scrollContainer.scrollTop > rotationHostOffsetTop) {
+			scrollContainer.scrollTo({ top: rotationHostOffsetTop });
 		}
 	}
 });
@@ -122,7 +148,7 @@ function handleRotationScroll(): void {
 const rotationVirtual = $derived.by(() => {
 	const list = mp.displayedRotationQueue;
 	const len = list.length;
-	const rowH = Math.max(48, mp.playlistRowHeight);
+	const rowH = Math.max(44, mp.playlistRowHeight);
 	if (len <= VIRTUAL_ROTATION_THRESHOLD) {
 		return rotationWindowMemo(list, `${len}:0:${len}:${rowH}`, () => ({
 			items: list,
@@ -292,7 +318,7 @@ const playerQueueFixedHeight = $derived(
   }}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    class="min-h-[52px] flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+    class="chat-music-track-row flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors overflow-hidden"
     oncontextmenu={(event) => mp.handleTrackRowContextMenu(event, toTrack, rotationMenuContext)}
     onpointerdown={(event) => mp.handleTrackRowPointerDown(event, toTrack, rotationMenuContext)}
     onpointermove={(event) => mp.handleTrackRowPointerMove(event)}
@@ -435,7 +461,7 @@ const playerQueueFixedHeight = $derived(
   {#if rotationVirtual.topSpacerPx > 0}
     <div style="height: {rotationVirtual.topSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
   {/if}
-  <div class="space-y-1" style="contain: layout style;">
+  <div class="chat-music-track-list" style="contain: layout style;">
     {#each rotationVirtual.items as rItem (rItem.entryId ?? rItem.id)}
       {@render rotationTrackRow(rItem)}
     {/each}
@@ -611,7 +637,7 @@ const playerQueueFixedHeight = $derived(
             {/if}
           </div>
         {:else}
-          <div class="chat-music-queue-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pb-2">
+          <div class="chat-virtual-scroll chat-music-queue-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pb-2">
             {#each mp.queue as item (item.uid)}
               {@render queuedTrackRow(item)}
             {/each}

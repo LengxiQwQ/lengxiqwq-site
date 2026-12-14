@@ -264,7 +264,7 @@ const historyVirtual = $derived.by(() => {
     {#if historyVirtual.topSpacerPx > 0}
       <div style="height: {historyVirtual.topSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
     {/if}
-    <div class="chat-music-track-list space-y-0.5" style="contain: layout style;">
+    <div class="chat-music-track-list" style="contain: layout style;">
       {#each historyVirtual.items as entry (`${entry.track.id}-${mp.historyFilterType}-${mp.historySort}-${mp.selectedRequesterKey}`)}
         {@const subtitle = [
           entry.track.artist,

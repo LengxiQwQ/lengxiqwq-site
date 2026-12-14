@@ -639,7 +639,7 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 
 	.chat-dialog-content .chat-role-badge {
 		font-size: 12px !important;
-		padding: 0.14rem 0.45rem !important;
+		padding: 0.24rem 0.45rem 0.16rem !important;
 	}
 
 	.chat-dialog-content .chat-member-card-primary-btn {

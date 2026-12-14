@@ -651,6 +651,31 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	box-sizing: border-box;
 }
 
+/* 歌单轮播设置弹窗：固定每行虚拟步长与间距，避免滚动抽搐与断点错位 */
+.chat-rotation-list {
+	--chat-rotation-row-pitch: 66px;
+	--chat-rotation-row-gap: 6px;
+}
+
+@media (width >= 640px) {
+	.chat-rotation-list {
+		--chat-rotation-row-pitch: 74px;
+		--chat-rotation-row-gap: 8px;
+	}
+}
+
+.chat-rotation-rows {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.chat-rotation-rows > .chat-rotation-row {
+	box-sizing: border-box;
+	block-size: calc(var(--chat-rotation-row-pitch) - var(--chat-rotation-row-gap));
+	margin-block: 0 var(--chat-rotation-row-gap);
+	overflow: hidden;
+}
+
 /* 标题和迷你播放条共用同一高度，切换标签时保持下方位置稳定。 */
 .chat-music-panel-topbar {
 	height: 54px;

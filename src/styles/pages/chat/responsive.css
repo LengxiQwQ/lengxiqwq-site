@@ -90,7 +90,7 @@
 		left: 0;
 		right: -10px;
 		z-index: 1;
-		cursor: col-resize;
+		cursor: inherit;
 	}
 
 	.chat-inspector-resizer-handle {
@@ -541,7 +541,7 @@
 
 	.chat-role-badge {
 		font-size: 0.625rem !important;
-		padding: 0.08rem 0.34rem !important;
+		padding: 0.2rem 0.36rem 0.14rem !important;
 	}
 
 	.chat-system-msg {
@@ -1839,16 +1839,13 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 }
 
 /* ==========================================================================
-   13. 移动端 / iOS 软键盘弹出适配（对齐 visualViewport 并压缩界面留足消息可读区）
+   13. 移动端 / iOS 软键盘弹出适配（对齐 visualViewport 并保持聚焦输入区几何稳定）
    ========================================================================== */
-html[data-chat-page][data-chat-keyboard-open],
-html[data-chat-page][data-chat-keyboard-open] body {
-	height: auto !important;
-	min-height: calc(var(--chat-vv-top, 0px) + var(--chat-vv-height, 100dvh)) !important;
-	max-height: none !important;
-}
-
 @media (width < 768px) {
+	html[data-chat-page][data-chat-keyboard-open] {
+		--chat-safe-bottom: 0px;
+	}
+
 	html[data-chat-page][data-chat-keyboard-open] body #content-panel,
 	html[data-chat-page][data-chat-keyboard-open] body #chat-modal-layer {
 		top: var(--chat-vv-top, 0px) !important;
@@ -1873,19 +1870,10 @@ html[data-chat-page][data-chat-keyboard-open] body {
 		padding: 0.2rem 0.65rem;
 	}
 
+	/* 保持空输入框与底部工具栏自身高度不变，避免聚焦瞬间移动光标触发 Safari 视口反弹抽搐 */
 	html[data-chat-page][data-chat-keyboard-open] .chat-input-box,
 	html[data-chat-page][data-chat-keyboard-open] .chat-input-preview-box {
-		min-height: 2.5rem;
 		max-height: min(30dvh, calc(var(--chat-vv-height, 100dvh) * 0.28));
-	}
-
-	html[data-chat-page][data-chat-keyboard-open] .chat-input-toolbar {
-		padding: 0.125rem 0.75rem 0.375rem;
-	}
-
-	html[data-chat-page][data-chat-keyboard-open] .chat-input-toolbar .chat-tool-btn {
-		width: 36px;
-		height: 36px;
 	}
 
 	html[data-chat-page][data-chat-keyboard-open] :is(.chat-sticker-popover, .chat-share-popover, .chat-mention-autocomplete) {

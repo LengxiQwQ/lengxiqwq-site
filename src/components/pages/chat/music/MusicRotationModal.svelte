@@ -15,35 +15,31 @@ const rotationWindowMemo = createVirtualWindowMemo<PlaylistSummary>();
 
 let rotationScrollTop = $state(0);
 let rotationViewportH = $state(400);
-let rotationRowPitch = $state(64);
+let rotationRowPitch = $state(66);
 let rotationScrollRaf: number | null = null;
-let rotationRowsEl: HTMLDivElement | null = $state(null);
+let rotationListEl: HTMLDivElement | null = $state(null);
 
 $effect(() => {
-	const el = rotationRowsEl;
+	const el = rotationListEl;
 	if (!el) return;
-	const measure = () => {
-		const rows = el.querySelectorAll<HTMLElement>(".chat-rotation-row");
-		if (rows.length >= 2) {
-			const pitch = Math.round(
-				rows[1].getBoundingClientRect().top -
-					rows[0].getBoundingClientRect().top,
-			);
-			if (pitch > 0 && pitch !== rotationRowPitch) {
-				rotationRowPitch = pitch;
-			}
-		} else if (rows.length === 1) {
-			const gap = window.innerWidth >= 640 ? 8 : 6;
-			const pitch = Math.round(rows[0].getBoundingClientRect().height + gap);
-			if (pitch > 0 && pitch !== rotationRowPitch) {
-				rotationRowPitch = pitch;
-			}
+	const smQuery = window.matchMedia("(width >= 640px)");
+	const syncMetrics = () => {
+		if (el.clientHeight > 0) rotationViewportH = el.clientHeight;
+		const nextPitch = Number.parseFloat(
+			getComputedStyle(el).getPropertyValue("--chat-rotation-row-pitch"),
+		);
+		if (nextPitch > 0 && nextPitch !== rotationRowPitch) {
+			rotationRowPitch = nextPitch;
 		}
 	};
-	measure();
-	const observer = new ResizeObserver(measure);
+	syncMetrics();
+	const observer = new ResizeObserver(syncMetrics);
 	observer.observe(el);
-	return () => observer.disconnect();
+	smQuery.addEventListener("change", syncMetrics);
+	return () => {
+		observer.disconnect();
+		smQuery.removeEventListener("change", syncMetrics);
+	};
 });
 
 function handleRotationScroll(e: Event) {
@@ -255,7 +251,7 @@ const rotationChoicesVirtual = $derived.by(() => {
             </div>
 
             <fieldset class="flex-1 min-h-0 border-0 p-0 m-0 flex flex-col overflow-hidden" disabled={mp.rotationSaving}>
-              <div class="chat-rotation-list flex-1 min-h-0 overflow-y-auto custom-scrollbar p-2.5 sm:p-3 md:p-4 space-y-1.5 sm:space-y-2" onscroll={handleRotationScroll}>
+              <div bind:this={rotationListEl} class="chat-virtual-scroll chat-rotation-list flex-1 min-h-0 overflow-y-auto custom-scrollbar p-2.5 sm:p-3 md:p-4" onscroll={handleRotationScroll}>
                 {#if mp.filteredRotationChoices.length === 0}
                   <div class="flex flex-col items-center justify-center min-h-full md:h-full md:min-h-[220px] text-center p-6 text-[var(--chat-meta-color)] max-md:[overflow-wrap:anywhere]">
                     {#if mp.rotationPlaylistSearch.trim()}
@@ -274,7 +270,7 @@ const rotationChoicesVirtual = $derived.by(() => {
                   {#if rotationChoicesVirtual.topSpacerPx > 0}
                     <div style="height: {rotationChoicesVirtual.topSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
                   {/if}
-                  <div bind:this={rotationRowsEl} class="chat-rotation-rows space-y-1.5 sm:space-y-2" style="contain: layout style;">
+                  <div class="chat-rotation-rows" style="contain: layout style;">
                     {#each rotationChoicesVirtual.items as playlist (playlist.id)}
                       {@const isSelected = mp.rotationPlaylistIds.includes(playlist.id)}
                       <label class="chat-rotation-row group flex items-center gap-2.5 sm:gap-3 p-2 sm:p-2.5 rounded-xl border cursor-pointer transition-all duration-150 {isSelected ? 'border-(--primary) bg-(--primary)/10 shadow-xs' : 'border-[var(--chat-divider-color)] hover:border-(--primary)/30 hover:bg-(--btn-plain-bg-hover)'}">

@@ -2063,17 +2063,17 @@ onDestroy(() => {
         <div class="flex items-center justify-end gap-1.5 mb-1 px-0.5 min-w-0 max-w-full">
           {#if siteBadge}
             <span
-              class="chat-role-badge chat-role-badge--tag {siteBadge.color ? 'chat-site-origin-badge' : ''} text-[10px]! px-1.5! py-0.25! leading-tight! select-text cursor-text"
+              class="chat-role-badge chat-role-badge--tag {siteBadge.color ? 'chat-site-origin-badge' : ''} text-[10px]! px-1.5! select-text cursor-text"
               style={siteBadge.color ? `--site-badge-color: ${siteBadge.color};` : undefined}
             >来自：{siteBadge.label}</span>
           {/if}
           {#if roleBadge}
-            <span class="chat-role-badge chat-role-badge--{roleBadge.type} text-[10px]! px-1.5! py-0.25! leading-tight!">{roleBadge.label}</span>
+            <span class="chat-role-badge chat-role-badge--{roleBadge.type} text-[10px]! px-1.5!">{roleBadge.label}</span>
           {/if}
           {#if message.customBadges && message.customBadges.length > 0}
             {#each message.customBadges as b, idx (`${b.text}:${idx}`)}
               <span
-                class="chat-role-badge chat-role-badge--{b.color} text-[10px]! px-1.5! py-0.25! leading-tight!"
+                class="chat-role-badge chat-role-badge--{b.color} text-[10px]! px-1.5!"
                 style={b.color === 'site' && siteBadge?.color ? `--site-badge-color: ${siteBadge.color};` : undefined}
               >{b.text}</span>
             {/each}
@@ -2240,18 +2240,18 @@ onDestroy(() => {
               <span class="text-[14px] md:text-[13px] text-[var(--chat-meta-color)] font-medium truncate select-text cursor-text">{senderDisplayName}</span>
             {/if}
             {#if roleBadge}
-              <span class="chat-role-badge chat-role-badge--{roleBadge.type} text-[10px]! px-1.5! py-0.25! leading-tight!">{roleBadge.label}</span>
+              <span class="chat-role-badge chat-role-badge--{roleBadge.type} text-[10px]! px-1.5!">{roleBadge.label}</span>
             {/if}
             {#if siteBadge}
               <span
-                class="chat-role-badge chat-role-badge--tag {siteBadge.color ? 'chat-site-origin-badge' : ''} text-[10px]! px-1.5! py-0.25! leading-tight! select-text cursor-text"
+                class="chat-role-badge chat-role-badge--tag {siteBadge.color ? 'chat-site-origin-badge' : ''} text-[10px]! px-1.5! select-text cursor-text"
                 style={siteBadge.color ? `--site-badge-color: ${siteBadge.color};` : undefined}
               >来自：{siteBadge.label}</span>
             {/if}
             {#if message.customBadges && message.customBadges.length > 0}
               {#each message.customBadges as b, idx (`${b.text}:${idx}`)}
                 <span
-                  class="chat-role-badge chat-role-badge--{b.color} text-[10px]! px-1.5! py-0.25! leading-tight!"
+                  class="chat-role-badge chat-role-badge--{b.color} text-[10px]! px-1.5!"
                   style={b.color === 'site' && siteBadge?.color ? `--site-badge-color: ${siteBadge.color};` : undefined}
                 >{b.text}</span>
               {/each}

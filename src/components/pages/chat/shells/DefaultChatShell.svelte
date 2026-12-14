@@ -1317,7 +1317,7 @@ function placeGlobalToast(node: HTMLDivElement) {
       {/if}
     </div>
     {#if session.isAnyPanelResizing}
-      <div class="chat-inspector-drag-shield" aria-hidden="true"></div>
+      <div class="chat-inspector-drag-shield cursor-col-resize" aria-hidden="true"></div>
     {/if}
   </div>
 

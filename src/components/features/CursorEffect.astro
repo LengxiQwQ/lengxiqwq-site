@@ -173,6 +173,22 @@ if (!cursorConfig?.enable) {
 		[style*="cursor:not-allowed"] {
 			cursor: url('/assets/cursors/not-allowed.png') 0 0, not-allowed !important;
 		}
+
+		.cursor-ew-resize,
+		.cursor-col-resize,
+		.chat-inspector-resizer,
+		.chat-inspector-resizer::after,
+		.chat-stage-resizer,
+		.chat-stage-resizer::after,
+		.chat-inspector-drag-shield,
+		[data-cursor="ew-resize"],
+		[data-cursor="col-resize"],
+		[style*="cursor: ew-resize"],
+		[style*="cursor:ew-resize"],
+		[style*="cursor: col-resize"],
+		[style*="cursor:col-resize"] {
+			cursor: url('/assets/cursors/ew-resize.png') 16 16, col-resize !important;
+		}
 	}
 </style>
 
@@ -461,9 +477,18 @@ if (!cursorConfig?.enable) {
 
 				.cursor-ew-resize,
 				.cursor-col-resize,
+				.chat-inspector-resizer,
+				.chat-inspector-resizer::after,
+				.chat-stage-resizer,
+				.chat-stage-resizer::after,
+				.chat-inspector-drag-shield,
+				[data-cursor="ew-resize"],
+				[data-cursor="col-resize"],
 				[style*="cursor: ew-resize"],
-				[style*="cursor: col-resize"] {
-					${cur("ew-resize", "ew-resize", true)}
+				[style*="cursor:ew-resize"],
+				[style*="cursor: col-resize"],
+				[style*="cursor:col-resize"] {
+					${cur("ew-resize", "col-resize", true)}
 				}
 				.cursor-ns-resize,
 				.cursor-row-resize,

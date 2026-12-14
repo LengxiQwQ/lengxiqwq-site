@@ -814,7 +814,7 @@ const playlistVirtual = $derived.by(() => {
         {#if playlistVirtual.topSpacerPx > 0}
           <div style="height: {playlistVirtual.topSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
         {/if}
-        <div class="chat-music-track-list space-y-0.5" style="contain: layout style;">
+        <div class="chat-music-track-list" style="contain: layout style;">
           {#each playlistVirtual.items as item (`${mp.selectedPlaylist.id}-${item.position}`)}
             {@const track = toEnqueueableTrack(item, mp.selectedPlaylist.id)}
             {@const isCollective = mp.selectedPlaylist.id === "pl_collective_favorites"}
@@ -840,7 +840,7 @@ const playlistVirtual = $derived.by(() => {
   </div>
 {:else}
   <!-- 歌单目录视图 -->
-  <div class="chat-music-playlist-directory-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar chat-scrollbar-stable px-3 pb-4 pt-2 space-y-3">
+  <div class="chat-virtual-scroll chat-music-playlist-directory-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar chat-scrollbar-stable px-3 pb-4 pt-2 space-y-3">
     {#if mp.playlistsError}
       <div class="text-[13px] xl:text-[12px] text-red-500 px-1">{mp.playlistsError}</div>
     {/if}

@@ -27,10 +27,10 @@ export function isEditingChatInput(
 
 /**
  * 移动端 / iOS Safari/PWA 的输入法可能只缩放 visual viewport，而 100dvh
- * 仍对应原来的 layout viewport。键盘出现时将聊天工作台与弹窗层压缩到可见区域，
+ * 仍对应原来的 layout viewport。键盘出现时同步更新可见矩形变量，
  * 收起时交还给原有 100dvh 响应式布局，避免常驻像素高度、顶栏飞出与底部大片空白。
  *
- * 仅在聊天页移动端或触控设备运行，事件与内联变量都在卸载时清理。
+ * 直接在 visualViewport 回调中同帧同步（并做值去重），避免 rAF 滞后一帧引起的动画抽搐。
  */
 export function installChatKeyboardViewport(): () => void {
 	if (typeof window === "undefined" || typeof document === "undefined") {
@@ -47,11 +47,15 @@ export function installChatKeyboardViewport(): () => void {
 
 	let normalHeight = Math.max(viewport.height, window.innerHeight);
 	let keyboardOpen = false;
-	let frame = 0;
+	let lastHeightPx = "";
+	let lastTopPx = "";
 	let firstFocusTimer = 0;
 	let lastFocusTimer = 0;
 
 	const clearKeyboardLayout = (): void => {
+		if (!keyboardOpen && !lastHeightPx && !lastTopPx) return;
+		lastHeightPx = "";
+		lastTopPx = "";
 		root.removeAttribute("data-chat-keyboard-open");
 		root.style.removeProperty("--chat-visual-height");
 		root.style.removeProperty("--chat-visual-top");
@@ -63,13 +67,18 @@ export function installChatKeyboardViewport(): () => void {
 	const sync = (): void => {
 		if (!root.hasAttribute("data-chat-page")) {
 			clearKeyboardLayout();
+			keyboardOpen = false;
 			return;
 		}
 
 		const focused = isEditingChatInput();
 		const visibleHeight = viewport.height;
-		// 地址栏展开通常只改变几十像素；键盘才会明显压缩可见区域。
-		const threshold = Math.max(120, normalHeight * 0.16);
+		// 首次聚焦输入法时 Safari 可能先收起底部地址栏使 layout viewport 变高，先对齐基线。
+		if (window.innerHeight > normalHeight) {
+			normalHeight = window.innerHeight;
+		}
+		// 地址栏展开/收起通常只改变几十像素；键盘才会明显压缩可见区域。
+		const threshold = Math.max(140, normalHeight * 0.18);
 		const keyboardVisible =
 			focused &&
 			viewport.scale <= 1.01 &&
@@ -80,12 +89,20 @@ export function installChatKeyboardViewport(): () => void {
 			// pageTop 同时考虑 Safari 因输入框聚焦而移动的文档视口。
 			const rawTop = viewport.pageTop ?? window.scrollY + viewport.offsetTop;
 			const topPx = `${Math.max(0, Math.round(rawTop * 100) / 100)}px`;
-			root.style.setProperty("--chat-visual-height", heightPx);
-			root.style.setProperty("--chat-visual-top", topPx);
-			root.style.setProperty("--chat-vv-height", heightPx);
-			root.style.setProperty("--chat-vv-top", topPx);
-			root.style.setProperty("--chat-safe-bottom", "0px");
-			root.setAttribute("data-chat-keyboard-open", "");
+			if (heightPx !== lastHeightPx) {
+				lastHeightPx = heightPx;
+				root.style.setProperty("--chat-visual-height", heightPx);
+				root.style.setProperty("--chat-vv-height", heightPx);
+			}
+			if (topPx !== lastTopPx) {
+				lastTopPx = topPx;
+				root.style.setProperty("--chat-visual-top", topPx);
+				root.style.setProperty("--chat-vv-top", topPx);
+			}
+			if (!keyboardOpen) {
+				root.style.setProperty("--chat-safe-bottom", "0px");
+				root.setAttribute("data-chat-keyboard-open", "");
+			}
 		} else {
 			clearKeyboardLayout();
 			if (keyboardOpen && window.scrollY !== 0) {
@@ -101,41 +118,33 @@ export function installChatKeyboardViewport(): () => void {
 		keyboardOpen = keyboardVisible;
 	};
 
-	const schedule = (): void => {
-		if (frame) return;
-		frame = window.requestAnimationFrame(() => {
-			frame = 0;
-			sync();
-		});
-	};
-
 	const onFocusChange = (): void => {
-		schedule();
+		sync();
 		window.clearTimeout(firstFocusTimer);
 		window.clearTimeout(lastFocusTimer);
-		// iOS 的 focus、键盘动画与 visualViewport.resize 并非同时发生。
-		firstFocusTimer = window.setTimeout(schedule, 120);
-		lastFocusTimer = window.setTimeout(schedule, 420);
+		// iOS 的 focus、键盘动画与 visualViewport.resize 并非同时发生，兜底复核终态。
+		firstFocusTimer = window.setTimeout(sync, 120);
+		lastFocusTimer = window.setTimeout(sync, 420);
 	};
 
-	viewport.addEventListener("resize", schedule, { passive: true });
-	viewport.addEventListener("scroll", schedule, { passive: true });
-	window.addEventListener("resize", schedule, { passive: true });
+	viewport.addEventListener("resize", sync, { passive: true });
+	viewport.addEventListener("scroll", sync, { passive: true });
+	window.addEventListener("resize", sync, { passive: true });
 	window.addEventListener("pageshow", onFocusChange);
 	document.addEventListener("focusin", onFocusChange);
 	document.addEventListener("focusout", onFocusChange);
 	sync();
 
 	return () => {
-		window.cancelAnimationFrame(frame);
 		window.clearTimeout(firstFocusTimer);
 		window.clearTimeout(lastFocusTimer);
-		viewport.removeEventListener("resize", schedule);
-		viewport.removeEventListener("scroll", schedule);
-		window.removeEventListener("resize", schedule);
+		viewport.removeEventListener("resize", sync);
+		viewport.removeEventListener("scroll", sync);
+		window.removeEventListener("resize", sync);
 		window.removeEventListener("pageshow", onFocusChange);
 		document.removeEventListener("focusin", onFocusChange);
 		document.removeEventListener("focusout", onFocusChange);
 		clearKeyboardLayout();
+		keyboardOpen = false;
 	};
 }
