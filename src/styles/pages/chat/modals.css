@@ -507,8 +507,7 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 	}
 
 	.chat-dialog-content .chat-rotation-actions {
-		border-bottom: var(--chat-safe-bottom) solid transparent;
-		background-clip: border-box;
+		padding-bottom: max(0.625rem, var(--chat-safe-bottom));
 	}
 
 	.chat-dialog-card.chat-sheet-dismissing {
@@ -962,6 +961,9 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 
 @media (min-width: 768px) {
 	.chat-modal-backdrop .chat-dialog-card {
+		/* 居中悬浮弹窗不贴屏幕底边，隔离内部底栏与滚动区的底部安全区。 */
+		--chat-safe-bottom: 0px;
+		--chat-safe-scroll-tail: 0px;
 		transition: transform 220ms var(--ease-decelerate), opacity 220ms ease, filter 220ms ease;
 		transform-origin: center center;
 	}
@@ -971,11 +973,6 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 		opacity: 0.5;
 		filter: brightness(0.82);
 		pointer-events: none;
-	}
-
-	/* 居中弹窗的外层已经避开手势区。 */
-	.chat-dialog-content .chat-input-dock {
-		padding-bottom: 0;
 	}
 
 	.chat-dialog-card--fill-md {
@@ -2798,15 +2795,10 @@ button.chat-read-receipts-wrap:active {
 		border-radius: 0;
 		border: none;
 	}
-}
-
-#chat-page .chat-stats-workspace {
-	padding-bottom: var(--chat-safe-bottom);
-}
-
-@media (width <= 1180px), (width <= 1366px) and (hover: none) and (pointer: coarse) {
-	.chat-stats-dialog .chat-stats-workspace {
-		padding-bottom: var(--chat-safe-bottom);
+	/* 全屏统计弹窗贴近屏幕底边，恢复继承系统安全区，交由内部 .chat-stats-scroll 尾部通底消化。 */
+	html[data-chat-page]:not([data-chat-keyboard-open]) .chat-dialog-card.chat-stats-dialog {
+		--chat-safe-bottom: env(safe-area-inset-bottom, 0px);
+		--chat-safe-scroll-tail: var(--chat-safe-bottom);
 	}
 }
 

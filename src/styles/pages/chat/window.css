@@ -128,7 +128,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	z-index: 20;
 	border-top: 1px solid var(--skin-line);
 	background: var(--skin-surface);
-	padding: 0 0 var(--chat-safe-bottom);
+	padding: 0;
 	flex-shrink: 0;
 	transition: border-color 160ms ease;
 	--panel-bg-fit: var(--chat-bg-input-fit, cover);
@@ -384,14 +384,14 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	word-break: break-word;
 }
 
-/* 底部工具栏与附件预览栏 */
+/* 底部工具栏与附件预览栏（底部内边距与系统安全区取 max 合并，不叠加增高） */
 .chat-input-toolbar {
-	padding: 0.25rem min(1.75rem, 2.5vw) 0.75rem min(1.45rem, 2.3vw);
+	padding: 0.25rem min(1.75rem, 2.5vw) max(0.75rem, var(--chat-safe-bottom)) min(1.45rem, 2.3vw);
 }
 
 @media (max-width: 767px) {
 	.chat-input-toolbar {
-		padding: 0.2rem 0.75rem 0.55rem;
+		padding: 0.2rem 0.75rem max(0.55rem, var(--chat-safe-bottom));
 	}
 }
 

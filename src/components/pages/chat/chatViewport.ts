@@ -61,7 +61,6 @@ export function installChatKeyboardViewport(): () => void {
 		root.style.removeProperty("--chat-visual-top");
 		root.style.removeProperty("--chat-vv-height");
 		root.style.removeProperty("--chat-vv-top");
-		root.style.removeProperty("--chat-safe-bottom");
 	};
 
 	const sync = (): void => {
@@ -100,7 +99,6 @@ export function installChatKeyboardViewport(): () => void {
 				root.style.setProperty("--chat-vv-top", topPx);
 			}
 			if (!keyboardOpen) {
-				root.style.setProperty("--chat-safe-bottom", "0px");
 				root.setAttribute("data-chat-keyboard-open", "");
 			}
 		} else {

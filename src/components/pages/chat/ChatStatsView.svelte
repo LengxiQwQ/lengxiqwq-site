@@ -844,7 +844,7 @@ function resolveStickerUrl(
   {/if}
 
   <!-- 单一主垂直滚动流：移动端筛选条随页面滚动释放可视空间，桌面端吸顶固定 -->
-  <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+  <div class="chat-stats-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar">
     <!-- 筛选与快捷日期条 -->
     <div class="md:sticky md:top-0 md:z-20 px-4 sm:px-6 py-2.5 border-b border-[var(--chat-divider-color)]/80 bg-[var(--skin-surface)]/92 md:backdrop-blur-md flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-2">
       <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full md:w-auto">

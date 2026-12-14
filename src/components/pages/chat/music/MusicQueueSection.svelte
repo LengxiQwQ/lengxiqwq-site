@@ -496,7 +496,7 @@ const playerQueueFixedHeight = $derived(
 
 {#if variant === "player"}
   <div
-    class="min-h-0 flex flex-col border-t border-[var(--chat-divider-color)] pt-2 {mp.playerPaneMode === 'lyrics'
+    class="chat-music-queue-section min-h-0 flex flex-col border-t border-[var(--chat-divider-color)] pt-2 {mp.playerPaneMode === 'lyrics'
       ? 'pb-2.5'
       : hasAnyQueueItem
         ? 'pb-0'

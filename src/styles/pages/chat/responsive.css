@@ -263,12 +263,42 @@
 	}
 }
 
-/* 横屏手机和平板也可能有底部手势区，不能只按屏幕宽度判断。 */
-.chat-panel-left,
-.chat-panel-right:not(:has(.chat-private-preview-dock)),
-.chat-private-preview-dock,
-.chat-inspector-root:not(:has(.chat-input-dock)) {
-	padding-bottom: var(--chat-safe-bottom);
+/*
+ * 通用底部安全区适配（全设备统一，不区分手机 / 平板 / 桌面）：
+ * 1. 所有外层面板一律通底铺满屏幕（不加外层 padding-bottom 截断），消除平板、横屏与安卓上的底部死白边距；
+ * 2. 贴底滚动区由内容末尾 ::after 承接 --chat-safe-scroll-tail：
+ *    平时内容直达物理底边（导航条区域照常显示内容），滚到底时自动腾出安全空间；
+ *    无安全区设备 --chat-safe-scroll-tail 为 0px，不增加任何空白。
+ */
+.chat-panel-right:not(:has(.chat-private-preview-dock)) .chat-music-panel .chat-virtual-scroll,
+.chat-inspector-root:not(:has(.chat-input-dock)) .chat-thread-scroll,
+.chat-stats-workspace .chat-stats-scroll {
+	scroll-padding-block-end: var(--chat-safe-scroll-tail);
+	overscroll-behavior-y: contain;
+}
+
+.chat-panel-right:not(:has(.chat-private-preview-dock)) .chat-music-panel .chat-virtual-scroll::after,
+.chat-inspector-root:not(:has(.chat-input-dock)) .chat-thread-scroll::after,
+.chat-stats-workspace .chat-stats-scroll::after {
+	content: "";
+	display: block;
+	flex: none;
+	block-size: var(--chat-safe-scroll-tail);
+	pointer-events: none;
+}
+
+/*
+ * 3. 贴底固定栏（私密试听条、折叠或空态队列底栏）：
+ *    私密试听条内部 .chat-private-preview-bar 已有 0.5rem 底内边距，外层仅补足差值，
+ *    使总底距精确等于 max(0.5rem, --chat-safe-bottom)，同时保持长按高亮不溢出到手势区。
+ */
+.chat-private-preview-dock {
+	padding-bottom: max(0px, calc(var(--chat-safe-bottom) - 0.5rem));
+}
+
+.chat-panel-right:not(:has(.chat-private-preview-dock))
+.chat-music-queue-section:not(:has(.chat-virtual-scroll)) {
+	padding-bottom: max(0.625rem, var(--chat-safe-bottom));
 }
 
 /* 横屏和键盘弹起时，播放器内容在自己的区域滚动，避免越过下方的私密播放条。 */
@@ -579,7 +609,7 @@
 	}
 
 	.chat-self-footer {
-		padding: 0.85rem 0.95rem;
+		padding: 0.85rem 0.95rem max(0.85rem, var(--chat-safe-bottom));
 	}
 
 	.chat-music-search {
@@ -1017,9 +1047,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
-	padding: 0.65rem 1rem 1rem;
-	/* 透明边框延续菜单背景，滚动内容会被裁在边框以内。 */
-	border-bottom: var(--chat-safe-bottom) solid transparent;
+	padding: 0.65rem 1rem max(1rem, var(--chat-safe-bottom));
 	border-radius: 0;
 	background: var(--skin-surface);
 	border-top: 1px solid var(--skin-line);
@@ -1515,7 +1543,8 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 	.chat-panel-left .chat-self-footer {
 		gap: 6px;
-		padding-block: 12px;
+		padding-block-start: 12px;
+		padding-block-end: max(12px, var(--chat-safe-bottom));
 	}
 
 	.chat-panel-left .chat-self-footer .chat-avatar {
@@ -1842,10 +1871,6 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
    13. 移动端 / iOS 软键盘弹出适配（对齐 visualViewport 并保持聚焦输入区几何稳定）
    ========================================================================== */
 @media (width < 768px) {
-	html[data-chat-page][data-chat-keyboard-open] {
-		--chat-safe-bottom: 0px;
-	}
-
 	html[data-chat-page][data-chat-keyboard-open] body #content-panel,
 	html[data-chat-page][data-chat-keyboard-open] body #chat-modal-layer {
 		top: var(--chat-vv-top, 0px) !important;

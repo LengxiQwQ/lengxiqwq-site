@@ -3,9 +3,18 @@
 /* ==========================================================================
    1. 视口锁定、MainGridLayout 容器接管与全站壁纸切换（html[data-chat-page] 在 head 首帧前即生效）
    ========================================================================== */
-/* 背景铺满屏幕。只有紧贴屏幕底边的容器负责避让，内部控件不扩大触摸区域。 */
+/* 背景与外层面板一律通底铺满屏幕，底部安全区仅由真正贴底的叶子层按角色消化：
+ * - 固定底栏：用 max(原有底距, var(--chat-safe-bottom)) 合并吸收，绝不与外层叠加；
+ * - 贴底滚动区：外层不截断，由末尾 ::after 占位 var(--chat-safe-scroll-tail)，平时内容直达物理底边，滚到底时自动留出安全空间。 */
 html[data-chat-page] {
 	--chat-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--chat-safe-scroll-tail: var(--chat-safe-bottom);
+}
+
+/* 软键盘弹起时全端统一收回底部安全区，避免键盘上方残留多余空白。 */
+html[data-chat-page][data-chat-keyboard-open] {
+	--chat-safe-bottom: 0px;
+	--chat-safe-scroll-tail: 0px;
 }
 
 html[data-chat-page],
@@ -705,7 +714,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 .chat-self-footer {
 	margin-top: auto;
-	padding: 0.875rem 0.875rem;
+	padding: 0.875rem 0.875rem max(0.875rem, var(--chat-safe-bottom));
 	border-top: 1px solid var(--chat-divider-color);
 	background: transparent;
 	display: flex;
