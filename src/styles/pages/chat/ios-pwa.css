@@ -1,0 +1,105 @@
+/*
+ * iPhone 主屏幕版聊天室：规避 iOS 26/27 WebKit 顶部 scroll-pocket 模糊。
+ *
+ * WebKit 会从覆盖屏幕顶部的 fixed/sticky 元素读取背景色。
+ * 高于 10px 的无文字采色层保留真实 background-color，
+ * 使用 background-clip: text 不实际绘制色块，不遮住聊天室标题。
+ *
+ * https://github.com/rexdotsh/ios-pwa-top-blur
+ * 注意：这是 WebKit 兼容性处理，不是苹果提供的状态栏控制 API。
+ */
+@media (display-mode: standalone) {
+	html[data-chat-page][data-is-iphone] body > #chat-ios-top-edge {
+		/* Layout.astro 默认 display:none，只有 iPhone 聊天 PWA 开启。 */
+		display: block !important;
+		position: fixed;
+		top: 0;
+		left: 0;
+		right: 0;
+		width: 100%;
+		height: 12px;
+		z-index: 2147483646;
+		pointer-events: none;
+
+		/* 与页面边缘及 BrowserChrome 的 theme-color 共用同一颜色。 */
+		background-color: var(--chat-edge-bg);
+		-webkit-background-clip: text;
+		background-clip: text;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		filter: none;
+		opacity: 1;
+		visibility: visible;
+		transition: none !important;
+	}
+}
+
+/*
+ * 歌单、搜索、历史与队列仍在原本的滚动区交互。
+ * 将右侧音乐抽屉的滚动区域延伸到底部手势区，并通过内容末尾的
+ * 滚动留白，使最后一首歌能完整回到容易点击的安全区域。
+ * Safari 系统工具栏的透视及点击仍由浏览器自身决定。
+ */
+@media (width < 768px) {
+	/*
+	 * 让音乐抽屉的滚动内容真正覆盖 iPhone 底部手势区域。
+	 * responsive.css 原先的安全区 padding 会提前缩短整张点歌台，
+	 * 导致即使内部滚动容器有尾部留白，也看不到系统区域后的歌曲。
+	 * 私密试听底栏仍由自身的 safe-area padding 避开系统手势。
+	 */
+	html[data-chat-page][data-is-iphone]
+	.chat-panel-right.mobile-drawer-open:not(:has(.chat-private-preview-dock)) {
+		padding-block-end: 0;
+	}
+
+	/*
+	 * 列表正常滚动时延伸到底边；滚到末尾则保留安全区加适当手指空间。
+	 * 这只是容器内部的滚动尾距，不会产生固定空白底栏。
+	 */
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	:is(.chat-virtual-scroll, .chat-music-queue-scroll, .chat-music-playlist-directory-scroll) {
+		--chat-music-scroll-tail: max(4.25rem, calc(var(--chat-safe-bottom) + 2rem));
+		padding-block-end: var(--chat-music-scroll-tail);
+		scroll-padding-block-end: var(--chat-music-scroll-tail);
+		overscroll-behavior-y: contain;
+	}
+
+	/*
+	 * 歌单目录不是 .chat-virtual-scroll。iOS Safari 中用实际的
+	 * 滚动末尾占位元素，保证最后一张歌单卡片能向上多滚一截。
+	 * 目录自身原本的 pb-4 不再重复叠加，避免底部出现两块留白。
+	 */
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	.chat-music-playlist-directory-scroll {
+		padding-block-end: 0;
+	}
+
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	.chat-music-playlist-directory-scroll::after {
+		content: "";
+		display: block;
+		block-size: var(--chat-music-scroll-tail);
+		pointer-events: none;
+	}
+
+	/* 待播队列通常只有几行，压缩不必要的末尾空隙，但保留底部手势安全区。 */
+	html[data-chat-page][data-is-iphone] .chat-music-panel
+	.chat-music-queue-scroll {
+		--chat-music-scroll-tail: max(3rem, calc(var(--chat-safe-bottom) + 0.75rem));
+	}
+}
+
+/*
+ * iOS 虚拟键盘不能和 safe-area 底部空白叠加。
+ * 只在实际检测到可见视口被键盘占用时启用，不影响首次进聊天室
+ * 或 Safari 底栏展开/收起。变量由 chatViewport.ts 同步。
+ */
+html[data-chat-page][data-is-iphone][data-chat-keyboard-open] {
+	--chat-safe-bottom: 0px;
+}
+
+html[data-chat-page][data-is-iphone][data-chat-keyboard-open] body #content-panel {
+	top: var(--chat-visual-top, 0px) !important;
+	bottom: auto !important;
+	height: var(--chat-visual-height, 100dvh) !important;
+}

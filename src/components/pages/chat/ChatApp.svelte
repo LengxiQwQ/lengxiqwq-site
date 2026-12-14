@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
+import { installChatKeyboardViewport } from "./chatViewport";
 import type { ChatRoomMeta, InterconnectSite } from "@/types/chatConfig";
 import { privateMusic } from "./chatPrivateMusic.svelte";
 import { updatePlaybackDiagnostic } from "./musicTrace";
@@ -257,7 +258,14 @@ $effect(() => {
 	});
 });
 
-onMount(() => engine.mount());
+onMount(() => {
+	const cleanupViewport = installChatKeyboardViewport();
+	const cleanupEngine = engine.mount();
+	return () => {
+		cleanupEngine();
+		cleanupViewport();
+	};
+});
 </script>
 
 <ActiveShell />

@@ -611,7 +611,7 @@ const playerQueueFixedHeight = $derived(
             {/if}
           </div>
         {:else}
-          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pb-2">
+          <div class="chat-music-queue-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 pb-2">
             {#each mp.queue as item (item.uid)}
               {@render queuedTrackRow(item)}
             {/each}

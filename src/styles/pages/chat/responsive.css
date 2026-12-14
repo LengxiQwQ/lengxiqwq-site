@@ -1841,70 +1841,70 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 /* ==========================================================================
    13. 移动端 / iOS 软键盘弹出适配（对齐 visualViewport 并压缩界面留足消息可读区）
    ========================================================================== */
-html[data-chat-page][data-chat-keyboard-open="true"],
-html[data-chat-page][data-chat-keyboard-open="true"] body {
+html[data-chat-page][data-chat-keyboard-open],
+html[data-chat-page][data-chat-keyboard-open] body {
 	height: auto !important;
 	min-height: calc(var(--chat-vv-top, 0px) + var(--chat-vv-height, 100dvh)) !important;
 	max-height: none !important;
 }
 
 @media (width < 768px) {
-	html[data-chat-page][data-chat-keyboard-open="true"] body #content-panel,
-	html[data-chat-page][data-chat-keyboard-open="true"] body #chat-modal-layer {
+	html[data-chat-page][data-chat-keyboard-open] body #content-panel,
+	html[data-chat-page][data-chat-keyboard-open] body #chat-modal-layer {
 		top: var(--chat-vv-top, 0px) !important;
 		bottom: auto !important;
 		height: var(--chat-vv-height, 100dvh) !important;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-panel-center .chat-window-header {
+	html[data-chat-page][data-chat-keyboard-open] .chat-panel-center .chat-window-header {
 		height: 3.375rem !important;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-window-header .chat-mobile-header-room-btn {
+	html[data-chat-page][data-chat-keyboard-open] .chat-window-header .chat-mobile-header-room-btn {
 		height: 44px;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-panel-center-inner {
+	html[data-chat-page][data-chat-keyboard-open] .chat-panel-center-inner {
 		--chat-player-height: 44px;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-pinned-banner {
+	html[data-chat-page][data-chat-keyboard-open] .chat-pinned-banner {
 		min-height: 2.125rem;
 		padding: 0.2rem 0.65rem;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-input-box,
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-input-preview-box {
+	html[data-chat-page][data-chat-keyboard-open] .chat-input-box,
+	html[data-chat-page][data-chat-keyboard-open] .chat-input-preview-box {
 		min-height: 2.5rem;
 		max-height: min(30dvh, calc(var(--chat-vv-height, 100dvh) * 0.28));
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-input-toolbar {
+	html[data-chat-page][data-chat-keyboard-open] .chat-input-toolbar {
 		padding: 0.125rem 0.75rem 0.375rem;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] .chat-input-toolbar .chat-tool-btn {
+	html[data-chat-page][data-chat-keyboard-open] .chat-input-toolbar .chat-tool-btn {
 		width: 36px;
 		height: 36px;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] :is(.chat-sticker-popover, .chat-share-popover, .chat-mention-autocomplete) {
+	html[data-chat-page][data-chat-keyboard-open] :is(.chat-sticker-popover, .chat-share-popover, .chat-mention-autocomplete) {
 		--chat-floating-max-height: min(22rem, max(9rem, calc(var(--chat-vv-height, 100dvh) - 10rem)));
 	}
 }
 
 @media (width >= 768px) and (pointer: coarse) {
-	html[data-chat-page][data-chat-keyboard-open="true"] body #top-row {
+	html[data-chat-page][data-chat-keyboard-open] body #top-row {
 		top: var(--chat-vv-top, 0px) !important;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] body #content-panel {
+	html[data-chat-page][data-chat-keyboard-open] body #content-panel {
 		top: calc(var(--chat-vv-top, 0px) + 4.5rem) !important;
 		bottom: auto !important;
 		height: max(0px, calc(var(--chat-vv-height, 100dvh) - 4.5rem)) !important;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open="true"] body #chat-modal-layer {
+	html[data-chat-page][data-chat-keyboard-open] body #chat-modal-layer {
 		top: var(--chat-vv-top, 0px) !important;
 		bottom: auto !important;
 		height: var(--chat-vv-height, 100dvh) !important;

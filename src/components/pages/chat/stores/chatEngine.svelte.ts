@@ -30,11 +30,7 @@ import type {
 	RotationOffer,
 	RotationQueueItem,
 } from "../chatTypes";
-import {
-	clearChatKeyboardViewport,
-	isEditingChatInput,
-	syncChatKeyboardViewport,
-} from "../chatViewport";
+import { isEditingChatInput } from "../chatViewport";
 import { recordMusicEvent, updatePlaybackDiagnostic } from "../musicTrace";
 import type { ChatMusicTrack } from "../musicTypes";
 import {
@@ -3786,12 +3782,12 @@ export class ChatEngine {
 				!document.documentElement.hasAttribute("data-chat-page") ||
 				(window.visualViewport?.scale ?? 1) > 1.01
 			) {
-				clearChatKeyboardViewport();
 				return;
 			}
-			const editingInput = isEditingChatInput();
-			const keyboardOpen = syncChatKeyboardViewport(editingInput);
-			if (!keyboardOpen && !editingInput) {
+			const keyboardOpen =
+				document.documentElement.hasAttribute("data-chat-keyboard-open") ||
+				isEditingChatInput();
+			if (!keyboardOpen) {
 				if (window.scrollX !== 0 || window.scrollY !== 0) {
 					window.scrollTo({ top: 0, left: 0, behavior: "instant" });
 				}
@@ -3808,22 +3804,6 @@ export class ChatEngine {
 				if (el.scrollTop !== 0) el.scrollTop = 0;
 				if (el.scrollLeft !== 0) el.scrollLeft = 0;
 			}
-		};
-
-		let keyboardSyncFrame = 0;
-		let keyboardSyncTimer: number | null = null;
-		const scheduleKeyboardViewportSync = () => {
-			lockChatRootScroll();
-			if (keyboardSyncFrame) cancelAnimationFrame(keyboardSyncFrame);
-			keyboardSyncFrame = requestAnimationFrame(() => {
-				keyboardSyncFrame = 0;
-				lockChatRootScroll();
-			});
-			if (keyboardSyncTimer !== null) window.clearTimeout(keyboardSyncTimer);
-			keyboardSyncTimer = window.setTimeout(() => {
-				keyboardSyncTimer = null;
-				lockChatRootScroll();
-			}, 320);
 		};
 
 		const handleWindowFocus = () => {
@@ -3997,15 +3977,6 @@ export class ChatEngine {
 		window.visualViewport?.addEventListener("resize", lockChatRootScroll, {
 			passive: true,
 		});
-		window.visualViewport?.addEventListener("scroll", lockChatRootScroll, {
-			passive: true,
-		});
-		document.addEventListener("focusin", scheduleKeyboardViewportSync, {
-			passive: true,
-		});
-		document.addEventListener("focusout", scheduleKeyboardViewportSync, {
-			passive: true,
-		});
 		window.addEventListener("pagehide", handlePageHide);
 		window.addEventListener("pageshow", handlePageShowOrResume);
 		window.addEventListener("offline", this.handleNetworkOffline);
@@ -4042,15 +4013,9 @@ export class ChatEngine {
 			document.removeEventListener("resume", handlePageShowOrResume);
 			window.removeEventListener("focus", handleWindowFocus);
 			window.removeEventListener("blur", handleWindowBlur);
-			if (keyboardSyncFrame) cancelAnimationFrame(keyboardSyncFrame);
-			if (keyboardSyncTimer !== null) window.clearTimeout(keyboardSyncTimer);
-			clearChatKeyboardViewport();
 			window.removeEventListener("scroll", lockChatRootScroll);
 			window.removeEventListener("resize", lockChatRootScroll);
 			window.visualViewport?.removeEventListener("resize", lockChatRootScroll);
-			window.visualViewport?.removeEventListener("scroll", lockChatRootScroll);
-			document.removeEventListener("focusin", scheduleKeyboardViewportSync);
-			document.removeEventListener("focusout", scheduleKeyboardViewportSync);
 			window.removeEventListener("pagehide", handlePageHide);
 			window.removeEventListener("pageshow", handlePageShowOrResume);
 			window.removeEventListener("offline", this.handleNetworkOffline);
