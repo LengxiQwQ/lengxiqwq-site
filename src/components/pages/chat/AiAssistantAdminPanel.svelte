@@ -64,6 +64,7 @@ interface Props {
 	requestedTracks?: ChatUserRequestedTrackItem[];
 	totalSongRequests?: number;
 	canMention?: boolean;
+	interconnectRoomName?: string;
 	onEnqueueTrack?: (track: ChatMusicTrack, anchor?: HTMLElement) => void;
 	onMention?: (name: string) => void;
 	onJumpToMessage?: (msgUid: string) => void;
@@ -96,6 +97,7 @@ let {
 	requestedTracks = [],
 	totalSongRequests = 0,
 	canMention = false,
+	interconnectRoomName = "互联聊天室",
 	onEnqueueTrack,
 	onMention,
 	onJumpToMessage,
@@ -1443,7 +1445,7 @@ const secondaryButtonClass =
 						onMention?.(resolvedBotName);
 					}}
 				>
-					{canMention ? `@ ${resolvedBotName}` : "仅互联茶室可 @"}
+					{canMention ? `@ ${resolvedBotName}` : `仅${interconnectRoomName}可 @`}
 				</button>
 			</div>
 		</aside>

@@ -83,7 +83,7 @@ interface Props {
 const {
 	open,
 	roomId = "interconnect",
-	roomName = "互联茶室",
+	roomName = "互联聊天室",
 	matrixRoomName = "",
 	roomAvatar = "",
 	roomTopic = "",

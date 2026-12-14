@@ -650,6 +650,9 @@ function resolveMemberRoleBadge(user: {
 const roomNameById = $derived(
 	new Map(rooms.map((room) => [room.id, room.name] as const)),
 );
+const interconnectRoomName = $derived(
+	roomNameById.get("interconnect") || "互联聊天室",
+);
 
 /** 在线成员的副标题：状态 · 当前所在房间 */
 function formatOnlineLine(
@@ -661,7 +664,7 @@ function formatOnlineLine(
 	const roomName =
 		roomNameById.get(targetRoomId) ||
 		(targetRoomId === "interconnect"
-			? "互联茶室"
+			? interconnectRoomName
 			: targetRoomId === "chat"
 				? "闲聊"
 				: targetRoomId);
@@ -1101,7 +1104,7 @@ function formatOfflineTime(ts?: number): string {
       isFocused,
       presenceMode,
       status: member.status,
-      bio: isExternal ? (member.bio || `来自 ${origin?.siteName || "互联茶室"}`) : member.bio,
+      bio: isExternal ? (member.bio || `来自 ${origin?.siteName || interconnectRoomName}`) : member.bio,
       location: member.location,
     }}
     {@const memberMenuParams = {
@@ -1237,11 +1240,12 @@ function formatOfflineTime(ts?: number): string {
     {@const displayName = "旁观者"}
     {@const targetRoom = obs?.roomId || "chat"}
     {@const roomName =
-      targetRoom === "interconnect"
-        ? "互联茶室"
+      roomNameById.get(targetRoom) ||
+      (targetRoom === "interconnect"
+        ? interconnectRoomName
         : targetRoom === "chat"
           ? "闲聊"
-          : targetRoom}
+          : targetRoom)}
     {@const visitLabel = obs?.visitCount && obs.visitCount > 1 ? `第 ${obs.visitCount} 次来访` : "初次到访"}
     {@const subtitle = isCurrentUserAdmin ? `${visitLabel} · ${roomName}` : roomName}
     {@const isFocused = obs ? obs.isFocused !== false : true}
@@ -1288,11 +1292,12 @@ function formatOfflineTime(ts?: number): string {
     {@const timeLabel = formatOfflineTime(item.connectedAt)}
     {@const targetRoom = item.lastRoom || "chat"}
     {@const roomName =
-      targetRoom === "interconnect"
-        ? "互联茶室"
+      roomNameById.get(targetRoom) ||
+      (targetRoom === "interconnect"
+        ? interconnectRoomName
         : targetRoom === "chat"
           ? "闲聊"
-          : targetRoom}
+          : targetRoom)}
     {@const visitLabel = item.visitCount && item.visitCount > 1 ? `第 ${item.visitCount} 次来访` : "初次到访"}
     {@const subtitle = isCurrentUserAdmin ? `${timeLabel} · ${visitLabel}` : timeLabel}
     {#if isCurrentUserAdmin}
@@ -1311,7 +1316,7 @@ function formatOfflineTime(ts?: number): string {
           isAdmin: false,
           online: false,
           status: `已离线 · ${visitLabel}`,
-          bio: `曾游历房间：${item.roomsVisited?.map((r) => (r === "interconnect" ? "互联茶室" : r === "chat" ? "闲聊" : r)).join("、") || roomName}`,
+          bio: `曾游历房间：${item.roomsVisited?.map((r) => roomNameById.get(r) || (r === "interconnect" ? interconnectRoomName : r === "chat" ? "闲聊" : r)).join("、") || roomName}`,
           location: item.location || "未知归属地",
           roomId: targetRoom,
           device: item.os || "未知系统",

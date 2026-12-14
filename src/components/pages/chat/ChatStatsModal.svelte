@@ -14,6 +14,7 @@ interface Props {
 	initialRoom?: ChatStatsRoomScope;
 	initialRange?: ChatStatsRange;
 	initialDate?: string;
+	interconnectRoomName?: string;
 	chatServerUrl?: string;
 	interconnectSites?: InterconnectSite[];
 	stickerMap?: Map<string, StickerItem>;
@@ -29,6 +30,7 @@ const {
 	initialRoom = "interconnect",
 	initialRange = "all",
 	initialDate = "",
+	interconnectRoomName = "互联聊天室",
 	chatServerUrl = DEFAULT_CHAT_SERVER_URL,
 	interconnectSites = [],
 	stickerMap,
@@ -54,7 +56,7 @@ const modalSubtitle = $derived(
 		? "#闲聊 · 实时统计"
 		: activeRoom === "all"
 			? "全站双房间 · 实时统计"
-			: "#互联茶室 · 实时统计",
+			: `#${interconnectRoomName} · 实时统计`,
 );
 </script>
 
@@ -91,6 +93,7 @@ const modalSubtitle = $derived(
     initialRoom={initialRoom}
     initialRange={initialRange}
     initialDate={initialDate}
+    interconnectRoomName={interconnectRoomName}
     chatServerUrl={chatServerUrl}
     interconnectSites={interconnectSites}
     stickerMap={stickerMap}

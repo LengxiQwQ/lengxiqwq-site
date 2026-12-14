@@ -265,14 +265,24 @@ export class ChatRoomStore {
 		buffer?: HistoryBuffer;
 	} | null = null;
 
-	private _activeMeta: ChatRoomMeta = $derived(
-		this.rooms.find((r) => r.id === this.currentRoom) ??
-			this.rooms[0] ?? {
+	private _displayRooms: ChatRoomMeta[] = $derived(
+		this.rooms.map((r) => {
+			const dynamicName = this.matrixRoomNames[r.id]?.trim();
+			return dynamicName ? { ...r, name: dynamicName } : r;
+		}),
+	);
+
+	private _activeMeta: ChatRoomMeta = $derived.by(() => {
+		const list = this._displayRooms;
+		return (
+			list.find((r) => r.id === this.currentRoom) ??
+			list[0] ?? {
 				id: "chat",
 				name: "闲聊",
 				subtitle: "随便聊聊日常与折腾",
-			},
-	);
+			}
+		);
+	});
 
 	private _externalOnlineCount: number = $derived.by(() => {
 		let count = 0;
@@ -374,8 +384,23 @@ export class ChatRoomStore {
 		}
 	}
 
+	get displayRooms(): ChatRoomMeta[] {
+		return this._displayRooms;
+	}
+
 	get activeMeta(): ChatRoomMeta {
 		return this._activeMeta;
+	}
+
+	getRoomDisplayName(roomId: string): string {
+		const dynamicName = this.matrixRoomNames[roomId]?.trim();
+		if (dynamicName) return dynamicName;
+		const configured = this.rooms.find((r) => r.id === roomId)?.name?.trim();
+		if (configured) return configured;
+		if (roomId === "interconnect") return "互联聊天室";
+		if (roomId === "chat") return "闲聊";
+		if (roomId === "assistant") return "冷汐的 AI 小助理";
+		return roomId || "当前房间";
 	}
 
 	get externalOnlineCount(): number {

@@ -1048,7 +1048,7 @@ function placeGlobalToast(node: HTMLDivElement) {
         </div>
       {/if}
       <RoomPanel
-        rooms={room.rooms}
+        rooms={room.displayRooms}
         currentRoom={room.currentRoom}
         onlineMembers={room.onlineMembers}
         observers={room.observers}
@@ -1156,6 +1156,7 @@ function placeGlobalToast(node: HTMLDivElement) {
                   layoutMode="center"
                   initialRoom={room.currentRoom === "chat" ? "chat" : "interconnect"}
                   initialRange="all"
+                  interconnectRoomName={room.getRoomDisplayName("interconnect")}
                   chatServerUrl={config.normalizedChatServer}
                   interconnectSites={engine.effectiveInterconnectSites}
                   stickerMap={room.stickerMap}
@@ -1514,6 +1515,7 @@ function placeGlobalToast(node: HTMLDivElement) {
       open={session.showUserDetailModal}
       seed={session.userDetailSeed}
       roomId={room.currentRoom}
+      interconnectRoomName={room.getRoomDisplayName("interconnect")}
       chatServerUrl={config.normalizedChatServer}
       currentUser={session.currentUser}
       onlineMembers={room.onlineMembers}
@@ -1600,6 +1602,7 @@ function placeGlobalToast(node: HTMLDivElement) {
       open={session.showStatsModal}
       initialRoom={room.currentRoom === "chat" ? "chat" : "interconnect"}
       initialRange="all"
+      interconnectRoomName={room.getRoomDisplayName("interconnect")}
       chatServerUrl={config.normalizedChatServer}
       interconnectSites={engine.effectiveInterconnectSites}
       stickerMap={room.stickerMap}

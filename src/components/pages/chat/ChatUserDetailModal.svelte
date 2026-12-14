@@ -66,6 +66,7 @@ interface Props {
 	open: boolean;
 	seed: ChatUserDetailSeed | null;
 	roomId: string;
+	interconnectRoomName?: string;
 	chatServerUrl: string;
 	currentUser: ChatSessionUser | null;
 	onlineMembers: ChatOnlineMember[];
@@ -100,6 +101,7 @@ const {
 	open,
 	seed,
 	roomId,
+	interconnectRoomName = "互联聊天室",
 	chatServerUrl,
 	currentUser = null,
 	onlineMembers = [],
@@ -1603,7 +1605,7 @@ function previewAvatar(
         : ""}
     <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
       <div class="flex items-center justify-between text-xs font-semibold text-[var(--chat-meta-color)]">
-        <span>归属互联茶室</span>
+        <span>归属{interconnectRoomName}</span>
         {#if matchedSite?.owner}
           <span class="text-[11px] font-normal opacity-80">
             站长: {matchedSite.owner}
@@ -2047,6 +2049,7 @@ function previewAvatar(
         requestedTracks={displayedTracks}
         totalSongRequests={remoteProfile?.stats?.songRequestCount ?? displayedTracks.length}
         canMention={canMentionExternal}
+        interconnectRoomName={interconnectRoomName}
         onEnqueueTrack={onEnqueueTrack}
         onMention={(name) => {
           onClose();
@@ -2277,7 +2280,7 @@ function previewAvatar(
               ? `在聊天中提及 ${cleanName}`
               : !currentUser
                 ? "登录后即可提及茶友"
-                : "仅互联茶室可提及"}
+                : `仅${interconnectRoomName}可提及`}
             onclick={() => {
               if (!canMentionExternal) return;
               onClose();
@@ -2289,7 +2292,7 @@ function previewAvatar(
             {:else if !currentUser}
               登录后可提及
             {:else}
-              仅互联茶室可提及
+              仅{interconnectRoomName}可提及
             {/if}
           </button>
         </div>
@@ -2573,7 +2576,7 @@ function previewAvatar(
     </div>
   {:else if isSpectator && seed}
     {@const isOnline = seed.online !== false}
-    {@const roomTitle = seed.roomId === "interconnect" ? "互联茶室" : seed.roomId === "chat" ? "闲聊" : (seed.roomId ? `#${seed.roomId}` : "当前房间")}
+    {@const roomTitle = seed.roomId === "interconnect" ? interconnectRoomName : seed.roomId === "chat" ? "闲聊" : (seed.roomId ? `#${seed.roomId}` : "当前房间")}
     {@const isFocused = isOnline && seed.isFocused !== false}
     {@const visits = seed.totalVisits || seed.visitCount || 1}
     {@const isReturning = visits > 1}
@@ -2754,7 +2757,7 @@ function previewAvatar(
               <div class="flex flex-wrap items-center gap-1.5">
                 {#each seed.roomsVisited as r (r)}
                   <span class="px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/8 text-[11px] font-medium text-[var(--deep-text)]">
-                    #{r === "interconnect" ? "互联茶室" : r === "chat" ? "闲聊" : r}
+                    #{r === "interconnect" ? interconnectRoomName : r === "chat" ? "闲聊" : r}
                   </span>
                 {/each}
               </div>
@@ -2982,7 +2985,7 @@ function previewAvatar(
               type="button"
               disabled={mentionDisabled}
               class="{mentionDisabled ? 'chat-dialog-secondary-action bg-black/5 dark:bg-white/5 text-[var(--chat-meta-color)] opacity-50 cursor-not-allowed select-none' : 'chat-send-btn'} chat-member-card-primary-btn flex-1 h-9! rounded-xl! text-xs! truncate px-3!"
-              aria-label={mentionDisabled ? "仅可在互联茶室中提及站外茶友" : `在聊天中 @${mentionDisplayName}`}
+              aria-label={mentionDisabled ? `仅可在${interconnectRoomName}中提及站外茶友` : `在聊天中 @${mentionDisplayName}`}
               onclick={() => {
                 if (mentionDisabled) return;
                 onClose();
@@ -2990,7 +2993,7 @@ function previewAvatar(
               }}
             >
               {#if mentionDisabled}
-                仅互联茶室可提及
+                仅{interconnectRoomName}可提及
               {:else}
                 @ {mentionDisplayName}
               {/if}
