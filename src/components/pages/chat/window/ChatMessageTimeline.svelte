@@ -97,6 +97,7 @@ const BOTTOM_SCROLL_TOLERANCE = 32;
 const EMPTY_READ_RECEIPTS: ChatReadReceipt[] = [];
 const READ_FOCUS_SETTLE_MS = 800;
 const UNREAD_JUMP_BAR_MIN_COUNT = 5;
+const UNREAD_DIVIDER_MIN_OVERFLOW_RATIO = 0.2;
 
 const hasTouchPointer =
 	typeof window !== "undefined" &&
@@ -129,6 +130,7 @@ const isJumpingToUnread = $derived(timelineJump !== null && !timelineJump.uid);
 let isUnreadDividerInView = $state(false);
 let hasVisitedUnreadDivider = $state(false);
 let highlightUnreadDivider = $state(false);
+let revealedUnreadDividerUid = $state("");
 let showScrollBottomBtn = $state(false);
 let newMessagesWhileScrolled = $state(0);
 let alertBannerUid = $state<string | null>(null);
@@ -856,12 +858,58 @@ const sessionDividerUid = $derived(
 const activeUnreadDividerUid = $derived(awayDividerUid || sessionDividerUid);
 
 function hasHistoryDivider(uid: string): boolean {
-	return Boolean(uid) && uid === activeUnreadDividerUid;
+	return (
+		Boolean(uid) &&
+		uid === activeUnreadDividerUid &&
+		uid === revealedUnreadDividerUid
+	);
+}
+
+function evaluateUnreadDividerReveal(): void {
+	const targetUid = activeUnreadDividerUid;
+	if (!targetUid) {
+		if (revealedUnreadDividerUid) revealedUnreadDividerUid = "";
+		return;
+	}
+	if (revealedUnreadDividerUid === targetUid) return;
+	if (hasUnloadedUnread) {
+		revealedUnreadDividerUid = targetUid;
+		return;
+	}
+	const container = messageContainer;
+	if (!container || container.clientHeight <= 0) return;
+	const ch = container.clientHeight;
+	const threshold = ch * UNREAD_DIVIDER_MIN_OVERFLOW_RATIO;
+	const gap = Math.max(0, container.scrollHeight - ch - container.scrollTop);
+	if (gap > threshold) {
+		revealedUnreadDividerUid = targetUid;
+		return;
+	}
+	const escapedUid =
+		typeof CSS !== "undefined" && typeof CSS.escape === "function"
+			? CSS.escape(targetUid)
+			: targetUid.replace(/["\\]/g, "\\$&");
+	const targetRow = container.querySelector<HTMLElement>(
+		`[data-vrow-uid="${escapedUid}"]`,
+	);
+	if (!targetRow) {
+		if (renderedWindow.start > 0) {
+			revealedUnreadDividerUid = targetUid;
+		}
+		return;
+	}
+	const bounds = container.getBoundingClientRect();
+	const rowRect = targetRow.getBoundingClientRect();
+	const overflowTop = Math.max(0, bounds.top - rowRect.top);
+	if (overflowTop > threshold) {
+		revealedUnreadDividerUid = targetUid;
+	}
 }
 
 let prevActiveUnreadDividerUid = "";
 $effect(() => {
 	const nextUid = activeUnreadDividerUid;
+	void renderedMessages;
 	if (nextUid !== prevActiveUnreadDividerUid) {
 		if (prevActiveUnreadDividerUid) {
 			measuredMsgHeights.delete(prevActiveUnreadDividerUid);
@@ -869,9 +917,17 @@ $effect(() => {
 		if (nextUid) {
 			measuredMsgHeights.delete(nextUid);
 		}
+		if (revealedUnreadDividerUid && revealedUnreadDividerUid !== nextUid) {
+			revealedUnreadDividerUid = "";
+		}
 		prevActiveUnreadDividerUid = nextUid;
 		void tick().then(() => {
 			measureMountedRows();
+			evaluateUnreadDividerReveal();
+		});
+	} else if (nextUid && revealedUnreadDividerUid !== nextUid) {
+		void tick().then(() => {
+			evaluateUnreadDividerReveal();
 		});
 	}
 });
@@ -1062,6 +1118,7 @@ function updateHistoryAfterManualScroll() {
 
 export function clearUnreadDivider(): void {
 	liveUnreadAnchor = null;
+	revealedUnreadDividerUid = "";
 	sessionDividerDismissed = true;
 	unreadBarDismissed = true;
 	highlightUnreadDivider = false;
@@ -1174,14 +1231,18 @@ function markCurrentRoomReadIfReady(): void {
 	newMessagesWhileScrolled = 0;
 	unreadBarDismissed = true;
 	// 上报已读后温和保留当前横杠供用户对照，仅结束本轮离开状态；
-	// 下一次再离开产生新消息时，会自动切换到新一轮横杠。
+	// 若本轮未读消息较少、未达到显示横杠阈值，则直接清理锚点避免残留。
 	if (liveUnreadAnchor?.awayWaveActive) {
-		liveUnreadAnchor = { ...liveUnreadAnchor, awayWaveActive: false };
+		liveUnreadAnchor =
+			revealedUnreadDividerUid === activeUnreadDividerUid
+				? { ...liveUnreadAnchor, awayWaveActive: false }
+				: null;
 	}
 }
 
 function handleMessageScroll() {
 	if (!messageContainer) return;
+	evaluateUnreadDividerReveal();
 	const sh = messageContainer.scrollHeight;
 	const ch = messageContainer.clientHeight;
 	const maxScroll = Math.max(0, sh - ch);

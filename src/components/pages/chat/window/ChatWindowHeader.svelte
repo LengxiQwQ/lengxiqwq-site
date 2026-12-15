@@ -346,11 +346,17 @@ const headerCompactState = $derived.by(() => {
 		(hasHeaderSharedMusic ? 38 : 0) +
 		(ENABLE_HEADER_MUSIC_NOTICES ? 38 : 0);
 
-	const left = chatHeaderWidth < leftFullWidth + rightFullWidth + 32;
+	const headerHorizontalReserve = 45; // 36px 左右 padding + 6px 左右汇合间隙
+	const left =
+		chatHeaderWidth < leftFullWidth + rightFullWidth + headerHorizontalReserve;
 	const right =
-		left && chatHeaderWidth < leftCompactWidth + rightFullWidth + 32;
+		left &&
+		chatHeaderWidth <
+			leftCompactWidth + rightFullWidth + headerHorizontalReserve;
 	const hideStats =
-		right && chatHeaderWidth < leftCompactWidth + rightCompactWidth + 24;
+		right &&
+		chatHeaderWidth <
+			leftCompactWidth + rightCompactWidth + headerHorizontalReserve;
 	return { left, right, hideStats };
 });
 
@@ -1599,10 +1605,10 @@ onMount(() => {
       aria-label={`查看 #${roomName} 房间信息，${mobileOnlineAriaLabel}`}
       onclick={() => (session.showRoomInfoModal = true)}
     >
-      <span class="chat-mobile-room-measure" aria-hidden="true">
-        <span class="inline-flex items-center gap-[0.625rem] px-[0.25rem]" bind:offsetWidth={desktopRoomContentWidth}>
+      <span class="chat-desktop-room-measure" aria-hidden="true">
+        <span class="inline-flex items-center gap-[0.625rem] px-[0.25rem] whitespace-nowrap" bind:offsetWidth={desktopRoomContentWidth}>
           <span class="chat-header-room-avatar chat-header-room-avatar--inline"></span>
-          <span class="font-bold text-base">#{roomName}</span>
+          <span class="font-bold text-base whitespace-nowrap">#{roomName}</span>
           {@render roomOnlineStatus()}
         </span>
       </span>
