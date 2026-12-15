@@ -2174,39 +2174,50 @@ function previewAvatar(
           serverLabel: "所属服务器",
         })}
 
-        <!-- 互动统计 -->
-        <div class="rounded-xl bg-(--btn-regular-bg) p-3 border border-black/5 dark:border-white/10 space-y-2.5">
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
-              <div class="text-[11px] text-[var(--chat-meta-color)]">茶室发言</div>
-              {#if profilePending}
-                <div class="h-5 bg-black/8 dark:bg-white/8 rounded w-10 max-w-full mx-auto mt-0.5 motion-safe:animate-pulse"></div>
-              {:else}
-                <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
-                  {totalMessageCount} 条
-                </div>
-              {/if}
-            </div>
-            <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
-              <div class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</div>
-              {#if profilePending}
-                <div class="h-5 bg-black/8 dark:bg-white/8 rounded w-10 max-w-full mx-auto mt-0.5 motion-safe:animate-pulse"></div>
-              {:else}
-                <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 tabular-nums">
-                  {extSongRequestCount} 首
-                </div>
-              {/if}
-            </div>
-            <div class="bg-black/3 dark:bg-white/5 p-2 rounded-lg">
-              <div class="text-[11px] text-[var(--chat-meta-color)]">初次相识</div>
-              {#if profilePending}
-                <div class="h-5 bg-black/8 dark:bg-white/8 rounded w-16 max-w-full mx-auto mt-0.5 motion-safe:animate-pulse"></div>
-              {:else}
-                <div class="font-bold text-sm text-[var(--deep-text)] dark:text-white/90 mt-0.5 truncate">
-                  {firstSeenAt ? formatJoinTime(firstSeenAt) : "本次会话"}
-                </div>
-              {/if}
-            </div>
+        <!-- 2x2 互动与活跃统计 -->
+        {@const extPresenceMode = onlineMatch?.presenceMode ?? profile?.presenceMode ?? seed.presenceMode}
+        {@const extIsFallback = extPresenceMode === "fallback"}
+        {@const extIsFocused = onlineMatch ? onlineMatch.isFocused !== false : (profile?.isFocused !== false)}
+        <div class="grid grid-cols-2 gap-2">
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">茶室发言</span>
+            {#if profilePending}
+              <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
+                {totalMessageCount}
+              </span>
+            {/if}
+          </div>
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">累计点歌</span>
+            {#if profilePending}
+              <span class="inline-block w-8 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-xs font-bold text-[var(--deep-text)] tabular-nums">
+                {extSongRequestCount}
+              </span>
+            {/if}
+          </div>
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">初次来访</span>
+            {#if profilePending}
+              <span class="inline-block w-14 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-[11px] font-bold text-[var(--deep-text)] tabular-nums truncate">
+                {firstSeenAt ? formatJoinTime(firstSeenAt) : "本次会话"}
+              </span>
+            {/if}
+          </div>
+          <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
+            <span class="text-[11px] text-[var(--chat-meta-color)]">最近活跃</span>
+            {#if profilePending}
+              <span class="inline-block w-10 h-3.5 bg-black/8 dark:bg-white/8 rounded-sm animate-pulse"></span>
+            {:else}
+              <span class="text-[11px] font-bold tabular-nums truncate {isOnline ? (extIsFallback ? 'text-[var(--chat-meta-color)]' : extIsFocused ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400') : 'text-[var(--deep-text)]'}">
+                {isOnline ? (extIsFallback || extIsFocused ? formatActiveStat(true, lastSeenAt) : "离开") : formatActiveStat(false, lastSeenAt)}
+              </span>
+            {/if}
           </div>
         </div>
 

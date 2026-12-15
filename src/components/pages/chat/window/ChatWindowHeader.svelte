@@ -106,6 +106,7 @@ let chatHeaderWidth = $state(0);
 let viewportWidth = $state(0);
 let mobileHeaderEndWidth = $state(0);
 let mobileRoomContentWidth = $state(0);
+let desktopRoomContentWidth = $state(0);
 
 let threadListWrapEl: HTMLDivElement | null = $state(null);
 let mentionHistoryWrapEl: HTMLDivElement | null = $state(null);
@@ -319,46 +320,43 @@ const hasHeaderSharedMusic = $derived(
 const hasInterconnectPill = $derived(
 	isInterconnectRoom && engine.effectiveInterconnectSites.length > 0,
 );
-const compactHeaderPills = $derived.by(() => {
+const headerCompactState = $derived.by(() => {
 	if (chatHeaderWidth <= 0 || (viewportWidth > 0 && viewportWidth < 768)) {
-		return false;
+		return { left: false, right: false, hideStats: false };
 	}
-	const wideDesktop = viewportWidth === 0 || viewportWidth >= 1024;
 	const hasSplitTrigger =
 		session.isSplitLayout || session.shouldCollapseLeftForInspector;
-	const leftEstimate =
-		(hasSplitTrigger ? 44 : 0) +
-		(wideDesktop ? 44 : 0) +
-		110 +
-		(hasInterconnectPill ? 110 : 0) +
-		90;
-	const rightEstimate =
+	const roomBlockWidth =
+		desktopRoomContentWidth > 0 ? desktopRoomContentWidth : 190;
+	const baseLeftWidth = (hasSplitTrigger ? 44 : 0) + roomBlockWidth + 16;
+	const leftFullWidth = baseLeftWidth + (hasInterconnectPill ? 116 : 0) + 96;
+	const leftCompactWidth = baseLeftWidth + (hasInterconnectPill ? 54 : 0) + 40;
+	const rightFullWidth =
 		(hasHeaderThreads ? 104 : 0) +
 		(hasHeaderPinned ? 104 : 0) +
 		(hasHeaderMentions ? 92 : 0) +
 		(hasHeaderShares ? 104 : 0) +
 		(hasHeaderSharedMusic ? 104 : 0) +
 		(ENABLE_HEADER_MUSIC_NOTICES ? 104 : 0);
-	return chatHeaderWidth < leftEstimate + rightEstimate + 48;
-});
-
-const hideHeaderStats = $derived.by(() => {
-	if (chatHeaderWidth <= 0 || (viewportWidth > 0 && viewportWidth < 768)) {
-		return false;
-	}
-	const hasSplitTrigger =
-		session.isSplitLayout || session.shouldCollapseLeftForInspector;
-	const compactLeftEstimate =
-		(hasSplitTrigger ? 44 : 0) + 156 + (hasInterconnectPill ? 54 : 0) + 40;
-	const compactRightEstimate =
+	const rightCompactWidth =
 		(hasHeaderThreads ? 50 : 0) +
 		(hasHeaderPinned ? 38 : 0) +
 		(hasHeaderMentions ? 38 : 0) +
 		(hasHeaderShares ? 38 : 0) +
 		(hasHeaderSharedMusic ? 38 : 0) +
 		(ENABLE_HEADER_MUSIC_NOTICES ? 38 : 0);
-	return chatHeaderWidth < compactLeftEstimate + compactRightEstimate + 36;
+
+	const left = chatHeaderWidth < leftFullWidth + rightFullWidth + 32;
+	const right =
+		left && chatHeaderWidth < leftCompactWidth + rightFullWidth + 32;
+	const hideStats =
+		right && chatHeaderWidth < leftCompactWidth + rightCompactWidth + 24;
+	return { left, right, hideStats };
 });
+
+const compactLeftPills = $derived(headerCompactState.left);
+const compactRightPills = $derived(headerCompactState.right);
+const hideHeaderStats = $derived(headerCompactState.hideStats);
 
 const mobileOnlineLabel = $derived(
 	room.totalChatterCount > 0
@@ -1525,7 +1523,8 @@ onMount(() => {
 <!-- 顶栏 -->
 <div
   class="chat-panel-header chat-window-header"
-  class:is-compact-pills={compactHeaderPills}
+  class:is-compact-left-pills={compactLeftPills}
+  class:is-compact-right-pills={compactRightPills}
   bind:clientWidth={chatHeaderWidth}
 >
   <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -1596,10 +1595,17 @@ onMount(() => {
 
     <button
       type="button"
-      class="chat-header-room-trigger chat-desktop-only"
+      class="chat-header-room-trigger chat-desktop-only relative"
       aria-label={`查看 #${roomName} 房间信息，${mobileOnlineAriaLabel}`}
       onclick={() => (session.showRoomInfoModal = true)}
     >
+      <span class="chat-mobile-room-measure" aria-hidden="true">
+        <span class="inline-flex items-center gap-[0.625rem] px-[0.25rem]" bind:offsetWidth={desktopRoomContentWidth}>
+          <span class="chat-header-room-avatar chat-header-room-avatar--inline"></span>
+          <span class="font-bold text-base">#{roomName}</span>
+          {@render roomOnlineStatus()}
+        </span>
+      </span>
       <span class="chat-header-room-avatar chat-header-room-avatar--inline">
         {#if hasRoomAvatar}
           <img
@@ -1624,7 +1630,7 @@ onMount(() => {
     </button>
 
     {#if hasInterconnectPill}
-      <ChatTooltip text="友站列表" position="bottom" disabled={!compactHeaderPills || session.showInterconnect}>
+      <ChatTooltip text="友站列表" position="bottom" disabled={!compactLeftPills || session.showInterconnect}>
         <button
           type="button"
           data-chat-interconnect-trigger
@@ -1649,7 +1655,7 @@ onMount(() => {
     {/if}
 
     {#if !hideHeaderStats}
-      <ChatTooltip text="茶室数据统计" position="bottom" disabled={!compactHeaderPills}>
+      <ChatTooltip text="茶室数据统计" position="bottom" disabled={!compactLeftPills}>
         <button
           type="button"
           class="chat-header-room-dropdown chat-header-stats-trigger chat-desktop-only"
@@ -1688,7 +1694,7 @@ onMount(() => {
   <div class="chat-window-header-actions flex items-center gap-1.5 shrink-0">
     {#if hasHeaderThreads}
       <div class="chat-desktop-only relative shrink-0" bind:this={threadListWrapEl}>
-        <ChatTooltip text="最近 7 天线程" position="bottom" disabled={!compactHeaderPills || showThreadListMenu}>
+        <ChatTooltip text="最近 7 天线程" position="bottom" disabled={!compactRightPills || showThreadListMenu}>
           <button
             type="button"
             class="chat-header-pill-btn {showThreadListMenu ? 'active' : ''}"
@@ -1717,7 +1723,7 @@ onMount(() => {
         <ChatTooltip
           text={unreadPinnedCount > 0 ? `置顶消息（${unreadPinnedCount} 条未读）` : "置顶消息"}
           position="bottom"
-          disabled={!compactHeaderPills || (viewportWidth > 0 && viewportWidth < 768)}
+          disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768)}
         >
           <button
             type="button"
@@ -1975,7 +1981,7 @@ onMount(() => {
 
     {#if hasHeaderMentions}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={mentionsInMore} bind:this={mentionHistoryWrapEl}>
-        <ChatTooltip text="最近 7 天提及" position="bottom" disabled={!compactHeaderPills || (viewportWidth > 0 && viewportWidth < 768) || showMentionHistory}>
+        <ChatTooltip text="最近 7 天提及" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showMentionHistory}>
           <button
             type="button"
             class="chat-header-pill-btn chat-mobile-header-action {showMentionHistory ? 'active' : ''} {unreadMentionUids.length > 0 ? 'has-unread' : ''}"
@@ -2001,7 +2007,7 @@ onMount(() => {
 
     {#if hasHeaderShares}
       <div class="chat-desktop-only relative shrink-0" bind:this={shareHistoryWrapEl}>
-        <ChatTooltip text="最近 7 天分享卡片" position="bottom" disabled={!compactHeaderPills || showShareHistory}>
+        <ChatTooltip text="最近 7 天分享卡片" position="bottom" disabled={!compactRightPills || showShareHistory}>
           <button
             type="button"
             class="chat-header-pill-btn {showShareHistory ? 'active' : ''}"
@@ -2025,7 +2031,7 @@ onMount(() => {
 
     {#if hasHeaderSharedMusic}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={musicSharesInMore} bind:this={sharedMusicWrapEl}>
-        <ChatTooltip text="分享音乐" position="bottom" disabled={!compactHeaderPills || (viewportWidth > 0 && viewportWidth < 768) || showSharedMusicMenu}>
+        <ChatTooltip text="分享音乐" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showSharedMusicMenu}>
           <button
             type="button"
             class="chat-header-pill-btn chat-mobile-header-action {showSharedMusicMenu ? 'active' : ''} {privateMusic.isPlaying ? 'has-unread' : ''}"
@@ -2070,7 +2076,7 @@ onMount(() => {
 
     {#if ENABLE_HEADER_MUSIC_NOTICES}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={musicNoticesInMore} bind:this={musicNoticeWrapEl}>
-        <ChatTooltip text="点歌记录" position="bottom" disabled={!compactHeaderPills || (viewportWidth > 0 && viewportWidth < 768) || showMusicNoticeMenu}>
+        <ChatTooltip text="点歌记录" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showMusicNoticeMenu}>
           <button
             type="button"
             class="chat-header-pill-btn chat-mobile-header-action chat-music-notice-btn {unreadMusicNoticeCount > 0 ? 'has-unread' : ''} {showMusicNoticeMenu ? 'active' : ''}"

@@ -863,19 +863,21 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	color: rgba(255, 255, 255, 0.88);
 }
 
-.chat-window-header.is-compact-pills .chat-header-pill-btn,
-.chat-window-header.is-compact-pills .chat-header-interconnect-trigger,
-.chat-window-header.is-compact-pills .chat-header-stats-trigger {
+.chat-window-header.is-compact-right-pills .chat-header-pill-btn,
+.chat-window-header.is-compact-left-pills .chat-header-interconnect-trigger,
+.chat-window-header.is-compact-left-pills .chat-header-stats-trigger {
 	gap: 0.3rem;
 	padding-inline: 0.46rem;
 }
 
-.chat-window-header.is-compact-pills .chat-header-stats-trigger {
+.chat-window-header.is-compact-left-pills .chat-header-stats-trigger {
 	min-height: 1.6rem;
 	justify-content: center;
 }
 
-.chat-window-header.is-compact-pills .chat-header-pill-label {
+.chat-window-header.is-compact-left-pills .chat-header-interconnect-trigger .chat-header-pill-label,
+.chat-window-header.is-compact-left-pills .chat-header-stats-trigger .chat-header-pill-label,
+.chat-window-header.is-compact-right-pills .chat-header-pill-btn .chat-header-pill-label {
 	display: none;
 }
 
