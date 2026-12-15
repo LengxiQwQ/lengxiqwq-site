@@ -90,7 +90,7 @@ async function main() {
 			src: path.join(resolvedContentDir, "public"),
 			dest: path.resolve("public"),
 			cleanSubdirs: true,
-			cleanableDirs: new Set(["gallery", "wallpapers"]),
+			cleanableDirs: new Set(["gallery", "wallpapers", "show"]),
 			cleanSubpaths: [path.join("assets", "music")],
 		},
 	];
