@@ -2084,6 +2084,9 @@ function previewAvatar(
     {@const canMentionExternal = Boolean(currentUser) && roomId === "interconnect"}
     {@const extFullId = matrixUserId || seed.userKey}
     {@const extSongRequestCount = externalSongRequestCount}
+    {@const extPresenceMode = onlineMatch?.presenceMode ?? profile?.presenceMode ?? seed.presenceMode}
+    {@const extIsFallback = extPresenceMode === "fallback"}
+    {@const extIsFocused = onlineMatch ? onlineMatch.isFocused !== false : (profile?.isFocused !== false)}
 
     <div
       class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(16.5rem,38%)_minmax(0,62%)] lg:grid-cols-[minmax(21rem,40%)_minmax(0,60%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar"
@@ -2175,9 +2178,6 @@ function previewAvatar(
         })}
 
         <!-- 2x2 互动与活跃统计 -->
-        {@const extPresenceMode = onlineMatch?.presenceMode ?? profile?.presenceMode ?? seed.presenceMode}
-        {@const extIsFallback = extPresenceMode === "fallback"}
-        {@const extIsFocused = onlineMatch ? onlineMatch.isFocused !== false : (profile?.isFocused !== false)}
         <div class="grid grid-cols-2 gap-2">
           <div class="rounded-xl bg-(--btn-regular-bg) px-3 py-2.5 flex items-center justify-between gap-2 min-h-9">
             <span class="text-[11px] text-[var(--chat-meta-color)]">茶室发言</span>
