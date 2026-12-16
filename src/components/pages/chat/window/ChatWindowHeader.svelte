@@ -1698,32 +1698,6 @@ onMount(() => {
   </div>
 
   <div class="chat-window-header-actions flex items-center gap-1.5 shrink-0">
-    {#if hasHeaderThreads}
-      <div class="chat-desktop-only relative shrink-0" bind:this={threadListWrapEl}>
-        <ChatTooltip text="最近 7 天线程" position="bottom" disabled={!compactRightPills || showThreadListMenu}>
-          <button
-            type="button"
-            class="chat-header-pill-btn {showThreadListMenu ? 'active' : ''}"
-            aria-expanded={showThreadListMenu}
-            aria-label="查看最近 7 天线程回复"
-            onclick={() => toggleHeaderList("threads")}
-          >
-            <svg class="w-3.5 h-3.5 shrink-0 text-[var(--primary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              <path d="M8 9h8" />
-              <path d="M8 13h5" />
-            </svg>
-            <span class="chat-header-pill-label font-bold text-[var(--primary)]">线程回复</span>
-            <span class="text-[11px] md:text-[10px] opacity-75 tabular-nums">{mergedActiveThreads.length}</span>
-          </button>
-        </ChatTooltip>
-
-        {#if showThreadListMenu && !threadInMore}
-          {@render headerThreadList()}
-        {/if}
-      </div>
-    {/if}
-
     {#if hasHeaderPinned}
       <div class="relative shrink-0">
         <ChatTooltip
@@ -1754,6 +1728,32 @@ onMount(() => {
             {/if}
           </button>
         </ChatTooltip>
+      </div>
+    {/if}
+
+    {#if hasHeaderThreads}
+      <div class="chat-desktop-only relative shrink-0" bind:this={threadListWrapEl}>
+        <ChatTooltip text="最近 7 天线程" position="bottom" disabled={!compactRightPills || showThreadListMenu}>
+          <button
+            type="button"
+            class="chat-header-pill-btn {showThreadListMenu ? 'active' : ''}"
+            aria-expanded={showThreadListMenu}
+            aria-label="查看最近 7 天线程回复"
+            onclick={() => toggleHeaderList("threads")}
+          >
+            <svg class="w-3.5 h-3.5 shrink-0 text-[var(--primary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              <path d="M8 9h8" />
+              <path d="M8 13h5" />
+            </svg>
+            <span class="chat-header-pill-label font-bold text-[var(--primary)]">线程回复</span>
+            <span class="text-[11px] md:text-[10px] opacity-75 tabular-nums">{mergedActiveThreads.length}</span>
+          </button>
+        </ChatTooltip>
+
+        {#if showThreadListMenu && !threadInMore}
+          {@render headerThreadList()}
+        {/if}
       </div>
     {/if}
 
