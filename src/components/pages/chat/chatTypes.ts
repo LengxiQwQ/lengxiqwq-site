@@ -92,6 +92,7 @@ export interface ChatOnlineMember extends ChatSessionUser {
 	isFocused?: boolean;
 	/** 在线检测来源（local=本站实时WS，matrix=对方站点正规Matrix状态，fallback=未上报在线状态仅依据近期发言兜底） */
 	presenceMode?: ChatPresenceMode;
+	leftRoom?: boolean;
 	site?: string;
 	siteUrl?: string;
 	visitCount?: number;
@@ -120,6 +121,7 @@ export interface ChatUserDetailSeed {
 	connectedAt?: number;
 	isFocused?: boolean;
 	presenceMode?: ChatPresenceMode;
+	leftRoom?: boolean;
 	site?: string;
 	siteUrl?: string;
 	isMuted?: boolean;
@@ -261,6 +263,7 @@ export interface ChatMentionCandidate {
 	connectedAt?: number;
 	isFocused?: boolean;
 	presenceMode?: ChatPresenceMode;
+	leftRoom?: boolean;
 	site?: string;
 	siteUrl?: string;
 	status?: string;

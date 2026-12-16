@@ -699,6 +699,17 @@ export function resolveExternalOrLocalSticker(
 		};
 	}
 
+	const rainztCollectionMatch = /^:collection_([^:\s<>"']+):$/i.exec(token);
+	if (rainztCollectionMatch) {
+		const itemName = rainztCollectionMatch[1];
+		return {
+			code: token,
+			name: `收藏 · ${itemName}`,
+			url: `https://rainzt.cn/assets/waline-emojis/collection/${encodeURIComponent(itemName)}.gif`,
+			category: "sticker",
+		};
+	}
+
 	const xueMatch = /^:(snow|xue|fav)_([^:\s<>"']+):$/i.exec(token);
 	if (xueMatch) {
 		const prefix = xueMatch[1].toLowerCase();
@@ -737,12 +748,94 @@ const DEFAULT_STICKER_PACK_URLS = [
 ];
 
 let chatPackUrls = DEFAULT_STICKER_PACK_URLS;
+const peerPacksCache = new Map<string, Promise<StickerPack[]>>();
 
-export async function loadStickerPacks(packBaseUrls?: string[]): Promise<StickerPack[]> {
+interface RemotePeerStickerResponse {
+	ok?: boolean;
+	packs?: Array<{
+		id?: string;
+		siteUrl?: string;
+		name?: string;
+		iconUrl?: string;
+		category?: StickerCategory;
+		items?: Array<{
+			code?: string;
+			name?: string;
+			url?: string;
+			thumbUrl?: string;
+			category?: StickerCategory;
+		}>;
+	}>;
+}
+
+export async function loadPeerStickerPacks(
+	chatServerUrl?: string,
+): Promise<StickerPack[]> {
+	const base = (chatServerUrl || "").trim().replace(/\/+$/, "");
+	if (!base) return [];
+	let pending = peerPacksCache.get(base);
+	if (!pending) {
+		pending = (async () => {
+			const res = await fetch(`${base}/api/stickers/peers`, {
+				signal: AbortSignal.timeout(5000),
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const data = (await res.json()) as RemotePeerStickerResponse;
+			if (!data?.ok || !Array.isArray(data.packs)) return [];
+			const out: StickerPack[] = [];
+			for (const pack of data.packs) {
+				if (!pack?.id || !pack?.name || !Array.isArray(pack.items)) continue;
+				const items: StickerItem[] = [];
+				for (const item of pack.items) {
+					if (!item?.code || !item?.url) continue;
+					items.push({
+						code: item.code,
+						name: item.name || item.code.slice(1, -1),
+						url: item.url,
+						category: item.category || "sticker",
+					});
+				}
+				if (items.length === 0) continue;
+				out.push({
+					id: pack.id,
+					name: pack.name,
+					iconUrl: pack.iconUrl || items[0].url,
+					category: pack.category || "sticker",
+					items,
+				});
+			}
+			return out;
+		})().catch(() => {
+			peerPacksCache.delete(base);
+			return [];
+		});
+		peerPacksCache.set(base, pending);
+	}
+	return pending;
+}
+
+export async function loadStickerPacks(
+	packBaseUrls?: string[],
+	chatServerUrl?: string,
+): Promise<StickerPack[]> {
 	if (packBaseUrls) chatPackUrls = packBaseUrls;
-	const packs = await loadManifestPacks(chatPackUrls);
-	for (const pack of getBuiltinAnimalStickerPacks()) {
+	const [packs, peerPacks] = await Promise.all([
+		loadManifestPacks(chatPackUrls),
+		loadPeerStickerPacks(chatServerUrl),
+	]);
+	for (const pack of peerPacks) {
 		if (!packs.some((p) => p.id === pack.id)) packs.push(pack);
+	}
+	const hasRainzt = packs.some(
+		(p) => p.id === "peer:rainzt.cn" || p.id === "rainzt",
+	);
+	const hasXue = packs.some(
+		(p) => p.id === "peer:daily.yybb.us" || p.id === "xue",
+	);
+	for (const builtin of getBuiltinAnimalStickerPacks()) {
+		if (builtin.id === "rainzt" && hasRainzt) continue;
+		if (builtin.id === "xue" && hasXue) continue;
+		if (!packs.some((p) => p.id === builtin.id)) packs.push(builtin);
 	}
 	return packs;
 }

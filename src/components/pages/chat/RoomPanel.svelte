@@ -249,10 +249,26 @@ const offlineMembers = $derived.by(() => {
 	return mentionMembers
 		.filter((m) => {
 			if (m.online || onlineKeys.has(m.userKey)) return false;
+			if (isCurrentInterconnect && m.leftRoom) return false;
 			// 严格隔离：处于本站普通房间时，不展示任何外部互联茶友
 			if (!isCurrentInterconnect && isExternalMember(m)) return false;
 			return true;
 		})
+		.slice()
+		.sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
+});
+
+const leftRoomMembers = $derived.by(() => {
+	if (!isCurrentInterconnect) return [];
+	const onlineKeys = new Set([
+		...siteOnlineMembers.map((m) => m.userKey),
+		...externalOnlineMembers.map((m) => m.userKey),
+	]);
+
+	return mentionMembers
+		.filter(
+			(m) => !m.online && !onlineKeys.has(m.userKey) && Boolean(m.leftRoom),
+		)
 		.slice()
 		.sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
 });
@@ -967,6 +983,24 @@ function formatOfflineTime(ts?: number): string {
             {#if offlineVirtual.bottomSpacerPx > 0}
               <div style="height: {offlineVirtual.bottomSpacerPx}px; flex-shrink: 0;" aria-hidden="true"></div>
             {/if}
+          </div>
+        </section>
+      {/if}
+
+      <!-- 4. 已离开房间 -->
+      {#if leftRoomMembers.length > 0}
+        <section class="pt-1 border-t border-[var(--chat-divider-color)]">
+          <div class="chat-section-title flex items-center justify-between pr-1">
+            <span>已离开房间</span>
+            <span class="text-[12px] md:text-[0.6875rem] font-normal text-[var(--chat-meta-color)]">
+              {leftRoomMembers.length} 人
+            </span>
+          </div>
+
+          <div class="space-y-1 mt-0.5">
+            {#each leftRoomMembers as member, idx (member.userKey)}
+              {@render memberItem(member, false, isExternalMember(member), idx >= 12)}
+            {/each}
           </div>
         </section>
       {/if}

@@ -721,7 +721,10 @@ export class ChatEngine {
 		}
 		this.theme.enablePanelBackgroundsSoon();
 		this.ensureMusicPanelLoaded();
-		void loadStickerPacks(this.config.stickerPackUrls).then((packs) => {
+		void loadStickerPacks(
+			this.config.stickerPackUrls,
+			this.config.normalizedChatServer,
+		).then((packs) => {
 			if (!this.isUnmounted) this.room.stickerPacks = packs;
 		});
 		void this.refreshGlobalPresence();

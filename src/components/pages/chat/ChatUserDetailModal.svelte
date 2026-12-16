@@ -207,7 +207,7 @@ $effect(() => {
 	)
 		return;
 	let cancelled = false;
-	void loadStickerPacks().then((packs) => {
+	void loadStickerPacks(undefined, chatServerUrl).then((packs) => {
 		if (!cancelled && packs.length > 0) {
 			fallbackStickerMap = buildStickerLookup(packs);
 		}
