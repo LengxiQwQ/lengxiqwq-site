@@ -259,6 +259,7 @@ $effect(() => {
 
 function closeReactionPicker() {
 	showReactionPicker = false;
+	if (showQuickReaction) reactionMoreButton?.focus({ preventScroll: true });
 }
 
 function measureFloatingActionSlots(
@@ -333,8 +334,6 @@ function trackFloatingActionsSpace(
 			window.removeEventListener("resize", update);
 		},
 	};
-}
-	if (showQuickReaction) reactionMoreButton?.focus({ preventScroll: true });
 }
 
 function showReactionPopover(node: HTMLDivElement) {
