@@ -14,7 +14,7 @@
   - 主代码仓（本目录）：`LengxiQwQ/lengxiqwq-site` —— 管“网站怎么运行”。
   - 私有内容仓（同级目录）：`LengxiQwQ/lengxiqwq-site-content` —— 管“网站里放什么”。
 - **第一问**：这次要改的是 **内容/配置/媒体**，还是 **代码/样式/脚本**？改错仓库会被同步直接覆盖。
-- **本地 dev**：由用户自己在终端跑 `pnpm dev`（http://localhost:4321）。Agent 不启动、不重启、不终止它。
+- **本地 dev**：若用户运行了 `pnpm dev`（http://localhost:4321），Agent 不启动、不重启、不终止它；但是否正在运行应**先只读检测**，不要盲目假设一直在运行。
 - **不要擅自 build**：样式、数值、文案、排版改动靠 HMR 即时生效；全量构建只在用户明确要求时执行。
 - **不要擅自提交**：只有用户说“做完了”或“提交推送”才允许 `git commit` / `git push`。
 - **VPS 与聊天室**：VPS 运行独立聊天网关与 Matrix 联邦，SSH 连接 `root@43.134.93.105`（私钥 `$HOME\.ssh\id_ed25519_antigravity`），详见第 8.5 节。
@@ -91,16 +91,18 @@
 ## 3. 本地开发服务器保护与免冲突规则（Local Dev Server Protection）
 
 - **严禁终止本地开发服务**：绝对严禁执行 `Stop-Process`、`kill`、`taskkill` 等命令杀死本地正在运行的 `node`、`astro`、`vite`、`pnpm dev` 等开发服务进程！
-- **保障 Localhost 持续可用**：用户在本地始终保持 `localhost` 开发服务（`astro dev` 端口 4321）用于实时预览与调试页面效果，任何操作绝不可中断用户的本地测试环境。
+- **保障 Localhost 持续可用（先检测再避让）**：用户不一定时刻开着本地 `dev` 服务。执行写盘类检查（如 `pnpm check`、`pnpm content:sync`）前，应**先只读检测**本地 `4321` 端口（如 `Get-NetTCPConnection -LocalPort 4321 -State Listen -ErrorAction SilentlyContinue`）或 `astro dev` 进程是否在运行——**确认正在运行时才避让**；未运行时可正常执行 `pnpm check` 等校验。
 - **职责彻底分离（动静分离原则）**：
   - **用户专享**：用户负责在本地终端运行 `pnpm dev`，拥有对本地 `localhost` 开发服务器的唯一控制权。
   - **Agent 纯写码**：Agent 专职进行源码与文本编辑（`edit` / `write`）。
-  - **Agent 严禁在本地执行全量构建或清理脚本**：Agent 严禁在本地执行 `pnpm build`、`astro build`、`scripts/sync-content.ts`、`scripts/reset-content.ts`。Windows 下运行中的 dev server 会持有文件句柄，清理或并发构建会直接触发 `EPERM` 文件锁定报错，并打烂本地开发缓存与热重载。
-  - **合规静态检查方式**：修改复杂逻辑后需要验证合法性时，**只允许使用只读的纯内存静态检查**：
-    - `pnpm type-check`（`tsc --noEmit --isolatedDeclarations`）
-    - `pnpm exec biome check ./src ./scripts`（只读检查）
+  - **dev 运行时严禁在本地执行全量构建或清理脚本**：当检测到本地 `dev` 服务正在运行时，Agent 严禁执行 `pnpm build`、`astro build`、`pnpm check`、`scripts/sync-content.ts`、`scripts/reset-content.ts`。Windows 下运行中的 dev server 会持有文件句柄，清理或并发构建会直接触发 `EPERM` 文件锁定报错，并打烂本地开发缓存与热重载。
+  - **静态与编译检查方式**：
+    - `pnpm exec biome check ./src ./scripts`（代码与样式只读检查）
+    - **全量 `.ts` + `.svelte` + `.astro` 编译与类型校验**：
+      - 若本地 `dev` **未运行**：执行 `pnpm check`（含 `precheck` 内容同步 + `astro check`）；
+      - 若本地 `dev` **正在运行**：`predev` 已同步好内容，直接执行 `pnpm check:only`（即跳过 `precheck` 的纯只读 `astro check`，不写盘、不碰文件锁）——也可先用纯内存 `svelte/compiler` 做单文件秒级预检。
+    - `pnpm type-check`（`tsc --noEmit --isolatedDeclarations`，只读纯内存）仅覆盖 `.ts`，不能替代 `astro check` 对 `.svelte`/`.astro` 的校验。
     - ⚠️ 注意：`pnpm lint` 实际是 `biome check --write`，会**写盘自动修复**；`pnpm format` 也会写盘。需要“只读”时不要用这两个。
-    - ⚠️ `pnpm check` 会先跑 `precheck`（内容同步，写盘），dev server 运行时不要执行。
 
 ---
 
@@ -127,7 +129,8 @@
 | `pnpm exec biome check ./src ./scripts` | Biome 只读检查 | 否 | ✅ 代码/样式只读检查 |
 | `pnpm lint` | `biome check --write ./src ./scripts` | 是 | 会**自动改文件**，慎用 |
 | `pnpm format` | `biome format --write ./src ./scripts` | 是 | 会**自动改文件**，慎用 |
-| `pnpm check` | `precheck` 同步 → `astro check` | 是 | 含同步，dev 运行时避免 |
+| `pnpm check` | `precheck` 同步 → `astro check` | 是 | 先查 `4321` 端口：未运行 `dev` 时可执行；运行中避免 |
+| `pnpm check:only` | 仅运行 `astro check`（跳过 `precheck`） | 否 | ✅ `dev` 运行时替代 `pnpm check`，全量校验 `.ts`/`.svelte`/`.astro` |
 | `pnpm content:sync` | 从内容仓物化 `content/config/public` | 是 | dev 运行时避免 |
 | `pnpm content:reset` | 还原纯净模板 | 是（删文件） | **严禁**在 dev 运行时执行 |
 | `pnpm new-post` | 在**内容仓** `content/posts/` 新建文章 | 是 | 内容创作首选 |

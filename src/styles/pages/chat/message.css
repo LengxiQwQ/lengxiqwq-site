@@ -261,6 +261,17 @@
 	border: none;
 }
 
+/* 窄分屏消息头部：优先保证昵称完整显示，空间不足时由头衔与来源标签先收缩省略 */
+.chat-msg-header-row .chat-role-badge,
+.chat-msg-header-row .chat-mentioned-tag {
+	display: block;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .chat-role-badge--host,
 .chat-role-badge--accent,
 .chat-role-badge--gold {
@@ -859,7 +870,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	display: inline-flex;
 	align-items: center;
 	gap: 0.18rem;
-	padding: 0.2rem 0.32rem;
+	padding: 0.22rem;
 	border-radius: 9999px;
 	background: color-mix(in oklch, var(--card-bg) 95%, transparent);
 	backdrop-filter: blur(16px);

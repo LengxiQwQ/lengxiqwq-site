@@ -2183,7 +2183,7 @@ onDestroy(() => {
 
     <div class="flex flex-col items-end max-w-[82%] md:max-w-[74%] min-w-0">
       {#if !grouped && (senderDisplayName || roleBadge || siteBadge || (message.customBadges && message.customBadges.length > 0))}
-        <div class="flex items-center justify-end gap-1.5 mb-1 px-0.5 min-w-0 max-w-full">
+        <div class="chat-msg-header-row flex items-center justify-end gap-1.5 mb-1 px-0.5 min-w-0 max-w-full">
           {#if siteBadge}
             <span
               class="chat-role-badge chat-role-badge--tag {siteBadge.color ? 'chat-site-origin-badge' : ''} text-[10px]! px-1.5! select-text cursor-text"
@@ -2202,7 +2202,7 @@ onDestroy(() => {
             {/each}
           {/if}
           {#if senderDisplayName}
-            <span class="text-[14px] md:text-[13px] text-[var(--chat-meta-color)] font-medium truncate select-text cursor-text">{senderDisplayName}</span>
+            <span class="text-[14px] md:text-[13px] text-[var(--chat-meta-color)] font-medium shrink-0 max-w-full truncate select-text cursor-text">{senderDisplayName}</span>
           {/if}
         </div>
       {/if}
@@ -2357,10 +2357,10 @@ onDestroy(() => {
 
     <div class="flex flex-col items-start max-w-[82%] md:max-w-[74%] min-w-0">
       {#if (!grouped && (senderDisplayName || roleBadge || siteBadge || (message.customBadges && message.customBadges.length > 0))) || isMentionedMe}
-        <div class="flex items-center gap-1.5 mb-1 px-0.5 min-w-0 max-w-full">
+        <div class="chat-msg-header-row flex items-center gap-1.5 mb-1 px-0.5 min-w-0 max-w-full">
           {#if !grouped}
             {#if senderDisplayName}
-              <span class="text-[14px] md:text-[13px] text-[var(--chat-meta-color)] font-medium truncate select-text cursor-text">{senderDisplayName}</span>
+              <span class="text-[14px] md:text-[13px] text-[var(--chat-meta-color)] font-medium shrink-0 max-w-full truncate select-text cursor-text">{senderDisplayName}</span>
             {/if}
             {#if roleBadge}
               <span class="chat-role-badge chat-role-badge--{roleBadge.type} text-[10px]! px-1.5!">{roleBadge.label}</span>

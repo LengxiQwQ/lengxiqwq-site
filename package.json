@@ -13,6 +13,7 @@
 		"start": "astro dev --host",
 		"precheck": "npx tsx scripts/sync-content.ts",
 		"check": "astro check",
+		"check:only": "astro check",
 		"prebuild": "npx tsx scripts/sync-content.ts",
 		"build": "npx tsx scripts/generate-interconnect-data.ts && npx tsx scripts/generate-steam-data.ts && npx tsx scripts/generate-github-card-data.ts && npx tsx scripts/generate-lqips.ts && npx tsx scripts/generate-vndb-covers.ts && astro build && npx tsx scripts/prune-pio-assets.ts && npx tsx scripts/subset-fonts.ts && npx tsx scripts/minify-inline-scripts.ts && npx tsx scripts/run-pagefind.ts",
 		"postbuild": "npx tsx scripts/reset-content.ts",

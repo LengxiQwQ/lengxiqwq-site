@@ -1811,32 +1811,146 @@ onMount(() => {
         {/if}
       </button>
 
-      {#if showMobileMoreMenu}
+      {#if showMobileMoreMenu && collapseAllToMore}
         <div
           data-chat-floating
-          use:positionChatFloating={{ placement: "bottom-end", gap: 8, reference: collapseAllToMore ? mobileMoreTrigger : undefined }}
-          class="chat-mobile-more-menu"
-          class:is-desktop-collapsed-more={collapseAllToMore}
+          use:positionChatFloating={{ placement: "bottom-end", gap: 6, reference: mobileMoreTrigger }}
+          class="chat-desktop-header-more-menu"
           role="menu"
-          aria-label="聊天室更多选项"
+          aria-label="聊天室工具菜单"
         >
           {#if pinnedInMore}
-            <button type="button" role="menuitem" class="chat-mobile-more-item" onclick={togglePinnedInspector}>
-              <span class="flex items-center gap-2.5">
-                <svg class="w-4.5 h-4.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button type="button" role="menuitem" class="chat-desktop-header-more-item" class:is-active={isPinnedInspectorOpen} onclick={togglePinnedInspector}>
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="12" y1="17" x2="12" y2="22" />
                   <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
                 </svg>
                 <span>置顶消息</span>
-                {#if unreadPinnedCount > 0}
-                  <span class="chat-mention-unread-badge tabular-nums">{unreadPinnedCount}</span>
-                {/if}
               </span>
-              {#if pinnedCount > 0}
-                <span class="chat-mobile-more-count">{pinnedCount}</span>
+              {#if unreadPinnedCount > 0}
+                <span class="chat-mention-unread-badge tabular-nums">{unreadPinnedCount}</span>
+              {:else if pinnedCount > 0}
+                <span class="chat-desktop-header-more-count">{pinnedCount}</span>
               {/if}
             </button>
           {/if}
+          {#if threadInMore}
+            <button type="button" role="menuitem" class="chat-desktop-header-more-item" class:is-active={showThreadListMenu} onclick={() => toggleHeaderList("threads", true)}>
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  <path d="M8 9h8" />
+                  <path d="M8 13h5" />
+                </svg>
+                <span>线程回复</span>
+              </span>
+              <span class="chat-desktop-header-more-count">{mergedActiveThreads.length}</span>
+            </button>
+          {/if}
+          {#if mentionsInMore}
+            <button type="button" role="menuitem" class="chat-desktop-header-more-item" class:is-active={showMentionHistory} onclick={() => toggleHeaderList("mentions", true)}>
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M16 8v5a2 2 0 0 0 4 0v-1a8 8 0 1 0-3 6.25" />
+                </svg>
+                <span>被提及</span>
+              </span>
+              {#if unreadMentionUids.length > 0}
+                <span class="chat-mention-unread-badge tabular-nums">{unreadMentionUids.length}</span>
+              {:else}
+                <span class="chat-desktop-header-more-count">{mentionsToMe.length}</span>
+              {/if}
+            </button>
+          {/if}
+          {#if sharesInMore}
+            <button type="button" role="menuitem" class="chat-desktop-header-more-item" class:is-active={showShareHistory} onclick={() => toggleHeaderList("shares", true)}>
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="14" height="14" rx="2.5" />
+                  <path d="M7 20h11a2.5 2.5 0 0 0 2.5-2.5V7" />
+                </svg>
+                <span>分享卡片</span>
+              </span>
+              <span class="chat-desktop-header-more-count">{recentNonMusicShareEntries.length}</span>
+            </button>
+          {/if}
+          {#if musicSharesInMore}
+            <button type="button" role="menuitem" class="chat-desktop-header-more-item" class:is-active={showSharedMusicMenu} onclick={() => toggleHeaderList("sharedMusic", true)}>
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+                <span>分享音乐</span>
+                {#if privateMusic.isPlaying}
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--skin-accent)]/15 text-[var(--skin-accent)]">播放中</span>
+                {/if}
+              </span>
+              {#if recentMusicShareEntries.length > 0}
+                <span class="chat-desktop-header-more-count">{recentMusicShareEntries.length}</span>
+              {/if}
+            </button>
+          {/if}
+          {#if pinnedInMore || threadInMore || mentionsInMore || sharesInMore || musicSharesInMore}
+            <div class="chat-desktop-header-more-divider"></div>
+          {/if}
+          {#if hasInterconnectPill}
+            <button
+              type="button"
+              role="menuitem"
+              data-chat-interconnect-trigger
+              class="chat-desktop-header-more-item"
+              class:is-active={session.showInterconnect}
+              onclick={() => {
+                closeAllHeaderMenus();
+                session.showInterconnect = !session.showInterconnect;
+              }}
+            >
+              <span class="flex items-center gap-2 min-w-0">
+                <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 8h1a4 4 0 0 1 0 8h-1" />
+                  <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" />
+                  <line x1="6" y1="1" x2="6" y2="4" />
+                  <line x1="10" y1="1" x2="10" y2="4" />
+                  <line x1="14" y1="1" x2="14" y2="4" />
+                </svg>
+                <span>友站列表</span>
+              </span>
+              <span class="chat-desktop-header-more-count">{engine.effectiveInterconnectSites.length}</span>
+            </button>
+          {/if}
+          <button
+            type="button"
+            role="menuitem"
+            class="chat-desktop-header-more-item"
+            class:is-active={session.centerViewMode === "stats"}
+            onpointerenter={() => engine.ensureModalLoaded("statsView")}
+            onfocus={() => engine.ensureModalLoaded("statsView")}
+            onclick={() => {
+              closeAllHeaderMenus();
+              session.openStatsView(false);
+            }}
+          >
+            <span class="flex items-center gap-2 min-w-0">
+              <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 16l4-5 4 3 5-7 5 4" />
+                <path d="M3 20h18" />
+              </svg>
+              <span>茶室数据统计</span>
+            </span>
+          </button>
+        </div>
+      {:else if showMobileMoreMenu}
+        <div
+          data-chat-floating
+          use:positionChatFloating={{ placement: "bottom-end", gap: 8 }}
+          class="chat-mobile-more-menu"
+          role="menu"
+          aria-label="聊天室更多选项"
+        >
           {#if threadInMore}
             <button type="button" role="menuitem" class="chat-mobile-more-item" onclick={() => toggleHeaderList("threads", true)}>
               <span class="flex items-center gap-2.5">
