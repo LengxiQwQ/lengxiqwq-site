@@ -165,6 +165,10 @@ export class ChatEngine {
 
 	private lastMarkedServerReadAt = 0;
 	private lastMarkedServerReadUid = "";
+	private lastMarkedThreadReadMap = new Map<
+		string,
+		{ at: number; uid: string }
+	>();
 	private lastReportedAudioKey = "";
 	private lastReportedFocusKey = "";
 	private lastListenPacket = "";
@@ -903,6 +907,7 @@ export class ChatEngine {
 		this.room.isRoomReady = false;
 		this.lastMarkedServerReadAt = 0;
 		this.lastMarkedServerReadUid = "";
+		this.lastMarkedThreadReadMap.clear();
 		this.lastListenPacket = "";
 		const storedLastRead = this.room.readUserLastSeen(
 			roomId,
@@ -1045,6 +1050,7 @@ export class ChatEngine {
 				const userKey = packet.self?.userKey || "guest";
 				this.lastMarkedServerReadAt = 0;
 				this.lastMarkedServerReadUid = "";
+				this.lastMarkedThreadReadMap.clear();
 				if (room.roomUnreadUids[packet.roomId]?.length) {
 					const nextUnread = { ...room.roomUnreadUids };
 					delete nextUnread[packet.roomId];
@@ -1241,6 +1247,7 @@ export class ChatEngine {
 				}
 				this.lastMarkedServerReadAt = 0;
 				this.lastMarkedServerReadUid = "";
+				this.lastMarkedThreadReadMap.clear();
 				music.bumpPlaylistRefresh();
 				if (!packet.user) {
 					room.sessionUnreadSince = 0;
@@ -1658,11 +1665,23 @@ export class ChatEngine {
 			}
 			case "chat:receipt_update": {
 				if (packet.roomId === room.currentRoom && packet.reader?.userKey) {
+					const incomingThreadUid = packet.reader.threadRootUid || "";
+					const msgThreadMap = new Map<string, string>();
+					for (const m of room.messages) {
+						if (m.msgUid && m.threadRootUid) {
+							msgThreadMap.set(m.msgUid, m.threadRootUid);
+						}
+					}
 					const nextMap: Record<string, ChatReadReceipt[]> = {};
 					for (const [uid, list] of Object.entries(room.readReceipts)) {
-						const filtered = list.filter(
-							(r) => r.userKey !== packet.reader.userKey,
-						);
+						const filtered = list.filter((r) => {
+							if (r.userKey !== packet.reader.userKey) return true;
+							const receiptThreadUid =
+								r.threadRootUid ||
+								msgThreadMap.get(uid) ||
+								(uid === packet.reader.msgUid ? incomingThreadUid : "");
+							return receiptThreadUid !== incomingThreadUid;
+						});
 						if (filtered.length > 0) nextMap[uid] = filtered;
 					}
 					if (packet.reader.msgUid) {
@@ -2114,6 +2133,7 @@ export class ChatEngine {
 			}
 			this.lastMarkedServerReadAt = 0;
 			this.lastMarkedServerReadUid = "";
+			this.lastMarkedThreadReadMap.clear();
 			session.showAuthModal = true;
 		} else if (packet.code === "TOKEN_INVALID") {
 			const invalidKind = packet.authKind ?? session.currentAuth?.kind;
@@ -2134,6 +2154,7 @@ export class ChatEngine {
 			}
 			this.lastMarkedServerReadAt = 0;
 			this.lastMarkedServerReadUid = "";
+			this.lastMarkedThreadReadMap.clear();
 		}
 		if (packet.message) {
 			session.showNotice(packet.message, "error");
@@ -2189,6 +2210,7 @@ export class ChatEngine {
 		room.serverUnreadUserCount = 0;
 		this.lastMarkedServerReadAt = 0;
 		this.lastMarkedServerReadUid = "";
+		this.lastMarkedThreadReadMap.clear();
 		room.roomOnlineMembers = [];
 		music.musicState = null;
 		music.musicAudience = { onlineCount: 0, listeningCount: 0 };
@@ -2255,6 +2277,7 @@ export class ChatEngine {
 		session.walineToken = auth.kind === "waline" ? auth.token : "";
 		this.lastMarkedServerReadAt = 0;
 		this.lastMarkedServerReadUid = "";
+		this.lastMarkedThreadReadMap.clear();
 		if (user) {
 			session.currentUser = user;
 			persistStoredChatUser(user);
@@ -2306,6 +2329,7 @@ export class ChatEngine {
 		session.currentUser = null;
 		this.lastMarkedServerReadAt = 0;
 		this.lastMarkedServerReadUid = "";
+		this.lastMarkedThreadReadMap.clear();
 		music.bumpPlaylistRefresh();
 		this.sendPacket({ type: "auth:logout" });
 		session.showNotice(
@@ -2836,6 +2860,54 @@ export class ChatEngine {
 			JSON.stringify({
 				type: "chat:mark_read",
 				timestamp,
+				...(msgUid ? { msgUid } : {}),
+			}),
+		);
+		return true;
+	}
+
+	markThreadRead(
+		threadRootUid: string,
+		timestamp: number,
+		msgUid?: string,
+	): boolean {
+		const { session, room } = this;
+		if (
+			!threadRootUid ||
+			!room.isRoomReady ||
+			!Number.isFinite(timestamp) ||
+			timestamp <= 0
+		) {
+			return false;
+		}
+		if (
+			session.connectionState !== "connected" ||
+			!session.isChatPaneActive ||
+			!session.isEffectiveFocused ||
+			!isDocumentActivelyVisibleAndFocused()
+		) {
+			return false;
+		}
+		if (!session.currentUser) return false;
+		if (this.ws?.readyState !== WebSocket.OPEN) return false;
+		const prev = this.lastMarkedThreadReadMap.get(threadRootUid) ?? {
+			at: 0,
+			uid: "",
+		};
+		const shouldSend =
+			timestamp > prev.at ||
+			(Boolean(msgUid) && msgUid !== prev.uid && timestamp >= prev.at);
+		if (!shouldSend) return true;
+		this.reportFocusState();
+		this.lastMarkedThreadReadMap.set(threadRootUid, {
+			at: Math.max(prev.at, timestamp),
+			uid: msgUid || prev.uid,
+		});
+		this.ws.send(
+			JSON.stringify({
+				type: "chat:mark_read",
+				timestamp,
+				threadRootUid,
 				...(msgUid ? { msgUid } : {}),
 			}),
 		);

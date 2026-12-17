@@ -1166,7 +1166,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	.chat-mobile-header-room-btn,
 	.chat-mobile-global-player,
 	.chat-mobile-drawer-backdrop,
-	.chat-mobile-more-menu {
+	.chat-mobile-more-menu:not(.is-desktop-collapsed-more) {
 		display: none !important;
 	}
 

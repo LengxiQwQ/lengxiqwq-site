@@ -363,6 +363,7 @@ export interface ChatReadReceipt {
 	name: string;
 	avatar?: string;
 	msgUid: string;
+	threadRootUid?: string;
 	ts: number;
 }
 

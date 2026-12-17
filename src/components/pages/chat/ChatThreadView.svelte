@@ -5,9 +5,10 @@ const threadReplyTargetCache = new Map<string, ChatMessageRecord | null>();
 </script>
 
 <script lang="ts">
-import { tick } from "svelte";
+import { onMount, tick } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
 import ChatMessage from "./ChatMessage.svelte";
+import { useChat } from "./stores/chatContext.svelte";
 import {
 	fetchThreadMessages,
 	isChatMessageFromCurrentUser,
@@ -129,6 +130,7 @@ const {
 const RECALL_WINDOW_MS = 5 * 60_000;
 const EMPTY_RECEIPTS: ChatReadReceipt[] = [];
 const THREAD_BOTTOM_TOLERANCE = 32;
+const { engine } = useChat();
 
 let fetchedRoot = $state<ChatMessageRecord | null>(null);
 let fetchedReplies = $state<ChatMessageRecord[]>([]);
@@ -515,6 +517,45 @@ $effect(() => {
 	});
 	return () => {
 		activeRun = false;
+	};
+});
+
+function syncThreadReadCursor() {
+	if (!active || !rootUid || !isStickyAtBottom || loading) return;
+	let latest: ChatMessageRecord | null = null;
+	for (let i = threadReplies.length - 1; i >= 0; i--) {
+		const m = threadReplies[i];
+		if (
+			m.kind === "user" &&
+			!m.isRecalled &&
+			m.status !== "recalled" &&
+			m.status !== "deleted"
+		) {
+			latest = m;
+			break;
+		}
+	}
+	if (!latest?.msgUid) return;
+	engine.markThreadRead(rootUid, latest.createdAt || Date.now(), latest.msgUid);
+}
+
+$effect(() => {
+	if (!active || !rootUid || !isStickyAtBottom || loading) return;
+	void threadReplies.length;
+	syncThreadReadCursor();
+});
+
+onMount(() => {
+	const handleFocusOrVisibility = () => {
+		if (!document.hidden && document.hasFocus()) {
+			syncThreadReadCursor();
+		}
+	};
+	window.addEventListener("focus", handleFocusOrVisibility);
+	document.addEventListener("visibilitychange", handleFocusOrVisibility);
+	return () => {
+		window.removeEventListener("focus", handleFocusOrVisibility);
+		document.removeEventListener("visibilitychange", handleFocusOrVisibility);
 	};
 });
 

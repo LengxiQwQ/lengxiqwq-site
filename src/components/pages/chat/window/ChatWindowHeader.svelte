@@ -322,7 +322,7 @@ const hasInterconnectPill = $derived(
 );
 const headerCompactState = $derived.by(() => {
 	if (chatHeaderWidth <= 0 || (viewportWidth > 0 && viewportWidth < 768)) {
-		return { left: false, right: false, hideStats: false };
+		return { left: false, right: false, hideStats: false, collapseAll: false };
 	}
 	const hasSplitTrigger =
 		session.isSplitLayout || session.shouldCollapseLeftForInspector;
@@ -357,12 +357,19 @@ const headerCompactState = $derived.by(() => {
 		right &&
 		chatHeaderWidth <
 			leftCompactWidth + rightCompactWidth + headerHorizontalReserve;
-	return { left, right, hideStats };
+	const minAllCompactWidth =
+		baseLeftWidth +
+		(hasInterconnectPill ? 54 : 0) +
+		rightCompactWidth +
+		headerHorizontalReserve;
+	const collapseAll = hideStats && chatHeaderWidth < minAllCompactWidth;
+	return { left, right, hideStats, collapseAll };
 });
 
 const compactLeftPills = $derived(headerCompactState.left);
 const compactRightPills = $derived(headerCompactState.right);
 const hideHeaderStats = $derived(headerCompactState.hideStats);
+const collapseAllToMore = $derived(headerCompactState.collapseAll);
 
 const mobileOnlineLabel = $derived(
 	room.totalChatterCount > 0
@@ -379,15 +386,21 @@ const mobileRoomBudget = $derived(
 		36,
 );
 const mobileRoomButtonWidth = $derived(mobileRoomContentWidth + 8);
-const threadInMore = $derived(mobileHeaderEndWidth > 0 && hasHeaderThreads);
-const sharesInMore = $derived(mobileHeaderEndWidth > 0 && hasHeaderShares);
+const pinnedInMore = $derived(collapseAllToMore && hasHeaderPinned);
+const threadInMore = $derived(
+	(mobileHeaderEndWidth > 0 || collapseAllToMore) && hasHeaderThreads,
+);
+const sharesInMore = $derived(
+	(mobileHeaderEndWidth > 0 || collapseAllToMore) && hasHeaderShares,
+);
 const musicSharesInMore = $derived(
-	mobileHeaderEndWidth > 0 && hasHeaderSharedMusic,
+	(mobileHeaderEndWidth > 0 || collapseAllToMore) && hasHeaderSharedMusic,
 );
 const mentionsInMore = $derived(
-	mobileHeaderEndWidth > 0 &&
-		hasHeaderMentions &&
-		unreadMentionUids.length === 0,
+	(collapseAllToMore && hasHeaderMentions) ||
+		(mobileHeaderEndWidth > 0 &&
+			hasHeaderMentions &&
+			unreadMentionUids.length === 0),
 );
 const musicNoticesInMore = $derived(
 	ENABLE_HEADER_MUSIC_NOTICES &&
@@ -1635,7 +1648,7 @@ onMount(() => {
       {@render roomOnlineStatus()}
     </button>
 
-    {#if hasInterconnectPill}
+    {#if hasInterconnectPill && !collapseAllToMore}
       <ChatTooltip text="友站列表" position="bottom" disabled={!compactLeftPills || session.showInterconnect}>
         <button
           type="button"
@@ -1660,7 +1673,7 @@ onMount(() => {
       </ChatTooltip>
     {/if}
 
-    {#if !hideHeaderStats}
+    {#if !hideHeaderStats && !collapseAllToMore}
       <ChatTooltip text="茶室数据统计" position="bottom" disabled={!compactLeftPills}>
         <button
           type="button"
@@ -1698,7 +1711,7 @@ onMount(() => {
   </div>
 
   <div class="chat-window-header-actions flex items-center gap-1.5 shrink-0">
-    {#if hasHeaderPinned}
+    {#if hasHeaderPinned && !collapseAllToMore}
       <div class="relative shrink-0">
         <ChatTooltip
           text={unreadPinnedCount > 0 ? `置顶消息（${unreadPinnedCount} 条未读）` : "置顶消息"}
@@ -1731,7 +1744,7 @@ onMount(() => {
       </div>
     {/if}
 
-    {#if hasHeaderThreads}
+    {#if hasHeaderThreads && !collapseAllToMore}
       <div class="chat-desktop-only relative shrink-0" bind:this={threadListWrapEl}>
         <ChatTooltip text="最近 7 天线程" position="bottom" disabled={!compactRightPills || showThreadListMenu}>
           <button
@@ -1757,8 +1770,8 @@ onMount(() => {
       </div>
     {/if}
 
-    <div class="chat-mobile-only relative shrink-0 flex items-center" bind:this={mobileMoreMenuWrapEl}>
-      {#if privateMusic.isPlaying}
+    <div class="{collapseAllToMore ? '' : 'chat-mobile-only'} relative shrink-0 flex items-center" bind:this={mobileMoreMenuWrapEl}>
+      {#if privateMusic.isPlaying && !collapseAllToMore}
         <button
           type="button"
           class="chat-mobile-header-action relative"
@@ -1779,23 +1792,51 @@ onMount(() => {
         type="button"
         data-chat-interconnect-anchor
         id="chat-site-controls-trigger"
-        class="chat-mobile-header-action relative"
-        class:is-active={session.showInterconnect}
+        class="{collapseAllToMore ? 'chat-header-pill-btn' : 'chat-mobile-header-action'} relative"
+        class:is-active={session.showInterconnect || (collapseAllToMore && showMobileMoreMenu)}
+        class:active={collapseAllToMore && showMobileMoreMenu}
         aria-label="更多聊天室选项"
         aria-expanded={showMobileMoreMenu || (threadInMore && showThreadListMenu) || (mentionsInMore && showMentionHistory) || (sharesInMore && showShareHistory) || (musicSharesInMore && !privateMusic.isPlaying && showSharedMusicMenu) || (ENABLE_HEADER_MUSIC_NOTICES && musicNoticesInMore && showMusicNoticeMenu)}
         data-floating-panel-no-expanded
         bind:this={mobileMoreTrigger}
         onclick={toggleMobileMoreMenu}
       >
-        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class={collapseAllToMore ? "w-4 h-4 text-[var(--primary)]" : "w-5 h-5"} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="1.25" fill="currentColor" />
           <circle cx="19" cy="12" r="1.25" fill="currentColor" />
           <circle cx="5" cy="12" r="1.25" fill="currentColor" />
         </svg>
+        {#if collapseAllToMore && (unreadMentionUids.length > 0 || unreadPinnedCount > 0)}
+          <span class="chat-split-room-unread-dot" aria-hidden="true"></span>
+        {/if}
       </button>
 
       {#if showMobileMoreMenu}
-        <div data-chat-floating use:positionChatFloating={{ placement: "bottom-end", gap: 8 }} class="chat-mobile-more-menu" role="menu" aria-label="聊天室更多选项">
+        <div
+          data-chat-floating
+          use:positionChatFloating={{ placement: "bottom-end", gap: 8, reference: collapseAllToMore ? mobileMoreTrigger : undefined }}
+          class="chat-mobile-more-menu"
+          class:is-desktop-collapsed-more={collapseAllToMore}
+          role="menu"
+          aria-label="聊天室更多选项"
+        >
+          {#if pinnedInMore}
+            <button type="button" role="menuitem" class="chat-mobile-more-item" onclick={togglePinnedInspector}>
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4.5 h-4.5 text-[var(--skin-accent)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="17" x2="12" y2="22" />
+                  <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+                </svg>
+                <span>置顶消息</span>
+                {#if unreadPinnedCount > 0}
+                  <span class="chat-mention-unread-badge tabular-nums">{unreadPinnedCount}</span>
+                {/if}
+              </span>
+              {#if pinnedCount > 0}
+                <span class="chat-mobile-more-count">{pinnedCount}</span>
+              {/if}
+            </button>
+          {/if}
           {#if threadInMore}
             <button type="button" role="menuitem" class="chat-mobile-more-item" onclick={() => toggleHeaderList("threads", true)}>
               <span class="flex items-center gap-2.5">
@@ -1817,6 +1858,9 @@ onMount(() => {
                   <path d="M16 8v5a2 2 0 0 0 4 0v-1a8 8 0 1 0-3 6.25" />
                 </svg>
                 <span>被提及</span>
+                {#if unreadMentionUids.length > 0}
+                  <span class="chat-mention-unread-badge tabular-nums">{unreadMentionUids.length}</span>
+                {/if}
               </span>
               <span class="chat-mobile-more-count">{mentionsToMe.length}</span>
             </button>
@@ -1862,7 +1906,7 @@ onMount(() => {
               <span class="chat-mobile-more-count">{sortedMusicNotices.length}</span>
             </button>
           {/if}
-          {#if threadInMore || mentionsInMore || sharesInMore || musicSharesInMore || (ENABLE_HEADER_MUSIC_NOTICES && musicNoticesInMore)}
+          {#if pinnedInMore || threadInMore || mentionsInMore || sharesInMore || musicSharesInMore || (ENABLE_HEADER_MUSIC_NOTICES && musicNoticesInMore)}
             <div class="mx-2 my-0.5 border-t border-[var(--skin-line)]"></div>
           {/if}
 
@@ -1985,7 +2029,7 @@ onMount(() => {
       {/if}
     </div>
 
-    {#if hasHeaderMentions}
+    {#if hasHeaderMentions && !collapseAllToMore}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={mentionsInMore} bind:this={mentionHistoryWrapEl}>
         <ChatTooltip text="最近 7 天提及" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showMentionHistory}>
           <button
@@ -2011,7 +2055,7 @@ onMount(() => {
       </div>
     {/if}
 
-    {#if hasHeaderShares}
+    {#if hasHeaderShares && !collapseAllToMore}
       <div class="chat-desktop-only relative shrink-0" bind:this={shareHistoryWrapEl}>
         <ChatTooltip text="最近 7 天分享卡片" position="bottom" disabled={!compactRightPills || showShareHistory}>
           <button
@@ -2035,7 +2079,7 @@ onMount(() => {
       </div>
     {/if}
 
-    {#if hasHeaderSharedMusic}
+    {#if hasHeaderSharedMusic && !collapseAllToMore}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={musicSharesInMore} bind:this={sharedMusicWrapEl}>
         <ChatTooltip text="分享音乐" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showSharedMusicMenu}>
           <button
