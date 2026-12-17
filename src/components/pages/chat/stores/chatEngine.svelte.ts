@@ -2536,7 +2536,7 @@ export class ChatEngine {
 		}
 		clearTimeout(this.statusResultTimer);
 		this.session.pendingStatusUpdate = null;
-		if (packet.stage === "synced") {
+		if (packet.stage === "synced" || packet.stage === "local_only") {
 			this.session.statusSyncMessage = "";
 			return;
 		}

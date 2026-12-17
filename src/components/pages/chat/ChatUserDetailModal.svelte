@@ -598,7 +598,12 @@ const localMatrixInfo = $derived.by<{
 	if (isExternalUser || matrixUserId || isSpectator) return null;
 
 	const targetKey = profile?.userKey || seed?.userKey || "";
-	if (!targetKey) return null;
+	if (
+		!targetKey ||
+		targetKey.startsWith("guest:") ||
+		(remoteProfile?.authType || profile?.authType || seed?.authType) === "guest"
+	)
+		return null;
 
 	const pMatrixId = remoteProfile?.matrixId || profile?.matrixId;
 	const pMatrixUser = remoteProfile?.matrixUser || profile?.matrixUser;
