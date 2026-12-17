@@ -1320,6 +1320,21 @@ export class ChatEngine {
 						(m) => !m.roomId || m.roomId === room.currentRoom,
 					);
 					room.onlineMembers = packet.members;
+					if (session.currentUser) {
+						const selfOnline = packet.members.find(
+							(m) => m.userKey === session.currentUser?.userKey,
+						);
+						if (
+							selfOnline?.location &&
+							selfOnline.location !== session.currentUser.location
+						) {
+							session.currentUser = {
+								...session.currentUser,
+								location: selfOnline.location,
+							};
+							persistStoredChatUser(session.currentUser);
+						}
+					}
 					if (packet.observers) {
 						room.observers = uniqueObservers(packet.observers);
 					}

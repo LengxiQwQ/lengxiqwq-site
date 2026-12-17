@@ -26,6 +26,7 @@ import {
 	type ChatProfileDraft,
 	type ChatSessionUser,
 } from "./chatTypes";
+import MatrixClientLogin from "./MatrixClientLogin.svelte";
 import { tryUseChat } from "./stores/chatContext.svelte";
 
 const chatCtx = tryUseChat();
@@ -112,13 +113,13 @@ let activeInputEl = $state<HTMLInputElement | null>(null);
 let statusTriggerEl = $state<HTMLButtonElement | null>(null);
 let statusMenuEl = $state<HTMLDivElement | null>(null);
 let wasOpen = false;
-let matrixCopied = $state(false);
-let matrixCopyTimer: number | null = null;
+let emailCopied = $state(false);
+let emailCopyTimer: number | null = null;
 
 onDestroy(() => {
-	if (matrixCopyTimer !== null) {
-		window.clearTimeout(matrixCopyTimer);
-		matrixCopyTimer = null;
+	if (emailCopyTimer !== null) {
+		window.clearTimeout(emailCopyTimer);
+		emailCopyTimer = null;
 	}
 });
 
@@ -191,7 +192,7 @@ $effect(() => {
 		editingValue = "";
 		statusPickerOpen = false;
 		avatarModalOpen = false;
-		matrixCopied = false;
+		emailCopied = false;
 		return;
 	}
 	if (!currentUser) return;
@@ -376,16 +377,16 @@ async function handleSelectNotificationMode(mode: ChatDesktopNotificationMode) {
 	onChangeDesktopNotificationMode?.(mode);
 }
 
-async function copyMatrixId() {
-	if (!selfMatrixId || typeof navigator === "undefined" || !navigator.clipboard)
+async function copyUserEmail() {
+	if (!userEmail || typeof navigator === "undefined" || !navigator.clipboard)
 		return;
 	try {
-		await navigator.clipboard.writeText(selfMatrixId);
-		matrixCopied = true;
-		if (matrixCopyTimer !== null) window.clearTimeout(matrixCopyTimer);
-		matrixCopyTimer = window.setTimeout(() => {
-			matrixCopied = false;
-			matrixCopyTimer = null;
+		await navigator.clipboard.writeText(userEmail);
+		emailCopied = true;
+		if (emailCopyTimer !== null) window.clearTimeout(emailCopyTimer);
+		emailCopyTimer = window.setTimeout(() => {
+			emailCopied = false;
+			emailCopyTimer = null;
 		}, 1800);
 	} catch {
 		// Ignore clipboard permission errors
@@ -434,10 +435,11 @@ async function copyMatrixId() {
   {onClose}
 >
   {#if currentUser}
-    <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div class="relative flex-1 min-h-0 flex flex-col overflow-hidden">
       <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(0,56%)_minmax(0,44%)] md:grid-rows-[minmax(0,1fr)] overflow-y-auto md:overflow-hidden custom-scrollbar">
         <!-- 左栏（主栏）：身份名片、全部公开资料与账号信息 -->
-        <div class="w-full md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 sm:p-5 flex flex-col gap-4 border-b md:border-b-0 md:border-r border-(--chat-divider-color)">
+        <div class="w-full min-w-0 shrink-0 md:min-h-0 md:flex md:flex-col border-b md:border-b-0 md:border-r border-(--chat-divider-color)">
+          <div class="md:flex-1 md:min-h-0 md:overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-4">
           <!-- 1. 身份名片（头像 + 昵称 + 状态） -->
           <section class="chat-profile-hero">
             <div class="flex items-center gap-3 sm:gap-3.5 min-w-0">
@@ -716,40 +718,51 @@ async function copyMatrixId() {
                     <span class="chat-profile-row-placeholder">临时身份未绑定</span>
                   {:else if userEmail}
                     <span class="chat-profile-row-value truncate">{userEmail}</span>
-                    {#if isEmailUndeliverable}
-                      <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-red-500/10 text-red-500 dark:text-red-400">
-                        不可送达
-                      </span>
-                    {/if}
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      {#if isEmailUndeliverable}
+                        <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-red-500/10 text-red-500 dark:text-red-400">
+                          不可送达
+                        </span>
+                      {/if}
+                      <button
+                        type="button"
+                        class="chat-dialog-inline-action shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium bg-black/5 dark:bg-white/8 text-[var(--deep-text)] hover:text-(--primary) border-none cursor-pointer transition-colors"
+                        onclick={() => void copyUserEmail()}
+                        aria-label="复制绑定邮箱"
+                      >
+                        {emailCopied ? "已复制 ✓" : "复制"}
+                      </button>
+                    </div>
                   {:else}
                     <span class="chat-profile-row-placeholder">未填写邮箱</span>
                   {/if}
                 </div>
               </div>
-
-              {#if selfMatrixId}
-                <div class="chat-profile-row">
-                  <span class="chat-profile-row-label">Matrix</span>
-                  <div class="chat-profile-row-value-wrap">
-                    <span class="chat-profile-row-value font-mono text-[13px]! md:text-xs! truncate">
-                      {selfMatrixId}
-                    </span>
-                    <button
-                      type="button"
-                      class="chat-dialog-inline-action shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium bg-black/5 dark:bg-white/8 text-[var(--deep-text)] hover:text-(--primary) border-none cursor-pointer transition-colors"
-                      onclick={() => void copyMatrixId()}
-                    >
-                      {matrixCopied ? "已复制 ✓" : "复制"}
-                    </button>
-                  </div>
-                </div>
-              {/if}
             </div>
           </section>
 
+          <MatrixClientLogin
+            {open}
+            apiUrl={chatServerUrl}
+            authKind={auth?.kind ?? null}
+            token={auth?.kind === "waline" ? auth.token : ""}
+            userKey={currentUser.userKey}
+            isAdmin={Boolean(currentUser.isAdmin)}
+            matrixId={selfMatrixId}
+            onSwitchToWaline={
+              auth?.kind !== "waline" && chatCtx
+                ? () => {
+                    onClose();
+                    chatCtx.session.openAuthModal();
+                  }
+                : undefined
+            }
+          />
+          </div>
+
           <!-- 桌面端左栏底部账号操作 -->
           {#if onLogout || walineProfileUrl}
-            <div class="hidden md:flex flex-wrap items-center justify-between gap-2 mt-auto pt-3 border-t border-(--chat-divider-color)/70">
+            <div class="hidden md:flex shrink-0 flex-wrap items-center justify-between gap-2 mx-5 pt-3 pb-5 border-t border-(--chat-divider-color)/70">
               {#if walineProfileUrl}
                 <a
                   href={walineProfileUrl}
