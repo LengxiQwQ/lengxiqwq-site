@@ -67,6 +67,7 @@ export type ServerPacket =
 				| "synced"
 				| "save_failed"
 				| "sync_failed"
+				| "local_only"
 				| "superseded"
 				| "sync_unknown";
 	  }

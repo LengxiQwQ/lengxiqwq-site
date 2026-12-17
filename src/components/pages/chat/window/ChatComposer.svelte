@@ -132,6 +132,7 @@ let pendingImageSources = new Map<
 
 const isThreadMode = $derived(Boolean(threadRootUid));
 const effectiveRoomId = $derived(threadRoomId || room.currentRoom);
+const isBrowsingInterconnect = $derived(!engine.canParticipateInRoom(effectiveRoomId));
 
 const hasPendingImage = $derived(
 	pendingImages.some((att) => att.type === "image"),
@@ -631,6 +632,7 @@ async function uploadPendingOriginals(): Promise<ImageAttachment[]> {
 export async function processImageFiles(
 	files: FileList | File[],
 ): Promise<void> {
+	if (isBrowsingInterconnect) return;
 	if (!session.currentUser) {
 		session.openAuthModal();
 		return;
@@ -681,6 +683,7 @@ export async function processImageFiles(
 export async function processMediaFiles(
 	files: FileList | File[],
 ): Promise<void> {
+	if (isBrowsingInterconnect) return;
 	if (!session.currentUser) {
 		session.openAuthModal();
 		return;
@@ -766,6 +769,7 @@ function removePendingImage(index: number) {
 }
 
 async function handleSend() {
+	if (isBrowsingInterconnect) return;
 	if (isSendingAttachments) return;
 	const { content: trimmed, mentionEntities } = trimChatDraft({
 		content: inputText,
@@ -1107,6 +1111,22 @@ onMount(() => {
 </script>
 
 <!-- 统一底部输入停靠区 -->
+{#if isBrowsingInterconnect}
+  <div class="chat-input-dock">
+    <div class="chat-composer" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem .7rem;padding:.55rem .65rem;">
+      <div class="min-w-0">
+        <p class="m-0 text-xs font-semibold text-(--deep-text)">访客可以浏览、听歌和点歌</p>
+        <p class="m-0 text-[11px] leading-relaxed text-(--chat-meta-color)">要在互联聊天室发言，请登录 Waline。也可以去「闲聊」直接聊。</p>
+      </div>
+      <div class="flex shrink-0 flex-wrap gap-1">
+        <button type="button" class="chat-dialog-inline-action min-h-9 rounded-md px-2.5 text-xs" onclick={() => session.openAuthModal()}>登录 Waline</button>
+        {#if !isThreadMode}
+          <button type="button" class="chat-dialog-inline-action min-h-9 rounded-md px-2.5 text-xs" onclick={() => engine.selectRoom("chat")}>去闲聊</button>
+        {/if}
+      </div>
+    </div>
+  </div>
+{:else}
 <div
   bind:this={dockEl}
   class="chat-input-dock"
@@ -1768,3 +1788,4 @@ onMount(() => {
     </div>
   </div>
 </div>
+{/if}

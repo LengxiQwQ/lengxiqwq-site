@@ -26,6 +26,7 @@ import {
 	type ChatProfileDraft,
 	type ChatSessionUser,
 } from "./chatTypes";
+import MatrixClientLogin from "./MatrixClientLogin.svelte";
 import { tryUseChat } from "./stores/chatContext.svelte";
 
 const chatCtx = tryUseChat();
@@ -727,7 +728,9 @@ async function copyMatrixId() {
                 </div>
               </div>
 
-              {#if selfMatrixId}
+              {#if auth?.kind === "waline" && currentUser && !currentUser.isAdmin}
+                <MatrixClientLogin {open} apiUrl={chatServerUrl} walineUrl={walineServerUrl} token={auth.token} userKey={currentUser.userKey} matrixId={selfMatrixId} />
+              {:else if auth?.kind === "waline" && selfMatrixId}
                 <div class="chat-profile-row">
                   <span class="chat-profile-row-label">Matrix</span>
                   <div class="chat-profile-row-value-wrap">
@@ -742,6 +745,11 @@ async function copyMatrixId() {
                       {matrixCopied ? "已复制 ✓" : "复制"}
                     </button>
                   </div>
+                </div>
+              {:else if auth?.kind === "guest"}
+                <div class="chat-profile-row">
+                  <span class="chat-profile-row-label">Matrix</span>
+                  <span class="chat-profile-row-placeholder">访客不分配 Matrix 账号</span>
                 </div>
               {/if}
             </div>

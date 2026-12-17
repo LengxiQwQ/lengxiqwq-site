@@ -743,7 +743,18 @@ export class ChatEngine {
 		this.scheduleIdleModalWarmup(0);
 	}
 
+	canParticipateInRoom(roomId = this.room.currentRoom): boolean {
+		return roomId !== "interconnect" || this.session.currentAuth?.kind === "waline";
+	}
+
 	sendPacket(packet: Record<string, unknown>): boolean {
+		if (!this.canParticipateInRoom() && typeof packet.type === "string") {
+			if (packet.type === "chat:typing") return false;
+			if (["chat:send", "chat:edit", "chat:reaction", "chat:recall", "chat:delete", "chat:pin", "chat:poll_create", "chat:poll_vote", "chat:poll_end"].includes(packet.type)) {
+				this.session.showNotice("登录 Waline 才能在互联聊天室发言和互动");
+				return false;
+			}
+		}
 		if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
 			this.session.showNotice(
 				navigator.onLine
@@ -2521,7 +2532,7 @@ export class ChatEngine {
 		}
 		clearTimeout(this.statusResultTimer);
 		this.session.pendingStatusUpdate = null;
-		if (packet.stage === "synced") {
+		if (packet.stage === "synced" || packet.stage === "local_only") {
 			this.session.statusSyncMessage = "";
 			return;
 		}

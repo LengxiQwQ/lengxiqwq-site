@@ -764,12 +764,12 @@ const rootPreviewText = $derived.by(() => {
             onRequireAuth={onRequireAuth}
             onFavoriteChanged={onFavoriteChanged}
             onNotify={onNotify}
-            onRecall={onRecallMessage}
+            onRecall={engine.canParticipateInRoom(roomId) ? onRecallMessage : undefined}
             onDelete={onDeleteMessage}
-            onEdit={handleStartEditInThread}
-            onReaction={onReaction}
+            onEdit={engine.canParticipateInRoom(roomId) ? handleStartEditInThread : undefined}
+            onReaction={engine.canParticipateInRoom(roomId) ? onReaction : undefined}
             onVotePoll={onVotePoll}
-            onEndPoll={onEndPoll}
+            onEndPoll={engine.canParticipateInRoom(roomId) ? onEndPoll : undefined}
             onOpenUserProfile={onOpenUserProfile}
             onMention={handleMentionInThread}
             onViewSource={onViewSource}
@@ -871,13 +871,13 @@ const rootPreviewText = $derived.by(() => {
               onRequireAuth={onRequireAuth}
               onFavoriteChanged={onFavoriteChanged}
               onNotify={onNotify}
-              onRecall={onRecallMessage}
+              onRecall={engine.canParticipateInRoom(roomId) ? onRecallMessage : undefined}
               onDelete={onDeleteMessage}
-              onReply={reply.kind === "user" ? handleStartReplyInThread : undefined}
-              onEdit={handleStartEditInThread}
-              onReaction={onReaction}
+              onReply={engine.canParticipateInRoom(roomId) && reply.kind === "user" ? handleStartReplyInThread : undefined}
+              onEdit={engine.canParticipateInRoom(roomId) ? handleStartEditInThread : undefined}
+              onReaction={engine.canParticipateInRoom(roomId) ? onReaction : undefined}
               onVotePoll={onVotePoll}
-              onEndPoll={onEndPoll}
+              onEndPoll={engine.canParticipateInRoom(roomId) ? onEndPoll : undefined}
               onOpenUserProfile={onOpenUserProfile}
               onMention={handleMentionInThread}
               onViewSource={onViewSource}

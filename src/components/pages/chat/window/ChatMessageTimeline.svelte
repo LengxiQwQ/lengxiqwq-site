@@ -2948,16 +2948,16 @@ $effect(() => {
                   userNameMap={userNameMap}
                   userProfileMap={userProfileMap}
                   readReceipts={room.readReceipts[msg.msgUid] ?? EMPTY_READ_RECEIPTS}
-                  onRecall={handleMsgRecall}
+                  onRecall={engine.canParticipateInRoom() ? handleMsgRecall : undefined}
                   onDelete={handleMsgDelete}
-                  onReply={msg.kind === "user" ? onStartReply : undefined}
+                  onReply={engine.canParticipateInRoom() && msg.kind === "user" ? onStartReply : undefined}
                   onOpenThread={msg.kind === "user" ? onOpenThread : undefined}
                   onCloseThread={() => session.closeInspector()}
                   onOpenThreadByUid={handleMsgOpenThreadByUid}
                   onViewSource={onViewSource}
-                  onEdit={onStartEdit}
+                  onEdit={engine.canParticipateInRoom() ? onStartEdit : undefined}
                   onPin={handleMsgPin}
-                  onReaction={handleMsgReaction}
+                  onReaction={engine.canParticipateInRoom() ? handleMsgReaction : undefined}
                   onVotePoll={handleMsgVotePoll}
                   musicState={msg.content.includes(LX_MUSIC_SHARE_TAG) ? music.musicState : null}
                   playlistAuth={session.currentAuth}
@@ -2965,7 +2965,7 @@ $effect(() => {
                   onRequireAuth={handleMsgRequireAuth}
                   onFavoriteChanged={handleMsgFavoriteChanged}
                   onNotify={handleMsgNotify}
-                  onEndPoll={handleMsgEndPoll}
+                  onEndPoll={engine.canParticipateInRoom() ? handleMsgEndPoll : undefined}
                   onJumpToMessage={handleMsgJumpToMessage}
                   jumpingToMessageUid={timelineJump?.uid}
                   onOpenUserProfile={handleMsgOpenUserProfile}
