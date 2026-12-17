@@ -229,6 +229,7 @@ let prepareReactionPicker = $state(false);
 let showReactionPicker = $state(false);
 let showMoreActions = $state(false);
 let actionsMounted = $state(false);
+let floatingQuickSlots = $state(2);
 let copySuccess = $state(false);
 let reactionEl = $state<HTMLElement | null>(null);
 let quickReactionBar = $state<HTMLDivElement | null>(null);
@@ -258,6 +259,81 @@ $effect(() => {
 
 function closeReactionPicker() {
 	showReactionPicker = false;
+}
+
+function measureFloatingActionSlots(
+	bubbleEl: HTMLElement | null,
+	isSelfMsg: boolean,
+	reservedSlots: number,
+): number {
+	if (!bubbleEl || typeof window === "undefined") return 2;
+	if (window.innerWidth <= 640) return 2;
+	const viewportEl =
+		(bubbleEl.closest("[data-chat-message-scroll]") as HTMLElement | null) ??
+		(bubbleEl.closest("[data-msg-uid]")?.parentElement as HTMLElement | null);
+	if (!viewportEl) return 2;
+
+	const bubbleRect = bubbleEl.getBoundingClientRect();
+	const viewportRect = viewportEl.getBoundingClientRect();
+	const viewportLeft = viewportRect.left + viewportEl.clientLeft;
+	const viewportRight = viewportLeft + viewportEl.clientWidth;
+	const available = isSelfMsg
+		? bubbleRect.left - viewportLeft
+		: viewportRight - bubbleRect.right;
+
+	const rootFontSize =
+		Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+	const gapFromBubble = 8;
+	const toolbarChrome = 0.64 * rootFontSize + 2;
+	const btnSize = 1.625 * rootFontSize;
+	const btnGap = 0.18 * rootFontSize;
+	const edgeMargin = 4;
+
+	const usable = available - gapFromBubble - toolbarChrome - edgeMargin;
+	const maxTotalButtons = Math.max(
+		1,
+		Math.floor((usable + btnGap) / (btnSize + btnGap)),
+	);
+	return Math.max(0, maxTotalButtons - reservedSlots);
+}
+
+function trackFloatingActionsSpace(
+	_node: HTMLElement,
+	params: { isSelfMsg: boolean; reservedSlots: number },
+) {
+	let current = params;
+	const update = () => {
+		floatingQuickSlots = measureFloatingActionSlots(
+			bubbleWrapEl,
+			current.isSelfMsg,
+			current.reservedSlots,
+		);
+	};
+	update();
+
+	const viewportEl =
+		(bubbleWrapEl?.closest("[data-chat-message-scroll]") as HTMLElement | null) ??
+		(bubbleWrapEl?.closest("[data-msg-uid]")?.parentElement as HTMLElement | null);
+
+	let ro: ResizeObserver | null = null;
+	if (typeof ResizeObserver !== "undefined") {
+		ro = new ResizeObserver(update);
+		if (bubbleWrapEl) ro.observe(bubbleWrapEl);
+		if (viewportEl) ro.observe(viewportEl);
+	}
+	window.addEventListener("resize", update, { passive: true });
+
+	return {
+		update(nextParams: { isSelfMsg: boolean; reservedSlots: number }) {
+			current = nextParams;
+			update();
+		},
+		destroy() {
+			ro?.disconnect();
+			window.removeEventListener("resize", update);
+		},
+	};
+}
 	if (showQuickReaction) reactionMoreButton?.focus({ preventScroll: true });
 }
 
@@ -1256,8 +1332,14 @@ onDestroy(() => {
   {@const canRecallMsg = Boolean(!isPrivilegedRecall && canRecall && onRecall)}
   {@const canDeleteMsg = Boolean(!isPrivilegedRecall && canDelete && onDelete)}
   {@const hasMoreActions = canCopy || canThreadMsg || canEditMsg || canPinMsg || canViewSource || canRecallMsg || canDeleteMsg}
+  {@const canReactBtn = Boolean(!isPrivilegedRecall && onReaction)}
+  {@const canReplyBtn = Boolean(!isPrivilegedRecall && onReply)}
+  {@const reservedSlots = (hasMoreActions ? 1 : 0) + (mediaRetries.size > 0 ? 1 : 0)}
+  {@const showReactionBtn = canReactBtn && (floatingQuickSlots >= 1 || showQuickReaction || showReactionPicker)}
+  {@const showReplyBtn = canReplyBtn && floatingQuickSlots >= (canReactBtn ? 2 : 1)}
   {#if (isPrivilegedRecall ? mediaRetries.size > 0 : onReaction || onReply || hasMoreActions || mediaRetries.size > 0)}
     <div
+      use:trackFloatingActionsSpace={{ isSelfMsg, reservedSlots }}
       class="chat-msg-floating-actions {isSelfMsg ? 'self' : 'other'} {showQuickReaction || showMoreActions || showReactionPicker || mediaRetries.size > 0 ? 'is-active' : ''} {mediaRetries.size > 0 ? 'has-media-retry' : ''}"
       role="toolbar"
       aria-label="消息快捷操作"
@@ -1274,7 +1356,7 @@ onDestroy(() => {
         </ChatTooltip>
       {/if}
       <!-- 快捷表情反应 -->
-      {#if !isPrivilegedRecall && onReaction}
+      {#if showReactionBtn}
         <div class="relative inline-flex items-center" bind:this={reactionEl}>
           <ChatTooltip text="表情回应" disabled={showQuickReaction || showMoreActions || showReactionPicker}>
             <button
@@ -1382,7 +1464,7 @@ onDestroy(() => {
       {/if}
 
       <!-- 快捷回复 -->
-      {#if !isPrivilegedRecall && onReply}
+      {#if showReplyBtn}
         <ChatTooltip text="回复" disabled={showMoreActions}>
           <button
             type="button"
@@ -1438,6 +1520,48 @@ onDestroy(() => {
               role="menu"
               aria-label="更多消息操作"
             >
+              {#if !showReactionBtn && canReactBtn}
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="chat-more-action-item"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    showMoreActions = false;
+                    showQuickReaction = true;
+                  }}
+                >
+                  <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M22 11v1a10 10 0 1 1-9-10" />
+                    <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                    <line x1="9" y1="9" x2="9.01" y2="9" />
+                    <line x1="15" y1="9" x2="15.01" y2="9" />
+                    <path d="M16 5h6" />
+                    <path d="M19 2v6" />
+                  </svg>
+                  <span>表情回应</span>
+                </button>
+              {/if}
+
+              {#if !showReplyBtn && canReplyBtn}
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="chat-more-action-item"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    showMoreActions = false;
+                    onReply?.(message);
+                  }}
+                >
+                  <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 17 4 12 9 7" />
+                    <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+                  </svg>
+                  <span>回复消息</span>
+                </button>
+              {/if}
+
               {#if canPinMsg}
                 <button
                   type="button"

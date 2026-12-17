@@ -50,7 +50,8 @@
 }
 
 [data-msg-uid] > div:last-child {
-	max-width: var(--chat-message-bubble-max-width, 68%) !important;
+	/* 桌面分屏极窄时也至少为气泡外侧的“更多操作（三个点）”按钮留出完整空间 */
+	max-width: min(var(--chat-message-bubble-max-width, 68%), calc(100% - 6.25rem)) !important;
 	width: fit-content;
 }
 
