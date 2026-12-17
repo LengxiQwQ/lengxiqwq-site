@@ -743,7 +743,7 @@ export class ChatEngine {
 		this.scheduleIdleModalWarmup(0);
 	}
 
-	canParticipateInRoom(roomId = this.room.currentRoom): boolean {
+	canParticipateInRoom(roomId: string = this.room.currentRoom): boolean {
 		return roomId !== "interconnect" || this.session.currentAuth?.kind === "waline";
 	}
 
