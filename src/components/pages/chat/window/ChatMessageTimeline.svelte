@@ -143,6 +143,7 @@ let windowTopMarkerEl: HTMLDivElement | null = $state(null);
 let windowBottomMarkerEl: HTMLDivElement | null = $state(null);
 
 let isStickyAtBottom = $state(true);
+let nearHistoryTop = $state(false);
 let reachedBottomByUser = $state(false);
 let virtualEnabled = $state(false);
 let windowStart = $state(0);
@@ -1257,6 +1258,8 @@ function handleMessageScroll() {
 	const viewportHeightChanged = lastClientHeight > 0 && ch !== lastClientHeight;
 	const layoutChanged =
 		viewportHeightChanged || (lastScrollHeight > 0 && sh !== lastScrollHeight);
+	// overscroll-behavior-y 同时影响两端，靠近底部时提前恢复原生回弹。
+	nearHistoryTop = st < gap && st <= ch;
 	const movedUpward = st < prevObservedScrollTop - 0.5;
 	const movedDownward = st > prevObservedScrollTop + 0.5;
 	const clampedByLayout =
@@ -1353,6 +1356,31 @@ function ensureTailWindowForBottom() {
 	measureMountedRows();
 	windowEnd = len;
 	windowStart = Math.max(0, len - WINDOW_TARGET_COUNT);
+}
+
+export async function scrollToHistoryTop(): Promise<void> {
+	if (!messageContainer || timelineJump || !room.isRoomReady) return;
+	cancelProgrammaticScroll();
+	const seq = jumpSeq;
+	const roomId = room.currentRoom;
+	clearScrollEndTimer();
+	isActivelyScrolling = false;
+	commitScrollDeviation();
+	detachFromBottom();
+
+	// 已在首条时复用进行中的翻页，避免连续点击重复请求。
+	if (messageContainer.scrollTop <= 2 && room.hasMoreHistory) {
+		if (!(await triggerAutoLoadOlderHistory())) return;
+		await tick();
+		if (seq !== jumpSeq || roomId !== room.currentRoom) return;
+	}
+	ensureTargetIndexInWindow(0);
+	await tick();
+	if (seq !== jumpSeq || roomId !== room.currentRoom || !messageContainer) return;
+	setScrollTopProgrammatically(0);
+	nearHistoryTop = getScrollGap() > 0;
+	showScrollBottomBtn = nearHistoryTop;
+	maybeTriggerAutoLoadOlderHistory();
 }
 
 export async function scrollToBottom(smooth = false): Promise<void> {
@@ -2755,7 +2783,7 @@ $effect(() => {
   <div
     bind:this={messageContainer}
     data-chat-message-scroll
-    style:overscroll-behavior-y={room.hasMoreHistory && !followsLayoutAtBottom ? "none" : undefined}
+    style:overscroll-behavior-y={nearHistoryTop && !followsLayoutAtBottom ? "none" : undefined}
     data-chat-pinned-bottom={followsLayoutAtBottom ? "" : undefined}
     data-chat-virtualized={virtualEnabled ? "" : undefined}
     onscroll={handleMessageScroll}

@@ -130,6 +130,7 @@ export function installChatKeyboardViewport(): () => void {
 	}
 	const root = document.documentElement;
 	const viewport = window.visualViewport;
+	const phone = window.matchMedia("(width < 768px)");
 	const mayUseVirtualKeyboard =
 		root.hasAttribute("data-is-iphone") ||
 		navigator.maxTouchPoints > 0 ||
@@ -187,7 +188,8 @@ export function installChatKeyboardViewport(): () => void {
 		const focused = isEditingChatInput(activeEl);
 		const visibleHeight = viewport.height;
 		const layoutHeight = window.innerHeight;
-		const rawTop = viewport.pageTop ?? window.scrollY + viewport.offsetTop;
+		// fixed 面板相对布局视口定位，不能把 Safari 自动滚动的页面距离再加一次。
+		const rawTop = viewport.offsetTop;
 
 		// 未打开键盘且无焦点时，随时以当前真实窗口高度刷新基线（适配横竖屏切换与平板分屏拖拽）。
 		if (!focused && !keyboardOpen) {
@@ -205,8 +207,13 @@ export function installChatKeyboardViewport(): () => void {
 		const layoutOverlayGap = Math.max(0, layoutHeight - visibleHeight);
 		const baselineGap = Math.max(0, normalHeight - visibleHeight);
 
+		// 聊天输入栏随可见区域逐帧收放，不等键盘遮住一大段后才突然缩小页面。
+		const followComposer =
+			phone.matches &&
+			(activeEl?.closest(".chat-input-dock") || (!focused && overlayActive));
 		const hasOverlayKeyboard =
-			viewport.scale <= 1.01 && layoutOverlayGap > threshold;
+			viewport.scale <= 1.01 &&
+			layoutOverlayGap > (followComposer ? 2 : threshold);
 		const hasResizedKeyboard =
 			focused &&
 			viewport.scale <= 1.01 &&

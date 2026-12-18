@@ -124,6 +124,7 @@ let typingTimer: ReturnType<typeof setTimeout> | null = null;
 let lastTypingSentAt = 0;
 let inputDragCounter = 0;
 let mentionSavedRange: Range | null = null;
+let emojiRange: Range | null = null;
 let lastMentionSeq = 0;
 let pendingImageSources = new Map<
 	string,
@@ -380,22 +381,29 @@ function syncInputState(): void {
 	syncMentionTrigger();
 }
 
-function insertAtCursor(snippet: string): void {
+function insertAtCursor(snippet: string, keepKeyboardHidden = false): void {
 	if (!inputEl) {
 		inputText += snippet;
 		return;
 	}
-	focusInput(false);
-	const sel = window.getSelection();
-	if (sel && sel.rangeCount > 0 && inputEl.contains(sel.anchorNode)) {
-		const range = sel.getRangeAt(0);
+	if (!keepKeyboardHidden) focusInput(false);
+	const selection = window.getSelection();
+	const range = keepKeyboardHidden
+		? emojiRange
+		: selection?.rangeCount ? selection.getRangeAt(0) : null;
+	const node = document.createTextNode(snippet);
+	if (range && inputEl.contains(range.commonAncestorContainer)) {
 		range.deleteContents();
-		const node = document.createTextNode(snippet);
 		range.insertNode(node);
-		placeCaretAfter(node);
 	} else {
-		const node = document.createTextNode(snippet);
 		inputEl.appendChild(node);
+	}
+	if (keepKeyboardHidden) {
+		// 只更新保存的插入位置，修改浏览器选区会让输入法重新弹出。
+		emojiRange = document.createRange();
+		emojiRange.setStartAfter(node);
+		emojiRange.collapse(true);
+	} else {
 		placeCaretAfter(node);
 	}
 	syncInputState();
@@ -443,6 +451,7 @@ function selectMentionCandidate(candidate: ChatMentionCandidate): void {
 
 export function setInputDraft(draft: ChatDraft, shouldFocus = true): void {
 	if (!inputEl) return;
+	emojiRange = null;
 	writeChatComposer(inputEl, draft);
 	syncInputState();
 	if (shouldFocus) focusInput(true);
@@ -455,6 +464,7 @@ export function clearInput(): void {
 		inputEl.replaceChildren();
 		inputEl.dataset.empty = "true";
 	}
+	emojiRange = null;
 	mentionSavedRange = null;
 	mentionMenuOpen = false;
 	mentionQuery = "";
@@ -507,7 +517,7 @@ function onSelectEmojiOrSticker(
 	url?: string,
 	lottieName?: string,
 ) {
-	insertAtCursor(code);
+	insertAtCursor(code, usesSoftKeyboard());
 	activePopover = "none";
 	if (url && typeof window !== "undefined") {
 		const preloadImg = new Image();
@@ -765,17 +775,36 @@ function removePendingImage(index: number) {
 	}
 }
 
-// 保留编辑器焦点，避免软键盘先收起导致按钮在 click 前移位。
+function usesSoftKeyboard(): boolean {
+	return session.isMobileLayout || window.matchMedia("(pointer: coarse)").matches;
+}
+
+// 按下时先保留焦点，等 click 命中按钮再收起键盘，避免按钮提前移位。
 function keepComposerFocus(event: MouseEvent) {
 	if (
 		event.button === 0 &&
-		(session.isMobileLayout || window.matchMedia("(pointer: coarse)").matches) &&
+		usesSoftKeyboard() &&
 		document.activeElement === inputEl &&
 		event.target instanceof Element &&
 		event.target.closest("button, label.chat-tool-btn")
 	) {
 		event.preventDefault();
 	}
+}
+
+function dismissToolbarKeyboard(event: MouseEvent) {
+	if (
+		!inputEl ||
+		document.activeElement !== inputEl ||
+		!usesSoftKeyboard() ||
+		!(event.target instanceof Element) ||
+		!event.target.closest("button, label.chat-tool-btn")
+	) return;
+	const selection = window.getSelection();
+	emojiRange = selection?.rangeCount && inputEl.contains(selection.anchorNode)
+		? selection.getRangeAt(0).cloneRange()
+		: null;
+	inputEl.blur();
 }
 
 async function handleSend() {
@@ -874,7 +903,7 @@ function handleShareBlogContent(payload: string) {
 
 function toggleMarkdownPreview() {
 	isPreviewingMarkdown = !isPreviewingMarkdown;
-	if (!isPreviewingMarkdown) {
+	if (!isPreviewingMarkdown && !usesSoftKeyboard()) {
 		void tick().then(() => {
 			focusInput(false);
 		});
@@ -1174,7 +1203,7 @@ onMount(() => {
         onSelect={onSelectEmojiOrSticker}
         onClose={() => {
           activePopover = "none";
-          focusInput(false);
+          if (!usesSoftKeyboard()) focusInput(false);
         }}
       />
     </div>
@@ -1198,7 +1227,7 @@ onMount(() => {
           open={activePopover === "share"}
           onClose={() => {
             activePopover = "none";
-            focusInput(false);
+            if (!usesSoftKeyboard()) focusInput(false);
           }}
           onShare={handleShareBlogContent}
         />
@@ -1213,7 +1242,7 @@ onMount(() => {
             if (e.key === "Escape") {
               e.stopPropagation();
               activePopover = "none";
-              focusInput(false);
+              if (!usesSoftKeyboard()) focusInput(false);
             }
           }}
         >
@@ -1578,7 +1607,7 @@ onMount(() => {
       onpaste={handlePaste}
     ></div>
 
-    <div class="chat-input-toolbar flex items-center justify-between gap-2">
+    <div class="chat-input-toolbar flex items-center justify-between gap-2" onclickcapture={dismissToolbarKeyboard}>
       <div class="flex items-center gap-0.5 sm:gap-1.5 md:gap-1 shrink-0">
         <ChatTooltip text="表情与贴纸" align="left">
           <button

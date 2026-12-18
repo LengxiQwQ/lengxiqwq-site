@@ -1884,21 +1884,10 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 		height: var(--chat-vv-height, 100dvh) !important;
 	}
 
-	html[data-chat-page][data-chat-keyboard-open] .chat-panel-center .chat-window-header {
-		height: 3.375rem !important;
-	}
-
-	html[data-chat-page][data-chat-keyboard-open] .chat-window-header .chat-mobile-header-room-btn {
-		height: 44px;
-	}
-
-	html[data-chat-page][data-chat-keyboard-open] .chat-panel-center-inner {
-		--chat-player-height: 44px;
-	}
-
-	html[data-chat-page][data-chat-keyboard-open] .chat-pinned-banner {
-		min-height: 2.125rem;
-		padding: 0.2rem 0.65rem;
+	/* 键盘只压缩消息区，顶栏、播放条和置顶条保持原尺寸。 */
+	html[data-chat-page][data-is-iphone] :is(#chat-page, #chat-modal-layer) .chat-input-box[contenteditable] {
+		/* 避免 Safari 聚焦小字号编辑器时自动放大页面。 */
+		font-size: max(16px, 1rem) !important;
 	}
 
 	/* 保持空输入框与底部工具栏自身高度不变，避免聚焦瞬间移动光标触发 Safari 视口反弹抽搐 */
