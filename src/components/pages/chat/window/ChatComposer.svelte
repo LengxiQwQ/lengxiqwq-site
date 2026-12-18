@@ -792,14 +792,21 @@ function keepComposerFocus(event: MouseEvent) {
 	}
 }
 
-function dismissToolbarKeyboard(event: MouseEvent) {
-	if (
-		!inputEl ||
-		document.activeElement !== inputEl ||
-		!usesSoftKeyboard() ||
-		!(event.target instanceof Element) ||
-		!event.target.closest("button, label.chat-tool-btn")
-	) return;
+function openAttachmentPicker(event: MouseEvent, input: HTMLInputElement | null) {
+	if (isUploadingImage || isUploadingMedia || !session.currentUser) {
+		event.preventDefault();
+		if (!session.currentUser) session.openAuthModal();
+		return;
+	}
+	// 仅在手机编辑中避免 label 把焦点转给隐藏的文件框。
+	if (input && event.target !== input && usesSoftKeyboard() && document.activeElement === inputEl) {
+		event.preventDefault();
+		input.click();
+	}
+}
+
+function dismissKeyboardForEmoji() {
+	if (!inputEl || document.activeElement !== inputEl || !usesSoftKeyboard()) return;
 	const selection = window.getSelection();
 	emojiRange = selection?.rangeCount && inputEl.contains(selection.anchorNode)
 		? selection.getRangeAt(0).cloneRange()
@@ -1147,6 +1154,12 @@ onMount(() => {
 	};
 });
 </script>
+
+<svelte:window onclick={(event) => {
+  if (inputEl && document.activeElement === inputEl && event.target instanceof Element &&
+      event.target.matches("[data-chat-message-scroll], .chat-message-content, .chat-message-row") &&
+      usesSoftKeyboard()) inputEl.blur();
+}} />
 
 <!-- 统一底部输入停靠区 -->
 <div
@@ -1581,7 +1594,8 @@ onMount(() => {
         : session.currentUser
           ? `以 ${session.currentUser.name} 的身份在 #${room.activeMeta.name} 说点什么...`
           : `在 #${room.activeMeta.name} 中说点什么（发送前需先登录）...`}
-      class="chat-input-box custom-scrollbar {isPreviewingMarkdown ? 'hidden' : ''}"
+      class="chat-input-box custom-scrollbar {isPreviewingMarkdown ? 'hidden focus:block focus:absolute! focus:bottom-0 focus:opacity-0 focus:pointer-events-none' : ''}"
+      onbeforeinput={() => { if (isPreviewingMarkdown) isPreviewingMarkdown = false; }}
       oninput={syncInputState}
       onclick={syncInputState}
       onblur={() => {
@@ -1607,7 +1621,7 @@ onMount(() => {
       onpaste={handlePaste}
     ></div>
 
-    <div class="chat-input-toolbar flex items-center justify-between gap-2" onclickcapture={dismissToolbarKeyboard}>
+    <div class="chat-input-toolbar flex items-center justify-between gap-2">
       <div class="flex items-center gap-0.5 sm:gap-1.5 md:gap-1 shrink-0">
         <ChatTooltip text="表情与贴纸" align="left">
           <button
@@ -1621,6 +1635,7 @@ onMount(() => {
                 session.openAuthModal();
                 return;
               }
+              if (activePopover !== "emoji") dismissKeyboardForEmoji();
               composerPickerMounted = true;
               activePopover = activePopover === "emoji" ? "none" : "emoji";
             }}
@@ -1639,16 +1654,7 @@ onMount(() => {
             <label
               class="chat-tool-btn relative cursor-pointer {isUploadingImage || isUploadingMedia ? 'opacity-50 pointer-events-none' : ''}"
               aria-label="从相册选择图片或视频"
-              onclick={(e) => {
-                if (isUploadingImage || isUploadingMedia) {
-                  e.preventDefault();
-                  return;
-                }
-                if (!session.currentUser) {
-                  e.preventDefault();
-                  session.openAuthModal();
-                }
-              }}
+              onclick={(event) => openAttachmentPicker(event, galleryFileInputEl)}
             >
               <input
                 bind:this={galleryFileInputEl}
@@ -1675,16 +1681,7 @@ onMount(() => {
           <label
             class="chat-tool-btn relative cursor-pointer {isUploadingImage || isUploadingMedia ? 'opacity-50 pointer-events-none' : ''}"
             aria-label="发送图片或附件"
-            onclick={(e) => {
-              if (isUploadingImage || isUploadingMedia) {
-                e.preventDefault();
-                return;
-              }
-              if (!session.currentUser) {
-                e.preventDefault();
-                session.openAuthModal();
-              }
-            }}
+            onclick={(event) => openAttachmentPicker(event, mediaFileInputEl)}
           >
             <input
               bind:this={mediaFileInputEl}

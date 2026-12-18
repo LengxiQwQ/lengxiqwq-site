@@ -274,9 +274,10 @@ export function installChatKeyboardViewport(): () => void {
 		} else {
 			const wasOpen = keyboardOpen;
 			clearKeyboardLayout();
-			if (wasOpen && window.scrollY !== 0) {
-				// iOS 输入法关闭后偶尔遗留整页位移，使标题钻进状态栏。
-				window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+			const restingTop = root.hasAttribute("data-chat-native-top") ? 1 : 0;
+			if (wasOpen && window.scrollY !== restingTop) {
+				// 清除输入法遗留的页面位移，恢复状态栏回顶所需的滚动位置。
+				window.scrollTo({ top: restingTop, left: 0, behavior: "instant" });
 			}
 			if (!focused) {
 				normalHeight = Math.max(visibleHeight, layoutHeight);

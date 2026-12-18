@@ -608,6 +608,100 @@ function scheduleScrollSettled() {
 	);
 }
 
+type ReadingPlace = {
+	roomId: string;
+	userKey: string;
+	uid: string;
+	createdAt: number;
+	offset: number;
+};
+
+const readingPlaceKey = "chat:reading-place";
+
+function captureReadingPlace(): ReadingPlace | null {
+	if (!messageContainer || isStickyAtBottom || session.targetMessageUid ||
+		initializedRoom !== room.currentRoom || !hasInitialBottomScrolledForRoom) return null;
+	const anchor = findVisibleViewportAnchor(renderedWindow.start, renderedWindow.end);
+	if (!anchor) return null;
+	const message = visibleMessages.find((m) => m.msgUid === anchor.uid);
+	if (!message) return null;
+	return {
+		roomId: room.currentRoom,
+		userKey: session.currentUser?.userKey || "",
+		uid: anchor.uid,
+		createdAt: message.createdAt,
+		offset: anchor.contentTop - messageContainer.scrollTop,
+	};
+}
+
+// 仅供页面被回收后重建使用，不保存消息正文。
+function saveReadingPlace() {
+	if (!session.isMobileLayout || !hasInitialBottomScrolledForRoom) return;
+	const place = captureReadingPlace();
+	try {
+		if (place) sessionStorage.setItem(readingPlaceKey, JSON.stringify(place));
+		else if (isStickyAtBottom) sessionStorage.removeItem(readingPlaceKey);
+	} catch { /* 存储不可用时仍能在同页恢复 */ }
+}
+
+function takeReadingPlace(): ReadingPlace | null {
+	let place: ReadingPlace | null;
+	try {
+		const raw = sessionStorage.getItem(readingPlaceKey);
+		if (!raw) return null;
+		sessionStorage.removeItem(readingPlaceKey);
+		place = JSON.parse(raw);
+	} catch { return null; }
+	if (!place || place.roomId !== room.currentRoom ||
+		place.userKey !== (session.currentUser?.userKey || "") ||
+		!place.uid || !Number.isFinite(place.offset) || !(place.createdAt > 0)) return null;
+	return place;
+}
+
+async function restoreReadingPlace(place: ReadingPlace) {
+	cancelProgrammaticScroll();
+	const seq = jumpSeq;
+	const init = room.roomInitSeq;
+	const request = { uid: place.uid };
+	timelineJump = request;
+	isStickyAtBottom = false;
+	historyScrollAnchor = null;
+	clearScrollEndTimer();
+	isActivelyScrolling = false;
+	applyStageTransform(0);
+	const current = () => seq === jumpSeq && timelineJump === request &&
+		room.roomInitSeq === init && room.currentRoom === place.roomId &&
+		room.isRoomReady && !session.targetMessageUid;
+	try {
+		await tick();
+		if (!current()) return;
+		// 只补到离开时的时间点，避免消息已删除时一直翻到建房。
+		if (room.hasMoreHistory && room.messages[0]?.createdAt > place.createdAt) {
+			await engine.loadHistoryForJump({ since: place.createdAt }, current);
+			await tick();
+			if (!current()) return;
+		}
+		const uid = activityTimeline.rowByEvent.get(place.uid) ?? place.uid;
+		let index = visibleMessages.findIndex((m) => m.msgUid === uid);
+		if (index < 0) index = visibleMessages.findIndex((m) => m.createdAt >= place.createdAt);
+		if (index < 0) return;
+		const rowUid = visibleMessages[index].msgUid;
+		ensureTargetIndexInWindow(index);
+		await tick();
+		if (!current() || !messageContainer) return;
+		measureMountedRows();
+		const row = messageContainer.querySelector<HTMLElement>(
+			`[data-vrow-uid="${CSS.escape(rowUid)}"]`,
+		);
+		if (!row) return;
+		const top = row.getBoundingClientRect().top - messageContainer.getBoundingClientRect().top;
+		setScrollTopProgrammatically(messageContainer.scrollTop + top - place.offset);
+		showScrollBottomBtn = getScrollGap() > 180;
+	} finally {
+		if (timelineJump === request) timelineJump = null;
+	}
+}
+
 function findVisibleViewportAnchor(
 	nextStart: number,
 	nextEnd: number,
@@ -1358,7 +1452,36 @@ function ensureTailWindowForBottom() {
 	windowStart = Math.max(0, len - WINDOW_TARGET_COUNT);
 }
 
-export async function scrollToHistoryTop(): Promise<void> {
+// iOS 状态栏只会让页面回顶。保留一个最小的页面滚动距离，消息仍由虚拟列表滚动。
+$effect(() => {
+	const root = document.documentElement;
+	if (!root.hasAttribute("data-is-iphone") || !session.isMobileLayout || !session.isChatPaneActive) return;
+	root.setAttribute("data-chat-native-top", "");
+	const arm = () => window.scrollTo({ top: 1, behavior: "instant" });
+	const onPageScroll = () => {
+		if (window.scrollY > 0 || root.hasAttribute("data-chat-keyboard-open") ||
+			(window.visualViewport?.scale ?? 1) > 1.01) return;
+		arm();
+		if (window.scrollY > 0 && isChatPaneVisible()) {
+			void scrollToHistoryTop();
+		}
+	};
+	arm();
+	window.addEventListener("scroll", onPageScroll, { passive: true });
+	window.addEventListener("pageshow", arm);
+	const rearmOnReturn = () => {
+		if (!document.hidden && window.scrollY === 0) arm();
+	};
+	document.addEventListener("visibilitychange", rearmOnReturn);
+	return () => {
+		window.removeEventListener("scroll", onPageScroll);
+		window.removeEventListener("pageshow", arm);
+		document.removeEventListener("visibilitychange", rearmOnReturn);
+		root.removeAttribute("data-chat-native-top");
+	};
+});
+
+async function scrollToHistoryTop(): Promise<void> {
 	if (!messageContainer || timelineJump || !room.isRoomReady) return;
 	cancelProgrammaticScroll();
 	const seq = jumpSeq;
@@ -1383,8 +1506,16 @@ export async function scrollToHistoryTop(): Promise<void> {
 	maybeTriggerAutoLoadOlderHistory();
 }
 
+function returnToLatest() {
+	// 触摸松开后可能还会收到 click，避免重启动画。
+	if (isSmoothScrolling && !timelineJump) return;
+	timelineJump = null;
+	historyScrollAnchor = null;
+	void scrollToBottom(true);
+}
+
 export async function scrollToBottom(smooth = false): Promise<void> {
-	if (smooth && !isChatPaneFocused()) return;
+	if (smooth && !canFollowVisiblePane()) return;
 	suppressStickyScrollUntil = 0;
 	clearScrollEndTimer();
 	isActivelyScrolling = false;
@@ -1412,7 +1543,7 @@ export async function scrollToBottom(smooth = false): Promise<void> {
 	isStickyAtBottom = false;
 	ensureTailWindowForBottom();
 	await tick();
-	if (seq !== jumpSeq || !messageContainer || !isChatPaneFocused()) return;
+	if (seq !== jumpSeq || !messageContainer || !canFollowVisiblePane()) return;
 	measureMountedRows();
 
 	const container = messageContainer;
@@ -1435,7 +1566,7 @@ export async function scrollToBottom(smooth = false): Promise<void> {
 		true,
 	);
 	if (seq !== jumpSeq) return;
-	if (completed && isChatPaneFocused()) {
+	if (completed && canFollowVisiblePane()) {
 		reachedBottomByUser = true;
 		snapScrollToBottom();
 	}
@@ -1465,7 +1596,7 @@ function smoothScrollContainerTo(
 	return new Promise((resolve) => {
 		const startTime = performance.now();
 		const step = (now: number) => {
-			if (seq !== jumpSeq || !isChatPaneFocused()) {
+			if (seq !== jumpSeq || !(trackBottom ? canFollowVisiblePane() : isChatPaneFocused())) {
 				if (seq === jumpSeq) isSmoothScrolling = false;
 				resolve(false);
 				return;
@@ -1746,6 +1877,15 @@ function dismissAlertBanner() {
 
 onMount(() => {
 	setChatLightboxSourceProvider(collectChatImageSources);
+	const onVisibilityChange = () => {
+		if (document.hidden) saveReadingPlace();
+		else if (session.isMobileLayout && hasInitialBottomScrolledForRoom) {
+			// 原页面还在，沿用 DOM 中的阅读位置。
+			try { sessionStorage.removeItem(readingPlaceKey); } catch { /* 可选存储 */ }
+		}
+	};
+	document.addEventListener("visibilitychange", onVisibilityChange);
+	window.addEventListener("pagehide", saveReadingPlace);
 
 	const updateImageConstraints = () => {
 		if (session.isAnyPanelResizing || !messageContentEl?.clientWidth) return;
@@ -1920,6 +2060,8 @@ onMount(() => {
 	});
 
 	return () => {
+		document.removeEventListener("visibilitychange", onVisibilityChange);
+		window.removeEventListener("pagehide", saveReadingPlace);
 		syncTimelineConstraints = null;
 		resizeObserver?.disconnect();
 		messageContainer?.removeEventListener("load", handleMediaLoad, true);
@@ -2044,6 +2186,8 @@ $effect(() => {
 	if (msgs.length > 0 && hydratedRoomKey !== roomHydrationTag) {
 		hydratedRoomKey = roomHydrationTag;
 		const isFirstHydration = !hasInitialBottomScrolledForRoom;
+		const savedPlace = isFirstHydration && session.isMobileLayout ? takeReadingPlace() : null;
+		const resume = !session.targetMessageUid && !timelineJump ? savedPlace : null;
 		hasInitialBottomScrolledForRoom = true;
 		lastWrittenSeenMsgKey = "";
 		reachedBottomByUser = false;
@@ -2058,8 +2202,9 @@ $effect(() => {
 
 		if (visLen > VIRTUAL_ENABLE_THRESHOLD) {
 			virtualEnabled = true;
-			const targetIdx = session.targetMessageUid
-				? visMsgs.findIndex((m) => m.msgUid === session.targetMessageUid)
+			const targetUid = session.targetMessageUid || resume?.uid;
+			const targetIdx = targetUid
+				? visMsgs.findIndex((m) => m.msgUid === targetUid)
 				: -1;
 			if (targetIdx >= 0) {
 				let nextStart = Math.max(0, targetIdx - WINDOW_HALF_COUNT);
@@ -2117,7 +2262,9 @@ $effect(() => {
 			}
 		}
 
-		if (!session.targetMessageUid && (isFirstHydration || isStickyAtBottom)) {
+		if (resume) {
+			void restoreReadingPlace(resume);
+		} else if (!session.targetMessageUid && (isFirstHydration || isStickyAtBottom)) {
 			void scrollToBottom();
 		}
 	} else if (hydratedRoomKey === roomHydrationTag) {
@@ -2202,7 +2349,11 @@ $effect(() => {
 				});
 			} else if (visLen > VIRTUAL_ENABLE_THRESHOLD || virtualEnabled) {
 				virtualEnabled = true;
-				const delta = Math.max(0, visLen - prevVisibleCount);
+				// 断线补齐的消息插在旧列表之后，阅读历史时无需移动窗口。
+				const insertedAtStart = olderBatch[0].createdAt <= visMsgs[0]?.createdAt;
+				const delta = insertedAtStart || isStickyAtBottom
+					? Math.max(0, visLen - prevVisibleCount)
+					: 0;
 				windowStart = Math.min(visLen, windowStart + delta);
 				windowEnd = Math.min(visLen, windowEnd + delta);
 			} else {
@@ -3015,10 +3166,13 @@ $effect(() => {
         type="button"
         class="chat-scroll-bottom-btn"
         aria-label="滚动到底部最新消息"
-        onclick={() => {
-          timelineJump = null;
-          void scrollToBottom(true);
+        onpointerup={(event) => {
+          // 惯性滚动时浏览器可能吞掉 click。滑出按钮或取消手势时不跳转。
+          if (event.pointerType !== "touch" || !event.isPrimary) return;
+          const hit = document.elementFromPoint(event.clientX, event.clientY);
+          if (event.currentTarget.contains(hit)) returnToLatest();
         }}
+        onclick={returnToLatest}
       >
         <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9" />

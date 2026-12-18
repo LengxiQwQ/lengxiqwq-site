@@ -259,9 +259,23 @@ $effect(() => {
 });
 
 onMount(() => {
+	// 弹窗、灯箱关闭时可能以脚本恢复焦点，沿用触发操作的输入方式。
+	const root = document.documentElement;
+	const onPointer = () => root.toggleAttribute("data-chat-pointer", true);
+	const onKeyboard = (event: KeyboardEvent) => {
+		if (!event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+			root.removeAttribute("data-chat-pointer");
+		}
+	};
+	window.addEventListener("pointerdown", onPointer, true);
+	window.addEventListener("keydown", onKeyboard, true);
+
 	const cleanupViewport = installChatKeyboardViewport();
 	const cleanupEngine = engine.mount();
 	return () => {
+		window.removeEventListener("pointerdown", onPointer, true);
+		window.removeEventListener("keydown", onKeyboard, true);
+		root.removeAttribute("data-chat-pointer");
 		cleanupEngine();
 		cleanupViewport();
 	};

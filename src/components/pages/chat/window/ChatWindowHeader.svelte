@@ -62,7 +62,6 @@ interface Props {
 		knownRoot?: ChatMessageRecord | null,
 	) => void;
 	onLocateFeedMessage: (msg: ChatMessageRecord) => void;
-	onHistoryTop: () => void;
 	onJumpToMessage: (uid: string, smooth?: boolean) => void;
 }
 
@@ -77,7 +76,6 @@ const {
 	nowMs,
 	onOpenThreadByUid,
 	onLocateFeedMessage,
-	onHistoryTop,
 	onJumpToMessage,
 }: Props = $props();
 
@@ -383,7 +381,6 @@ const mobileHeaderTarget = 44;
 const mobileRoomBudget = $derived(
 	chatHeaderWidth -
 		mobileHeaderEndWidth -
-		(mobileHeaderTarget + 8) - // 历史按钮及间距
 		mobileHeaderTarget -
 		(hasHeaderPinned ? mobileHeaderTarget : 0) -
 		36,
@@ -1613,17 +1610,6 @@ onMount(() => {
         </span>
         {@render roomOnlineStatus()}
       </span>
-    </button>
-
-    <button
-      type="button"
-      class="chat-mobile-only chat-mobile-header-action grow min-w-9"
-      aria-label="滚到当前消息顶部，再点查看更早的消息"
-      onclick={onHistoryTop}
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M5 5h14M6 14l6-6 6 6M12 8v12" />
-      </svg>
     </button>
 
     <button

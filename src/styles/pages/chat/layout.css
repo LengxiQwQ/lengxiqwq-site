@@ -11,6 +11,16 @@ html[data-chat-page] {
 	--chat-safe-scroll-tail: var(--chat-safe-bottom);
 }
 
+/* 触摸、鼠标和触控笔操作后保留焦点，只隐藏非编辑控件的焦点环。 */
+html[data-chat-page][data-chat-pointer]
+	:is(#chat-page, #chat-modal-layer, .fancybox__container, [data-chat-floating])
+	:is(button, a[href], summary, [tabindex], [role="button"], [role="tab"]):not(
+		input, textarea, select, [contenteditable], [role="textbox"], .chat-stats-heat-cell.is-selected
+	):focus {
+	outline: none !important;
+	--tw-ring-shadow: 0 0 #0000;
+}
+
 /* 软键盘弹起时全端统一收回底部安全区，避免键盘上方残留多余空白。 */
 html[data-chat-page][data-chat-keyboard-open] {
 	--chat-safe-bottom: 0px;
@@ -30,6 +40,28 @@ html[data-chat-page] body {
 	height: 100dvh !important;
 	min-height: 0 !important;
 	max-height: 100dvh !important;
+}
+
+/* iPhone 原生回顶只滚动根页面。固定的聊天工作区不随这 1px 移动。 */
+html[data-chat-page][data-chat-native-top] {
+	overflow-y: auto !important;
+	height: 100% !important;
+	max-height: none !important;
+	scrollbar-width: none;
+}
+
+html[data-chat-page][data-chat-native-top] body {
+	position: fixed;
+	inset: 0;
+}
+
+html[data-chat-page][data-chat-native-top]::after {
+	content: "";
+	position: absolute;
+	top: 100%;
+	height: 1px;
+	width: 1px;
+	pointer-events: none;
 }
 
 /* 移动端导航抽屉未打开时避免 100lvh 撑出 body 隐式可滚区域 */

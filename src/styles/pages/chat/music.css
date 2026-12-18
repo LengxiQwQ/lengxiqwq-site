@@ -716,7 +716,7 @@ html[data-wallpaper-mode="none"] .chat-mini-player {
 	.chat-mobile-global-player,
 	.chat-music-tabs,
 	aside[aria-label="点歌台"]
-) :is(button, a, [role="button"], [role="tab"]):focus-visible {
+) :is(button, a, [role="button"], [role="tab"]):focus-visible:not([data-chat-pointer] *) {
 	outline: none !important;
 	box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 70%, transparent) !important;
 }
@@ -934,7 +934,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	cursor: wait !important;
 	transform: none;
 }
-.chat-queue-play-btn:focus-visible {
+.chat-queue-play-btn:focus-visible:not([data-chat-pointer] *) {
 	outline: none !important;
 	box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 70%, transparent) !important;
 }

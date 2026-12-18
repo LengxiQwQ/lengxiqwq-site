@@ -77,15 +77,12 @@ export function mergeRoomMessages(
 	hasMoreHistory: boolean,
 ): ChatMessageRecord[] {
 	if (!hasMoreHistory || cachedMessages.length === 0) return serverMessages;
-	const oldestServerMessage = serverMessages[0];
-	if (
-		!cachedMessages.some(
-			(message) => message.msgUid === oldestServerMessage?.msgUid,
-		)
-	) {
-		return serverMessages;
+	// 快照覆盖的区间以服务端为准，保留之前加载的更早消息。
+	const seen = new Set<string>();
+	for (const message of serverMessages) {
+		seen.add(message.msgUid);
+		if (message.recalledMsgUid) seen.add(message.recalledMsgUid);
 	}
-	const seen = new Set(serverMessages.map((message) => message.msgUid));
 	const oldest = serverMessages[0]?.createdAt ?? Number.MAX_SAFE_INTEGER;
 	const older = cachedMessages.filter(
 		(message) => !seen.has(message.msgUid) && message.createdAt < oldest,

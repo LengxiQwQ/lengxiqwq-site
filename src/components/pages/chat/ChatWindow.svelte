@@ -527,7 +527,6 @@ onMount(() => {
       {nowMs}
       onOpenThreadByUid={handleOpenThreadByUid}
       onLocateFeedMessage={(msg) => void timelineRef?.locateFeedMessage(msg)}
-      onHistoryTop={() => void timelineRef?.scrollToHistoryTop()}
       onJumpToMessage={(uid, smooth) => void timelineRef?.jumpToMessage(uid, smooth)}
     />
     <ChatPinnedBar />

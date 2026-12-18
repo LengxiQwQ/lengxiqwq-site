@@ -700,7 +700,7 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 		font-size: var(--mobile-type-label);
 	}
 
-	.chat-rotation-mode:focus-within {
+	.chat-rotation-mode:has(:focus-visible):not([data-chat-pointer] *) {
 		outline: 2px solid var(--skin-accent);
 		outline-offset: 2px;
 	}
