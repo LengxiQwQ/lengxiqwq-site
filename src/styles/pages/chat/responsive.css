@@ -529,6 +529,10 @@
 		z-index: 1;
 	}
 
+	.chat-mobile-global-player:has(> .chat-mini-progress-bar) {
+		border-bottom: 0 !important;
+	}
+
 	.chat-mobile-global-player .chat-mini-progress-bar {
 		top: auto;
 		bottom: 0;

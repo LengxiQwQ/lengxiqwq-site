@@ -40,6 +40,7 @@ import {
 import type { ChatMusicTrack } from "./musicTypes";
 import { readStoredWalineToken } from "./services/auth";
 import { stripSiteSuffix } from "./services/identity";
+import { formatChatReplyPreview, getChatReplyAttachmentKind } from "./stickerLoader";
 
 type AdminTab = "persona" | "behavior" | "preview" | "runtime" | "badges";
 type RuntimeSubTab = "tasks" | "actions" | "tracks" | "breakdown" | "messages";
@@ -990,9 +991,7 @@ function formatMessageTime(ts: number): string {
 }
 
 function formatMessageSummary(msg: ChatUserRecentMessage): string {
-	const text = (msg.content || "").replace(/\s+/g, " ").trim();
-	if (text) return text;
-	return msg.hasImage ? "[发送了图片]" : "[消息]";
+	return formatChatReplyPreview(msg.content || "", undefined, getChatReplyAttachmentKind(msg));
 }
 
 function formatCount(value: number | null | undefined): string {

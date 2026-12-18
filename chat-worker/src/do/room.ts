@@ -4012,6 +4012,7 @@ export class RoomDO extends DurableObject<Env> {
 			return {
 				msgUid: row.msg_uid,
 				content: row.content,
+				attachmentKind: hasImage ? "image" : null,
 				hasImage,
 				createdAt: row.created_at,
 			};

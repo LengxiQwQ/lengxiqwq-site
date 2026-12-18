@@ -57,6 +57,9 @@ import type { ChatMusicTrack } from "./musicTypes";
 import { formatPlatformLabel } from "./playlistClient";
 import {
 	buildStickerLookup,
+	formatChatReplyPreview,
+	getChatAttachmentKind,
+	getChatReplyAttachmentKind,
 	loadStickerPacks,
 	resolveExternalOrLocalSticker,
 	type StickerItem,
@@ -499,14 +502,7 @@ const fallbackData = $derived.by<{
 		.slice(0, 3)
 		.map(([artist, count]) => ({ artist, count }));
 
-	const recentMessages: ChatUserRecentMessage[] = [...userMessages]
-		.reverse()
-		.map((m) => ({
-			msgUid: m.msgUid,
-			content: m.content,
-			hasImage: Array.isArray(m.attachments) && m.attachments.length > 0,
-			createdAt: m.createdAt,
-		}));
+	const recentMessages = [...userMessages].reverse().map(toRecentMessage);
 
 	return {
 		profile: {
@@ -1506,10 +1502,28 @@ function formatTrackTime(ts: number): string {
 	return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
+function toRecentMessage(message: ChatMessageRecord): ChatUserRecentMessage {
+	return {
+		msgUid: message.msgUid,
+		content: message.content,
+		attachmentKind: getChatAttachmentKind(message.attachments),
+		hasImage: Boolean(message.attachments?.length),
+		createdAt: message.createdAt,
+	};
+}
+
+const loadedAttachmentKinds = $derived(
+	new Map(messages.filter((message) => message.attachments?.length).map((message) => [
+		message.msgUid,
+		getChatAttachmentKind(message.attachments),
+	] as const)),
+);
+
 function formatMessageSummary(msg: ChatUserRecentMessage): string {
-	const text = (msg.content || "").replace(/\s+/g, " ").trim();
-	if (text) return text;
-	return msg.hasImage ? "[发送了图片]" : "[消息]";
+	const kind = msg.attachmentKind === undefined
+		? loadedAttachmentKinds.get(msg.msgUid) ?? getChatReplyAttachmentKind(msg)
+		: msg.attachmentKind;
+	return formatChatReplyPreview(msg.content || "", effectiveStickerMap, kind);
 }
 
 function previewAvatar(
@@ -2009,12 +2023,7 @@ function previewAvatar(
     {@const externalStatus = ((remoteProfile?.userKey === seed.userKey ? remoteProfile.status : undefined) ?? onlineMatch?.status ?? seed.status ?? "").trim()}
     {@const recentMsgs = remoteProfile?.recentMessages
       ? remoteProfile.recentMessages.slice(0, 10)
-      : userMessages.slice(-10).reverse().map((m) => ({
-          msgUid: m.msgUid,
-          content: m.content,
-          hasImage: Array.isArray(m.attachments) && m.attachments.length > 0,
-          createdAt: m.createdAt,
-        }))}
+      : userMessages.slice(-10).reverse().map(toRecentMessage)}
     {@const canMentionExternal = Boolean(currentUser) && (roomId === "interconnect" || roomId === "chat")}
 
     {#snippet aiBadgeManager()}
