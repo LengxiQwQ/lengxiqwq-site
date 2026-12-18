@@ -523,6 +523,11 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 		max-height: min(85dvh, 85%);
 	}
 
+	.chat-dialog-card.chat-poll-sheet[data-chat-sheet="compact"] {
+		height: min(50dvh, 100%);
+		border-radius: 16px 16px 0 0;
+	}
+
 	/* 登录弹窗在移动端默认半屏弹出，内容增多时自动向上展开直至全屏 */
 	.chat-dialog-card.chat-auth-sheet[data-chat-sheet="compact"] {
 		min-height: min(50dvh, 100%);

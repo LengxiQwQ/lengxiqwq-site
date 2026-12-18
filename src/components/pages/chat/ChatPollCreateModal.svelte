@@ -69,9 +69,9 @@ function handleSubmit() {
 <ChatModal
   open={open}
   title="发起投票"
-  mobile="full"
-  subtitle="支持与 Matrix / Element 联邦双向同步"
+  mobile="compact"
   size="sm"
+  dialogClass="chat-poll-sheet"
   onClose={onClose}
 >
   <div class="px-4 pb-4 pt-3 space-y-3.5 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
@@ -176,22 +176,15 @@ function handleSubmit() {
       {/if}
     </div>
 
-    {#if error}
-      <div class="text-xs text-red-500 font-medium">{error}</div>
-    {/if}
   </div>
 
-  <div class="chat-poll-modal-actions flex shrink-0 items-center justify-end gap-2 px-4 pb-4">
+  <div class="chat-poll-modal-actions flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pb-4">
+    {#if error}
+      <div class="w-full text-xs text-red-500 font-medium" role="alert">{error}</div>
+    {/if}
     <button
       type="button"
-      class="chat-header-pill-btn h-8! px-3! text-xs! font-medium cursor-pointer"
-      onclick={onClose}
-    >
-      取消
-    </button>
-    <button
-      type="button"
-      class="chat-send-btn h-8! px-4! text-xs! font-semibold cursor-pointer"
+      class="chat-send-btn w-full md:w-auto h-8! px-4! text-xs! font-semibold cursor-pointer"
       onclick={handleSubmit}
     >
       发起投票

@@ -1327,9 +1327,9 @@ function placeGlobalToast(node: HTMLDivElement) {
       open={true}
       title={session.showAuthModal ? "登录" : session.showPollCreateModal ? "发起投票" : session.showProfileModal ? "个人中心" : session.showRoomInfoModal ? "房间信息" : session.showStatsModal ? "茶室数据统计" : session.sourceModalMessage && !engine.ChatMessageSourceModalComp ? "查看消息源码" : session.inspectorPlacement === "modal" && !engine.ChatThreadModalComp ? "线程回复" : isLazyAiDetailSeed && session.currentUser?.isAdmin ? "AI 助手" : "成员名片"}
       size={session.showProfileModal || session.showUserDetailModal || session.showStatsModal ? "lg" : session.showRoomInfoModal || session.inspectorPlacement === "modal" ? "md" : "sm"}
-      mobile={session.showAuthModal ? "compact" : "full"}
+      mobile={session.showAuthModal || session.showPollCreateModal ? "compact" : "full"}
       fillHeightOnDesktop={session.showUserDetailModal || session.showRoomInfoModal || session.showStatsModal || session.inspectorPlacement === "modal"}
-      dialogClass={session.showAuthModal ? "chat-auth-sheet" : session.showProfileModal ? "chat-profile-dialog" : session.showUserDetailModal ? (isLazyAiDetailSeed && session.currentUser?.isAdmin ? "chat-user-detail-dialog chat-user-detail-dialog--ai" : "chat-user-detail-dialog") : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
+      dialogClass={session.showAuthModal ? "chat-auth-sheet" : session.showPollCreateModal ? "chat-poll-sheet" : session.showProfileModal ? "chat-profile-dialog" : session.showUserDetailModal ? (isLazyAiDetailSeed && session.currentUser?.isAdmin ? "chat-user-detail-dialog chat-user-detail-dialog--ai" : "chat-user-detail-dialog") : session.showRoomInfoModal ? "chat-room-info-dialog" : session.showStatsModal ? "chat-stats-dialog" : session.inspectorPlacement === "modal" ? "chat-thread-dialog" : ""}
       topPriority={session.showAuthModal || session.showUserDetailModal}
       onClose={() => {
         session.showAuthModal = false;
