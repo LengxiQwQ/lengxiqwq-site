@@ -170,9 +170,15 @@ const accountIdentityText = $derived.by(() => {
 	return isIsolatedGuest ? "临时访客" : "访客身份";
 });
 
+const selfOnline = $derived(
+	chatCtx?.room.onlineMembers.find(
+		(member) => member.userKey === currentUser?.userKey,
+	),
+);
+const selfLocation = $derived(selfOnline?.location ?? currentUser?.location);
 const selfMatrixId = $derived.by(() => {
 	if (!currentUser) return "";
-	const direct = (currentUser.matrixId || "").trim();
+	const direct = (selfOnline?.matrixId || currentUser.matrixId || "").trim();
 	if (direct) return direct;
 	if (currentUser.matrixUser) {
 		const server =
@@ -706,7 +712,7 @@ async function copyUserEmail() {
                 <span class="chat-profile-row-label">登录身份</span>
                 <div class="chat-profile-row-value-wrap">
                   <span class="chat-profile-row-value truncate">
-                    {accountIdentityText}{currentUser.location ? ` · ${currentUser.location}` : ""}
+                    {accountIdentityText}{selfLocation ? ` · ${selfLocation}` : ""}
                   </span>
                 </div>
               </div>

@@ -765,6 +765,19 @@ function removePendingImage(index: number) {
 	}
 }
 
+// 保留编辑器焦点，避免软键盘先收起导致按钮在 click 前移位。
+function keepComposerFocus(event: MouseEvent) {
+	if (
+		event.button === 0 &&
+		(session.isMobileLayout || window.matchMedia("(pointer: coarse)").matches) &&
+		document.activeElement === inputEl &&
+		event.target instanceof Element &&
+		event.target.closest("button, label.chat-tool-btn")
+	) {
+		event.preventDefault();
+	}
+}
+
 async function handleSend() {
 	if (isSendingAttachments) return;
 	const { content: trimmed, mentionEntities } = trimChatDraft({
@@ -1110,6 +1123,8 @@ onMount(() => {
 <div
   bind:this={dockEl}
   class="chat-input-dock"
+  onpointerdowncapture={keepComposerFocus}
+  onmousedowncapture={keepComposerFocus}
   ondragenter={handleInputBgDragEnter}
   ondragover={handleInputBgDragOver}
   ondragleave={handleInputBgDragLeave}

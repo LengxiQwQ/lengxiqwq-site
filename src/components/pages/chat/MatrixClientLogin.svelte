@@ -336,7 +336,7 @@ async function copyText(field: "matrixId" | "homeserver", value: string) {
           type={showPassword ? "text" : "password"}
           class="chat-auth-input chat-profile-inline-input w-full min-w-0 pr-9!"
           autocomplete="new-password"
-          placeholder={details.state === "ready" ? "设置至少 8 位密码" : "输入至少 8 位新密码"}
+          aria-describedby={`${ids}-password-hint`}
           maxlength={MAX_PASSWORD_LENGTH}
           bind:value={newPassword}
         />
@@ -352,6 +352,9 @@ async function copyText(field: "matrixId" | "homeserver", value: string) {
     </div>
 
     <div class="chat-profile-setting-block">
+      <p id={`${ids}-password-hint`} class="chat-profile-setting-desc m-0 text-[11px] text-(--content-meta)">
+        至少 8 个字符，请使用与 Waline 不同的独立密码。
+      </p>
       {#if showLogoutOption}
         <label class="flex items-center gap-2 text-[11px] text-(--content-meta) cursor-pointer select-none">
           <input
@@ -398,9 +401,20 @@ async function copyText(field: "matrixId" | "homeserver", value: string) {
 
   <div class="chat-profile-list-card">
     {#if details.state === "guest"}
+      {#if displayMatrixId}
+        <div class="chat-profile-row">
+          <span class="chat-profile-row-label">聊天身份</span>
+          <div class="chat-profile-row-value-wrap h-auto!">
+            <span class="chat-profile-row-value font-mono text-[13px]! md:text-xs! select-all break-all">{displayMatrixId}</span>
+            <button type="button" class={copyButtonClass} onclick={() => void copyText("matrixId", displayMatrixId)}>
+              {copiedField === "matrixId" ? "已复制 ✓" : "复制"}
+            </button>
+          </div>
+        </div>
+      {/if}
       <div class="chat-profile-setting-block">
         <p class="chat-profile-setting-desc m-0 text-[11px] text-(--content-meta) leading-relaxed">
-          访客可在网站内直接聊天；使用 Waline 账号登录后，即可领取专属 Matrix 账号并在 Element、Cinny、FluffyChat 等外部客户端登录同步消息。
+          访客在本站使用独立聊天身份。登录 Waline 后，可为 Waline 账号设置 Matrix 密码，在外部客户端登录。
         </p>
         {#if onSwitchToWaline}
           <button

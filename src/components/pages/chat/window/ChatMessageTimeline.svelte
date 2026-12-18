@@ -323,19 +323,26 @@ const queueVoteBanners = $derived.by(() => {
 	});
 });
 
-function isChatPaneFocused(): boolean {
-	if (!session.isEffectiveFocused || !session.isChatPaneActive) return false;
+function isChatPaneVisible(): boolean {
+	if (!session.isChatPaneActive) return false;
 	if (typeof document === "undefined" || typeof window === "undefined") {
 		return false;
 	}
 	if (document.hidden || document.visibilityState !== "visible") return false;
-	if (typeof document.hasFocus === "function" && !document.hasFocus()) {
-		return false;
-	}
-	if (document.querySelector(".fancybox__container, .chat-modal-backdrop")) {
-		return false;
-	}
-	return true;
+	return !document.querySelector(".fancybox__container, .chat-modal-backdrop");
+}
+
+function isChatPaneFocused(): boolean {
+	return (
+		session.isEffectiveFocused &&
+		isChatPaneVisible() &&
+		(typeof document.hasFocus !== "function" || document.hasFocus())
+	);
+}
+
+// 手机键盘或空闲状态可能使页面失焦。跟随可见列表，已读仍要求焦点。
+function canFollowVisiblePane(): boolean {
+	return session.isMobileLayout ? isChatPaneVisible() : isChatPaneFocused();
 }
 
 function isMentionedToMe(msg: ChatMessageRecord): boolean {
@@ -533,17 +540,16 @@ function commitScrollDeviation() {
 	setScrollTopProgrammatically(messageContainer.scrollTop - offset);
 }
 
-function maybeTriggerAutoLoadOlderHistory(allowCommitDeviation = false) {
+function maybeTriggerAutoLoadOlderHistory() {
 	if (
 		!messageContainer ||
 		!room.hasMoreHistory ||
 		room.isLoadingHistory ||
 		!hasInitialBottomScrolledForRoom ||
-		!isChatPaneFocused() ||
+		!canFollowVisiblePane() ||
 		timelineJump ||
 		followsLayoutAtBottom ||
 		isShiftingWindow ||
-		(hasTouchPointer && (isActivelyScrolling || isUserTouching)) ||
 		renderedWindow.start !== 0
 	) {
 		return;
@@ -552,10 +558,9 @@ function maybeTriggerAutoLoadOlderHistory(allowCommitDeviation = false) {
 		0,
 		messageContainer.scrollTop - scrollDeviation,
 	);
-	if (visualScrollTop > 180) return;
-	if (scrollDeviation !== 0 && !allowCommitDeviation && visualScrollTop > 40) {
-		return;
-	}
+	// 快速上翻时提前请求，滑动和惯性滚动都不必等到停下。
+	const preloadDistance = Math.max(600, messageContainer.clientHeight * 1.5);
+	if (visualScrollTop > preloadDistance) return;
 	void triggerAutoLoadOlderHistory();
 }
 
@@ -574,7 +579,7 @@ function handleScrollSettled() {
 	} else if (
 		!timelineJump &&
 		!session.targetMessageUid &&
-		isChatPaneFocused() &&
+		canFollowVisiblePane() &&
 		renderedWindow.end >= visibleMessages.length &&
 		getScrollGap() <= BOTTOM_SCROLL_TOLERANCE
 	) {
@@ -584,7 +589,7 @@ function handleScrollSettled() {
 	}
 	lastEdgeCheckScrollTop = -1;
 	checkVirtualWindowEdges(false);
-	maybeTriggerAutoLoadOlderHistory(true);
+	maybeTriggerAutoLoadOlderHistory();
 	if (checkingHistoryAfterScroll) {
 		checkingHistoryAfterScroll = room.isLoadingHistory;
 		const scrollRoom = room.currentRoom;
@@ -689,7 +694,7 @@ async function shiftWindowWithAnchor(
 		isShiftingWindow = false;
 	}
 	if (clampedStart === 0) {
-		maybeTriggerAutoLoadOlderHistory(!isActivelyScrolling);
+		maybeTriggerAutoLoadOlderHistory();
 	}
 }
 
@@ -1275,8 +1280,7 @@ function handleMessageScroll() {
 
 	if (
 		followsLayoutAtBottom &&
-		!isUserTouching &&
-		(session.isAnyPanelResizing ||
+		((session.isAnyPanelResizing && !isUserTouching) ||
 			(layoutChanged && (!movedUpward || clampedByLayout)))
 	) {
 		return;
@@ -1297,7 +1301,7 @@ function handleMessageScroll() {
 	isActivelyScrolling = true;
 	scheduleScrollSettled();
 	if (
-		(renderedWindow.start === 0 && st <= 2 && scrollDeviation < 0) ||
+		(st <= 2 && scrollDeviation < 0) ||
 		(renderedWindow.end >= visibleMessages.length &&
 			gap <= 2 &&
 			scrollDeviation > 0)
@@ -1340,7 +1344,7 @@ function handleMessageScroll() {
 		checkVirtualWindowEdges(true);
 	}
 
-	maybeTriggerAutoLoadOlderHistory(false);
+	maybeTriggerAutoLoadOlderHistory();
 }
 
 function ensureTailWindowForBottom() {
@@ -1675,8 +1679,6 @@ function triggerAutoLoadOlderHistory(manualClick = false): Promise<boolean> {
 
 function prepareHistoryScrollAnchor(manualClick = false) {
 	if (!messageContainer) return;
-	clearScrollEndTimer();
-	commitScrollDeviation();
 	isStickyAtBottom = false;
 	measureMountedRows();
 	let anchorUid = visibleMessages[0]?.msgUid || room.messages[0]?.msgUid || "";
@@ -1696,7 +1698,7 @@ function prepareHistoryScrollAnchor(manualClick = false) {
 		anchorUid,
 		anchorOffsetInViewport,
 		prevScrollHeight: messageContainer.scrollHeight,
-		prevScrollTop: messageContainer.scrollTop,
+		prevScrollTop: messageContainer.scrollTop - scrollDeviation,
 		manualClick,
 	};
 }
@@ -1939,6 +1941,24 @@ $effect(() => {
 	wasInspectorResizing = resizing;
 });
 
+// 键盘收起或滚动刚结束时，列表可能已到底，但滚动事件尚未恢复跟随。
+$effect.pre(() => {
+	if (!session.isMobileLayout || visibleMessages.length <= prevVisibleCount) return;
+	if (
+		!isStickyAtBottom &&
+		!isUserTouching &&
+		!timelineJump &&
+		!session.targetMessageUid &&
+		!historyScrollAnchor &&
+		Date.now() >= suppressStickyScrollUntil &&
+		messageContainer?.clientHeight &&
+		isChatPaneVisible() &&
+		getScrollGap() <= 2
+	) {
+		isStickyAtBottom = true;
+	}
+});
+
 $effect(() => {
 	const currentRoomId = room.currentRoom;
 	const msgs = room.messages;
@@ -2133,52 +2153,23 @@ $effect(() => {
 								`[data-vrow-uid="${CSS.escape(anchorRowUid)}"]`,
 							)
 						: null;
+					// 只补偿新增内容的高度，保留等待响应期间用户滑过的距离。
+					let drift = messageContainer.scrollHeight - anchor.prevScrollHeight;
 					if (anchorEl && anchor.anchorOffsetInViewport !== null) {
-						const cRect = messageContainer.getBoundingClientRect();
-						const nextOffset = anchorEl.getBoundingClientRect().top - cRect.top;
-						let drift = nextOffset - anchor.anchorOffsetInViewport;
-						if (isActivelyScrolling || isUserTouching) {
-							compensateLayoutDrift(
-								drift +
-									messageContainer.scrollTop -
-									anchor.prevScrollTop -
-									scrollDeviation,
-							);
-							return;
-						}
-						if (
-							anchor.manualClick &&
-							anchor.prevScrollTop <= 40 &&
-							drift > 120
-						) {
-							drift -= 120;
-						}
-						if (Math.abs(drift) > 0.5) {
-							setScrollTopProgrammatically(messageContainer.scrollTop + drift);
-						} else {
-							const maxScroll = Math.max(
-								0,
-								messageContainer.scrollHeight - messageContainer.clientHeight,
-							);
-							prevObservedScrollTop = Math.min(
-								maxScroll,
-								Math.max(0, messageContainer.scrollTop),
-							);
-							lastScrollHeight = messageContainer.scrollHeight;
-							lastClientHeight = messageContainer.clientHeight;
-						}
-					} else {
-						const newScrollHeight = messageContainer.scrollHeight;
-						const delta = newScrollHeight - anchor.prevScrollHeight;
-						if (isActivelyScrolling || isUserTouching) {
-							compensateLayoutDrift(delta);
-							return;
-						}
-						const targetTop =
-							anchor.manualClick && anchor.prevScrollTop <= 40 && delta > 120
-								? Math.max(0, anchor.prevScrollTop + delta - 120)
-								: anchor.prevScrollTop + delta;
-						setScrollTopProgrammatically(targetTop);
+						const nextOffset =
+							anchorEl.getBoundingClientRect().top -
+							messageContainer.getBoundingClientRect().top;
+						drift =
+							nextOffset - anchor.anchorOffsetInViewport +
+							messageContainer.scrollTop - scrollDeviation - anchor.prevScrollTop;
+					}
+					if (anchor.manualClick && anchor.prevScrollTop <= 40 && drift > 120) {
+						drift -= 120;
+					}
+					compensateLayoutDrift(drift);
+					// 到达物理顶部后立即腾出可滚动空间，避免手指还在滑却无法继续。
+					if (messageContainer.scrollTop <= 2 && scrollDeviation < 0) {
+						commitScrollDeviation();
 					}
 				});
 			} else if (visLen > VIRTUAL_ENABLE_THRESHOLD || virtualEnabled) {
@@ -2220,9 +2211,11 @@ $effect(() => {
 					(m.kind === "user" || m.kind === "poll"),
 			);
 
-			// 离开 / 失焦 / 挂机 / 分屏 / 抽屉或弹窗遮挡期间：只要收到 >=1 条别人的新消息，
-			// 立刻在第一条新消息上方挂出横杠，且锁定视口不自动滚到底，防止把横杠顶飞。
-			if (!focused && !hasSelfMessage && otherVisibleIncoming.length > 0) {
+			// 手指按着列表时保留跟底状态，松手后由 handleScrollSettled 对齐。
+			const canFollowLive =
+				(hasSelfMessage && !isUserTouching) ||
+				(followsLayoutAtBottom && canFollowVisiblePane());
+			if (!focused && !canFollowLive && otherVisibleIncoming.length > 0) {
 				if (!liveUnreadAnchor?.awayWaveActive) {
 					liveUnreadAnchor = {
 						firstUid: otherVisibleIncoming[0].msgUid,
@@ -2234,11 +2227,11 @@ $effect(() => {
 				}
 			}
 
-			const canFollowLive =
-				(hasSelfMessage || (focused && followsLayoutAtBottom)) &&
-				!isUserTouching;
 			const canAutoReadLive =
-				focused && canFollowLive && !hasUnreadBlockingAutoRead();
+				focused &&
+				canFollowLive &&
+				!isUserTouching &&
+				!hasUnreadBlockingAutoRead();
 			for (const m of liveIncoming) {
 				if (m.createdAt > maxKnownCreatedAt) {
 					maxKnownCreatedAt = m.createdAt;
@@ -2290,7 +2283,7 @@ $effect(() => {
 						newMessagesWhileScrolled = 0;
 						showScrollBottomBtn = false;
 					}
-					void scrollToBottom();
+					if (!isUserTouching) void scrollToBottom();
 				} else {
 					const countableIncomingCount = visibleIncoming.filter(
 						(m) => m.kind === "user" || m.kind === "poll",
@@ -2349,6 +2342,9 @@ $effect(() => {
 	const justBecameIdle = idleNow && !prevIdleAway;
 	prevIdleAway = idleNow;
 	if (!justBecameIdle || !room.isRoomReady || liveUnreadAnchor?.awayWaveActive) {
+		return;
+	}
+	if (session.isMobileLayout && followsLayoutAtBottom && isChatPaneVisible()) {
 		return;
 	}
 	// 解决“人走开但没切窗口”的 60 秒黑洞：进入空闲态时回溯最后一次真实交互之后到达的别人新消息，
@@ -2419,11 +2415,11 @@ $effect(() => {
 		(entries) => {
 			for (const entry of entries) {
 				if (entry.isIntersecting) {
-					maybeTriggerAutoLoadOlderHistory(false);
+					maybeTriggerAutoLoadOlderHistory();
 				}
 			}
 		},
-		{ root: container, rootMargin: "200px 0px 0px 0px" },
+		{ root: container, rootMargin: "600px 0px 0px 0px" },
 	);
 	observer.observe(el);
 	return () => observer.disconnect();
@@ -2759,6 +2755,7 @@ $effect(() => {
   <div
     bind:this={messageContainer}
     data-chat-message-scroll
+    style:overscroll-behavior-y={room.hasMoreHistory && !followsLayoutAtBottom ? "none" : undefined}
     data-chat-pinned-bottom={followsLayoutAtBottom ? "" : undefined}
     data-chat-virtualized={virtualEnabled ? "" : undefined}
     onscroll={handleMessageScroll}

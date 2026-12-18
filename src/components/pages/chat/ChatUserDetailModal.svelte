@@ -541,7 +541,7 @@ const fallbackData = $derived.by<{
 			),
 			bio: onlineMatch?.bio ?? selfUser?.bio ?? seed.bio ?? "",
 			location:
-				onlineMatch?.location || selfUser?.location || seed.location || "",
+				onlineMatch?.location ?? selfUser?.location ?? seed.location ?? "",
 			firstSeenAt: userMessages[0]?.createdAt || 0,
 			lastSeenAt: onlineMatch ? Date.now() : latestMsg?.createdAt || 0,
 			matrixUser:
@@ -594,12 +594,7 @@ const localMatrixInfo = $derived.by<{
 	if (isExternalUser || matrixUserId || isSpectator) return null;
 
 	const targetKey = profile?.userKey || seed?.userKey || "";
-	if (
-		!targetKey ||
-		targetKey.startsWith("guest:") ||
-		(remoteProfile?.authType || profile?.authType || seed?.authType) === "guest"
-	)
-		return null;
+	if (!targetKey) return null;
 
 	const pMatrixId = remoteProfile?.matrixId || profile?.matrixId;
 	const pMatrixUser = remoteProfile?.matrixUser || profile?.matrixUser;
@@ -631,10 +626,6 @@ const localMatrixInfo = $derived.by<{
 		if (!server) server = "matrix.lengxiqwq.com";
 		if (!matrixId) matrixId = `@${username}:${server}`;
 	} else {
-		const qwqMatch = targetKey.match(/qwq(\d+)/i);
-		if (!username && qwqMatch) {
-			username = qwqMatch[0].toLowerCase();
-		}
 		if (!server) {
 			if (matrixId?.includes(":")) {
 				server = matrixId.split(":")[1] || "matrix.lengxiqwq.com";
@@ -1190,7 +1181,7 @@ $effect.pre(() => {
 				liveOnline?.status || cachedEntry.profile.status,
 			),
 			bio: liveOnline?.bio ?? cachedEntry.profile.bio,
-			location: liveOnline?.location || cachedEntry.profile.location,
+			location: liveOnline?.location ?? cachedEntry.profile.location,
 			online: Boolean(liveOnline ?? seedOnline),
 			isFocused: liveOnline
 				? liveOnline.isFocused !== false
@@ -2795,6 +2786,7 @@ function previewAvatar(
     {@const localDisplayName = stripSiteSuffix(profile.name) || profile.name}
     {@const safeProfileUrl = sanitizeChatUrl(profile.url, false)}
     {@const liveProfileOnline = onlineMembers.find((m) => m.userKey === profile.userKey)}
+    {@const profileLocation = liveProfileOnline?.location ?? profile.location}
     {@const profileIsOnline = Boolean(liveProfileOnline ?? profile.online)}
     {@const profileIsFocused = liveProfileOnline ? liveProfileOnline.isFocused !== false : (profile.isFocused !== false)}
     {@const profilePresenceMode = liveProfileOnline?.presenceMode ?? profile.presenceMode}
@@ -2873,7 +2865,7 @@ function previewAvatar(
                   <span>{customStatusText}</span>
                 {/if}
 
-                {#if profile.location}
+                {#if profileLocation}
                   <span class="opacity-40 select-none">·</span>
                   <span class="inline-flex items-center gap-1 font-medium text-[var(--chat-meta-color)]">
                     <svg
@@ -2889,7 +2881,7 @@ function previewAvatar(
                       <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
                       <circle cx="12" cy="10" r="3" />
                     </svg>
-                    <span>{profile.location}</span>
+                    <span>{profileLocation}</span>
                   </span>
                 {/if}
 

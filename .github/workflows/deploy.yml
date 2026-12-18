@@ -128,3 +128,21 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Sync own stickers to Matrix / Cinny
+        continue-on-error: true
+        env:
+          INTERNAL_NOTIFY_SECRET: ${{ secrets.INTERNAL_NOTIFY_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INTERNAL_NOTIFY_SECRET:-}" ]; then
+            echo "INTERNAL_NOTIFY_SECRET is not set; skipping sticker sync."
+            exit 0
+          fi
+          curl -fsS -X POST \
+            --retry 2 \
+            --retry-delay 3 \
+            --max-time 30 \
+            -H "x-internal-secret: ${INTERNAL_NOTIFY_SECRET}" \
+            "https://chat-server.lengxiqwq.com/api/stickers/peers/refresh?scope=own"
+          echo ""

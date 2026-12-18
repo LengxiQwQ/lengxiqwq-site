@@ -1170,8 +1170,8 @@ export class ChatEngine {
 							buffer.oldest = oldest;
 							buffer.batches.push(historyMessages);
 							room.finishHistoryLoad(true);
-						} else if (!buffer.hasMore) {
-							room.finishHistoryLoad(true);
+						} else {
+							room.finishHistoryLoad(!buffer.hasMore);
 						}
 						break;
 					}
@@ -1187,12 +1187,11 @@ export class ChatEngine {
 					} else if (packet.oldestHistoryId) {
 						room.oldestHistoryId = packet.oldestHistoryId;
 					}
-					if (
+					// 空页或重复页也已收到响应，无需等到请求超时。
+					room.finishHistoryLoad(
 						!room.hasMoreHistory ||
-						room.messages[0]?.msgUid !== previousOldestUid
-					) {
-						room.finishHistoryLoad(true);
-					}
+							room.messages[0]?.msgUid !== previousOldestUid,
+					);
 				}
 				break;
 			}
@@ -1325,7 +1324,7 @@ export class ChatEngine {
 							(m) => m.userKey === session.currentUser?.userKey,
 						);
 						if (
-							selfOnline?.location &&
+							selfOnline?.location !== undefined &&
 							selfOnline.location !== session.currentUser.location
 						) {
 							session.currentUser = {
