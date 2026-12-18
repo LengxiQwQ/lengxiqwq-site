@@ -400,33 +400,7 @@ async function copyText(field: "matrixId" | "homeserver", value: string) {
   </div>
 
   <div class="chat-profile-list-card">
-    {#if details.state === "guest"}
-      {#if displayMatrixId}
-        <div class="chat-profile-row">
-          <span class="chat-profile-row-label">聊天身份</span>
-          <div class="chat-profile-row-value-wrap h-auto!">
-            <span class="chat-profile-row-value font-mono text-[13px]! md:text-xs! select-all break-all">{displayMatrixId}</span>
-            <button type="button" class={copyButtonClass} onclick={() => void copyText("matrixId", displayMatrixId)}>
-              {copiedField === "matrixId" ? "已复制 ✓" : "复制"}
-            </button>
-          </div>
-        </div>
-      {/if}
-      <div class="chat-profile-setting-block">
-        <p class="chat-profile-setting-desc m-0 text-[11px] text-(--content-meta) leading-relaxed">
-          访客在本站使用独立聊天身份。登录 Waline 后，可为 Waline 账号设置 Matrix 密码，在外部客户端登录。
-        </p>
-        {#if onSwitchToWaline}
-          <button
-            type="button"
-            class="btn-regular w-full h-8.5 rounded-xl text-xs font-medium active:scale-95 transition-all cursor-pointer border-none mt-1"
-            onclick={onSwitchToWaline}
-          >
-            切换 / 登录 Waline 账号
-          </button>
-        {/if}
-      </div>
-    {:else}
+    {#if details.state !== "guest"}
       <div class="chat-profile-row">
         <span class="chat-profile-row-label">客户端</span>
         <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -442,7 +416,9 @@ async function copyText(field: "matrixId" | "homeserver", value: string) {
           {/each}
         </div>
       </div>
+    {/if}
 
+    {#if details.state !== "guest" || displayMatrixId}
       <div class="chat-profile-row">
         <span class="chat-profile-row-label">服务器</span>
         <div class="chat-profile-row-value-wrap h-auto!">
@@ -478,7 +454,24 @@ async function copyText(field: "matrixId" | "homeserver", value: string) {
           </div>
         </div>
       {/if}
+    {/if}
 
+    {#if details.state === "guest"}
+      <div class="chat-profile-setting-block">
+        <p class="chat-profile-setting-desc m-0 text-[11px] text-(--content-meta) leading-relaxed">
+          访客在本站使用独立聊天身份。登录 Waline 后，可为 Waline 账号设置 Matrix 密码，在外部客户端登录。
+        </p>
+        {#if onSwitchToWaline}
+          <button
+            type="button"
+            class="btn-regular w-full h-8.5 rounded-xl text-xs font-medium active:scale-95 transition-all cursor-pointer border-none mt-1"
+            onclick={onSwitchToWaline}
+          >
+            切换 / 登录 Waline 账号
+          </button>
+        {/if}
+      </div>
+    {:else}
       {#if details.state === "admin"}
         <div class="chat-profile-setting-block">
           <p class="chat-profile-setting-desc m-0 text-[11px] text-(--content-meta) leading-relaxed">

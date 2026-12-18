@@ -590,11 +590,13 @@ const localMatrixInfo = $derived.by<{
 	matrixId: string;
 	server: string;
 } | null>(() => {
-	if (roomId !== "interconnect") return null;
 	if (isExternalUser || matrixUserId || isSpectator) return null;
 
 	const targetKey = profile?.userKey || seed?.userKey || "";
 	if (!targetKey) return null;
+	if (roomId !== "interconnect" && !(roomId === "chat" && targetKey.startsWith("guest:"))) {
+		return null;
+	}
 
 	const pMatrixId = remoteProfile?.matrixId || profile?.matrixId;
 	const pMatrixUser = remoteProfile?.matrixUser || profile?.matrixUser;
@@ -646,7 +648,7 @@ const localMatrixInfo = $derived.by<{
 	}
 
 	if (!username && !matrixId) {
-		if (isLoading) {
+		if (isLoading && roomId === "interconnect") {
 			return {
 				username: "同步中...",
 				matrixId: "",
@@ -2922,7 +2924,7 @@ function previewAvatar(
           selfSite,
           selfSite?.name || "本站",
           undefined,
-          roomId === "interconnect" && localMatrixInfo
+          localMatrixInfo
             ? {
                 accountLabel: "Matrix 账号",
                 matrixId: localMatrixInfo.matrixId,

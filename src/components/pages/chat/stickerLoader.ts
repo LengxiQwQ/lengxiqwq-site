@@ -604,11 +604,13 @@ export function getBuiltinAnimalStickerPacks(): StickerPack[] {
 	];
 }
 
+// 互联表情包名可包含中文，例如 :丫-喵_01-: 和 :收藏_兔耳少女啃西瓜:。
+const STICKER_CODE = /:[\p{L}\p{N}_.-]+_([^:\s<>"']+?):/gu;
 const STICKER_TOKEN_PATTERN =
-	":[A-Za-z0-9_.-]+_[^:\\s<>\"']+?:|\\[lottie:[a-zA-Z0-9-]+\\]|\\[sticker:[a-zA-Z0-9/_-]+\\]";
+	STICKER_CODE.source + "|\\[lottie:[a-zA-Z0-9-]+\\]|\\[sticker:[a-zA-Z0-9/_-]+\\]";
 
 export function buildStickerTokenRegex(): RegExp {
-	return new RegExp(STICKER_TOKEN_PATTERN, "g");
+	return new RegExp(STICKER_TOKEN_PATTERN, "gu");
 }
 
 export function resolveExternalOrLocalSticker(
@@ -1039,7 +1041,7 @@ export function formatChatReplyPreview(
 			const label = String(id).split("/").pop() || "贴纸";
 			return `[${label}]`;
 		})
-		.replace(/:[A-Za-z0-9_.-]+_([^:\s<>"]+?):/g, (full, fallbackName) => {
+		.replace(STICKER_CODE, (full, fallbackName) => {
 			const matched = stickerMap?.get(full);
 			if (matched) return `[${matched.name}]`;
 			const lottieMatch = /^:lottie_([a-z0-9-]+):$/i.exec(full);
