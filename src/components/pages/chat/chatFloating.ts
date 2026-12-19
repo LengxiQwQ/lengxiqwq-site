@@ -175,10 +175,16 @@ export function positionChatFloating(
 			});
 		};
 		const cleanup = autoUpdate(reference, node, refreshPosition);
+		const vv = window.visualViewport;
+		const onViewportChange = () => refreshPosition?.();
+		vv?.addEventListener("resize", onViewportChange, { passive: true });
+		vv?.addEventListener("scroll", onViewportChange, { passive: true });
 		if (options.hover) window.addEventListener("keydown", handleKeyDown);
 		stopPositioning = () => {
 			request++;
 			cleanup();
+			vv?.removeEventListener("resize", onViewportChange);
+			vv?.removeEventListener("scroll", onViewportChange);
 			window.removeEventListener("keydown", handleKeyDown);
 		};
 	}

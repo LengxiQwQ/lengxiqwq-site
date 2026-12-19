@@ -177,13 +177,18 @@ div.chat-sticker-large svg {
 	display: flex;
 	flex-direction: column;
 	width: min(36rem, calc(100% - 1.5rem));
-	--chat-floating-max-height: min(22rem, 52vh);
+	--chat-picker-ideal-height: min(22rem, 52vh);
+	--chat-floating-max-height: var(--chat-picker-ideal-height);
 	padding: 0;
 	overflow: hidden;
 	color: var(--deep-text);
 }
 
 .chat-composer-picker {
+	--chat-floating-max-height: min(
+		var(--chat-picker-ideal-height, min(22rem, 52vh)),
+		max(0px, calc(var(--chat-floating-height, 100dvh) - var(--chat-header-stack-height, 54px) - 8px))
+	);
 	height: var(--chat-floating-max-height);
 }
 
@@ -2369,6 +2374,10 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 .chat-thread-panel-body .chat-thread-scroll {
 	padding: 0.75rem 0.9rem;
+}
+
+:is(.chat-thread-panel-body, .chat-thread-modal-body) {
+	--chat-header-stack-height: 0px;
 }
 
 :is(.chat-thread-panel-body, .chat-thread-modal-body) .chat-share-popover {

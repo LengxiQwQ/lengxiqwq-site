@@ -788,6 +788,10 @@ function keepComposerFocus(event: MouseEvent) {
 		event.target instanceof Element &&
 		event.target.closest("button, label.chat-tool-btn")
 	) {
+		const selection = window.getSelection();
+		if (selection?.rangeCount && inputEl?.contains(selection.anchorNode)) {
+			emojiRange = selection.getRangeAt(0).cloneRange();
+		}
 		event.preventDefault();
 	}
 }
@@ -798,20 +802,37 @@ function openAttachmentPicker(event: MouseEvent, input: HTMLInputElement | null)
 		if (!session.currentUser) session.openAuthModal();
 		return;
 	}
+	if (activePopover !== "none") activePopover = "none";
+	mentionMenuOpen = false;
+	const wasEditing = Boolean(inputEl && document.activeElement === inputEl);
+	if (wasEditing && usesSoftKeyboard()) {
+		inputEl?.blur();
+	}
 	// 仅在手机编辑中避免 label 把焦点转给隐藏的文件框。
-	if (input && event.target !== input && usesSoftKeyboard() && document.activeElement === inputEl) {
+	if (input && event.target !== input && usesSoftKeyboard() && wasEditing) {
 		event.preventDefault();
 		input.click();
 	}
 }
 
-function dismissKeyboardForEmoji() {
-	if (!inputEl || document.activeElement !== inputEl || !usesSoftKeyboard()) return;
-	const selection = window.getSelection();
-	emojiRange = selection?.rangeCount && inputEl.contains(selection.anchorNode)
-		? selection.getRangeAt(0).cloneRange()
-		: null;
-	inputEl.blur();
+function dismissSoftKeyboard(preserveSelection = false) {
+	if (!inputEl || !usesSoftKeyboard()) return;
+	if (preserveSelection && document.activeElement === inputEl) {
+		const selection = window.getSelection();
+		emojiRange =
+			selection?.rangeCount && inputEl.contains(selection.anchorNode)
+				? selection.getRangeAt(0).cloneRange()
+				: null;
+	}
+	if (document.activeElement === inputEl) {
+		inputEl.blur();
+	}
+}
+
+function handleInputActivate() {
+	if (activePopover !== "none") {
+		activePopover = "none";
+	}
 }
 
 async function handleSend() {
@@ -909,8 +930,12 @@ function handleShareBlogContent(payload: string) {
 }
 
 function toggleMarkdownPreview() {
+	activePopover = "none";
+	mentionMenuOpen = false;
 	isPreviewingMarkdown = !isPreviewingMarkdown;
-	if (!isPreviewingMarkdown && !usesSoftKeyboard()) {
+	if (isPreviewingMarkdown) {
+		dismissSoftKeyboard(false);
+	} else if (!usesSoftKeyboard()) {
 		void tick().then(() => {
 			focusInput(false);
 		});
@@ -918,7 +943,7 @@ function toggleMarkdownPreview() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-	if (e.isComposing) return;
+	if (e.isComposing || e.key === "Process") return;
 
 	if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) {
 		e.preventDefault();
@@ -987,7 +1012,7 @@ function handleKeydown(e: KeyboardEvent) {
 		}
 	}
 
-	if (e.key === "Enter") {
+	if (e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter") {
 		const isCtrlEnterSend = session.sendKeyMode === "ctrl-enter";
 		if (isCtrlEnterSend) {
 			if (e.ctrlKey || e.metaKey) {
@@ -1006,6 +1031,19 @@ function handleKeydown(e: KeyboardEvent) {
 		}
 		e.preventDefault();
 		insertNewlineAtCursor();
+	}
+}
+
+function handleBeforeInput(e: InputEvent) {
+	if (isPreviewingMarkdown) isPreviewingMarkdown = false;
+	if (
+		!e.isComposing &&
+		e.inputType === "insertParagraph" &&
+		session.sendKeyMode !== "ctrl-enter" &&
+		!mentionMenuOpen
+	) {
+		e.preventDefault();
+		void handleSend();
 	}
 }
 
@@ -1585,6 +1623,7 @@ onMount(() => {
       role="textbox"
       aria-label="聊天消息"
       aria-multiline="true"
+      enterkeyhint={session.sendKeyMode === "ctrl-enter" ? "enter" : "send"}
       tabindex="0"
       data-empty={!inputText.trim() ? "true" : undefined}
       data-placeholder={isThreadMode
@@ -1595,8 +1634,10 @@ onMount(() => {
           ? `以 ${session.currentUser.name} 的身份在 #${room.activeMeta.name} 说点什么...`
           : `在 #${room.activeMeta.name} 中说点什么（发送前需先登录）...`}
       class="chat-input-box custom-scrollbar {isPreviewingMarkdown ? 'hidden focus:block focus:absolute! focus:bottom-0 focus:opacity-0 focus:pointer-events-none' : ''}"
-      onbeforeinput={() => { if (isPreviewingMarkdown) isPreviewingMarkdown = false; }}
+      onbeforeinput={handleBeforeInput}
       oninput={syncInputState}
+      onfocus={handleInputActivate}
+      onpointerdown={handleInputActivate}
       onclick={syncInputState}
       onblur={() => {
         if (!inputText.trim() && !inputEl?.querySelector(".chat-mention-pill")) {
@@ -1635,7 +1676,11 @@ onMount(() => {
                 session.openAuthModal();
                 return;
               }
-              if (activePopover !== "emoji") dismissKeyboardForEmoji();
+              if (activePopover !== "emoji") {
+                dismissSoftKeyboard(true);
+                mentionMenuOpen = false;
+                if (isPreviewingMarkdown) isPreviewingMarkdown = false;
+              }
               composerPickerMounted = true;
               activePopover = activePopover === "emoji" ? "none" : "emoji";
             }}
@@ -1722,6 +1767,10 @@ onMount(() => {
                 session.openAuthModal();
                 return;
               }
+              if (activePopover !== "share") {
+                dismissSoftKeyboard(false);
+                mentionMenuOpen = false;
+              }
               ensureShareModalLoaded(true);
               sharePopoverMounted = true;
               activePopover = activePopover === "share" ? "none" : "share";
@@ -1747,6 +1796,9 @@ onMount(() => {
                   session.openAuthModal();
                   return;
                 }
+                activePopover = "none";
+                mentionMenuOpen = false;
+                dismissSoftKeyboard(false);
                 session.showPollCreateModal = true;
               }}
             >

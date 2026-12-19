@@ -148,6 +148,10 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	border-top-color: var(--skin-accent);
 }
 
+.chat-input-dock:has(> [data-chat-floating-state="ready"]) {
+	z-index: 35;
+}
+
 /* 正在输入浮动提示指示器（脱离文档流，杜绝输入框跳动） */
 .chat-typing-dock-indicator {
 	position: absolute;
@@ -527,7 +531,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 /* 表情与贴纸弹窗 */
 .chat-emoji-popover {
-	z-index: 20;
+	z-index: 24;
 	padding: 0.65rem;
 	border-radius: 14px;
 	background: var(--skin-surface);
@@ -1459,6 +1463,8 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	line-height: 1.2;
 	white-space: nowrap;
 	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
 	animation: chat-popover-in 150ms var(--ease-decelerate);
 	transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }

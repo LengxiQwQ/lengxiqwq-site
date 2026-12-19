@@ -1216,6 +1216,14 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 		--chat-floating-max-height: min(25rem, 58dvh);
 	}
 
+	.chat-composer-picker {
+		--chat-picker-ideal-height: min(25rem, 58dvh);
+		--chat-floating-max-height: min(
+			var(--chat-picker-ideal-height),
+			max(0px, calc(var(--chat-floating-height, 100dvh) - var(--chat-header-stack-height, 54px) - 8px))
+		);
+	}
+
 	.chat-share-popover {
 		width: calc(100vw - 1rem);
 		--chat-share-ideal-height: min(30rem, 68dvh);
@@ -1395,7 +1403,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 
 	.chat-mention-autocomplete {
 		width: calc(100% - 1rem);
-		max-height: min(17.5rem, 42dvh);
+		--chat-floating-max-height: min(17.5rem, 42dvh);
 	}
 
 	.chat-mention-ac-item {
@@ -1901,8 +1909,21 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 		max-height: min(30dvh, calc(var(--chat-vv-height, 100dvh) * 0.28));
 	}
 
-	html[data-chat-page][data-chat-keyboard-open] :is(.chat-sticker-popover, .chat-share-popover, .chat-mention-autocomplete) {
-		--chat-floating-max-height: min(22rem, max(9rem, calc(var(--chat-vv-height, 100dvh) - 10rem)));
+	html[data-chat-page][data-chat-keyboard-open] :is(.chat-composer-picker, .chat-share-popover) {
+		--chat-floating-max-height: min(
+			calc(var(--chat-floating-height, 100dvh) - 6px),
+			max(
+				min(11rem, calc(var(--chat-floating-height, 100dvh) - 6px)),
+				calc(var(--chat-floating-height, 100dvh) - var(--chat-header-stack-height, 54px) - 8px)
+			)
+		);
+	}
+
+	html[data-chat-page][data-chat-keyboard-open] .chat-mention-autocomplete {
+		--chat-floating-max-height: min(
+			14rem,
+			max(0px, calc(var(--chat-floating-height, 100dvh) - var(--chat-header-stack-height, 54px) - 8px))
+		);
 	}
 }
 

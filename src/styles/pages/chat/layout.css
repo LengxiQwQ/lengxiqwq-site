@@ -42,26 +42,29 @@ html[data-chat-page] body {
 	max-height: 100dvh !important;
 }
 
-/* iPhone 原生回顶只滚动根页面。固定的聊天工作区不随这 1px 移动。 */
+/* iOS 原生状态栏回顶只滚动根文档。保持根文档存在 2px 可滚余量，body 固定铺满视口不动。 */
 html[data-chat-page][data-chat-native-top] {
-	overflow-y: auto !important;
-	height: 100% !important;
+	overflow: visible !important;
+	overscroll-behavior: auto !important;
+	height: auto !important;
+	min-height: calc(100dvh + 2px) !important;
 	max-height: none !important;
 	scrollbar-width: none;
 }
 
-html[data-chat-page][data-chat-native-top] body {
-	position: fixed;
-	inset: 0;
+html[data-chat-page][data-chat-native-top]::-webkit-scrollbar {
+	display: none;
 }
 
-html[data-chat-page][data-chat-native-top]::after {
-	content: "";
-	position: absolute;
-	top: 100%;
-	height: 1px;
-	width: 1px;
-	pointer-events: none;
+html[data-chat-page][data-chat-native-top][data-chat-keyboard-open] {
+	min-height: 100dvh !important;
+}
+
+html[data-chat-page][data-chat-native-top] body {
+	position: fixed !important;
+	inset: 0 !important;
+	overflow: hidden !important;
+	overflow: clip !important;
 }
 
 /* 移动端导航抽屉未打开时避免 100lvh 撑出 body 隐式可滚区域 */

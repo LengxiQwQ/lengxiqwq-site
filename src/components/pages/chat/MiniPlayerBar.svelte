@@ -187,7 +187,9 @@ const listenAction = $derived(
 );
 
 const progressRatio = $derived(
-	durationSec > 0 ? Math.min(1, Math.max(0, elapsedSec / durationSec)) : 0,
+	durationSec > 0 && Number.isFinite(elapsedSec)
+		? Math.min(1, Math.max(0, elapsedSec / durationSec))
+		: 0,
 );
 
 const displayLyric = $derived(
@@ -238,7 +240,9 @@ const skipTooltipText = $derived.by(() => {
 >
   {#if currentPlay}
     <div class="chat-mini-progress-bar" aria-hidden="true">
-      <div class="chat-mini-progress-fill" style="--pct: {progressRatio};"></div>
+      {#key currentPlay.uid}
+        <div class="chat-mini-progress-fill" style="--pct: {progressRatio};"></div>
+      {/key}
     </div>
   {/if}
 

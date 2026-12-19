@@ -737,10 +737,13 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 .chat-mini-progress-fill {
+	width: 100%;
 	height: 100%;
-	width: calc(var(--pct, 0) * 100%);
 	background: var(--primary);
-	transition: width 220ms linear;
+	transform-origin: left center;
+	transform: scaleX(var(--pct, 0));
+	transition: transform 280ms linear;
+	will-change: transform;
 }
 
 /* 与 MusicPlayer.astro 一致的 4px 超细音量条（悬停弹出圆点，支持全区域精准点击与无延迟拖拽） */

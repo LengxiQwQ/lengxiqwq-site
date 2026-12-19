@@ -171,6 +171,7 @@ let isUserTouching = false;
 let touchMinY = 0;
 let isSmoothScrolling = false;
 let isShiftingWindow = false;
+let lastTouchReturnAt = 0;
 let scrollEndTimer: number | null = null;
 let isActivelyScrolling = false;
 let scrollDeviation = 0;
@@ -1452,70 +1453,173 @@ function ensureTailWindowForBottom() {
 	windowStart = Math.max(0, len - WINDOW_TARGET_COUNT);
 }
 
-// iOS 状态栏只会让页面回顶。保留一个最小的页面滚动距离，消息仍由虚拟列表滚动。
+// iOS 状态栏只会让根文档回顶。保持 2px 页面滚动余量监听系统回顶，再平滑滚动虚拟列表。
 $effect(() => {
 	const root = document.documentElement;
-	if (!root.hasAttribute("data-is-iphone") || !session.isMobileLayout || !session.isChatPaneActive) return;
+	const isIOS =
+		root.hasAttribute("data-is-iphone") ||
+		/iPhone|iPod|iPad/i.test(navigator.userAgent) ||
+		(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+	if (
+		!isIOS ||
+		!(session.isMobileLayout || session.isTabletLayout) ||
+		!session.isChatPaneActive
+	) {
+		return;
+	}
 	root.setAttribute("data-chat-native-top", "");
-	const arm = () => window.scrollTo({ top: 1, behavior: "instant" });
-	const onPageScroll = () => {
-		if (window.scrollY > 0 || root.hasAttribute("data-chat-keyboard-open") ||
-			(window.visualViewport?.scale ?? 1) > 1.01) return;
-		arm();
-		if (window.scrollY > 0 && isChatPaneVisible()) {
-			void scrollToHistoryTop();
+	void root.offsetHeight;
+
+	let wasArmed = false;
+	let lastWindowTouchAt = 0;
+	let rearmTimer: number | null = null;
+	let armRaf = 0;
+
+	const clearRearmTimer = () => {
+		if (rearmTimer !== null) {
+			window.clearTimeout(rearmTimer);
+			rearmTimer = null;
 		}
 	};
-	arm();
-	window.addEventListener("scroll", onPageScroll, { passive: true });
-	window.addEventListener("pageshow", arm);
-	const rearmOnReturn = () => {
-		if (!document.hidden && window.scrollY === 0) arm();
+
+	const canArm = () =>
+		!root.hasAttribute("data-chat-keyboard-open") &&
+		(window.visualViewport?.scale ?? 1) <= 1.01;
+
+	const arm = () => {
+		if (!canArm()) {
+			wasArmed = false;
+			return;
+		}
+		if (window.scrollY < 1) {
+			window.scrollTo({ top: 2, left: 0, behavior: "instant" });
+		}
+		wasArmed = window.scrollY >= 1;
 	};
+
+	const markWindowTouch = () => {
+		lastWindowTouchAt = performance.now();
+	};
+
+	const onPageScroll = () => {
+		if (!canArm()) {
+			wasArmed = false;
+			clearRearmTimer();
+			return;
+		}
+		if (window.scrollY >= 1) {
+			wasArmed = true;
+			return;
+		}
+		// 仅在已预置状态且非页面内手指拖拽时视为系统状态栏/灵动岛点击回顶
+		const tappedStatusBar =
+			wasArmed && performance.now() - lastWindowTouchAt > 350;
+		wasArmed = false;
+		if (tappedStatusBar && isChatPaneVisible()) {
+			void scrollToHistoryTop();
+		}
+		clearRearmTimer();
+		rearmTimer = window.setTimeout(() => {
+			rearmTimer = null;
+			if (window.scrollY < 1) arm();
+		}, 180);
+	};
+
+	arm();
+	armRaf = window.requestAnimationFrame(() => {
+		armRaf = 0;
+		if (window.scrollY < 1) arm();
+	});
+
+	const rearmOnReturn = () => {
+		if (!document.hidden && window.scrollY < 1) arm();
+	};
+
+	window.addEventListener("touchstart", markWindowTouch, {
+		passive: true,
+		capture: true,
+	});
+	window.addEventListener("touchmove", markWindowTouch, {
+		passive: true,
+		capture: true,
+	});
+	window.addEventListener("scroll", onPageScroll, { passive: true });
+	window.addEventListener("pageshow", rearmOnReturn);
 	document.addEventListener("visibilitychange", rearmOnReturn);
+
 	return () => {
+		clearRearmTimer();
+		if (armRaf) window.cancelAnimationFrame(armRaf);
+		window.removeEventListener("touchstart", markWindowTouch, true);
+		window.removeEventListener("touchmove", markWindowTouch, true);
 		window.removeEventListener("scroll", onPageScroll);
-		window.removeEventListener("pageshow", arm);
+		window.removeEventListener("pageshow", rearmOnReturn);
 		document.removeEventListener("visibilitychange", rearmOnReturn);
 		root.removeAttribute("data-chat-native-top");
+		if (window.scrollY !== 0) {
+			window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+		}
 	};
 });
 
 async function scrollToHistoryTop(): Promise<void> {
 	if (!messageContainer || timelineJump || !room.isRoomReady) return;
+	stopMomentumScroll(messageContainer);
 	cancelProgrammaticScroll();
 	const seq = jumpSeq;
 	const roomId = room.currentRoom;
-	clearScrollEndTimer();
-	isActivelyScrolling = false;
-	commitScrollDeviation();
-	detachFromBottom();
+	isSmoothScrolling = true;
+	try {
+		clearScrollEndTimer();
+		isActivelyScrolling = false;
+		commitScrollDeviation();
+		detachFromBottom();
 
-	// 已在首条时复用进行中的翻页，避免连续点击重复请求。
-	if (messageContainer.scrollTop <= 2 && room.hasMoreHistory) {
-		if (!(await triggerAutoLoadOlderHistory())) return;
+		// 已在首条时复用进行中的翻页，避免连续点击重复请求。
+		if (messageContainer.scrollTop <= 2 && room.hasMoreHistory) {
+			if (!(await triggerAutoLoadOlderHistory())) return;
+			await tick();
+			if (seq !== jumpSeq || roomId !== room.currentRoom) return;
+		}
+		ensureTargetIndexInWindow(0);
 		await tick();
-		if (seq !== jumpSeq || roomId !== room.currentRoom) return;
+		if (seq !== jumpSeq || roomId !== room.currentRoom || !messageContainer) return;
+		stopMomentumScroll(messageContainer);
+		measureMountedRows();
+
+		const container = messageContainer;
+		const maxStartGap = Math.max(800, container.clientHeight * 1.6);
+		if (container.scrollTop > maxStartGap) {
+			setScrollTopProgrammatically(maxStartGap);
+		}
+		await smoothScrollContainerTo(container, 0, seq, false, true);
+		if (seq !== jumpSeq || roomId !== room.currentRoom || !messageContainer) return;
+		nearHistoryTop = getScrollGap() > 0;
+		showScrollBottomBtn = nearHistoryTop;
+		maybeTriggerAutoLoadOlderHistory();
+	} finally {
+		if (seq === jumpSeq) {
+			isSmoothScrolling = false;
+		}
 	}
-	ensureTargetIndexInWindow(0);
-	await tick();
-	if (seq !== jumpSeq || roomId !== room.currentRoom || !messageContainer) return;
-	setScrollTopProgrammatically(0);
-	nearHistoryTop = getScrollGap() > 0;
-	showScrollBottomBtn = nearHistoryTop;
-	maybeTriggerAutoLoadOlderHistory();
+}
+
+function stopMomentumScroll(container: HTMLElement | null) {
+	if (!container) return;
+	const prevOverflowY = container.style.overflowY;
+	container.style.overflowY = "hidden";
+	void container.offsetHeight;
+	container.style.overflowY = prevOverflowY;
 }
 
 function returnToLatest() {
-	// 触摸松开后可能还会收到 click，避免重启动画。
-	if (isSmoothScrolling && !timelineJump) return;
 	timelineJump = null;
 	historyScrollAnchor = null;
 	void scrollToBottom(true);
 }
 
 export async function scrollToBottom(smooth = false): Promise<void> {
-	if (smooth && !canFollowVisiblePane()) return;
+	if (smooth && !isChatPaneVisible()) return;
 	suppressStickyScrollUntil = 0;
 	clearScrollEndTimer();
 	isActivelyScrolling = false;
@@ -1537,38 +1641,47 @@ export async function scrollToBottom(smooth = false): Promise<void> {
 		return;
 	}
 
+	stopMomentumScroll(messageContainer);
 	cancelProgrammaticScroll();
 	const seq = jumpSeq;
-	commitScrollDeviation();
-	isStickyAtBottom = false;
-	ensureTailWindowForBottom();
-	await tick();
-	if (seq !== jumpSeq || !messageContainer || !canFollowVisiblePane()) return;
-	measureMountedRows();
+	isSmoothScrolling = true;
+	try {
+		commitScrollDeviation();
+		isStickyAtBottom = false;
+		ensureTailWindowForBottom();
+		await tick();
+		if (seq !== jumpSeq || !messageContainer || !isChatPaneVisible()) return;
+		stopMomentumScroll(messageContainer);
+		measureMountedRows();
 
-	const container = messageContainer;
-	const maxStartGap = Math.max(800, container.clientHeight * 1.6);
-	const preTarget = Math.max(
-		0,
-		container.scrollHeight - container.clientHeight - maxStartGap,
-	);
-	if (container.scrollTop < preTarget) {
-		setScrollTopProgrammatically(preTarget);
-	}
-	const targetTop = Math.max(
-		0,
-		container.scrollHeight - container.clientHeight,
-	);
-	const completed = await smoothScrollContainerTo(
-		container,
-		targetTop,
-		seq,
-		true,
-	);
-	if (seq !== jumpSeq) return;
-	if (completed && canFollowVisiblePane()) {
-		reachedBottomByUser = true;
-		snapScrollToBottom();
+		const container = messageContainer;
+		const maxStartGap = Math.max(800, container.clientHeight * 1.6);
+		const preTarget = Math.max(
+			0,
+			container.scrollHeight - container.clientHeight - maxStartGap,
+		);
+		if (container.scrollTop < preTarget) {
+			setScrollTopProgrammatically(preTarget);
+		}
+		const targetTop = Math.max(
+			0,
+			container.scrollHeight - container.clientHeight,
+		);
+		const completed = await smoothScrollContainerTo(
+			container,
+			targetTop,
+			seq,
+			true,
+		);
+		if (seq !== jumpSeq) return;
+		if (completed && isChatPaneVisible()) {
+			reachedBottomByUser = true;
+			snapScrollToBottom();
+		}
+	} finally {
+		if (seq === jumpSeq) {
+			isSmoothScrolling = false;
+		}
 	}
 }
 
@@ -1577,6 +1690,7 @@ function smoothScrollContainerTo(
 	targetTop: number,
 	seq: number,
 	trackBottom = false,
+	allowVisibleOnly = false,
 ): Promise<boolean> {
 	const startTop = container.scrollTop;
 	const initialTarget = trackBottom
@@ -1596,7 +1710,12 @@ function smoothScrollContainerTo(
 	return new Promise((resolve) => {
 		const startTime = performance.now();
 		const step = (now: number) => {
-			if (seq !== jumpSeq || !(trackBottom ? canFollowVisiblePane() : isChatPaneFocused())) {
+			if (
+				seq !== jumpSeq ||
+				!(trackBottom || allowVisibleOnly
+					? isChatPaneVisible()
+					: isChatPaneFocused())
+			) {
 				if (seq === jumpSeq) isSmoothScrolling = false;
 				resolve(false);
 				return;
@@ -3166,13 +3285,29 @@ $effect(() => {
         type="button"
         class="chat-scroll-bottom-btn"
         aria-label="滚动到底部最新消息"
-        onpointerup={(event) => {
-          // 惯性滚动时浏览器可能吞掉 click。滑出按钮或取消手势时不跳转。
+        onpointerdown={(event) => {
           if (event.pointerType !== "touch" || !event.isPrimary) return;
-          const hit = document.elementFromPoint(event.clientX, event.clientY);
-          if (event.currentTarget.contains(hit)) returnToLatest();
+          stopMomentumScroll(messageContainer);
         }}
-        onclick={returnToLatest}
+        onpointerup={(event) => {
+          // 惯性滚动时浏览器可能吞掉 click；结合矩形容差避免按下缩放误判滑出。
+          if (event.pointerType !== "touch" || !event.isPrimary) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          const slop = 8;
+          const inside =
+            event.clientX >= rect.left - slop &&
+            event.clientX <= rect.right + slop &&
+            event.clientY >= rect.top - slop &&
+            event.clientY <= rect.bottom + slop;
+          if (inside) {
+            lastTouchReturnAt = performance.now();
+            returnToLatest();
+          }
+        }}
+        onclick={() => {
+          if (performance.now() - lastTouchReturnAt < 400) return;
+          returnToLatest();
+        }}
       >
         <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9" />

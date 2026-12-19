@@ -274,7 +274,7 @@ export function installChatKeyboardViewport(): () => void {
 		} else {
 			const wasOpen = keyboardOpen;
 			clearKeyboardLayout();
-			const restingTop = root.hasAttribute("data-chat-native-top") ? 1 : 0;
+			const restingTop = root.hasAttribute("data-chat-native-top") ? 2 : 0;
 			if (wasOpen && window.scrollY !== restingTop) {
 				// 清除输入法遗留的页面位移，恢复状态栏回顶所需的滚动位置。
 				window.scrollTo({ top: restingTop, left: 0, behavior: "instant" });

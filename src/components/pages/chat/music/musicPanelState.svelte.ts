@@ -3724,7 +3724,7 @@ export class MusicPanelController {
 			audioStatus: this.audioStatus,
 			listenIntent: this.listenIntent,
 			isMuted: !this.isListening || this.volume <= 0,
-			elapsedSec: Math.floor(this.roomElapsed),
+			elapsedSec: this.roomElapsed,
 			durationSec: this.effectiveDuration,
 			canDirectSkip: this.canDirectSkip,
 			hasVotedSkip: this.hasVotedSkip,
