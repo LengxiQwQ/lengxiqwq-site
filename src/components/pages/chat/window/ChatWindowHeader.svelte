@@ -32,6 +32,7 @@ import { stripSiteSuffix } from "../services/identity";
 import {
 	formatChatReplyPreview,
 	getChatAttachmentKind,
+	getChatAttachmentLabel,
 	getChatReplyAttachmentKind,
 } from "../stickerLoader";
 import { useChat } from "../stores/chatContext.svelte";
@@ -760,7 +761,7 @@ onMount(() => {
               </div>
               <div class="text-[11px] text-[var(--chat-meta-color)] line-clamp-2 mt-0.5 leading-snug opacity-90">
                 {rootMsg
-                  ? formatChatReplyPreview(rootMsg.content, room.stickerMap, getChatAttachmentKind(rootMsg.attachments))
+                  ? formatChatReplyPreview(rootMsg.content, room.stickerMap, getChatAttachmentKind(rootMsg.attachments), false, getChatAttachmentLabel(rootMsg.attachments, room.stickerMap))
                   : latest
                     ? formatChatReplyPreview(latest.content, room.stickerMap, getChatReplyAttachmentKind(latest))
                     : "点击查看线程"}
@@ -818,7 +819,7 @@ onMount(() => {
                 <span class="text-[10.5px] text-[var(--chat-meta-color)] tabular-nums shrink-0 opacity-80">{formatUnreadTime(item.createdAt)}</span>
               </div>
               <div class="text-[11px] text-[var(--chat-meta-color)] line-clamp-2 mt-0.5 leading-snug opacity-90">
-                {formatChatReplyPreview(item.content, room.stickerMap, getChatAttachmentKind(item.attachments))}
+                {formatChatReplyPreview(item.content, room.stickerMap, getChatAttachmentKind(item.attachments), false, getChatAttachmentLabel(item.attachments, room.stickerMap))}
               </div>
             </div>
           </div>

@@ -991,7 +991,13 @@ function formatMessageTime(ts: number): string {
 }
 
 function formatMessageSummary(msg: ChatUserRecentMessage): string {
-	return formatChatReplyPreview(msg.content || "", undefined, getChatReplyAttachmentKind(msg));
+	return formatChatReplyPreview(
+		msg.content || "",
+		undefined,
+		getChatReplyAttachmentKind(msg),
+		false,
+		msg.attachmentLabel,
+	);
 }
 
 function formatCount(value: number | null | undefined): string {

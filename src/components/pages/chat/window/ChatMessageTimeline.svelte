@@ -1453,7 +1453,7 @@ function ensureTailWindowForBottom() {
 	windowStart = Math.max(0, len - WINDOW_TARGET_COUNT);
 }
 
-// iOS 状态栏只会让根文档回顶。保持 2px 页面滚动余量监听系统回顶，再平滑滚动虚拟列表。
+// iOS 状态栏只会让根文档回顶。保持 10px 页面滚动余量监听系统回顶，再平滑滚动虚拟列表。
 $effect(() => {
 	const root = document.documentElement;
 	const isIOS =
@@ -1470,8 +1470,9 @@ $effect(() => {
 	root.setAttribute("data-chat-native-top", "");
 	void root.offsetHeight;
 
-	let wasArmed = false;
-	let lastWindowTouchAt = 0;
+	let wasArmed = window.scrollY >= 1;
+	let isWindowTouching = false;
+	let touchReleaseTimer: number | null = null;
 	let rearmTimer: number | null = null;
 	let armRaf = 0;
 
@@ -1479,6 +1480,13 @@ $effect(() => {
 		if (rearmTimer !== null) {
 			window.clearTimeout(rearmTimer);
 			rearmTimer = null;
+		}
+	};
+
+	const clearTouchReleaseTimer = () => {
+		if (touchReleaseTimer !== null) {
+			window.clearTimeout(touchReleaseTimer);
+			touchReleaseTimer = null;
 		}
 	};
 
@@ -1492,13 +1500,27 @@ $effect(() => {
 			return;
 		}
 		if (window.scrollY < 1) {
-			window.scrollTo({ top: 2, left: 0, behavior: "instant" });
+			window.scrollTo({ top: 10, left: 0, behavior: "instant" });
 		}
-		wasArmed = window.scrollY >= 1;
+		if (
+			window.scrollY >= 1 ||
+			root.scrollHeight > window.innerHeight + 1
+		) {
+			wasArmed = true;
+		}
 	};
 
-	const markWindowTouch = () => {
-		lastWindowTouchAt = performance.now();
+	const onWindowTouchStart = () => {
+		clearTouchReleaseTimer();
+		isWindowTouching = true;
+	};
+
+	const onWindowTouchEnd = () => {
+		clearTouchReleaseTimer();
+		touchReleaseTimer = window.setTimeout(() => {
+			touchReleaseTimer = null;
+			isWindowTouching = false;
+		}, 80);
 	};
 
 	const onPageScroll = () => {
@@ -1509,11 +1531,11 @@ $effect(() => {
 		}
 		if (window.scrollY >= 1) {
 			wasArmed = true;
+			clearRearmTimer();
 			return;
 		}
-		// 仅在已预置状态且非页面内手指拖拽时视为系统状态栏/灵动岛点击回顶
-		const tappedStatusBar =
-			wasArmed && performance.now() - lastWindowTouchAt > 350;
+		// 仅在已预置且非页面内手指拖拽时视为系统状态栏/灵动岛点击回顶
+		const tappedStatusBar = wasArmed && !isWindowTouching;
 		wasArmed = false;
 		if (tappedStatusBar && isChatPaneVisible()) {
 			void scrollToHistoryTop();
@@ -1522,7 +1544,7 @@ $effect(() => {
 		rearmTimer = window.setTimeout(() => {
 			rearmTimer = null;
 			if (window.scrollY < 1) arm();
-		}, 180);
+		}, 240);
 	};
 
 	arm();
@@ -1535,11 +1557,15 @@ $effect(() => {
 		if (!document.hidden && window.scrollY < 1) arm();
 	};
 
-	window.addEventListener("touchstart", markWindowTouch, {
+	window.addEventListener("touchstart", onWindowTouchStart, {
 		passive: true,
 		capture: true,
 	});
-	window.addEventListener("touchmove", markWindowTouch, {
+	window.addEventListener("touchend", onWindowTouchEnd, {
+		passive: true,
+		capture: true,
+	});
+	window.addEventListener("touchcancel", onWindowTouchEnd, {
 		passive: true,
 		capture: true,
 	});
@@ -1549,9 +1575,11 @@ $effect(() => {
 
 	return () => {
 		clearRearmTimer();
+		clearTouchReleaseTimer();
 		if (armRaf) window.cancelAnimationFrame(armRaf);
-		window.removeEventListener("touchstart", markWindowTouch, true);
-		window.removeEventListener("touchmove", markWindowTouch, true);
+		window.removeEventListener("touchstart", onWindowTouchStart, true);
+		window.removeEventListener("touchend", onWindowTouchEnd, true);
+		window.removeEventListener("touchcancel", onWindowTouchEnd, true);
 		window.removeEventListener("scroll", onPageScroll);
 		window.removeEventListener("pageshow", rearmOnReturn);
 		document.removeEventListener("visibilitychange", rearmOnReturn);

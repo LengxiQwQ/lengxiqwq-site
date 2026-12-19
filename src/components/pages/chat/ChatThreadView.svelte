@@ -30,6 +30,7 @@ import type { PlaylistAuth } from "./playlistClient";
 import {
 	formatChatReplyPreview,
 	getChatAttachmentKind,
+	getChatAttachmentLabel,
 	type StickerItem,
 	type StickerPack,
 } from "./stickerLoader";
@@ -654,6 +655,8 @@ const rootPreviewText = $derived.by(() => {
 		liveRootMessage.content,
 		stickerMap,
 		getChatAttachmentKind(liveRootMessage.attachments),
+		false,
+		getChatAttachmentLabel(liveRootMessage.attachments, stickerMap),
 	);
 });
 </script>

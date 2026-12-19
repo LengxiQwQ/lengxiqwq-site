@@ -169,6 +169,7 @@ export interface ChatUserRecentMessage {
 	msgUid: string;
 	content: string;
 	attachmentKind?: ChatAttachmentKind | null;
+	attachmentLabel?: string;
 	hasImage: boolean;
 	createdAt: number;
 }

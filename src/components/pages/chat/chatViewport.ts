@@ -274,7 +274,7 @@ export function installChatKeyboardViewport(): () => void {
 		} else {
 			const wasOpen = keyboardOpen;
 			clearKeyboardLayout();
-			const restingTop = root.hasAttribute("data-chat-native-top") ? 2 : 0;
+			const restingTop = root.hasAttribute("data-chat-native-top") ? 10 : 0;
 			if (wasOpen && window.scrollY !== restingTop) {
 				// 清除输入法遗留的页面位移，恢复状态栏回顶所需的滚动位置。
 				window.scrollTo({ top: restingTop, left: 0, behavior: "instant" });
@@ -318,6 +318,69 @@ export function installChatKeyboardViewport(): () => void {
 		}, 420);
 	};
 
+	let dragTracking = false;
+	let dragDismissed = false;
+	let dragStartY = 0;
+	let dragLastY = 0;
+	let dragDockEl: HTMLElement | null = null;
+
+	const findPaneDock = (scrollEl: HTMLElement): HTMLElement | null => {
+		const host =
+			scrollEl.closest(".chat-panel-center-inner, .chat-thread-panel-body, .chat-thread-modal-body") ??
+			document;
+		return host.querySelector<HTMLElement>(".chat-input-dock");
+	};
+
+	const onTimelineTouchStart = (event: TouchEvent): void => {
+		dragTracking = false;
+		dragDismissed = false;
+		dragDockEl = null;
+		if (
+			(!keyboardOpen && !isEditingChatInput(document.activeElement)) ||
+			event.touches.length !== 1 ||
+			!(event.target instanceof Element)
+		) {
+			return;
+		}
+		const scroller = event.target.closest<HTMLElement>("[data-chat-message-scroll]");
+		if (!scroller) return;
+		dragTracking = true;
+		dragStartY = event.touches[0].clientY;
+		dragLastY = dragStartY;
+		dragDockEl = findPaneDock(scroller);
+	};
+
+	const onTimelineTouchMove = (event: TouchEvent): void => {
+		if (!dragTracking || dragDismissed || event.touches.length !== 1) return;
+		const active = document.activeElement;
+		if (!(active instanceof HTMLElement) || !isEditingChatInput(active)) {
+			dragTracking = false;
+			return;
+		}
+		const curY = event.touches[0].clientY;
+		const movingDown = curY - dragStartY > 24 && curY >= dragLastY - 2;
+		dragLastY = curY;
+		if (!movingDown) return;
+
+		const viewportBottom = viewport.offsetTop + viewport.height;
+		const dockTop = dragDockEl?.getBoundingClientRect().top;
+		const dismissY =
+			dockTop !== undefined
+				? Math.min(dockTop + 36, viewportBottom - 18)
+				: viewportBottom - 24;
+		if (curY >= dismissY) {
+			dragDismissed = true;
+			dragTracking = false;
+			active.blur();
+		}
+	};
+
+	const onTimelineTouchEnd = (): void => {
+		dragTracking = false;
+		dragDismissed = false;
+		dragDockEl = null;
+	};
+
 	viewport.addEventListener("resize", sync, { passive: true });
 	viewport.addEventListener("scroll", sync, { passive: true });
 	window.addEventListener("resize", sync, { passive: true });
@@ -325,6 +388,22 @@ export function installChatKeyboardViewport(): () => void {
 	window.addEventListener("pageshow", onFocusChange);
 	document.addEventListener("focusin", onFocusChange);
 	document.addEventListener("focusout", onFocusChange);
+	document.addEventListener("touchstart", onTimelineTouchStart, {
+		passive: true,
+		capture: true,
+	});
+	document.addEventListener("touchmove", onTimelineTouchMove, {
+		passive: true,
+		capture: true,
+	});
+	document.addEventListener("touchend", onTimelineTouchEnd, {
+		passive: true,
+		capture: true,
+	});
+	document.addEventListener("touchcancel", onTimelineTouchEnd, {
+		passive: true,
+		capture: true,
+	});
 	sync();
 
 	return () => {
@@ -338,6 +417,10 @@ export function installChatKeyboardViewport(): () => void {
 		window.removeEventListener("pageshow", onFocusChange);
 		document.removeEventListener("focusin", onFocusChange);
 		document.removeEventListener("focusout", onFocusChange);
+		document.removeEventListener("touchstart", onTimelineTouchStart, true);
+		document.removeEventListener("touchmove", onTimelineTouchMove, true);
+		document.removeEventListener("touchend", onTimelineTouchEnd, true);
+		document.removeEventListener("touchcancel", onTimelineTouchEnd, true);
 		clearKeyboardLayout();
 		keyboardOpen = false;
 	};

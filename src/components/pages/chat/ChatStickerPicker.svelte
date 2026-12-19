@@ -54,24 +54,8 @@ const orderedStickerPacks = $derived.by(() => {
 			) {
 				displayName = "B站";
 				order = 3;
-			} else if (
-				pack.id === "rainzt" ||
-				pack.id === "peer:rainzt.cn" ||
-				pack.name.includes("朝朝听雨") ||
-				pack.name.includes("听雨")
-			) {
-				displayName = "朝朝听雨";
-				order = 90;
-			} else if (
-				pack.id === "xue" ||
-				pack.id === "peer:daily.yybb.us" ||
-				pack.name.includes("雪") ||
-				pack.id.includes("yybb")
-			) {
-				displayName = "艾雪";
-				order = 100;
 			} else if (pack.id.startsWith("peer:")) {
-				order = 110;
+				order = 100;
 			}
 			return {
 				...pack,

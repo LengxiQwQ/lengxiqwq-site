@@ -59,6 +59,7 @@ import {
 	buildStickerLookup,
 	formatChatReplyPreview,
 	getChatAttachmentKind,
+	getChatAttachmentLabel,
 	getChatReplyAttachmentKind,
 	loadStickerPacks,
 	resolveExternalOrLocalSticker,
@@ -1500,6 +1501,10 @@ function toRecentMessage(message: ChatMessageRecord): ChatUserRecentMessage {
 		msgUid: message.msgUid,
 		content: message.content,
 		attachmentKind: getChatAttachmentKind(message.attachments),
+		attachmentLabel: getChatAttachmentLabel(
+			message.attachments,
+			effectiveStickerMap,
+		),
 		hasImage: Boolean(message.attachments?.length),
 		createdAt: message.createdAt,
 	};
@@ -1512,11 +1517,29 @@ const loadedAttachmentKinds = $derived(
 	] as const)),
 );
 
+const loadedAttachmentLabels = $derived(
+	new Map(
+		messages
+			.filter((message) => message.attachments?.length)
+			.map((message) => [
+				message.msgUid,
+				getChatAttachmentLabel(message.attachments, effectiveStickerMap),
+			] as const),
+	),
+);
+
 function formatMessageSummary(msg: ChatUserRecentMessage): string {
 	const kind = msg.attachmentKind === undefined
 		? loadedAttachmentKinds.get(msg.msgUid) ?? getChatReplyAttachmentKind(msg)
 		: msg.attachmentKind;
-	return formatChatReplyPreview(msg.content || "", effectiveStickerMap, kind);
+	const label = msg.attachmentLabel ?? loadedAttachmentLabels.get(msg.msgUid);
+	return formatChatReplyPreview(
+		msg.content || "",
+		effectiveStickerMap,
+		kind,
+		false,
+		label,
+	);
 }
 
 function previewAvatar(

@@ -58,6 +58,7 @@ import { uploadChatImage, uploadChatMedia } from "../services/upload";
 import {
 	formatChatReplyPreview,
 	getChatAttachmentKind,
+	getChatAttachmentLabel,
 	LOTTIE_SPRITE_URL,
 } from "../stickerLoader";
 import { useChat } from "../stores/chatContext.svelte";
@@ -804,12 +805,8 @@ function openAttachmentPicker(event: MouseEvent, input: HTMLInputElement | null)
 	}
 	if (activePopover !== "none") activePopover = "none";
 	mentionMenuOpen = false;
-	const wasEditing = Boolean(inputEl && document.activeElement === inputEl);
-	if (wasEditing && usesSoftKeyboard()) {
-		inputEl?.blur();
-	}
 	// 仅在手机编辑中避免 label 把焦点转给隐藏的文件框。
-	if (input && event.target !== input && usesSoftKeyboard() && wasEditing) {
+	if (input && event.target !== input && usesSoftKeyboard() && document.activeElement === inputEl) {
 		event.preventDefault();
 		input.click();
 	}
@@ -933,9 +930,7 @@ function toggleMarkdownPreview() {
 	activePopover = "none";
 	mentionMenuOpen = false;
 	isPreviewingMarkdown = !isPreviewingMarkdown;
-	if (isPreviewingMarkdown) {
-		dismissSoftKeyboard(false);
-	} else if (!usesSoftKeyboard()) {
+	if (!isPreviewingMarkdown && !usesSoftKeyboard()) {
 		void tick().then(() => {
 			focusInput(false);
 		});
@@ -1471,6 +1466,8 @@ onMount(() => {
               replyingTo.content,
               room.stickerMap,
               getChatAttachmentKind(replyingTo.attachments),
+              false,
+              getChatAttachmentLabel(replyingTo.attachments, room.stickerMap),
             )}
           </span>
         </div>

@@ -464,150 +464,9 @@ export const ALL_LOTTIE_ITEMS: LottieStickerItem[] = (() => {
 	return list;
 })();
 
-/** 岸宝小动物贴纸项目（30个） */
-export const ANBAO_STICKER_ITEMS: string[] = [
-	"打招呼",
-	"比心",
-	"开心",
-	"探头",
-	"委屈",
-	"咬牙切齿",
-	"早",
-	"嘿嘿",
-	"大哭",
-	"哭哭",
-	"躺平",
-	"心虚",
-	"思考",
-	"思考中",
-	"生气",
-	"疑惑",
-	"惊讶",
-	"无语",
-	"抱抱",
-	"谢谢",
-	"偷笑",
-	"没电",
-	"点赞",
-	"拒绝",
-	"收到",
-	"催更",
-	"加油",
-	"递茶",
-	"吃瓜",
-	"晚安",
-];
-
-/** 尤诺宝宝小动物贴纸项目（18个） */
-export const YOUNUO_STICKER_ITEMS: string[] = [
-	"打招呼",
-	"比心",
-	"开心",
-	"抱抱",
-	"委屈",
-	"气鼓鼓",
-	"震惊",
-	"疑惑",
-	"害羞",
-	"困困",
-	"点赞",
-	"喝茶",
-	"收到",
-	"谢谢",
-	"加油",
-	"贴贴",
-	"吃瓜",
-	"晚安",
-];
-
-/** 艾雪专属贴纸项目（20个） */
-export const XUE_SNOW_ITEMS: string[] = [
-	"snow-01",
-	"snow-02",
-	"snow-03",
-	"snow-04",
-	"snow-05",
-	"snow-06",
-	"snow-07",
-	"snow-08",
-	"snow-09",
-	"snow-10",
-	"snow-11",
-	"snow-12",
-	"snow-13",
-	"snow-14",
-	"snow-15",
-	"snow-16",
-	"snow-17",
-	"snow-18",
-	"snow-19",
-	"snow-20",
-];
-
-/** 艾雪精选收藏贴纸项目（12个） */
-export const XUE_FAV_ITEMS: { name: string; ext: string }[] = [
-	{ name: "fav-01", ext: "jpg" },
-	{ name: "fav-02", ext: "gif" },
-	{ name: "fav-03", ext: "jpg" },
-	{ name: "fav-04", ext: "jpg" },
-	{ name: "fav-05", ext: "jpg" },
-	{ name: "fav-06", ext: "png" },
-	{ name: "fav-07", ext: "jpg" },
-	{ name: "fav-08", ext: "gif" },
-	{ name: "fav-09", ext: "jpg" },
-	{ name: "fav-10", ext: "gif" },
-	{ name: "fav-11", ext: "png" },
-	{ name: "fav-12", ext: "jpg" },
-];
-
-export function getBuiltinAnimalStickerPacks(): StickerPack[] {
-	const anbaoItems: StickerItem[] = ANBAO_STICKER_ITEMS.map((itemName) => ({
-		code: `:anbao_${itemName}:`,
-		name: `岸宝 · ${itemName}`,
-		url: `https://rainzt.cn/assets/waline-emojis/anbao/anbao_${encodeURIComponent(itemName)}.webp`,
-		category: "sticker",
-	}));
-	const younuoItems: StickerItem[] = YOUNUO_STICKER_ITEMS.map((itemName) => ({
-		code: `:younuo_${itemName}:`,
-		name: `尤诺 · ${itemName}`,
-		url: `https://rainzt.cn/assets/waline-emojis/younuo/younuo_${encodeURIComponent(itemName)}.webp`,
-		category: "sticker",
-	}));
-	const xueSnowItems: StickerItem[] = XUE_SNOW_ITEMS.map((itemName) => ({
-		code: `:snow_${itemName}:`,
-		name: `艾雪 · ${itemName}`,
-		url: `https://daily.yybb.us/owo/snow/${encodeURIComponent(itemName)}.webp`,
-		category: "sticker",
-	}));
-	const xueFavItems: StickerItem[] = XUE_FAV_ITEMS.map((item) => ({
-		code: `:snow_${item.name}:`,
-		name: `收藏 · ${item.name}`,
-		url: `https://daily.yybb.us/owo/favorites/${encodeURIComponent(item.name)}.${item.ext}`,
-		category: "sticker",
-	}));
-	return [
-		{
-			id: "rainzt",
-			name: "朝朝听雨",
-			iconUrl:
-				"https://rainzt.cn/assets/waline-emojis/anbao/thumbs/anbao_%E6%AF%94%E5%BF%83.webp",
-			category: "sticker",
-			items: [...anbaoItems, ...younuoItems],
-		},
-		{
-			id: "xue",
-			name: "艾雪",
-			iconUrl: "https://daily.yybb.us/owo/snow/snow-01.webp",
-			category: "sticker",
-			items: [...xueSnowItems, ...xueFavItems],
-		},
-	];
-}
-
 // 互联表情包名可包含中文，例如 :丫-喵_01-: 和 :收藏_兔耳少女啃西瓜:。
 const STICKER_CODE = /:[\p{L}\p{N}_.-]+_([^:\s<>"']+?):/gu;
-const STICKER_TOKEN_PATTERN =
-	STICKER_CODE.source + "|\\[lottie:[a-zA-Z0-9-]+\\]|\\[sticker:[a-zA-Z0-9/_-]+\\]";
+const STICKER_TOKEN_PATTERN = `${STICKER_CODE.source}|\\[lottie:[a-zA-Z0-9-]+\\]|\\[sticker:[a-zA-Z0-9/_-]+\\]`;
 
 export function buildStickerTokenRegex(): RegExp {
 	return new RegExp(STICKER_TOKEN_PATTERN, "gu");
@@ -669,73 +528,6 @@ export function resolveExternalOrLocalSticker(
 			code: token,
 			name: fallbackName,
 			url: `https://somoe.xyz/stickers/${id}.webp`,
-			category: "sticker",
-		};
-	}
-
-	const rainztMatch = /^:(anbao|younuo|bb)_([^:\s<>"']+):$/i.exec(token);
-	if (rainztMatch) {
-		const pack = rainztMatch[1].toLowerCase();
-		const itemName = rainztMatch[2];
-		if (pack === "anbao") {
-			return {
-				code: token,
-				name: itemName,
-				url: `https://rainzt.cn/assets/waline-emojis/anbao/anbao_${encodeURIComponent(itemName)}.webp`,
-				category: "sticker",
-			};
-		}
-		if (pack === "younuo") {
-			return {
-				code: token,
-				name: itemName,
-				url: `https://rainzt.cn/assets/waline-emojis/younuo/younuo_${encodeURIComponent(itemName)}.webp`,
-				category: "sticker",
-			};
-		}
-		return {
-			code: token,
-			name: itemName,
-			url: `https://rainzt.cn/assets/waline-emojis/bilibili/bb_${encodeURIComponent(itemName)}.png`,
-			category: "emoji",
-		};
-	}
-
-	const rainztCollectionMatch = /^:collection_([^:\s<>"']+):$/i.exec(token);
-	if (rainztCollectionMatch) {
-		const itemName = rainztCollectionMatch[1];
-		return {
-			code: token,
-			name: `收藏 · ${itemName}`,
-			url: `https://rainzt.cn/assets/waline-emojis/collection/${encodeURIComponent(itemName)}.gif`,
-			category: "sticker",
-		};
-	}
-
-	const xueMatch = /^:(snow|xue|fav)_([^:\s<>"']+):$/i.exec(token);
-	if (xueMatch) {
-		const prefix = xueMatch[1].toLowerCase();
-		const itemName = xueMatch[2];
-		if (prefix === "fav" || itemName.startsWith("fav-")) {
-			const found = XUE_FAV_ITEMS.find(
-				(f) => f.name === itemName || f.name === `fav-${itemName}`,
-			);
-			const ext = found ? found.ext : "jpg";
-			const realName = found ? found.name : itemName;
-			return {
-				code: token,
-				name: `收藏 · ${realName}`,
-				url: `https://daily.yybb.us/owo/favorites/${encodeURIComponent(realName)}.${ext}`,
-				category: "sticker",
-			};
-		}
-		const realSnowName = itemName.startsWith("snow-")
-			? itemName
-			: `snow-${itemName}`;
-		return {
-			code: token,
-			name: `艾雪 · ${realSnowName}`,
-			url: `https://daily.yybb.us/owo/snow/${encodeURIComponent(realSnowName)}.webp`,
 			category: "sticker",
 		};
 	}
@@ -828,17 +620,6 @@ export async function loadStickerPacks(
 	for (const pack of peerPacks) {
 		if (!packs.some((p) => p.id === pack.id)) packs.push(pack);
 	}
-	const hasRainzt = packs.some(
-		(p) => p.id === "peer:rainzt.cn" || p.id === "rainzt",
-	);
-	const hasXue = packs.some(
-		(p) => p.id === "peer:daily.yybb.us" || p.id === "xue",
-	);
-	for (const builtin of getBuiltinAnimalStickerPacks()) {
-		if (builtin.id === "rainzt" && hasRainzt) continue;
-		if (builtin.id === "xue" && hasXue) continue;
-		if (!packs.some((p) => p.id === builtin.id)) packs.push(builtin);
-	}
 	return packs;
 }
 
@@ -912,6 +693,22 @@ export function getChatReplyAttachmentKind(
 ): ChatAttachmentKind | null {
 	if (reply.attachmentKind !== undefined) return reply.attachmentKind;
 	return reply.hasImage ? "attachment" : null;
+}
+
+export function getChatAttachmentLabel(
+	attachments: ChatAttachment[] = [],
+	stickerMap?: Map<string, StickerItem>,
+): string | undefined {
+	if (!attachments.length) return undefined;
+	const names: string[] = [];
+	for (const att of attachments) {
+		if (!att.isSticker) continue;
+		const clean = formatStickerAttachmentAlt(att.name, stickerMap);
+		if (clean && clean !== "贴纸" && clean !== "表情") {
+			names.push(clean);
+		}
+	}
+	return names.length > 0 ? names.join(" ") : undefined;
 }
 
 const LX_SHARE_PREVIEW_LABELS: Record<string, string> = {
@@ -1026,6 +823,7 @@ export function formatChatReplyPreview(
 	stickerMap?: Map<string, StickerItem>,
 	attachmentKind: ChatAttachmentKind | null | undefined = null,
 	isRecalled = false,
+	attachmentLabel?: string,
 ): string {
 	if (isRecalled) return "原消息已撤回";
 	const sharePreview = formatLxSharePreview(content);
@@ -1055,12 +853,23 @@ export function formatChatReplyPreview(
 	const readable = stripMarkdownForReplyPreview(withStickers)
 		.replace(/\s+/g, " ")
 		.trim();
-	const label = attachmentKind ? attachmentPreviewLabels[attachmentKind] : "";
+	let label = attachmentKind ? attachmentPreviewLabels[attachmentKind] : "";
+	if (attachmentKind === "sticker" && attachmentLabel) {
+		const clean = formatStickerAttachmentAlt(attachmentLabel, stickerMap);
+		if (clean && clean !== "贴纸" && clean !== "表情") {
+			label = `[${clean}]`;
+		}
+	}
 	return [label, readable].filter(Boolean).join(" ") || "[消息]";
 }
 
-export function formatStickerAttachmentAlt(rawName?: string): string {
-	const text = (rawName || "").trim();
+export function formatStickerAttachmentAlt(
+	rawName?: string,
+	stickerMap?: Map<string, StickerItem>,
+): string {
+	const text = (rawName || "")
+		.replace(/^(?:;\[LINK:[^\]\r\n]*\]\s*)+/i, "")
+		.trim();
 	if (!text) return "贴纸";
 	const lottieMatch =
 		/^\[lottie:([a-z0-9-]+)\]$/i.exec(text) ||
@@ -1076,11 +885,19 @@ export function formatStickerAttachmentAlt(rawName?: string): string {
 	if (/^mx-sticker:/i.test(text)) {
 		return text.replace(/^mx-sticker:/i, "").trim() || "贴纸";
 	}
+	const colonMatch = /^:[\p{L}\p{N}_.-]+_([^:\s<>"']+?):$/u.exec(text);
+	if (colonMatch) {
+		const resolved = resolveExternalOrLocalSticker(
+			text,
+			stickerMap ?? new Map(),
+		);
+		return resolved?.name || colonMatch[1];
+	}
 	return text;
 }
 
 const INLINE_STICKER_PATH_RE =
-	/(?:\/assets\/stickers\/(?:qq|bmoji)\/|\/chat-api\/emoji\/|\/waline-emojis\/|qface|\/owo\/(?:snow|favorites)\/)/i;
+	/(?:\/assets\/stickers\/(?:qq|bmoji)\/|\/chat-api\/emoji\/|\/waline-emojis\/|qface|\/owo\/)/i;
 
 export function isChatInlineSticker(
 	url?: string,

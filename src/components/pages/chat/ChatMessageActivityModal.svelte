@@ -3,8 +3,10 @@ import type { InterconnectSite } from "@/types/chatConfig";
 import ChatAvatar from "./ChatAvatar.svelte";
 import ChatModal from "./ChatModal.svelte";
 import {
+	getLocalSiteChatBadge,
 	isExternalMatrixIdentity,
 	resolveExternalOrigin,
+	sanitizeChatUrl,
 	stripSiteSuffix,
 } from "./chatClient";
 import {
@@ -54,9 +56,66 @@ interface ActivityUserItem {
 	displayName: string;
 	cleanName: string;
 	siteName?: string;
+	displayUrl?: string;
 	isMe: boolean;
 	seed: ChatUserDetailSeed;
 	timeStr?: string;
+}
+
+function normalizeActivityLinkUrl(rawUrl?: string, baseOrigin?: string): string {
+	const trimmed = (rawUrl || "").trim();
+	if (!trimmed) return "";
+	let candidate = trimmed;
+	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+		const safeBase = sanitizeChatUrl(baseOrigin, false);
+		if (!safeBase) return "";
+		try {
+			candidate = new URL(trimmed, safeBase).toString();
+		} catch {
+			return "";
+		}
+	}
+	const safe = sanitizeChatUrl(candidate, false);
+	if (!safe || safe.includes("matrix.to/")) return "";
+	return safe;
+}
+
+function resolveActivityDisplayUrl(
+	isExt: boolean,
+	origin: ReturnType<typeof resolveExternalOrigin> | null,
+	profile?: ChatUserDetailProfile,
+): string {
+	const selfSite = interconnectSites.find((s) => s.isSelf);
+	const fallbackOrigin =
+		typeof window !== "undefined" ? window.location.origin : "";
+	const selfBaseOrigin =
+		sanitizeChatUrl(selfSite?.siteUrl, false) || fallbackOrigin;
+
+	if (!isExt) {
+		return (
+			normalizeActivityLinkUrl(selfSite?.chatUrl || "/chat/", selfBaseOrigin) ||
+			normalizeActivityLinkUrl(selfSite?.siteUrl, selfBaseOrigin) ||
+			normalizeActivityLinkUrl(fallbackOrigin)
+		);
+	}
+
+	if (origin?.site) {
+		const siteBase =
+			sanitizeChatUrl(origin.site.siteUrl, false) ||
+			(origin.host ? `https://${origin.host}` : "") ||
+			selfBaseOrigin;
+		return (
+			normalizeActivityLinkUrl(origin.site.chatUrl, siteBase) ||
+			normalizeActivityLinkUrl(origin.site.siteUrl, siteBase) ||
+			normalizeActivityLinkUrl(origin.site.url, siteBase)
+		);
+	}
+
+	return (
+		normalizeActivityLinkUrl(profile?.siteUrl) ||
+		normalizeActivityLinkUrl(profile?.url) ||
+		(origin?.host ? normalizeActivityLinkUrl(`https://${origin.host}`) : "")
+	);
 }
 
 function resolveUserProfileSeed(
@@ -67,6 +126,7 @@ function resolveUserProfileSeed(
 	displayName: string;
 	cleanName: string;
 	siteName?: string;
+	displayUrl?: string;
 	isMe: boolean;
 	seed: ChatUserDetailSeed;
 } {
@@ -107,7 +167,10 @@ function resolveUserProfileSeed(
 			)
 		: null;
 	const cleanName = origin?.cleanName || cleanBaseName;
-	const siteName = origin?.chatBadge || origin?.siteName || origin?.host || "";
+	const siteName = isExt
+		? origin?.chatBadge || origin?.siteName || origin?.host || ""
+		: getLocalSiteChatBadge(interconnectSites);
+	const displayUrl = resolveActivityDisplayUrl(isExt, origin, profile);
 	const displayName = cleanName;
 
 	const seed: ChatUserDetailSeed = profile
@@ -129,7 +192,7 @@ function resolveUserProfileSeed(
 							? "guest"
 							: undefined,
 			};
-	return { displayName, cleanName, siteName, isMe, seed };
+	return { displayName, cleanName, siteName, displayUrl, isMe, seed };
 }
 
 function formatTime(ts?: number): string {
@@ -169,6 +232,7 @@ const resolvedReaders = $derived.by<ActivityUserItem[]>(() => {
 			displayName: res.displayName,
 			cleanName: res.cleanName,
 			siteName: res.siteName,
+			displayUrl: res.displayUrl,
 			isMe: res.isMe,
 			seed: res.seed,
 			timeStr: formatTime(r.ts),
@@ -192,6 +256,7 @@ const reactionEntries = $derived.by<[string, ActivityUserItem[]][]>(() => {
 				displayName: res.displayName,
 				cleanName: res.cleanName,
 				siteName: res.siteName,
+				displayUrl: res.displayUrl,
 				isMe: res.isMe,
 				seed: res.seed,
 			});
@@ -345,9 +410,9 @@ const modalSubtitle = $derived.by(() => {
                     </span>
                   {/if}
                 </div>
-                {#if item.seed.siteUrl || item.seed.url}
+                {#if item.displayUrl}
                   <div class="text-[11px] text-[var(--chat-meta-color)] truncate mt-0.5 opacity-80">
-                    {item.seed.siteUrl || item.seed.url}
+                    {item.displayUrl}
                   </div>
                 {/if}
               </div>
