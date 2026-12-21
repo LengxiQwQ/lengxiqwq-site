@@ -119,10 +119,19 @@ export function trimChatDraft(draft: ChatDraft): ChatDraft {
 
 export function readChatComposer(container: HTMLElement): ChatDraft {
 	let content = "";
+	let needLineBreak = false;
 	const mentionEntities: ChatMentionEntity[] = [];
+	const isBlockEmptyPlaceholder = (el: HTMLElement): boolean =>
+		el.childNodes.length === 1 &&
+		el.firstChild instanceof HTMLElement &&
+		el.firstChild.tagName === "BR";
 	function walk(node: Node) {
 		if (node.nodeType === Node.TEXT_NODE) {
-			content += (node.nodeValue || "").replace(/\u00a0/g, " ");
+			const text = (node.nodeValue || "").replace(/\u00a0/g, " ");
+			if (text.length > 0) {
+				content += text;
+				needLineBreak = true;
+			}
 		} else if (node instanceof HTMLElement) {
 			if (
 				node.classList.contains("chat-mention-pill") &&
@@ -135,16 +144,25 @@ export function readChatComposer(container: HTMLElement): ChatDraft {
 					userKey: node.dataset.userKey,
 				});
 				content += text;
+				if (text.length > 0) needLineBreak = true;
 			} else if (node.tagName === "BR") {
 				content += "\n";
+				needLineBreak = false;
 			} else {
-				for (const child of node.childNodes) walk(child);
-				if (
+				const isBlock =
 					node !== container &&
-					node.nextSibling &&
-					["DIV", "P"].includes(node.tagName)
-				) {
+					(node.tagName === "DIV" || node.tagName === "P");
+				if (isBlock && needLineBreak) {
 					content += "\n";
+					needLineBreak = false;
+				}
+				if (isBlock && isBlockEmptyPlaceholder(node)) {
+					needLineBreak = true;
+					return;
+				}
+				for (const child of node.childNodes) walk(child);
+				if (isBlock && !content.endsWith("\n")) {
+					needLineBreak = true;
 				}
 			}
 		}

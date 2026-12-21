@@ -42,35 +42,6 @@ html[data-chat-page] body {
 	max-height: 100dvh !important;
 }
 
-/* iOS 原生状态栏回顶只滚动根文档。html 与 body 均保持 overflow: visible，
-   避免 CSS 规范将 body 的 hidden/clip 传播到根视口；body 固定铺满视口不动。 */
-html[data-chat-page][data-chat-native-top] {
-	overflow: visible !important;
-	overscroll-behavior: auto !important;
-	height: auto !important;
-	min-height: calc(100vh + 20px) !important;
-	min-height: calc(100lvh + 20px) !important;
-	max-height: none !important;
-	scrollbar-width: none;
-}
-
-html[data-chat-page][data-chat-native-top]::-webkit-scrollbar {
-	display: none;
-}
-
-html[data-chat-page][data-chat-native-top][data-chat-keyboard-open] {
-	min-height: 100dvh !important;
-}
-
-html[data-chat-page][data-chat-native-top] body {
-	position: fixed !important;
-	inset: 0 !important;
-	height: 100dvh !important;
-	max-height: 100dvh !important;
-	overflow: visible !important;
-	overscroll-behavior: auto !important;
-}
-
 /* 移动端导航抽屉未打开时避免 100lvh 撑出 body 隐式可滚区域 */
 html[data-chat-page] #nav-menu-panel.float-panel-closed {
 	max-height: 100%;

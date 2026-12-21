@@ -4002,17 +4002,50 @@ export class RoomDO extends DurableObject<Env> {
 			.toArray();
 
 		const recentMessages = recentMsgRows.map((row) => {
+			let attachmentKind:
+				| "image"
+				| "video"
+				| "audio"
+				| "file"
+				| "sticker"
+				| "attachment"
+				| null = null;
 			let hasImage = false;
 			try {
-				const atts = JSON.parse(row.attachments_json || "[]") as unknown[];
-				hasImage = Array.isArray(atts) && atts.length > 0;
+				const atts = JSON.parse(row.attachments_json || "[]") as Array<{
+					type?: string;
+					isSticker?: boolean;
+				}>;
+				if (Array.isArray(atts) && atts.length > 0) {
+					hasImage = true;
+					const kinds = new Set(
+						atts
+							.map((item) =>
+								item?.isSticker
+									? "sticker"
+									: item?.type === "image" ||
+											item?.type === "video" ||
+											item?.type === "audio" ||
+											item?.type === "file"
+										? item.type
+										: "attachment",
+							)
+							.filter(Boolean),
+					);
+					attachmentKind =
+						kinds.size > 1
+							? "attachment"
+							: ((kinds.values().next().value as typeof attachmentKind) ??
+								null);
+				}
 			} catch {
 				hasImage = false;
+				attachmentKind = null;
 			}
 			return {
 				msgUid: row.msg_uid,
 				content: row.content,
-				attachmentKind: hasImage ? "image" : null,
+				attachmentKind,
 				hasImage,
 				createdAt: row.created_at,
 			};

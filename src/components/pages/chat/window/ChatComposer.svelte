@@ -100,6 +100,9 @@ let shareTriggerEl = $state<HTMLButtonElement | null>(null);
 
 let inputText = $state("");
 let inputMentionEntities = $state<ChatMentionEntity[]>([]);
+let isInputEmpty = $state(true);
+let hasCoarsePointer = $state(false);
+let hasAnyCoarsePointer = $state(false);
 let pendingImages = $state<ImageAttachment[]>([]);
 let isUploadingImage = $state(false);
 let isUploadingMedia = $state(false);
@@ -127,6 +130,8 @@ let inputDragCounter = 0;
 let mentionSavedRange: Range | null = null;
 let emojiRange: Range | null = null;
 let lastMentionSeq = 0;
+let isComposing = false;
+let lastCompositionEndAt = 0;
 let pendingImageSources = new Map<
 	string,
 	{ file: File; prefer: "waline" | "chat" }
@@ -134,6 +139,9 @@ let pendingImageSources = new Map<
 
 const isThreadMode = $derived(Boolean(threadRootUid));
 const effectiveRoomId = $derived(threadRoomId || room.currentRoom);
+const isSoftKeyboardDevice = $derived(
+	hasCoarsePointer || (session.isMobileLayout && hasAnyCoarsePointer),
+);
 
 const hasPendingImage = $derived(
 	pendingImages.some((att) => att.type === "image"),
@@ -349,29 +357,56 @@ function syncMentionTrigger(): void {
 	if (mentionMenuOpen) activePopover = "none";
 }
 
+function handleCompositionStart(): void {
+	isComposing = true;
+	isInputEmpty = false;
+	if (inputEl) {
+		delete inputEl.dataset.empty;
+	}
+}
+
+function handleCompositionEnd(): void {
+	isComposing = false;
+	lastCompositionEndAt = performance.now();
+	syncInputState();
+}
+
 function syncInputState(): void {
 	if (!inputEl) return;
+	if (document.activeElement === inputEl) {
+		emojiRange = null;
+	}
 	const draft = readChatComposer(inputEl);
 	inputText = draft.content;
 	inputMentionEntities = draft.mentionEntities;
 	const hasPills = inputEl.querySelector(".chat-mention-pill") !== null;
-	const isEffectivelyEmpty = !inputText.trim() && !hasPills;
-	if (isEffectivelyEmpty) {
-		inputEl.dataset.empty = "true";
-		if (
+	const isBrowserBlankPlaceholder =
+		!hasPills &&
+		(inputEl.innerHTML === "" ||
 			inputEl.innerHTML === "<br>" ||
 			inputEl.innerHTML === "<div><br></div>" ||
-			inputEl.innerHTML === "<p><br></p>"
-		) {
+			inputEl.innerHTML === "<p><br></p>");
+	const isVisuallyEmpty =
+		!isComposing &&
+		!hasPills &&
+		(inputText.length === 0 || isBrowserBlankPlaceholder);
+	isInputEmpty = isVisuallyEmpty;
+	if (isVisuallyEmpty) {
+		inputEl.dataset.empty = "true";
+		if (!isComposing && isBrowserBlankPlaceholder && inputEl.innerHTML !== "") {
 			inputEl.innerHTML = "";
 		}
+	} else {
+		delete inputEl.dataset.empty;
+	}
+	const isEffectivelyEmpty = !inputText.trim() && !hasPills;
+	if (isEffectivelyEmpty) {
 		if (!isThreadMode) {
 			if (typingTimer) clearTimeout(typingTimer);
 			engine.sendTyping(false);
 			lastTypingSentAt = 0;
 		}
 	} else {
-		delete inputEl.dataset.empty;
 		triggerTyping();
 	}
 	if (isThreadMode) {
@@ -379,7 +414,9 @@ function syncInputState(): void {
 	} else {
 		saveRoomDraft(room.currentRoom, draft);
 	}
-	syncMentionTrigger();
+	if (!isComposing) {
+		syncMentionTrigger();
+	}
 }
 
 function insertAtCursor(snippet: string, keepKeyboardHidden = false): void {
@@ -459,11 +496,24 @@ export function setInputDraft(draft: ChatDraft, shouldFocus = true): void {
 }
 
 export function clearInput(): void {
+	isComposing = false;
+	isInputEmpty = true;
 	inputText = "";
 	inputMentionEntities = [];
 	if (inputEl) {
+		const wasFocused = document.activeElement === inputEl;
 		inputEl.replaceChildren();
 		inputEl.dataset.empty = "true";
+		if (wasFocused) {
+			const sel = window.getSelection();
+			if (sel) {
+				const range = document.createRange();
+				range.setStart(inputEl, 0);
+				range.collapse(true);
+				sel.removeAllRanges();
+				sel.addRange(range);
+			}
+		}
 	}
 	emojiRange = null;
 	mentionSavedRange = null;
@@ -777,10 +827,10 @@ function removePendingImage(index: number) {
 }
 
 function usesSoftKeyboard(): boolean {
-	return session.isMobileLayout || window.matchMedia("(pointer: coarse)").matches;
+	return isSoftKeyboardDevice;
 }
 
-// 按下时先保留焦点，等 click 命中按钮再收起键盘，避免按钮提前移位。
+// 工具栏按下时先保住焦点，避免键盘提前收起导致按钮在 click 前移位。
 function keepComposerFocus(event: MouseEvent) {
 	if (
 		event.button === 0 &&
@@ -805,9 +855,10 @@ function openAttachmentPicker(event: MouseEvent, input: HTMLInputElement | null)
 	}
 	if (activePopover !== "none") activePopover = "none";
 	mentionMenuOpen = false;
-	// 仅在手机编辑中避免 label 把焦点转给隐藏的文件框。
+	// 仅在手机编辑中避免 label 把焦点转给隐藏的文件框，先收起软键盘再拉起选择器。
 	if (input && event.target !== input && usesSoftKeyboard() && document.activeElement === inputEl) {
 		event.preventDefault();
+		inputEl?.blur();
 		input.click();
 	}
 }
@@ -827,6 +878,7 @@ function dismissSoftKeyboard(preserveSelection = false) {
 }
 
 function handleInputActivate() {
+	emojiRange = null;
 	if (activePopover !== "none") {
 		activePopover = "none";
 	}
@@ -834,6 +886,14 @@ function handleInputActivate() {
 
 async function handleSend() {
 	if (isSendingAttachments) return;
+	if (inputEl && isComposing) {
+		// 输入法仍在组词时直接点发送，先读出当前文本并失焦结束组词，避免清空 DOM 打坏输入法状态。
+		const liveDraft = readChatComposer(inputEl);
+		inputText = liveDraft.content;
+		inputMentionEntities = liveDraft.mentionEntities;
+		isComposing = false;
+		inputEl.blur();
+	}
 	const { content: trimmed, mentionEntities } = trimChatDraft({
 		content: inputText,
 		mentionEntities: inputMentionEntities,
@@ -930,7 +990,9 @@ function toggleMarkdownPreview() {
 	activePopover = "none";
 	mentionMenuOpen = false;
 	isPreviewingMarkdown = !isPreviewingMarkdown;
-	if (!isPreviewingMarkdown && !usesSoftKeyboard()) {
+	if (isPreviewingMarkdown) {
+		dismissSoftKeyboard(false);
+	} else if (!usesSoftKeyboard()) {
 		void tick().then(() => {
 			focusInput(false);
 		});
@@ -938,7 +1000,14 @@ function toggleMarkdownPreview() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-	if (e.isComposing || e.key === "Process") return;
+	if (
+		isComposing ||
+		e.isComposing ||
+		e.key === "Process" ||
+		e.keyCode === 229
+	) {
+		return;
+	}
 
 	if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) {
 		e.preventDefault();
@@ -1007,7 +1076,19 @@ function handleKeydown(e: KeyboardEvent) {
 		}
 	}
 
-	if (e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter") {
+	if (e.key === "Enter") {
+		// Safari 在输入法按回车确认时会先触发 compositionend 再派发 keydown Enter。
+		if (performance.now() - lastCompositionEndAt < 40) return;
+
+		if (usesSoftKeyboard()) {
+			if (e.ctrlKey || e.metaKey) {
+				e.preventDefault();
+				void handleSend();
+			}
+			// 手机/触屏软键盘默认回车换行，交由浏览器原生处理以保持输入法与光标稳定。
+			return;
+		}
+
 		const isCtrlEnterSend = session.sendKeyMode === "ctrl-enter";
 		if (isCtrlEnterSend) {
 			if (e.ctrlKey || e.metaKey) {
@@ -1029,17 +1110,8 @@ function handleKeydown(e: KeyboardEvent) {
 	}
 }
 
-function handleBeforeInput(e: InputEvent) {
+function handleBeforeInput() {
 	if (isPreviewingMarkdown) isPreviewingMarkdown = false;
-	if (
-		!e.isComposing &&
-		e.inputType === "insertParagraph" &&
-		session.sendKeyMode !== "ctrl-enter" &&
-		!mentionMenuOpen
-	) {
-		e.preventDefault();
-		void handleSend();
-	}
 }
 
 function handlePaste(e: ClipboardEvent) {
@@ -1180,9 +1252,20 @@ $effect(() => {
 onMount(() => {
 	imageQuality = loadChatImageQuality();
 	isAndroidDevice = /Android/i.test(navigator.userAgent);
+	const coarseQuery = window.matchMedia("(pointer: coarse)");
+	const anyCoarseQuery = window.matchMedia("(any-pointer: coarse)");
+	const syncPointerCapabilities = () => {
+		hasCoarsePointer = coarseQuery.matches;
+		hasAnyCoarsePointer = anyCoarseQuery.matches;
+	};
+	syncPointerCapabilities();
+	coarseQuery.addEventListener("change", syncPointerCapabilities);
+	anyCoarseQuery.addEventListener("change", syncPointerCapabilities);
 	const spriteImg = new Image();
 	spriteImg.src = LOTTIE_SPRITE_URL;
 	return () => {
+		coarseQuery.removeEventListener("change", syncPointerCapabilities);
+		anyCoarseQuery.removeEventListener("change", syncPointerCapabilities);
 		if (typingTimer) clearTimeout(typingTimer);
 	};
 });
@@ -1198,8 +1281,6 @@ onMount(() => {
 <div
   bind:this={dockEl}
   class="chat-input-dock"
-  onpointerdowncapture={keepComposerFocus}
-  onmousedowncapture={keepComposerFocus}
   ondragenter={handleInputBgDragEnter}
   ondragover={handleInputBgDragOver}
   ondragleave={handleInputBgDragLeave}
@@ -1620,9 +1701,9 @@ onMount(() => {
       role="textbox"
       aria-label="聊天消息"
       aria-multiline="true"
-      enterkeyhint={session.sendKeyMode === "ctrl-enter" ? "enter" : "send"}
+      enterkeyhint={isSoftKeyboardDevice || session.sendKeyMode === "ctrl-enter" ? "enter" : "send"}
       tabindex="0"
-      data-empty={!inputText.trim() ? "true" : undefined}
+      data-empty={isInputEmpty ? "true" : undefined}
       data-placeholder={isThreadMode
         ? session.currentUser
           ? "在此线程中回复，输入 @ 可选人..."
@@ -1630,14 +1711,18 @@ onMount(() => {
         : session.currentUser
           ? `以 ${session.currentUser.name} 的身份在 #${room.activeMeta.name} 说点什么...`
           : `在 #${room.activeMeta.name} 中说点什么（发送前需先登录）...`}
-      class="chat-input-box custom-scrollbar {isPreviewingMarkdown ? 'hidden focus:block focus:absolute! focus:bottom-0 focus:opacity-0 focus:pointer-events-none' : ''}"
+      class="chat-input-box custom-scrollbar {isPreviewingMarkdown ? 'hidden' : ''}"
+      oncompositionstart={handleCompositionStart}
+      oncompositionend={handleCompositionEnd}
       onbeforeinput={handleBeforeInput}
       oninput={syncInputState}
       onfocus={handleInputActivate}
       onpointerdown={handleInputActivate}
       onclick={syncInputState}
       onblur={() => {
+        isComposing = false;
         if (!inputText.trim() && !inputEl?.querySelector(".chat-mention-pill")) {
+          isInputEmpty = true;
           if (inputEl) {
             inputEl.innerHTML = "";
             inputEl.dataset.empty = "true";
@@ -1645,6 +1730,14 @@ onMount(() => {
         }
       }}
       onkeyup={(e) => {
+        if (
+          isComposing ||
+          e.isComposing ||
+          e.key === "Process" ||
+          e.keyCode === 229
+        ) {
+          return;
+        }
         if (
           e.key !== "ArrowUp" &&
           e.key !== "ArrowDown" &&
@@ -1659,7 +1752,7 @@ onMount(() => {
       onpaste={handlePaste}
     ></div>
 
-    <div class="chat-input-toolbar flex items-center justify-between gap-2">
+    <div class="chat-input-toolbar flex items-center justify-between gap-2" onmousedowncapture={keepComposerFocus}>
       <div class="flex items-center gap-0.5 sm:gap-1.5 md:gap-1 shrink-0">
         <ChatTooltip text="表情与贴纸" align="left">
           <button

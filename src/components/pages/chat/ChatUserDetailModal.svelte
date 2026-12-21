@@ -594,8 +594,7 @@ const localMatrixInfo = $derived.by<{
 	if (isExternalUser || matrixUserId || isSpectator) return null;
 
 	const targetKey = profile?.userKey || seed?.userKey || "";
-	if (!targetKey) return null;
-	if (roomId !== "interconnect" && !(roomId === "chat" && targetKey.startsWith("guest:"))) {
+	if (!targetKey || (roomId !== "interconnect" && roomId !== "chat")) {
 		return null;
 	}
 
@@ -1511,27 +1510,36 @@ function toRecentMessage(message: ChatMessageRecord): ChatUserRecentMessage {
 }
 
 const loadedAttachmentKinds = $derived(
-	new Map(messages.filter((message) => message.attachments?.length).map((message) => [
-		message.msgUid,
-		getChatAttachmentKind(message.attachments),
-	] as const)),
+	new Map(
+		messages
+			.filter((message) => message.attachments?.length)
+			.map(
+				(message) =>
+					[message.msgUid, getChatAttachmentKind(message.attachments)] as const,
+			),
+	),
 );
 
 const loadedAttachmentLabels = $derived(
 	new Map(
 		messages
 			.filter((message) => message.attachments?.length)
-			.map((message) => [
-				message.msgUid,
-				getChatAttachmentLabel(message.attachments, effectiveStickerMap),
-			] as const),
+			.map(
+				(message) =>
+					[
+						message.msgUid,
+						getChatAttachmentLabel(message.attachments, effectiveStickerMap),
+					] as const,
+			),
 	),
 );
 
 function formatMessageSummary(msg: ChatUserRecentMessage): string {
-	const kind = msg.attachmentKind === undefined
-		? loadedAttachmentKinds.get(msg.msgUid) ?? getChatReplyAttachmentKind(msg)
-		: msg.attachmentKind;
+	const kind =
+		msg.attachmentKind === undefined
+			? (loadedAttachmentKinds.get(msg.msgUid) ??
+				getChatReplyAttachmentKind(msg))
+			: msg.attachmentKind;
 	const label = msg.attachmentLabel ?? loadedAttachmentLabels.get(msg.msgUid);
 	return formatChatReplyPreview(
 		msg.content || "",

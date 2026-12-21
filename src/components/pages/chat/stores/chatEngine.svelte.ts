@@ -1052,7 +1052,10 @@ export class ChatEngine {
 					Boolean(packet.hasMoreHistory),
 				);
 				const keptHistory = merged.length > packet.messages.length;
-				room.messages = mergePrivateRecallMessages(merged, packet.privateRecallMessages);
+				room.messages = mergePrivateRecallMessages(
+					merged,
+					packet.privateRecallMessages,
+				);
 				if (!keptHistory) room.hasMoreHistory = Boolean(packet.hasMoreHistory);
 				room.finishHistoryLoad();
 				const userKey = packet.self?.userKey || "guest";
@@ -1151,9 +1154,12 @@ export class ChatEngine {
 				if (keptHistory && last && first && last.createdAt < first.createdAt) {
 					const init = room.roomInitSeq;
 					void this.loadHistoryForJump(
-						{ since: last.createdAt, before: first },
-						() => this.ws === socket && room.roomInitSeq === init &&
-							room.currentRoom === packet.roomId && room.isRoomReady,
+						{ since: last.createdAt, before: first, maxPages: 4 },
+						() =>
+							this.ws === socket &&
+							room.roomInitSeq === init &&
+							room.currentRoom === packet.roomId &&
+							room.isRoomReady,
 					);
 				}
 				music.musicClock.seed(packet.music.serverTime);
@@ -1238,8 +1244,10 @@ export class ChatEngine {
 				) {
 					room.clearPrivateRecallMessages();
 				}
-				if (packet.user?.userKey !== session.currentUser?.userKey ||
-					!!packet.user?.isAdmin !== !!session.currentUser?.isAdmin) {
+				if (
+					packet.user?.userKey !== session.currentUser?.userKey ||
+					!!packet.user?.isAdmin !== !!session.currentUser?.isAdmin
+				) {
 					this.timelineOwner = "";
 				}
 				session.currentUser = packet.user;
@@ -2815,17 +2823,27 @@ export class ChatEngine {
 	}
 
 	async loadHistoryForJump(
-		target: { uid?: string; since?: number; before?: ChatMessageRecord },
+		target: {
+			uid?: string;
+			since?: number;
+			before?: ChatMessageRecord;
+			maxPages?: number;
+		},
 		stillCurrent: () => boolean,
 	): Promise<boolean> {
 		const { room } = this;
 		if (room.pendingHistoryLoad) await room.pendingHistoryLoad.promise;
 		if (!stillCurrent()) return false;
+		const before = target.before;
+		const maxPages =
+			typeof target.maxPages === "number" && target.maxPages > 0
+				? target.maxPages
+				: Number.POSITIVE_INFINITY;
 		const buffer: HistoryBuffer = {
 			batches: [],
 			// 仅补断线期间的缺口时，从新快照开头往前取，保留原来的翻页边界。
-			oldest: target.before ?? room.messages[0],
-			hasMore: !!target.before || room.hasMoreHistory,
+			oldest: before ?? room.messages[0],
+			hasMore: Boolean(before) || room.hasMoreHistory,
 			targetUid: target.uid,
 			sinceCreatedAt: target.since,
 		};
@@ -2833,14 +2851,17 @@ export class ChatEngine {
 			message.msgUid === target.uid || message.matrixEventId === target.uid;
 		let found = Boolean(target.uid && room.messages.some(matchesTarget));
 		let loaded = true;
+		let pagesLoaded = 0;
 		try {
 			while (
 				buffer.hasMore &&
+				pagesLoaded < maxPages &&
 				(target.uid
 					? !found
 					: (buffer.oldest?.createdAt ?? 0) > (target.since ?? 0))
 			) {
 				loaded = await this.loadHistory(buffer);
+				pagesLoaded += 1;
 				if (!loaded || !stillCurrent()) break;
 				const batch = buffer.batches.at(-1);
 				found = Boolean(target.uid && batch?.some(matchesTarget));
@@ -2848,21 +2869,36 @@ export class ChatEngine {
 			if (!stillCurrent()) return false;
 			if (buffer.batches.length > 0) {
 				const history = buffer.batches.reverse().flat();
-				if (target.before) {
+				if (before) {
 					// 补回的区间可能与旧消息重叠。保留请求期间新收到的消息。
-					const live = room.messages.filter((m) => m.createdAt >= target.before!.createdAt);
-					const liveIds = new Set(live.map((m) => m.msgUid));
-					room.messages = mergeRoomMessages(
-						[...history.filter((m) => !liveIds.has(m.msgUid)), ...live],
-						room.messages,
-						true,
+					const live = room.messages.filter(
+						(m) => m.createdAt >= before.createdAt,
 					);
+					const liveIds = new Set(live.map((m) => m.msgUid));
+					const contiguousTail = [
+						...history.filter((m) => !liveIds.has(m.msgUid)),
+						...live,
+					];
+					const gapClosed =
+						!buffer.hasMore ||
+						(buffer.oldest?.createdAt ?? 0) <= (target.since ?? 0);
+					if (gapClosed) {
+						room.messages = mergeRoomMessages(
+							contiguousTail,
+							room.messages,
+							true,
+						);
+					} else {
+						// 断线跨度超过上限：只保留连续的最新时间线，避免中间留白断层或无限拉取。
+						room.messages = contiguousTail;
+						room.hasMoreHistory = true;
+					}
 				} else {
 					room.prependHistory(history);
 				}
 				room.oldestHistoryId = room.messages[0]?.id ?? room.oldestHistoryId;
 			}
-			if (!target.before) room.hasMoreHistory = buffer.hasMore;
+			if (!before) room.hasMoreHistory = buffer.hasMore;
 			return loaded;
 		} finally {
 			room.isLoadingHistory = false;
@@ -3950,7 +3986,7 @@ export class ChatEngine {
 			const keyboardOpen =
 				document.documentElement.hasAttribute("data-chat-keyboard-open") ||
 				isEditingChatInput();
-			if (!keyboardOpen && !document.documentElement.hasAttribute("data-chat-native-top")) {
+			if (!keyboardOpen) {
 				if (window.scrollX !== 0 || window.scrollY !== 0) {
 					window.scrollTo({ top: 0, left: 0, behavior: "instant" });
 				}

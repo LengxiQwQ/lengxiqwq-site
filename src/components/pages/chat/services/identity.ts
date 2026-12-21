@@ -563,6 +563,66 @@ export function getLocalSiteChatBadge(sites: InterconnectSite[] = []): string {
 	);
 }
 
+export function normalizeChatSiteLinkUrl(
+	rawUrl?: string,
+	baseOrigin?: string,
+): string {
+	const trimmed = (rawUrl || "").trim();
+	if (!trimmed) return "";
+	let candidate = trimmed;
+	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+		const safeBase = sanitizeChatUrl(baseOrigin, false);
+		if (!safeBase) return "";
+		try {
+			candidate = new URL(trimmed, safeBase).toString();
+		} catch {
+			return "";
+		}
+	}
+	const safe = sanitizeChatUrl(candidate, false);
+	if (!safe || safe.includes("matrix.to/")) return "";
+	return safe;
+}
+
+export function resolveChatUserDisplayUrl(
+	isExternal: boolean,
+	origin: ExternalOriginInfo | null,
+	sites: InterconnectSite[] = [],
+	profile?: { siteUrl?: string; url?: string },
+): string {
+	const selfSite = sites.find((s) => s.isSelf);
+	const fallbackOrigin =
+		typeof window !== "undefined" ? window.location.origin : "";
+	const selfBaseOrigin =
+		sanitizeChatUrl(selfSite?.siteUrl, false) || fallbackOrigin;
+
+	if (!isExternal) {
+		return (
+			normalizeChatSiteLinkUrl(selfSite?.chatUrl || "/chat/", selfBaseOrigin) ||
+			normalizeChatSiteLinkUrl(selfSite?.siteUrl, selfBaseOrigin) ||
+			normalizeChatSiteLinkUrl(fallbackOrigin)
+		);
+	}
+
+	if (origin?.site) {
+		const siteBase =
+			sanitizeChatUrl(origin.site.siteUrl, false) ||
+			(origin.host ? `https://${origin.host}` : "") ||
+			selfBaseOrigin;
+		return (
+			normalizeChatSiteLinkUrl(origin.site.chatUrl, siteBase) ||
+			normalizeChatSiteLinkUrl(origin.site.siteUrl, siteBase) ||
+			normalizeChatSiteLinkUrl(origin.site.url, siteBase)
+		);
+	}
+
+	return (
+		normalizeChatSiteLinkUrl(profile?.siteUrl) ||
+		normalizeChatSiteLinkUrl(profile?.url) ||
+		(origin?.host ? normalizeChatSiteLinkUrl(`https://${origin.host}`) : "")
+	);
+}
+
 function getSiteIdentityKey(site: InterconnectSiteConfig): string {
 	const siteHost = extractCleanHostname(site.siteUrl || site.url);
 	const hsHost = extractCleanHostname(site.homeserver);
