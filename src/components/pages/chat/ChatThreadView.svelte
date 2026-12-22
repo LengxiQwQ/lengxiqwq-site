@@ -176,7 +176,6 @@ let lastThreadClientHeight = 0;
 let prevThreadScrollTop = 0;
 let threadProgrammaticScrollUntil = 0;
 let isThreadUserTouching = false;
-let threadTouchStartY = 0;
 
 $effect(() => {
 	if (!active) return;
@@ -716,26 +715,8 @@ const rootPreviewText = $derived.by(() => {
       class="chat-thread-scroll custom-scrollbar"
       data-chat-pinned-bottom={isStickyAtBottom ? "" : undefined}
       onscroll={handleThreadScroll}
-      ontouchstart={(e) => {
+      ontouchstart={() => {
         isThreadUserTouching = true;
-        if (e.touches.length === 1) {
-          threadTouchStartY = e.touches[0].clientY;
-        }
-      }}
-      ontouchmove={(e) => {
-        if (!isThreadUserTouching || e.touches.length !== 1) return;
-        if (
-          e.touches[0].clientY - threadTouchStartY > 36 &&
-          document.documentElement.hasAttribute("data-chat-keyboard-open")
-        ) {
-          const active = document.activeElement;
-          if (
-            active instanceof HTMLElement &&
-            active.closest(".chat-input-dock") !== null
-          ) {
-            active.blur();
-          }
-        }
       }}
       ontouchend={() => {
         isThreadUserTouching = false;

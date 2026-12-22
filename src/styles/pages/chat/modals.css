@@ -479,8 +479,6 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 	}
 
 	.chat-modal-backdrop:has(.chat-sheet-dragging)::before {
-		-webkit-backdrop-filter: none !important;
-		backdrop-filter: none !important;
 		transition: none !important;
 	}
 

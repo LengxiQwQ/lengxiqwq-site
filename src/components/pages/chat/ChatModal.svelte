@@ -138,8 +138,16 @@ $effect(() => {
 	const dialog = dialogEl;
 	if (!backdrop || !dialog) return;
 	const trigger = document.activeElement;
+	const triggerWasInput = isEditingChatInput(trigger);
+	if (triggerWasInput && trigger instanceof HTMLElement) {
+		trigger.blur();
+	}
 	if (activeChatModals.length === 0) {
-		backgroundFocus = trigger instanceof HTMLElement ? trigger : null;
+		backgroundFocus =
+			trigger instanceof HTMLElement &&
+			!(triggerWasInput && document.documentElement.hasAttribute("data-chat-pointer"))
+				? trigger
+				: null;
 	}
 	activeChatModals.push(backdrop);
 	syncModalStack();
@@ -202,76 +210,7 @@ $effect(() => {
 	const dialog = dialogEl;
 	if (!open || !dialog) return;
 
-	let kbSwipeTracking = false;
-	let kbSwipeStartX = 0;
-	let kbSwipeStartY = 0;
-
-	const canPullDownToDismissKeyboard = (target: EventTarget | null): boolean => {
-		if (!(target instanceof Element)) return false;
-		if (
-			target.closest(
-				'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-no-sheet-drag], .chat-slim-slider, .chat-slider-control',
-			)
-		) {
-			return false;
-		}
-		let node: HTMLElement | null =
-			target instanceof HTMLElement ? target : target.parentElement;
-		while (node && node !== dialog) {
-			const overflowY = getComputedStyle(node).overflowY;
-			if (
-				(overflowY === "auto" || overflowY === "scroll") &&
-				node.scrollHeight > node.clientHeight + 1 &&
-				node.scrollTop > 1
-			) {
-				return false;
-			}
-			node = node.parentElement;
-		}
-		return true;
-	};
-
-	const onKeyboardTouchStart = (e: TouchEvent) => {
-		if (
-			e.touches.length !== 1 ||
-			!document.documentElement.hasAttribute("data-chat-keyboard-open") ||
-			topChatModal() !== backdropEl ||
-			!window.matchMedia(CHAT_MOBILE_MEDIA_QUERY).matches ||
-			!canPullDownToDismissKeyboard(e.target)
-		) {
-			kbSwipeTracking = false;
-			return;
-		}
-		kbSwipeTracking = true;
-		kbSwipeStartX = e.touches[0].clientX;
-		kbSwipeStartY = e.touches[0].clientY;
-	};
-
-	const onKeyboardTouchMove = (e: TouchEvent) => {
-		if (!kbSwipeTracking || e.touches.length !== 1) return;
-		const dx = e.touches[0].clientX - kbSwipeStartX;
-		const dy = e.touches[0].clientY - kbSwipeStartY;
-		if (dy > 36 && dy > Math.abs(dx) * 1.2) {
-			kbSwipeTracking = false;
-			if (
-				dialog.contains(document.activeElement) &&
-				isEditingChatInput(document.activeElement)
-			) {
-				(document.activeElement as HTMLElement).blur();
-			}
-		}
-	};
-
-	const onKeyboardTouchEnd = () => {
-		kbSwipeTracking = false;
-	};
-
-	dialog.addEventListener("touchstart", onKeyboardTouchStart, { passive: true });
-	dialog.addEventListener("touchmove", onKeyboardTouchMove, { passive: true });
-	dialog.addEventListener("touchend", onKeyboardTouchEnd, { passive: true });
-	dialog.addEventListener("touchcancel", onKeyboardTouchEnd, { passive: true });
-
-	const detachSwipe = attachSwipeDismiss(dialog, {
+	return attachSwipeDismiss(dialog, {
 		axis: "y",
 		direction: 1,
 		isActive: () =>
@@ -299,14 +238,6 @@ $effect(() => {
 			dismissDragY = 0;
 		},
 	});
-
-	return () => {
-		detachSwipe();
-		dialog.removeEventListener("touchstart", onKeyboardTouchStart);
-		dialog.removeEventListener("touchmove", onKeyboardTouchMove);
-		dialog.removeEventListener("touchend", onKeyboardTouchEnd);
-		dialog.removeEventListener("touchcancel", onKeyboardTouchEnd);
-	};
 });
 
 function startDrag(event: PointerEvent) {
@@ -331,15 +262,6 @@ function finishDrag(event: PointerEvent, cancelled = false) {
 	if (cancelled || Math.abs(delta) <= 8) return;
 	suppressHandleClick = true;
 	if (delta < -56) expanded = true;
-	if (
-		delta > 48 &&
-		document.documentElement.hasAttribute("data-chat-keyboard-open") &&
-		dialogEl?.contains(document.activeElement) &&
-		isEditingChatInput(document.activeElement)
-	) {
-		(document.activeElement as HTMLElement).blur();
-		return;
-	}
 	if (delta > 80) {
 		if (expanded) expanded = false;
 		else onClose();

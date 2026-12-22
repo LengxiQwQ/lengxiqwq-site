@@ -114,7 +114,6 @@ let uploadNote = $state("");
 let imageQuality = $state<ChatImageQuality>("compressed");
 let inputDragActive = $state(false);
 let activePopover = $state<"none" | "emoji" | "share">("none");
-let pendingPopover = $state<"none" | "emoji" | "share">("none");
 let composerPickerMounted = $state(false);
 let sharePopoverMounted = $state(false);
 let ChatShareModalComp = $state<ChatShareModalComponent | null>(
@@ -133,7 +132,6 @@ let emojiRange: Range | null = null;
 let lastMentionSeq = 0;
 let isComposing = false;
 let lastCompositionEndAt = 0;
-let pendingPopoverCleanup: (() => void) | null = null;
 let pendingImageSources = new Map<
 	string,
 	{ file: File; prefer: "waline" | "chat" }
@@ -143,12 +141,6 @@ const isThreadMode = $derived(Boolean(threadRootUid));
 const effectiveRoomId = $derived(threadRoomId || room.currentRoom);
 const isSoftKeyboardDevice = $derived(
 	hasCoarsePointer || (session.isMobileLayout && hasAnyCoarsePointer),
-);
-const isEmojiPopoverActive = $derived(
-	activePopover === "emoji" || pendingPopover === "emoji",
-);
-const isSharePopoverActive = $derived(
-	activePopover === "share" || pendingPopover === "share",
 );
 
 const hasPendingImage = $derived(
@@ -362,10 +354,7 @@ function syncMentionTrigger(): void {
 	mentionMenuOpen = Boolean(match && mergedMentionCandidates.length);
 	mentionQuery = match?.query ?? "";
 	mentionActiveIndex = -1;
-	if (mentionMenuOpen) {
-		cancelPendingPopover();
-		activePopover = "none";
-	}
+	if (mentionMenuOpen) activePopover = "none";
 }
 
 function handleCompositionStart(): void {
@@ -404,7 +393,12 @@ function syncInputState(): void {
 	isInputEmpty = isVisuallyEmpty;
 	if (isVisuallyEmpty) {
 		inputEl.dataset.empty = "true";
-		if (!isComposing && isBrowserBlankPlaceholder && inputEl.innerHTML !== "") {
+		if (
+			!isComposing &&
+			document.activeElement !== inputEl &&
+			isBrowserBlankPlaceholder &&
+			inputEl.innerHTML !== ""
+		) {
 			inputEl.innerHTML = "";
 		}
 	} else {
@@ -427,26 +421,6 @@ function syncInputState(): void {
 	}
 	if (!isComposing) {
 		syncMentionTrigger();
-	}
-}
-
-function scrollCaretIntoInputBox(): void {
-	if (!inputEl || inputEl.scrollHeight <= inputEl.clientHeight + 1) return;
-	const sel = window.getSelection();
-	if (!sel || sel.rangeCount === 0) return;
-	const range = sel.getRangeAt(0);
-	if (!inputEl.contains(range.commonAncestorContainer)) return;
-	const caretRect = range.getBoundingClientRect();
-	const boxRect = inputEl.getBoundingClientRect();
-	if (caretRect.height <= 0 && caretRect.top === 0) {
-		inputEl.scrollTop = inputEl.scrollHeight;
-		return;
-	}
-	const pad = 10;
-	if (caretRect.bottom + pad > boxRect.bottom) {
-		inputEl.scrollTop += caretRect.bottom + pad - boxRect.bottom;
-	} else if (caretRect.top - pad < boxRect.top) {
-		inputEl.scrollTop -= boxRect.top - (caretRect.top - pad);
 	}
 }
 
@@ -476,7 +450,6 @@ function insertAtCursor(snippet: string, keepKeyboardHidden = false): void {
 		emojiRange.collapse(true);
 	} else {
 		placeCaretAfter(node);
-		scrollCaretIntoInputBox();
 	}
 	syncInputState();
 }
@@ -555,16 +528,7 @@ export function clearInput(): void {
 	mentionQuery = "";
 }
 
-function cancelPendingPopover(): void {
-	if (pendingPopoverCleanup) {
-		pendingPopoverCleanup();
-		pendingPopoverCleanup = null;
-	}
-	pendingPopover = "none";
-}
-
 export function closePopovers(): void {
-	cancelPendingPopover();
 	activePopover = "none";
 	mentionMenuOpen = false;
 }
@@ -893,19 +857,17 @@ function keepComposerFocus(event: MouseEvent) {
 function openAttachmentPicker(event: MouseEvent, input: HTMLInputElement | null) {
 	if (isUploadingImage || isUploadingMedia || !session.currentUser) {
 		event.preventDefault();
-		if (!session.currentUser) {
-			dismissSoftKeyboard(false);
-			session.openAuthModal();
-		}
+		if (!session.currentUser) session.openAuthModal();
 		return;
 	}
-	cancelPendingPopover();
 	if (activePopover !== "none") activePopover = "none";
 	mentionMenuOpen = false;
-	// 仅在手机编辑中避免 label 把焦点转给隐藏的文件框，先收起软键盘再拉起选择器。
-	if (input && event.target !== input && usesSoftKeyboard() && document.activeElement === inputEl) {
+	// 触屏端始终阻止 label 默认把焦点转给隐藏的 file input（避免关闭系统选图器后焦点滞留在隐藏控件上引发二次聚焦闪烁）。
+	if (input && event.target !== input && usesSoftKeyboard()) {
 		event.preventDefault();
-		inputEl?.blur();
+		if (document.activeElement === inputEl) {
+			inputEl.blur();
+		}
 		input.click();
 	}
 }
@@ -924,69 +886,8 @@ function dismissSoftKeyboard(preserveSelection = false) {
 	}
 }
 
-function toggleComposerPopover(kind: "emoji" | "share") {
-	if (!session.currentUser) {
-		dismissSoftKeyboard(false);
-		session.openAuthModal();
-		return;
-	}
-	if (activePopover === kind || pendingPopover === kind) {
-		cancelPendingPopover();
-		activePopover = "none";
-		return;
-	}
-	cancelPendingPopover();
-	activePopover = "none";
-	mentionMenuOpen = false;
-	if (kind === "emoji" && isPreviewingMarkdown) {
-		isPreviewingMarkdown = false;
-	}
-	if (kind === "emoji") {
-		composerPickerMounted = true;
-	} else {
-		ensureShareModalLoaded(true);
-		sharePopoverMounted = true;
-	}
-
-	const root =
-		typeof document !== "undefined" ? document.documentElement : null;
-	const keyboardCurrentlyOpen =
-		usesSoftKeyboard() &&
-		Boolean(root?.hasAttribute("data-chat-keyboard-open"));
-	dismissSoftKeyboard(kind === "emoji");
-
-	if (!keyboardCurrentlyOpen || !root?.hasAttribute("data-chat-keyboard-open")) {
-		activePopover = kind;
-		return;
-	}
-
-	// 软键盘正在收起时立即点亮按钮并预热组件，待键盘布局复位后一次性在底部展开浮层，消除半空两段跳变
-	pendingPopover = kind;
-	const commitOpen = () => {
-		if (pendingPopover !== kind) return;
-		cancelPendingPopover();
-		if (document.activeElement === inputEl) return;
-		activePopover = kind;
-	};
-	const observer = new MutationObserver(() => {
-		if (!root.hasAttribute("data-chat-keyboard-open")) {
-			commitOpen();
-		}
-	});
-	observer.observe(root, {
-		attributes: true,
-		attributeFilter: ["data-chat-keyboard-open"],
-	});
-	const timer = window.setTimeout(commitOpen, 220);
-	pendingPopoverCleanup = () => {
-		observer.disconnect();
-		window.clearTimeout(timer);
-	};
-}
-
 function handleInputActivate() {
 	emojiRange = null;
-	cancelPendingPopover();
 	if (activePopover !== "none") {
 		activePopover = "none";
 	}
@@ -1033,7 +934,6 @@ async function handleSend() {
 	});
 	if (!trimmed && pendingImages.length === 0) return;
 	if (!session.currentUser) {
-		dismissSoftKeyboard(false);
 		session.openAuthModal();
 		return;
 	}
@@ -1100,13 +1000,11 @@ async function handleSend() {
 	uploadNote = "";
 	imageQuality = "compressed";
 	saveChatImageQuality(imageQuality);
-	cancelPendingPopover();
 	activePopover = "none";
 }
 
 function handleShareBlogContent(payload: string) {
 	if (!session.currentUser) {
-		dismissSoftKeyboard(false);
 		session.openAuthModal();
 		return;
 	}
@@ -1123,7 +1021,6 @@ function handleShareBlogContent(payload: string) {
 }
 
 function toggleMarkdownPreview() {
-	cancelPendingPopover();
 	activePopover = "none";
 	mentionMenuOpen = false;
 	isPreviewingMarkdown = !isPreviewingMarkdown;
@@ -1185,10 +1082,9 @@ function handleKeydown(e: KeyboardEvent) {
 	}
 
 	if (e.key === "Escape") {
-		if (activePopover !== "none" || pendingPopover !== "none") {
+		if (activePopover !== "none") {
 			e.preventDefault();
 			e.stopPropagation();
-			cancelPendingPopover();
 			activePopover = "none";
 			return;
 		}
@@ -1366,12 +1262,7 @@ $effect(() => {
 });
 
 $effect(() => {
-	if (
-		!isThreadMode ||
-		(activePopover === "none" && pendingPopover === "none" && !mentionMenuOpen)
-	) {
-		return;
-	}
+	if (!isThreadMode || (activePopover === "none" && !mentionMenuOpen)) return;
 	const handleOutsidePointer = (e: PointerEvent) => {
 		const target = e.target;
 		if (target instanceof Node && !dockEl?.contains(target)) {
@@ -1409,7 +1300,6 @@ onMount(() => {
 	return () => {
 		coarseQuery.removeEventListener("change", syncPointerCapabilities);
 		anyCoarseQuery.removeEventListener("change", syncPointerCapabilities);
-		cancelPendingPopover();
 		if (typingTimer) clearTimeout(typingTimer);
 	};
 });
@@ -1656,8 +1546,7 @@ onMount(() => {
   {/if}
 
   <!-- 统一一体化毛玻璃输入卡片 -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="chat-composer" onmousedowncapture={keepComposerFocus}>
+  <div class="chat-composer">
     {#if editingMessage}
       <div class="chat-reply-bar">
         <div class="chat-reply-bar-main">
@@ -1893,16 +1782,28 @@ onMount(() => {
       onpaste={handlePaste}
     ></div>
 
-    <div class="chat-input-toolbar flex items-center justify-between gap-2">
+    <div class="chat-input-toolbar flex items-center justify-between gap-2" onmousedowncapture={keepComposerFocus}>
       <div class="flex items-center gap-0.5 sm:gap-1.5 md:gap-1 shrink-0">
         <ChatTooltip text="表情与贴纸" align="left">
           <button
             type="button"
-            class="chat-tool-btn {isEmojiPopoverActive ? 'text-[var(--primary)] bg-[var(--btn-plain-bg-hover)]' : ''}"
+            class="chat-tool-btn {activePopover === 'emoji' ? 'text-[var(--primary)] bg-[var(--btn-plain-bg-hover)]' : ''}"
             aria-label="表情与贴纸"
-            aria-expanded={isEmojiPopoverActive}
+            aria-expanded={activePopover === "emoji"}
             aria-haspopup="dialog"
-            onclick={() => toggleComposerPopover("emoji")}
+            onclick={() => {
+              if (!session.currentUser) {
+                session.openAuthModal();
+                return;
+              }
+              if (activePopover !== "emoji") {
+                dismissSoftKeyboard(true);
+                mentionMenuOpen = false;
+                if (isPreviewingMarkdown) isPreviewingMarkdown = false;
+              }
+              composerPickerMounted = true;
+              activePopover = activePopover === "emoji" ? "none" : "emoji";
+            }}
           >
             <svg class="w-5 h-5 md:w-[1.15rem] md:h-[1.15rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10" />
@@ -1923,11 +1824,15 @@ onMount(() => {
               <input
                 bind:this={galleryFileInputEl}
                 type="file"
+                tabindex="-1"
                 accept="image/*,video/*"
                 multiple
                 disabled={isUploadingImage || isUploadingMedia}
                 class="sr-only"
                 onchange={(e) => {
+                  if (document.activeElement === e.currentTarget) {
+                    e.currentTarget.blur();
+                  }
                   if (e.currentTarget.files) {
                     void processMediaFiles(e.currentTarget.files);
                   }
@@ -1950,10 +1855,14 @@ onMount(() => {
             <input
               bind:this={mediaFileInputEl}
               type="file"
+              tabindex="-1"
               multiple
               disabled={isUploadingImage || isUploadingMedia}
               class="sr-only"
               onchange={(e) => {
+                if (document.activeElement === e.currentTarget) {
+                  e.currentTarget.blur();
+                }
                 if (e.currentTarget.files) {
                   void processMediaFiles(e.currentTarget.files);
                 }
@@ -1969,9 +1878,9 @@ onMount(() => {
           <button
             bind:this={shareTriggerEl}
             type="button"
-            class="chat-tool-btn {isSharePopoverActive ? 'text-[var(--primary)] bg-[var(--btn-plain-bg-hover)]' : ''}"
+            class="chat-tool-btn {activePopover === 'share' ? 'text-[var(--primary)] bg-[var(--btn-plain-bg-hover)]' : ''}"
             aria-label="分享文章、说说、友链与朋友圈"
-            aria-expanded={isSharePopoverActive}
+            aria-expanded={activePopover === "share"}
             aria-haspopup="dialog"
             onpointerenter={() => {
               ensureShareModalLoaded(true);
@@ -1981,7 +1890,19 @@ onMount(() => {
               ensureShareModalLoaded(true);
               sharePopoverMounted = true;
             }}
-            onclick={() => toggleComposerPopover("share")}
+            onclick={() => {
+              if (!session.currentUser) {
+                session.openAuthModal();
+                return;
+              }
+              if (activePopover !== "share") {
+                dismissSoftKeyboard(false);
+                mentionMenuOpen = false;
+              }
+              ensureShareModalLoaded(true);
+              sharePopoverMounted = true;
+              activePopover = activePopover === "share" ? "none" : "share";
+            }}
           >
             <svg class="w-5 h-5 md:w-[1.15rem] md:h-[1.15rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2" />
@@ -2000,11 +1921,9 @@ onMount(() => {
               aria-label="发起投票"
               onclick={() => {
                 if (!session.currentUser) {
-                  dismissSoftKeyboard(false);
                   session.openAuthModal();
                   return;
                 }
-                cancelPendingPopover();
                 activePopover = "none";
                 mentionMenuOpen = false;
                 dismissSoftKeyboard(false);

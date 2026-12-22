@@ -168,7 +168,6 @@ let lastClientHeight = 0;
 let prevObservedScrollTop = 0;
 let programmaticScrollUntil = 0;
 let isUserTouching = false;
-let touchStartY = 0;
 let touchMinY = 0;
 let isSmoothScrolling = false;
 let isShiftingWindow = false;
@@ -1987,8 +1986,7 @@ onMount(() => {
 		cancelProgrammaticScroll();
 		if (e.touches.length === 1) {
 			isUserTouching = true;
-			touchStartY = e.touches[0].clientY;
-			touchMinY = touchStartY;
+			touchMinY = e.touches[0].clientY;
 		}
 	};
 
@@ -2002,19 +2000,6 @@ onMount(() => {
 			detachFromBottom();
 			if (showUnreadJumpBar) {
 				checkingHistoryAfterScroll = true;
-			}
-		}
-		if (
-			session.isMobileLayout &&
-			curY - touchStartY > 36 &&
-			document.documentElement.hasAttribute("data-chat-keyboard-open")
-		) {
-			const active = document.activeElement;
-			if (
-				active instanceof HTMLElement &&
-				active.closest(".chat-input-dock") !== null
-			) {
-				active.blur();
 			}
 		}
 	};
