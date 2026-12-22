@@ -67,9 +67,14 @@ dynamic.get("/list", async (c) => {
 
 		const items = (results || []).map(mapRecordToItem);
 
+		const bypassCache =
+			c.req.query("nocache") === "1" ||
+			Boolean(c.req.header("Authorization") || c.req.header("X-Master-Key"));
 		c.header(
 			"Cache-Control",
-			"public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+			bypassCache
+				? "no-store, no-cache, must-revalidate"
+				: "public, max-age=60, s-maxage=180, stale-while-revalidate=300",
 		);
 		return c.json({
 			code: 200,

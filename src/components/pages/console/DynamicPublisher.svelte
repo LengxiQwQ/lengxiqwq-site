@@ -5,9 +5,10 @@ interface Props {
 	workerApiUrl: string;
 	token: string;
 	onPublished: () => void;
+	onUnauthorized?: () => void;
 }
 
-const { workerApiUrl, token, onPublished }: Props = $props();
+const { workerApiUrl, token, onPublished, onUnauthorized }: Props = $props();
 
 let content = $state("");
 let location = $state("");
@@ -80,6 +81,11 @@ async function handleUploadFiles(files: FileList | File[]) {
 
 			const resJson = await response.json().catch(() => ({}));
 
+			if (response.status === 401) {
+				errorMessage = "登录已过期，请重新登录";
+				onUnauthorized?.();
+				break;
+			}
 			if (!response.ok || resJson.code !== 200 || !resJson.data?.url) {
 				errorMessage =
 					resJson?.error || `上传图片 "${file.name}" 失败，请检查服务`;
@@ -155,6 +161,11 @@ async function handlePublish() {
 
 		const resJson = await response.json().catch(() => ({}));
 
+		if (response.status === 401) {
+			errorMessage = "登录已过期，请重新登录";
+			onUnauthorized?.();
+			return;
+		}
 		if (!response.ok || resJson.code !== 200) {
 			errorMessage = resJson?.error || "发布失败，请稍后重试";
 			return;

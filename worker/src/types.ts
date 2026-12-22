@@ -3,6 +3,7 @@ export interface Bindings {
 	KV: KVNamespace;
 	R2: R2Bucket;
 	CORS_ORIGIN?: string;
+	SITE_ORIGIN?: string;
 	R2_PUBLIC_DOMAIN?: string;
 	MASTER_KEY?: string;
 	JWT_SECRET?: string;
@@ -189,6 +190,9 @@ export interface CommitPostPayload {
 	title: string;
 	slug: string;
 	content: string;
+	filePath?: string;
+	published?: string;
+	skipCi?: boolean;
 	category?: string;
 	tags?: string[];
 	cover?: string;

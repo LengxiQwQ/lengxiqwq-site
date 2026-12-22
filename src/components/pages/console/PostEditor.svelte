@@ -4,12 +4,23 @@ import { compressAndConvertToWebp } from "@/utils/image-compress";
 
 interface Props {
 	workerApiUrl: string;
+	adminApiUrl?: string;
 	token: string;
 	onPostCommitted?: (result: Record<string, unknown>) => void;
 	onToast?: (msg: string) => void;
+	onUnauthorized?: () => void;
 }
 
-const { workerApiUrl, token, onPostCommitted, onToast }: Props = $props();
+const {
+	workerApiUrl,
+	adminApiUrl,
+	token,
+	onPostCommitted,
+	onToast,
+	onUnauthorized,
+}: Props = $props();
+
+const adminBase = $derived(adminApiUrl || workerApiUrl);
 
 // 文章元数据表单状态
 let title = $state("");
@@ -27,6 +38,7 @@ let content = $state("");
 // 已有文章列表与编辑状态
 interface ExistingPostItem {
 	id: string;
+	filePath?: string;
 	slug: string;
 	title: string;
 	description: string;
@@ -37,6 +49,8 @@ interface ExistingPostItem {
 	cover: string;
 	pinned: boolean;
 	draft: boolean;
+	series?: string;
+	seriesOrder?: number;
 	wordCount: number;
 	content: string;
 }
@@ -47,6 +61,7 @@ let showPostSelector = $state(false);
 let postSearchQuery = $state("");
 let selectedCategoryFilter = $state("全部");
 let editingOriginalSlug = $state<string | null>(null);
+let editingFilePath = $state<string | null>(null);
 let editingPostTitle = $state<string | null>(null);
 
 // 编辑器 UI 状态
@@ -91,10 +106,19 @@ const suggestedTags = [
 async function loadExistingPosts() {
 	isLoadingExistingPosts = true;
 	try {
-		// 优先走 Worker API，降级走本站 /api/postContent.json
+		// 优先走 VPS 管理后端（实时读写 Git 仓库，含草稿与真实 filePath），降级走本站 /api/postContent.json
 		let postsData: ExistingPostItem[] = [];
 		try {
-			const res = await fetch(`${workerApiUrl}/api/admin/posts`);
+			const res = await fetch(`${adminBase}/api/admin/posts?_t=${Date.now()}`, {
+				headers: {
+					Authorization: `Bearer ${token}`,
+				},
+				cache: "no-store",
+			});
+			if (res.status === 401) {
+				onUnauthorized?.();
+				return;
+			}
 			if (res.ok) {
 				const json = await res.json();
 				if (json.code === 200 && Array.isArray(json.data)) {
@@ -106,7 +130,7 @@ async function loadExistingPosts() {
 		}
 
 		if (postsData.length === 0) {
-			const siteRes = await fetch("/api/postContent.json");
+			const siteRes = await fetch(`/api/postContent.json?_t=${Date.now()}`);
 			if (siteRes.ok) {
 				const siteJson = await siteRes.json();
 				if (siteJson.code === 200 && Array.isArray(siteJson.data)) {
@@ -139,6 +163,7 @@ function selectPostToEdit(post: ExistingPostItem) {
 	pinned = Boolean(post.pinned);
 	content = post.content || "";
 	editingOriginalSlug = post.slug;
+	editingFilePath = post.filePath || null;
 	editingPostTitle = post.title;
 	showPostSelector = false;
 	onToast?.(`已载入文章《${post.title}》`);
@@ -147,6 +172,7 @@ function selectPostToEdit(post: ExistingPostItem) {
 // 退出修改模式，切换为新建文章
 function switchToNewPostMode() {
 	editingOriginalSlug = null;
+	editingFilePath = null;
 	editingPostTitle = null;
 	title = "";
 	slug = "";
@@ -409,6 +435,11 @@ async function handleCoverFileChange(e: Event) {
 		});
 		const json = await res.json().catch(() => ({}));
 
+		if (res.status === 401) {
+			onUnauthorized?.();
+			onToast?.("登录已过期，请重新登录");
+			return;
+		}
 		if (res.ok && json.code === 200 && json.data?.url) {
 			cover = json.data.url;
 			const ratioText =
@@ -450,6 +481,11 @@ async function handleInlineImageChange(e: Event) {
 		});
 		const json = await res.json().catch(() => ({}));
 
+		if (res.status === 401) {
+			onUnauthorized?.();
+			onToast?.("登录已过期，请重新登录");
+			return;
+		}
 		if (res.ok && json.code === 200 && json.data?.url) {
 			const cleanName = uploadFile.name.replace(/\.[^/.]+$/, "");
 			const imgMarkdown = `\n![${cleanName}](${json.data.url})\n`;
@@ -544,6 +580,7 @@ function clearDraft() {
 	lastSavedTime = "";
 	hasDraftRestored = false;
 	editingOriginalSlug = null;
+	editingFilePath = null;
 	editingPostTitle = null;
 	onToast?.("草稿已清空");
 }
@@ -567,6 +604,7 @@ async function commitPostToGitHub() {
 		const payload = {
 			title: title.trim(),
 			slug: slug.trim(),
+			filePath: editingFilePath || undefined,
 			content: content.trim(),
 			category: category.trim(),
 			tags,
@@ -576,7 +614,7 @@ async function commitPostToGitHub() {
 			pinned,
 		};
 
-		const res = await fetch(`${workerApiUrl}/api/admin/commit-post`, {
+		const res = await fetch(`${adminBase}/api/admin/commit-post`, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -587,6 +625,15 @@ async function commitPostToGitHub() {
 
 		const json = await res.json().catch(() => ({}));
 
+		if (res.status === 401) {
+			onUnauthorized?.();
+			onToast?.("登录已过期，请重新登录");
+			return;
+		}
+		if (json.data?.simulated) {
+			onToast?.(json.message || "后端未配置写入凭据，文章未实际提交");
+			return;
+		}
 		if (res.ok && json.code === 200) {
 			const actionWord = editingOriginalSlug ? "更新" : "发布";
 			onToast?.(`文章《${title}》已${actionWord}`);

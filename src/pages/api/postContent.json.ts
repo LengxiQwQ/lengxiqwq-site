@@ -2,6 +2,8 @@ import type { APIRoute } from "astro";
 import { getSortedPosts } from "@/utils/content-utils";
 import { formatDateToYYYYMMDD } from "@/utils/date-utils";
 
+export const prerender = true;
+
 /**
  * GET /api/postContent.json
  * 一站式返回全站文章元数据与 Markdown 正文内容
@@ -19,8 +21,21 @@ export const GET: APIRoute = async () => {
 				.split("/")
 				.pop() ||
 			p.id;
+		const normalizedFilePath = (() => {
+			if (typeof p.filePath === "string" && p.filePath.trim().length > 0) {
+				const unixPath = p.filePath.replace(/\\/g, "/");
+				const marker = "content/posts/";
+				const idx = unixPath.indexOf(marker);
+				if (idx !== -1) {
+					return unixPath.slice(idx);
+				}
+				return `content/posts/${unixPath.split("/").pop() || `${slug}.md`}`;
+			}
+			return `content/posts/${slug}.md`;
+		})();
 		return {
 			id: p.id,
+			filePath: normalizedFilePath,
 			slug,
 			title: p.data.title,
 			description: p.data.description || "",
@@ -31,6 +46,9 @@ export const GET: APIRoute = async () => {
 			cover: p.data.image || "",
 			pinned: Boolean(p.data.pinned),
 			draft: Boolean(p.data.draft),
+			series: typeof p.data.series === "string" ? p.data.series : "",
+			seriesOrder:
+				typeof p.data.seriesOrder === "number" ? p.data.seriesOrder : undefined,
 			wordCount: (p.body || "").length,
 			content: p.body || "",
 		};

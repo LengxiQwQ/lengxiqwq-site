@@ -228,10 +228,36 @@ admin.post("/login", async (c) => {
 });
 
 /**
+ * GET /api/admin/verify
+ * 受保护接口：校验当前 Bearer Token / X-Master-Key 是否有效（供前端与 VPS 管理服务统一鉴权）
+ */
+admin.get("/verify", authMiddleware, (c) => {
+	c.header("Cache-Control", "no-store, no-cache, must-revalidate");
+	return c.json({
+		code: 200,
+		data: {
+			valid: true,
+			role: "admin",
+		},
+	});
+});
+
+/**
  * POST /api/admin/commit-post
  * 受保护接口：自动生成标准 YAML Frontmatter 并向 GitHub 内容仓 (lengxiqwq-site-content) 提交 Markdown 文章
  */
 admin.post("/commit-post", authMiddleware, async (c) => {
+	if (!c.env.GITHUB_TOKEN) {
+		return c.json(
+			{
+				code: 503,
+				error:
+					"Worker 未配置 GITHUB_TOKEN，请通过 VPS 管理后端 (admin-api) 执行写入",
+			},
+			503,
+		);
+	}
+
 	const body = await c.req
 		.json<CommitPostPayload>()
 		.catch(() => ({}) as CommitPostPayload);
@@ -239,11 +265,12 @@ admin.post("/commit-post", authMiddleware, async (c) => {
 	const title = body.title?.trim();
 	const rawSlug = body.slug?.trim();
 	const content = body.content?.trim();
+	const requestedFilePath = body.filePath?.trim().replace(/\\/g, "/");
 
 	if (!title) {
 		return c.json({ code: 400, error: "文章标题 (title) 不能为空" }, 400);
 	}
-	if (!rawSlug) {
+	if (!rawSlug && !requestedFilePath) {
 		return c.json({ code: 400, error: "文章 Slug 不能为空" }, 400);
 	}
 	if (!content) {
@@ -251,20 +278,35 @@ admin.post("/commit-post", authMiddleware, async (c) => {
 	}
 
 	// 规范化 Slug 格式
-	const slug = rawSlug
+	const slug = (rawSlug || "")
 		.toLowerCase()
 		.replace(/[^a-z0-9_\-\u4e00-\u9fa5]+/g, "-")
 		.replace(/^-+|-+$/g, "");
 
-	if (!slug) {
+	if (!requestedFilePath && !slug) {
 		return c.json(
 			{ code: 400, error: "Slug 格式非法，请使用英文、拼音或连字符" },
 			400,
 		);
 	}
 
+	// 校验可选的原始文件路径（防止路径穿越）
+	let filePath = `content/posts/${slug}.md`;
+	if (requestedFilePath) {
+		const isSafePath =
+			requestedFilePath.startsWith("content/posts/") &&
+			/\.(md|mdx)$/i.test(requestedFilePath) &&
+			!requestedFilePath.includes("..") &&
+			!requestedFilePath.includes("\0");
+		if (!isSafePath) {
+			return c.json({ code: 400, error: "非法的文章路径 (filePath)" }, 400);
+		}
+		filePath = requestedFilePath;
+	}
+
 	const now = new Date();
-	const publishedDate = now.toISOString().split("T")[0];
+	const publishedDate =
+		body.published?.trim() || now.toISOString().split("T")[0];
 	const category = body.category?.trim() || "技术笔记";
 	const tags = Array.isArray(body.tags)
 		? body.tags.map((t) => t.trim()).filter(Boolean)
@@ -287,7 +329,9 @@ admin.post("/commit-post", authMiddleware, async (c) => {
 	if (cover) {
 		yamlLines.push(`image: ${JSON.stringify(cover)}`);
 	}
-	yamlLines.push(`slug: ${JSON.stringify(slug)}`);
+	if (slug) {
+		yamlLines.push(`slug: ${JSON.stringify(slug)}`);
+	}
 	if (isPinned) {
 		yamlLines.push("pinned: true");
 	}
@@ -301,37 +345,15 @@ admin.post("/commit-post", authMiddleware, async (c) => {
 
 	const finalMarkdown = yamlLines.join("\n");
 	const repo = c.env.GITHUB_CONTENT_REPO || "LengxiQwQ/lengxiqwq-site-content";
-	const filePath = `content/posts/${slug}.md`;
-
-	// 如果没有配置 GITHUB_TOKEN，提供开发环境友好模拟降级
-	if (!c.env.GITHUB_TOKEN) {
-		console.warn(
-			`[Admin API] GITHUB_TOKEN not configured. Mocking commit for ${filePath}`,
-		);
-		return c.json({
-			code: 200,
-			message: `[本地模拟] 文章《${title}》生成成功！(当前 Worker 环境未配置 GITHUB_TOKEN)`,
-			data: {
-				repo,
-				path: filePath,
-				slug,
-				simulated: true,
-				frontmatter: {
-					title,
-					published: publishedDate,
-					description,
-					category,
-					tags,
-					cover,
-					draft: isDraft,
-				},
-			},
-		});
-	}
+	const skipCiSuffix = body.skipCi === true ? " [skip ci]" : "";
 
 	try {
 		// 1. 检查目标仓库中文件是否已存在（以获取已有的 sha）
-		const checkUrl = `https://api.github.com/repos/${repo}/contents/${filePath}`;
+		const encodedPath = filePath
+			.split("/")
+			.map((seg) => encodeURIComponent(seg))
+			.join("/");
+		const checkUrl = `https://api.github.com/repos/${repo}/contents/${encodedPath}`;
 		let existingSha: string | undefined;
 
 		const checkRes = await fetch(checkUrl, {
@@ -359,8 +381,8 @@ admin.post("/commit-post", authMiddleware, async (c) => {
 		// 2. 发起 PUT 请求创建或更新文件
 		const isUpdate = Boolean(existingSha);
 		const commitMessage = isUpdate
-			? `docs(posts): 更新文章 《${title}》 [skip ci]`
-			: `docs(posts): 撰写文章 《${title}》 [skip ci]`;
+			? `docs(posts): 更新文章 《${title}》${skipCiSuffix}`
+			: `docs(posts): 撰写文章 《${title}》${skipCiSuffix}`;
 
 		const commitBody: Record<string, unknown> = {
 			message: commitMessage,
@@ -428,18 +450,14 @@ admin.post("/trigger-friend-check", authMiddleware, async (c) => {
 	const workflow = "check-friends.yml";
 
 	if (!c.env.GITHUB_TOKEN) {
-		console.warn(
-			"[Admin API] GITHUB_TOKEN not configured. Mocking friend check workflow dispatch.",
-		);
-		return c.json({
-			code: 200,
-			message: "[本地模拟] 已成功模拟触发友链巡检工作流 (未配置 GITHUB_TOKEN)",
-			data: {
-				repo,
-				workflow,
-				simulated: true,
+		return c.json(
+			{
+				code: 503,
+				error:
+					"Worker 未配置 GITHUB_TOKEN，请通过 VPS 管理后端 (admin-api) 执行写入",
 			},
-		});
+			503,
+		);
 	}
 
 	try {
@@ -488,22 +506,15 @@ admin.post("/trigger-friend-check", authMiddleware, async (c) => {
  * 获取博客已有文章列表与完整正文（供控制台文章选择器与修改面板调用）
  */
 admin.get("/posts", async (c) => {
-	const configuredOrigins = (c.env.CORS_ORIGIN || "http://localhost:4321")
-		.split(",")
-		.map((o) => o.trim())
-		.filter(Boolean);
-	const targetOrigin =
-		configuredOrigins.find(
-			(o) =>
-				o.startsWith("http://localhost:") || o.startsWith("http://127.0.0.1:"),
-		) ||
-		configuredOrigins[0] ||
-		"http://localhost:4321";
+	const targetOrigin = (c.env.SITE_ORIGIN || "https://lengxiqwq.com").replace(
+		/\/+$/,
+		"",
+	);
 
 	try {
-		const siteUrl = `${targetOrigin.replace(/\/+$/, "")}/api/postContent.json`;
+		const siteUrl = `${targetOrigin}/api/postContent.json`;
 		const res = await fetch(siteUrl, {
-			signal: AbortSignal.timeout(5000),
+			signal: AbortSignal.timeout(6000),
 		});
 		if (res.ok) {
 			const json = await res.json();
@@ -528,22 +539,15 @@ admin.get("/posts", async (c) => {
  * 获取全站友链列表与健康巡检审计状态
  */
 admin.get("/friends", async (c) => {
-	const configuredOrigins = (c.env.CORS_ORIGIN || "http://localhost:4321")
-		.split(",")
-		.map((o) => o.trim())
-		.filter(Boolean);
-	const targetOrigin =
-		configuredOrigins.find(
-			(o) =>
-				o.startsWith("http://localhost:") || o.startsWith("http://127.0.0.1:"),
-		) ||
-		configuredOrigins[0] ||
-		"http://localhost:4321";
+	const targetOrigin = (c.env.SITE_ORIGIN || "https://lengxiqwq.com").replace(
+		/\/+$/,
+		"",
+	);
 
 	try {
-		const siteUrl = `${targetOrigin.replace(/\/+$/, "")}/api/friendsAudit.json`;
+		const siteUrl = `${targetOrigin}/api/friendsAudit.json`;
 		const res = await fetch(siteUrl, {
-			signal: AbortSignal.timeout(5000),
+			signal: AbortSignal.timeout(6000),
 		});
 		if (res.ok) {
 			const json = await res.json();
@@ -588,11 +592,14 @@ admin.post("/friends/decision", authMiddleware, async (c) => {
 
 	const repo = c.env.GITHUB_MAIN_REPO || "LengxiQwQ/lengxiqwq-site";
 	if (!c.env.GITHUB_TOKEN) {
-		return c.json({
-			code: 200,
-			message: `[本地模拟] 站点 ${siteurl} 裁决已更新为 ${decision} (未配置 GITHUB_TOKEN)`,
-			data: { siteurl, decision },
-		});
+		return c.json(
+			{
+				code: 503,
+				error:
+					"Worker 未配置 GITHUB_TOKEN，请通过 VPS 管理后端 (admin-api) 执行写入",
+			},
+			503,
+		);
 	}
 
 	try {
@@ -660,11 +667,14 @@ admin.post("/friends/target-url", authMiddleware, async (c) => {
 
 	const repo = c.env.GITHUB_MAIN_REPO || "LengxiQwQ/lengxiqwq-site";
 	if (!c.env.GITHUB_TOKEN) {
-		return c.json({
-			code: 200,
-			message: `[本地模拟] 站点 ${siteurl} 友链地址已更新为 ${targetUrl}`,
-			data: { siteurl, targetUrl },
-		});
+		return c.json(
+			{
+				code: 503,
+				error:
+					"Worker 未配置 GITHUB_TOKEN，请通过 VPS 管理后端 (admin-api) 执行写入",
+			},
+			503,
+		);
 	}
 
 	try {
@@ -733,6 +743,17 @@ admin.post("/friends/probe-single", authMiddleware, async (c) => {
 		}
 	} catch {
 		return c.json({ code: 400, error: "非法目标 URL 格式" }, 400);
+	}
+
+	if (!c.env.GITHUB_TOKEN) {
+		return c.json(
+			{
+				code: 503,
+				error:
+					"Worker 未配置 GITHUB_TOKEN，请通过 VPS 管理后端 (admin-api) 执行写入",
+			},
+			503,
+		);
 	}
 
 	let status: "found" | "missing" | "404" | "protected" = "missing";
@@ -944,11 +965,14 @@ admin.post("/friends/add", authMiddleware, async (c) => {
 	const mainRepo = c.env.GITHUB_MAIN_REPO || "LengxiQwQ/lengxiqwq-site";
 
 	if (!c.env.GITHUB_TOKEN) {
-		return c.json({
-			code: 200,
-			message: `[本地模拟] 友链《${title}》已成功添加！(未配置 GITHUB_TOKEN)`,
-			data: { title, siteurl, desc, imgurl, tags, friendPageUrl },
-		});
+		return c.json(
+			{
+				code: 503,
+				error:
+					"Worker 未配置 GITHUB_TOKEN，请通过 VPS 管理后端 (admin-api) 执行写入",
+			},
+			503,
+		);
 	}
 
 	const filePath = "config/friendsConfig.ts";
@@ -1015,7 +1039,7 @@ admin.post("/friends/add", authMiddleware, async (c) => {
 			method: "PUT",
 			headers: getGithubHeaders(c.env.GITHUB_TOKEN),
 			body: JSON.stringify({
-				message: `docs(friends): 添加友链 《${title}》 [skip ci]`,
+				message: `docs(friends): 添加友链 《${title}》`,
 				content: utf8ToBase64(updatedContent),
 				sha: fileData.sha,
 			}),

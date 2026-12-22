@@ -17,9 +17,16 @@ interface Props {
 	token: string;
 	refreshTrigger: number;
 	onListUpdated?: () => void;
+	onUnauthorized?: () => void;
 }
 
-const { workerApiUrl, token, refreshTrigger, onListUpdated }: Props = $props();
+const {
+	workerApiUrl,
+	token,
+	refreshTrigger,
+	onListUpdated,
+	onUnauthorized,
+}: Props = $props();
 
 let items = $state<DynamicMomentItem[]>([]);
 let isLoading = $state(true);
@@ -53,14 +60,21 @@ async function loadItems() {
 	isLoading = true;
 	errorMessage = "";
 	try {
-		const listUrl = `${workerApiUrl}/api/dynamic/list?limit=100`;
+		const listUrl = `${workerApiUrl}/api/dynamic/list?limit=100&nocache=1&_t=${Date.now()}`;
 		const response = await fetch(listUrl, {
 			headers: {
 				Accept: "application/json",
+				Authorization: `Bearer ${token}`,
 			},
+			cache: "no-store",
 		});
 
 		const resJson = await response.json().catch(() => ({}));
+		if (response.status === 401) {
+			editErrorMessage = "登录已过期，请重新登录";
+			onUnauthorized?.();
+			return;
+		}
 		if (!response.ok || resJson.code !== 200 || !resJson.data) {
 			errorMessage =
 				resJson?.error || "拉取动态说说列表失败，请检查 Worker 连接";
@@ -143,6 +157,11 @@ async function handleUploadEditFiles(files: FileList | File[]) {
 
 			const resJson = await response.json().catch(() => ({}));
 
+			if (response.status === 401) {
+				editErrorMessage = "登录已过期，请重新登录";
+				onUnauthorized?.();
+				break;
+			}
 			if (!response.ok || resJson.code !== 200 || !resJson.data?.url) {
 				editErrorMessage =
 					resJson?.error || `上传图片 "${file.name}" 失败，请检查服务`;
@@ -192,6 +211,11 @@ async function saveEdit(item: DynamicMomentItem) {
 		});
 
 		const resJson = await response.json().catch(() => ({}));
+		if (response.status === 401) {
+			editErrorMessage = "登录已过期，请重新登录";
+			onUnauthorized?.();
+			return;
+		}
 		if (!response.ok || resJson.code !== 200 || !resJson.data) {
 			editErrorMessage = resJson?.error || "保存修改失败，请重试";
 			return;
@@ -239,6 +263,11 @@ async function togglePin(item: DynamicMomentItem) {
 		});
 
 		const resJson = await response.json().catch(() => ({}));
+		if (response.status === 401) {
+			actionError = "登录已过期，请重新登录";
+			onUnauthorized?.();
+			return;
+		}
 		if (!response.ok || resJson.code !== 200) {
 			actionError = resJson?.error || "切换置顶状态失败";
 			return;
@@ -269,6 +298,11 @@ async function deleteMoment(id: string) {
 		});
 
 		const resJson = await response.json().catch(() => ({}));
+		if (response.status === 401) {
+			actionError = "登录已过期，请重新登录";
+			onUnauthorized?.();
+			return;
+		}
 		if (!response.ok || resJson.code !== 200) {
 			actionError = resJson?.error || "删除说说失败";
 			return;

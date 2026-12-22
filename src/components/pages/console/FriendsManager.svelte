@@ -3,11 +3,16 @@ import { onMount } from "svelte";
 
 interface Props {
 	workerApiUrl: string;
+	adminApiUrl?: string;
 	token: string;
 	onToast?: (msg: string) => void;
+	onUnauthorized?: () => void;
 }
 
-const { workerApiUrl, token, onToast }: Props = $props();
+const { workerApiUrl, adminApiUrl, token, onToast, onUnauthorized }: Props =
+	$props();
+
+const apiBase = $derived(adminApiUrl || workerApiUrl);
 
 export interface FriendAuditItem {
 	title: string;
@@ -156,7 +161,40 @@ function recalculateSummary() {
 async function loadFriendsData() {
 	isLoading = true;
 	try {
-		// 优先从站点自带的静态/动态 API 读取
+		if (!isDev) {
+			// 线上模式优先读取 VPS 管理后端实时合并数据（裁决与重测后刷新不回滚）
+			try {
+				const adminRes = await fetch(
+					`${apiBase}/api/admin/friends?_t=${Date.now()}`,
+					{
+						headers: {
+							Authorization: `Bearer ${token}`,
+						},
+						cache: "no-store",
+					},
+				);
+				if (adminRes.status === 401) {
+					onUnauthorized?.();
+					return;
+				}
+				if (adminRes.ok) {
+					const json = await adminRes.json();
+					if (json.code === 200 && Array.isArray(json.items)) {
+						items = json.items;
+						if (json.summary) {
+							summary = json.summary;
+						} else {
+							recalculateSummary();
+						}
+						return;
+					}
+				}
+			} catch {
+				// 不可达时降级读取静态快照
+			}
+		}
+
+		// 本地开发模式或降级：从站点静态/动态 API 读取
 		const res = await fetch(`/api/friendsAudit.json?_t=${Date.now()}`);
 		if (res.ok) {
 			const json = await res.json();
@@ -171,7 +209,7 @@ async function loadFriendsData() {
 			}
 		}
 
-		// 降级尝试从 Cloudflare Worker 后端读取
+		// 最后兜底尝试 Worker 端只读汇总
 		const workerRes = await fetch(`${workerApiUrl}/api/admin/friends`, {
 			headers: {
 				Authorization: `Bearer ${token}`,
@@ -222,22 +260,24 @@ async function handleProbeSingle(item: FriendAuditItem) {
 				onToast?.(`重测失败: ${json.error || "未知错误"}`);
 			}
 		} else {
-			// 线上生产模式走 Worker 边缘探测
-			const res = await fetch(
-				`${workerApiUrl}/api/admin/friends/probe-single`,
-				{
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: `Bearer ${token}`,
-					},
-					body: JSON.stringify({
-						siteurl: item.siteurl,
-						targetUrl: item.targetUrl,
-					}),
+			// 线上生产模式走 VPS 管理后端真实巡检引擎
+			const res = await fetch(`${apiBase}/api/admin/friends/probe-single`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${token}`,
 				},
-			);
-			const json = await res.json();
+				body: JSON.stringify({
+					siteurl: item.siteurl,
+					targetUrl: item.targetUrl,
+				}),
+			});
+			const json = await res.json().catch(() => ({}));
+			if (res.status === 401) {
+				onUnauthorized?.();
+				onToast?.("登录已过期，请重新登录");
+				return;
+			}
 			if (res.ok && json.code === 200 && json.data?.record) {
 				updateItemAuditRecord(item.siteurl, json.data.record);
 				onToast?.(json.message || `《${item.title}》重测完成`);
@@ -279,7 +319,7 @@ async function handleDecision(
 				onToast?.(`更新失败: ${json.error || "未知异常"}`);
 			}
 		} else {
-			const res = await fetch(`${workerApiUrl}/api/admin/friends/decision`, {
+			const res = await fetch(`${apiBase}/api/admin/friends/decision`, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -290,7 +330,12 @@ async function handleDecision(
 					decision,
 				}),
 			});
-			const json = await res.json();
+			const json = await res.json().catch(() => ({}));
+			if (res.status === 401) {
+				onUnauthorized?.();
+				onToast?.("登录已过期，请重新登录");
+				return;
+			}
 			if (res.ok && json.code === 200 && json.data?.record) {
 				updateItemAuditRecord(item.siteurl, json.data.record);
 				onToast?.(`已更新: ${getDecisionLabel(decision)}`);
@@ -387,7 +432,7 @@ async function handleSaveTargetUrl() {
 				onToast?.("保存友链地址失败");
 			}
 		} else {
-			const res = await fetch(`${workerApiUrl}/api/admin/friends/target-url`, {
+			const res = await fetch(`${apiBase}/api/admin/friends/target-url`, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -398,7 +443,12 @@ async function handleSaveTargetUrl() {
 					targetUrl: newUrl,
 				}),
 			});
-			const json = await res.json();
+			const json = await res.json().catch(() => ({}));
+			if (res.status === 401) {
+				onUnauthorized?.();
+				onToast?.("登录已过期，请重新登录");
+				return;
+			}
 			if (res.ok && json.code === 200) {
 				targetFriend.targetUrl = newUrl;
 				targetFriend.audit.targetUrl = newUrl;
@@ -439,19 +489,21 @@ async function handleTriggerFullCheck() {
 			}
 		} else {
 			onToast?.("正在触发检查任务...");
-			const res = await fetch(
-				`${workerApiUrl}/api/admin/trigger-friend-check`,
-				{
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: `Bearer ${token}`,
-					},
+			const res = await fetch(`${apiBase}/api/admin/trigger-friend-check`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${token}`,
 				},
-			);
-			const json = await res.json();
+			});
+			const json = await res.json().catch(() => ({}));
+			if (res.status === 401) {
+				onUnauthorized?.();
+				onToast?.("登录已过期，请重新登录");
+				return;
+			}
 			if (res.ok && json.code === 200) {
-				onToast?.("检查任务已触发");
+				onToast?.(json.message || "检查任务已触发");
 			} else {
 				onToast?.(`触发任务失败: ${json.error || "未知错误"}`);
 			}
@@ -536,7 +588,7 @@ async function handleAddFriendSubmit() {
 				onToast?.(`添加失败: ${json.error || "未知异常"}`);
 			}
 		} else {
-			const res = await fetch(`${workerApiUrl}/api/admin/friends/add`, {
+			const res = await fetch(`${apiBase}/api/admin/friends/add`, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -551,7 +603,12 @@ async function handleAddFriendSubmit() {
 					friendPageUrl: newFriendForm.friendPageUrl.trim(),
 				}),
 			});
-			const json = await res.json();
+			const json = await res.json().catch(() => ({}));
+			if (res.status === 401) {
+				onUnauthorized?.();
+				onToast?.("登录已过期，请重新登录");
+				return;
+			}
 			if (res.ok && json.code === 200) {
 				onToast?.(`友链《${title}》已添加`);
 				isAddModalOpen = false;

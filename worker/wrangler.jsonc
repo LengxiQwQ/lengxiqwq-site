@@ -8,13 +8,14 @@
   ],
   "vars": {
     "CORS_ORIGIN": "https://lengxiqwq.com,http://localhost:4321,https://feat-workers-and-console.lengxiqwq-site.pages.dev",
+    "SITE_ORIGIN": "https://lengxiqwq.com",
     "R2_PUBLIC_DOMAIN": "https://img.lengxiqwq.com",
     "UMAMI_API_ENDPOINT": "https://pulse.lengxiqwq.com"
   },
   "workers_dev": true,
   "routes": [
     {
-      "pattern": "api.lengxiqwq.com",
+      "pattern": "api-origin.lengxiqwq.com",
       "custom_domain": true
     }
   ],
@@ -34,7 +35,7 @@
   "r2_buckets": [
     {
       "binding": "R2",
-      "bucket_name": "lengxiqwq-assets"
+      "bucket_name": "lengxi-images"
     }
   ],
   "triggers": {

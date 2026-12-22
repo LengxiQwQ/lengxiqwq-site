@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { getWorkerApiUrl } from "@/utils/api-config";
+import { getAdminApiUrl, getWorkerApiUrl } from "@/utils/api-config";
 import CommentsManager from "./CommentsManager.svelte";
 import ConsoleLogin from "./ConsoleLogin.svelte";
 import DynamicManagerList from "./DynamicManagerList.svelte";
@@ -10,11 +10,13 @@ import PostEditor from "./PostEditor.svelte";
 
 interface Props {
 	workerApiUrl?: string;
+	adminApiUrl?: string;
 }
 
-const { workerApiUrl }: Props = $props();
+const { workerApiUrl, adminApiUrl }: Props = $props();
 
 const apiUrl = $derived(workerApiUrl || getWorkerApiUrl());
+const adminUrl = $derived(adminApiUrl || getAdminApiUrl());
 
 type TabKey = "dynamic" | "posts" | "friends" | "comments";
 
@@ -103,17 +105,30 @@ function handleLoginSuccess(newToken: string, expiresAt: number) {
 	showToast("已登录");
 }
 
-function handleLogout() {
+function clearAuthStorage() {
 	try {
 		localStorage.removeItem("admin_token");
 		localStorage.removeItem("admin_token_expires_at");
 		sessionStorage.removeItem("admin_token");
 		sessionStorage.removeItem("admin_token_expires_at");
 	} catch {}
+}
+
+function handleLogout() {
+	clearAuthStorage();
 	token = "";
 	tokenExpiresAt = 0;
 	isLoggedIn = false;
 	showToast("已退出登录");
+}
+
+function handleSessionExpired(reason = "登录已过期，请重新登录") {
+	if (!isLoggedIn && !token) return;
+	clearAuthStorage();
+	token = "";
+	tokenExpiresAt = 0;
+	isLoggedIn = false;
+	showToast(reason, 3200);
 }
 
 function handlePublished() {
@@ -166,11 +181,24 @@ onMount(() => {
 				token = savedToken;
 				tokenExpiresAt = expTime;
 				isLoggedIn = true;
+				// 后台静默校验 Token 是否仍有效；网络异常时不误登出
+				void fetch(`${apiUrl}/api/admin/verify`, {
+					method: "GET",
+					headers: {
+						Authorization: `Bearer ${savedToken}`,
+					},
+					cache: "no-store",
+				})
+					.then((res) => {
+						if (res.status === 401) {
+							handleSessionExpired();
+						}
+					})
+					.catch(() => {
+						// 网络抖动时保留当前会话，待实际请求再处理
+					});
 			} else {
-				localStorage.removeItem("admin_token");
-				localStorage.removeItem("admin_token_expires_at");
-				sessionStorage.removeItem("admin_token");
-				sessionStorage.removeItem("admin_token_expires_at");
+				clearAuthStorage();
 			}
 		}
 	} catch (e) {
@@ -278,28 +306,34 @@ onMount(() => {
 							workerApiUrl={apiUrl}
 							{token}
 							onPublished={handlePublished}
+							onUnauthorized={handleSessionExpired}
 						/>
 						<DynamicManagerList
 							workerApiUrl={apiUrl}
 							{token}
 							{refreshTrigger}
 							onListUpdated={handleListUpdated}
+							onUnauthorized={handleSessionExpired}
 						/>
 					</div>
 				{:else if activeTab === "posts"}
 					<!-- 长文撰写与发布器 -->
 					<PostEditor
 						workerApiUrl={apiUrl}
+						adminApiUrl={adminUrl}
 						{token}
 						onPostCommitted={handlePostCommitted}
 						onToast={showToast}
+						onUnauthorized={handleSessionExpired}
 					/>
 				{:else if activeTab === "friends"}
 					<!-- 友链维护面板 -->
 					<FriendsManager
 						workerApiUrl={apiUrl}
+						adminApiUrl={adminUrl}
 						{token}
 						onToast={showToast}
+						onUnauthorized={handleSessionExpired}
 					/>
 				{:else if activeTab === "comments"}
 					<!-- Waline 评论内嵌管理 -->
