@@ -1039,6 +1039,26 @@ class PrivateMusicController {
 		this.isLoading = true;
 		this.scheduleSlowBuffering(140);
 		let primaryUrl = this.activeData.sharedAudioUrl || "";
+		if (primaryUrl) {
+			try {
+				const parsed = new URL(primaryUrl);
+				if (
+					/^\/api\/music\/shared\/[a-f0-9]{16}\.(?:mp3|m4a|flac|ogg|webm)$/i.test(
+						parsed.pathname,
+					)
+				) {
+					// 本站试听直接走 CDN 缓存文件，省去 302 RTT；播放开始后由 reportActiveSharePlay 精确上报
+					parsed.pathname = parsed.pathname.replace(
+						"/api/music/shared/",
+						"/api/music/shared-file/",
+					);
+					parsed.search = "";
+					primaryUrl = parsed.href;
+				}
+			} catch {
+				// keep original URL
+			}
+		}
 		let backupProxyUrl = "";
 		let previewError = "暂无试听音源";
 		let allowFallback = true;
