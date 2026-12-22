@@ -5,7 +5,11 @@
 	display: none;
 }
 
-@media (width >= 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	.chat-mobile-stage {
 		position: relative;
 		overflow: hidden;
@@ -215,13 +219,17 @@
 	display: none !important;
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-panel-close-btn {
 		display: inline-flex !important;
 	}
 }
 
-@media (width >= 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	[data-chat-split-layout] .chat-tool-btn.chat-split-room-trigger {
 		display: inline-flex;
 	}
@@ -332,8 +340,8 @@
 	}
 }
 
-/* 窄屏（< 768px）：全屏单页聊天视窗 + 左右双滑出抽屉 + 顶栏下置播放条 + 全面触屏放大 */
-@media (width < 768px) {
+/* 手机单栏视口（< 768px 或触屏手机横屏）：全屏单页聊天视窗 + 左右双滑出抽屉 + 顶栏下置播放条 + 全面触屏放大 */
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	html[data-chat-page] body #top-row {
 		visibility: hidden;
 		pointer-events: none;
@@ -345,10 +353,18 @@
 	}
 
 	html[data-chat-page] body #content-panel {
-		/* 露出页面的实际底色，只把内部控件移到状态栏下方。 */
+		/* 露出页面的实际底色，把内部控件移到状态栏与横屏刘海/灵动岛安全区内侧。 */
 		top: 0 !important;
 		padding-top: env(safe-area-inset-top, 0px) !important;
+		padding-right: env(safe-area-inset-right, 0px) !important;
+		padding-left: env(safe-area-inset-left, 0px) !important;
 		background-color: transparent;
+	}
+
+	/* 锁定移动端三栏壁纸容器为弹键盘前的完整视口高度，杜绝软键盘收放触发 container-query 缩放跳变与模糊重栅格化 */
+	html[data-chat-page] :is(.chat-panel-left, .chat-center-workspace, .chat-panel-right) > .chat-panel-bg-layer {
+		bottom: auto;
+		height: calc(var(--chat-normal-height, 100dvh) - env(safe-area-inset-top, 0px));
 	}
 
 	.chat-thread-textarea {
@@ -478,6 +494,8 @@
 	}
 
 	.chat-mobile-drawer-backdrop.chat-drawer-dragging {
+		-webkit-backdrop-filter: none !important;
+		backdrop-filter: none !important;
 		transition: none !important;
 	}
 
@@ -671,7 +689,7 @@
 	}
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-panel-center .chat-window-header {
 		height: 4.5rem !important;
 		padding-inline: 16px !important;
@@ -986,6 +1004,12 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	color: inherit;
 }
 
+html[data-chat-page][data-chat-keyboard-overlay] .chat-mobile-action-sheet-wrap {
+	top: var(--chat-vv-offset-top, 0px);
+	bottom: auto;
+	height: var(--chat-vv-height, 100%);
+}
+
 .chat-mobile-action-sheet-wrap[open] {
 	display: flex;
 	flex-direction: column;
@@ -1050,7 +1074,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
-	padding: 0.65rem 1rem max(1rem, var(--chat-safe-bottom));
+	padding: 0.65rem max(1rem, env(safe-area-inset-right, 0px)) max(1rem, var(--chat-safe-bottom)) max(1rem, env(safe-area-inset-left, 0px));
 	border-radius: 0;
 	background: var(--skin-surface);
 	border-top: 1px solid var(--skin-line);
@@ -1158,13 +1182,17 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	background: color-mix(in oklab, var(--primary) 8%, var(--skin-rail));
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-desktop-only {
 		display: none !important;
 	}
 }
 
-@media (width >= 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	.chat-mobile-only,
 	.chat-mobile-header-room-btn,
 	.chat-mobile-global-player,
@@ -1174,7 +1202,13 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	}
 
 	/* iPad 等大屏触控设备：消息操作菜单居中浮卡展示 */
-	.chat-mobile-action-sheet-wrap[open] {
+	html[data-chat-page][data-chat-keyboard-overlay] .chat-mobile-action-sheet-wrap {
+	top: var(--chat-vv-offset-top, 0px);
+	bottom: auto;
+	height: var(--chat-vv-height, 100%);
+}
+
+.chat-mobile-action-sheet-wrap[open] {
 		justify-content: center;
 		align-items: center;
 		padding: 1.5rem 1.5rem max(1.5rem, var(--chat-safe-bottom));
@@ -1197,7 +1231,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 /* ==========================================================================
    12. 移动端收尾覆盖规则（置于文件末尾，确保不被前文桌面端样式覆盖）
    ========================================================================== */
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-emoji-popover,
 	.chat-sticker-popover,
 	.chat-kaomoji-popover {
@@ -1483,7 +1517,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	}
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-panel-left {
 		--chat-offline-row-pitch: 50px;
 	}
@@ -1887,7 +1921,7 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 /* ==========================================================================
    13. 移动端 / 平板软键盘弹出适配（对齐 visualViewport 并保持多栏焦点隔离）
    ========================================================================== */
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	/* 仅在浏览器走 resizes-visual（未自行缩 Layout Viewport）时做可见高度同步；
 	   打开弹窗时仅调整弹窗层，避免底层聊天室消息流随之无意义重排。 */
 	html[data-chat-page][data-chat-keyboard-overlay]:not([data-chat-modal-open]) body #content-panel,
@@ -1925,9 +1959,95 @@ html[data-chat-page] :is(#chat-page, #chat-modal-layer) .chat-bubble :is(
 			max(0px, calc(var(--chat-floating-height, 100dvh) - var(--chat-header-stack-height, 54px) - 8px))
 		);
 	}
+
+	html[data-chat-page][data-chat-keyboard-open] .chat-panel-right .chat-private-preview-dock {
+		display: none;
+	}
+
+	/* 非壁纸模式或软键盘激活期间停用顶栏多层叠加毛玻璃实时采样，降低 iOS WebKit GPU 合成掉帧 */
+	html[data-chat-page]:is(:not([data-chat-bg="wallpaper"]), [data-chat-keyboard-open]) .chat-panel-center .chat-window-header {
+		background: linear-gradient(to bottom, var(--chat-edge-bg), transparent 65%),
+			var(--skin-surface) !important;
+		-webkit-backdrop-filter: none !important;
+		backdrop-filter: none !important;
+	}
+
+	html[data-chat-page]:is(:not([data-chat-bg="wallpaper"]), [data-chat-keyboard-open]) :is(.chat-mobile-global-player, .chat-typing-dock-indicator) {
+		background: var(--skin-surface) !important;
+		-webkit-backdrop-filter: none !important;
+		backdrop-filter: none !important;
+	}
+
+	html[data-chat-page]:is(:not([data-chat-bg="wallpaper"]), [data-chat-keyboard-open]) .chat-pinned-banner {
+		background: color-mix(in oklab, var(--skin-surface) 94%, var(--skin-accent) 6%);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
 }
 
-@media (width >= 768px) {
+/* 触屏手机横屏紧凑纵向空间适配：压缩顶栏与输入栏，避免挤压消息可视区 */
+@media (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
+	.chat-panel-center .chat-window-header {
+		height: 3rem !important;
+		padding-inline: 12px !important;
+	}
+
+	.chat-window-header .chat-mobile-header-room-btn {
+		height: 44px;
+	}
+
+	.chat-mobile-room-info {
+		gap: 1px;
+	}
+
+	.chat-mobile-room-title {
+		font-size: 15px;
+		line-height: 1.2;
+	}
+
+	.chat-mobile-room-online {
+		font-size: 11px;
+		line-height: 1.2;
+	}
+
+	.chat-panel-center-inner {
+		--chat-player-height: 44px;
+	}
+
+	.chat-input-box {
+		min-height: 2.5rem;
+		padding: 0.4rem 0.85rem 0.15rem;
+	}
+
+	.chat-input-box[contenteditable]:is(:empty, [data-empty="true"])::before {
+		top: 0.4rem;
+		left: 0.85rem;
+		right: 0.85rem;
+	}
+
+	.chat-input-toolbar {
+		padding: 0.15rem 0.65rem max(0.35rem, var(--chat-safe-bottom));
+	}
+
+	.chat-input-toolbar .chat-tool-btn {
+		width: 36px;
+		height: 36px;
+	}
+
+	html[data-chat-page][data-chat-keyboard-open] .chat-mobile-player-layer {
+		display: none;
+	}
+
+	html[data-chat-page][data-chat-keyboard-open] .chat-panel-center .chat-window-header {
+		height: 2.625rem !important;
+	}
+}
+
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	/*
 	 * 平板 / 宽屏多栏触控设备软键盘适配（仅 resizes-visual 覆盖态启用）：
 	 * 1. 顶栏与工作台外框紧贴 visualViewport 顶部，但外框维持完整高度，不粗暴压扁所有栏；

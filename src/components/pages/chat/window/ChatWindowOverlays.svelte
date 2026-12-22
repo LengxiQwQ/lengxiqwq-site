@@ -11,6 +11,7 @@ import {
 	formatSwipeBackdropAlpha,
 } from "../chatSwipeDismiss";
 import type { ChatMessageRecord } from "../chatTypes";
+import { isEditingChatInput } from "../chatViewport";
 import { useChat } from "../stores/chatContext.svelte";
 import type { MobileActionTarget } from "./windowHelpers";
 
@@ -104,6 +105,9 @@ $effect(() => {
 });
 
 function openMobileActionDialog(dialog: HTMLDialogElement) {
+	if (isEditingChatInput(document.activeElement)) {
+		(document.activeElement as HTMLElement).blur();
+	}
 	dialog.showModal();
 	return {
 		destroy() {

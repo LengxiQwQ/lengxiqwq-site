@@ -26,6 +26,7 @@ import {
 	RECENT_CHAT_WINDOW_MS,
 	RECENT_MUSIC_SHARE_WINDOW_MS,
 } from "../chatTypes";
+import { CHAT_MOBILE_MEDIA_QUERY } from "../chatViewport";
 import MiniPlayerBar from "../MiniPlayerBar.svelte";
 import SingleLineLyric from "../SingleLineLyric.svelte";
 import { stripSiteSuffix } from "../services/identity";
@@ -321,8 +322,11 @@ const hasHeaderSharedMusic = $derived(
 const hasInterconnectPill = $derived(
 	isInterconnectRoom && engine.effectiveInterconnectSites.length > 0,
 );
+const isMobileHeaderViewport = $derived(
+	session.isMobileLayout || (viewportWidth > 0 && viewportWidth < 768),
+);
 const headerCompactState = $derived.by(() => {
-	if (chatHeaderWidth <= 0 || (viewportWidth > 0 && viewportWidth < 768)) {
+	if (chatHeaderWidth <= 0 || isMobileHeaderViewport) {
 		return { left: false, right: false, hideStats: false, collapseAll: false };
 	}
 	const hasSplitTrigger =
@@ -697,7 +701,7 @@ function openLyricsDrawer() {
 onMount(() => {
 	const panel = document.getElementById("nav-menu-panel");
 	const restoreFocus = () => {
-		if (!window.matchMedia("(width < 768px)").matches) return;
+		if (!window.matchMedia(CHAT_MOBILE_MEDIA_QUERY).matches) return;
 		if (
 			document.activeElement === document.body ||
 			panel?.contains(document.activeElement)
@@ -1717,7 +1721,7 @@ onMount(() => {
         <ChatTooltip
           text={unreadPinnedCount > 0 ? `置顶消息（${unreadPinnedCount} 条未读）` : "置顶消息"}
           position="bottom"
-          disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768)}
+          disabled={!compactRightPills || isMobileHeaderViewport}
         >
           <button
             type="button"
@@ -2146,7 +2150,7 @@ onMount(() => {
 
     {#if hasHeaderMentions && !collapseAllToMore}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={mentionsInMore} bind:this={mentionHistoryWrapEl}>
-        <ChatTooltip text="最近 7 天提及" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showMentionHistory}>
+        <ChatTooltip text="最近 7 天提及" position="bottom" disabled={!compactRightPills || isMobileHeaderViewport || showMentionHistory}>
           <button
             type="button"
             class="chat-header-pill-btn chat-mobile-header-action {showMentionHistory ? 'active' : ''} {unreadMentionUids.length > 0 ? 'has-unread' : ''}"
@@ -2196,7 +2200,7 @@ onMount(() => {
 
     {#if hasHeaderSharedMusic && !collapseAllToMore}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={musicSharesInMore} bind:this={sharedMusicWrapEl}>
-        <ChatTooltip text="分享音乐" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showSharedMusicMenu}>
+        <ChatTooltip text="分享音乐" position="bottom" disabled={!compactRightPills || isMobileHeaderViewport || showSharedMusicMenu}>
           <button
             type="button"
             class="chat-header-pill-btn chat-mobile-header-action {showSharedMusicMenu ? 'active' : ''} {privateMusic.isPlaying ? 'has-unread' : ''}"
@@ -2241,7 +2245,7 @@ onMount(() => {
 
     {#if ENABLE_HEADER_MUSIC_NOTICES}
       <div class="relative shrink-0" class:chat-mobile-header-collapsed={musicNoticesInMore} bind:this={musicNoticeWrapEl}>
-        <ChatTooltip text="点歌记录" position="bottom" disabled={!compactRightPills || (viewportWidth > 0 && viewportWidth < 768) || showMusicNoticeMenu}>
+        <ChatTooltip text="点歌记录" position="bottom" disabled={!compactRightPills || isMobileHeaderViewport || showMusicNoticeMenu}>
           <button
             type="button"
             class="chat-header-pill-btn chat-mobile-header-action chat-music-notice-btn {unreadMusicNoticeCount > 0 ? 'has-unread' : ''} {showMusicNoticeMenu ? 'active' : ''}"

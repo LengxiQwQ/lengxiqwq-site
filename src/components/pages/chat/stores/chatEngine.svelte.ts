@@ -30,7 +30,7 @@ import type {
 	RotationOffer,
 	RotationQueueItem,
 } from "../chatTypes";
-import { isEditingChatInput } from "../chatViewport";
+import { CHAT_MOBILE_MEDIA_QUERY, isEditingChatInput } from "../chatViewport";
 import { recordMusicEvent, updatePlaybackDiagnostic } from "../musicTrace";
 import type { ChatMusicTrack } from "../musicTypes";
 import {
@@ -3798,7 +3798,7 @@ export class ChatEngine {
 
 		const detachThemeListeners = theme.attachListeners();
 
-		const mobileLayoutQuery = window.matchMedia("(width < 768px)");
+		const mobileLayoutQuery = window.matchMedia(CHAT_MOBILE_MEDIA_QUERY);
 		const tabletLayoutQuery = window.matchMedia(
 			"(768px <= width <= 1180px), (768px <= width <= 1366px) and (hover: none) and (pointer: coarse)",
 		);

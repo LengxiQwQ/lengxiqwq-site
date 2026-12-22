@@ -5,6 +5,7 @@ import {
 	privateMusic,
 	toChatMusicTrack,
 } from "./chatPrivateMusic.svelte";
+import { CHAT_MOBILE_MEDIA_QUERY } from "./chatViewport";
 import MusicHistorySection from "./music/MusicHistorySection.svelte";
 import MusicPlayerHeader from "./music/MusicPlayerHeader.svelte";
 import MusicPlaylistContextMenu from "./music/MusicPlaylistContextMenu.svelte";
@@ -65,7 +66,7 @@ onMount(() => mp.mountLifecycle());
 $effect(() => {
 	const el = musicPanelEl;
 	if (!el) return;
-	const phoneQuery = window.matchMedia("(width < 768px)");
+	const phoneQuery = window.matchMedia(CHAT_MOBILE_MEDIA_QUERY);
 	const syncRowH = () => {
 		const nextH =
 			Number.parseFloat(

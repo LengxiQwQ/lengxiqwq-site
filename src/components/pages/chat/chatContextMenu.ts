@@ -1,4 +1,4 @@
-import { chatBottomInset } from "./chatViewport";
+import { CHAT_MOBILE_MEDIA_QUERY, chatBottomInset } from "./chatViewport";
 
 export const LX_CHAT_CONTEXTMENU_OPEN_EVENT: string =
 	"lx-chat-contextmenu-open";
@@ -65,7 +65,7 @@ export function clampContextMenuPosition(
 	return { x, y };
 }
 
-/** 仅手机窄屏（< 768px）：菜单使用底部全宽大按钮 Action Sheet */
+/** 手机单栏视口（竖屏窄屏或触屏手机横屏）：菜单使用底部全宽大按钮 Action Sheet */
 export function isCompactMobileViewport(): boolean {
 	if (
 		typeof window === "undefined" ||
@@ -73,7 +73,7 @@ export function isCompactMobileViewport(): boolean {
 	) {
 		return false;
 	}
-	return window.matchMedia("(width < 768px)").matches;
+	return window.matchMedia(CHAT_MOBILE_MEDIA_QUERY).matches;
 }
 
 /** 手机窄屏或触屏设备（含平板）：用于决定是否启用长按手势 */

@@ -1,3 +1,11 @@
+/**
+ * 聊天室移动端单栏布局媒体查询：
+ * 覆盖常规竖屏手机（< 768px）与触屏横屏手机（如 Face ID iPhone 横屏 812~956px 宽、高度 < 500px），
+ * 同时排除大屏平板弹软键盘（width >= 1024px）与桌面端压扁浏览器窗口（hover: hover / pointer: fine）。
+ */
+export const CHAT_MOBILE_MEDIA_QUERY: string =
+	"(width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse)";
+
 /** 与面板共用系统给出的底部距离，旋转屏幕后重新读取。 */
 export function chatBottomInset(): number {
 	return (
@@ -115,6 +123,71 @@ function ensureFocusedInputVisible(viewport: VisualViewport): void {
 	}
 }
 
+function canScrollAxis(
+	overflowValue: string,
+	scrollPos: number,
+	clientSize: number,
+	scrollSize: number,
+	delta: number,
+): boolean {
+	if (overflowValue !== "auto" && overflowValue !== "scroll") {
+		return false;
+	}
+	if (scrollSize <= clientSize + 1) {
+		return false;
+	}
+	if (delta > 0) {
+		return scrollPos > 0;
+	}
+	if (delta < 0) {
+		return scrollPos + clientSize < scrollSize - 1;
+	}
+	return true;
+}
+
+/**
+ * 判断触摸滑动路径上是否存在可沿当前手势主轴继续滚动的内部容器，
+ * 避免在阻止 iOS visualViewport 橡皮筋晃动时误伤消息列表、浮层菜单或横向标签条滚动。
+ */
+function hasScrollableTouchAncestor(
+	start: Element,
+	dx: number,
+	dy: number,
+): boolean {
+	const preferHorizontal = Math.abs(dx) > Math.abs(dy);
+	let cur: Element | null = start;
+	while (cur && cur !== document.body && cur !== document.documentElement) {
+		if (cur instanceof HTMLElement) {
+			const style = getComputedStyle(cur);
+			if (preferHorizontal) {
+				if (
+					canScrollAxis(
+						style.overflowX,
+						cur.scrollLeft,
+						cur.clientWidth,
+						cur.scrollWidth,
+						dx,
+					)
+				) {
+					return true;
+				}
+			} else if (
+				canScrollAxis(
+					style.overflowY,
+					cur.scrollTop,
+					cur.clientHeight,
+					cur.scrollHeight,
+					dy,
+				)
+			) {
+				return true;
+			}
+		}
+		cur = cur.parentElement;
+	}
+	return false;
+}
+
 /**
  * 移动端 / 平板软键盘视口同步：
  * 1. 遵循 MDN / Chrome / WebKit 规范：现代移动浏览器默认 resizes-visual（只缩 visualViewport，
@@ -145,13 +218,32 @@ export function installChatKeyboardViewport(): () => void {
 	let normalHeight = Math.max(viewport.height, window.innerHeight);
 	let keyboardOpen = false;
 	let overlayActive = false;
+	let lastNormalHeightPx = "";
 	let lastHeightPx = "";
 	let lastTopPx = "";
+	let lastOffsetTopPx = "";
 	let lastVisibleHeight = viewport.height;
 	let lastFocusedEl: Element | null = null;
 	let firstFocusTimer = 0;
 	let lastFocusTimer = 0;
 	let scrollEnsureRaf = 0;
+	let touchStartX = 0;
+	let touchStartY = 0;
+
+	const syncNormalHeightProperty = (): void => {
+		if (normalHeight <= 0) return;
+		const normalPx = `${Math.round(normalHeight * 100) / 100}px`;
+		if (normalPx !== lastNormalHeightPx) {
+			lastNormalHeightPx = normalPx;
+			root.style.setProperty("--chat-normal-height", normalPx);
+		}
+	};
+
+	const clearNormalHeightProperty = (): void => {
+		if (!lastNormalHeightPx) return;
+		lastNormalHeightPx = "";
+		root.style.removeProperty("--chat-normal-height");
+	};
 
 	const scheduleEnsureFocusedVisible = (): void => {
 		if (scrollEnsureRaf) window.cancelAnimationFrame(scrollEnsureRaf);
@@ -163,9 +255,18 @@ export function installChatKeyboardViewport(): () => void {
 	};
 
 	const clearKeyboardLayout = (): void => {
-		if (!keyboardOpen && !overlayActive && !lastHeightPx && !lastTopPx) return;
+		if (
+			!keyboardOpen &&
+			!overlayActive &&
+			!lastHeightPx &&
+			!lastTopPx &&
+			!lastOffsetTopPx
+		) {
+			return;
+		}
 		lastHeightPx = "";
 		lastTopPx = "";
+		lastOffsetTopPx = "";
 		overlayActive = false;
 		root.removeAttribute("data-chat-keyboard-open");
 		root.removeAttribute("data-chat-keyboard-overlay");
@@ -173,11 +274,13 @@ export function installChatKeyboardViewport(): () => void {
 		root.style.removeProperty("--chat-visual-top");
 		root.style.removeProperty("--chat-vv-height");
 		root.style.removeProperty("--chat-vv-top");
+		root.style.removeProperty("--chat-vv-offset-top");
 	};
 
 	const sync = (): void => {
 		if (!root.hasAttribute("data-chat-page")) {
 			clearKeyboardLayout();
+			clearNormalHeightProperty();
 			keyboardOpen = false;
 			lastFocusedEl = null;
 			return;
@@ -202,9 +305,14 @@ export function installChatKeyboardViewport(): () => void {
 		// 未打开键盘且无焦点时，随时以当前真实窗口高度刷新基线（适配横竖屏切换与平板分屏拖拽）。
 		if (!focused && !keyboardOpen) {
 			normalHeight = Math.max(visibleHeight, layoutHeight);
+			syncNormalHeightProperty();
 		} else if (layoutHeight > normalHeight) {
-			// 首次聚焦输入法时 Safari 可能先收起底部地址栏使 layout viewport 变高，先对齐基线。
+			// 首次聚焦输入法时 Safari 可能先收起底部地址栏使 layout viewport 变高，仅更新阈值基线，
+			// 不在键盘展开中途改写 --chat-normal-height，确保移动端壁纸高度在弹/收键盘全程静止。
 			normalHeight = layoutHeight;
+		}
+		if (!lastNormalHeightPx) {
+			syncNormalHeightProperty();
 		}
 
 		// 地址栏展开/收起通常只改变 40~90px；软键盘才会明显压缩可见区域。
@@ -242,8 +350,9 @@ export function installChatKeyboardViewport(): () => void {
 			}
 
 			if (needsOverlaySync) {
-				const heightPx = `${Math.max(200, Math.round(visibleHeight * 100) / 100)}px`;
+				const heightPx = `${Math.max(120, Math.round(visibleHeight * 100) / 100)}px`;
 				const topPx = `${Math.max(0, Math.round(rawTop * 100) / 100)}px`;
+				const offsetTopPx = `${Math.max(0, Math.round(viewport.offsetTop * 100) / 100)}px`;
 				if (heightPx !== lastHeightPx) {
 					lastHeightPx = heightPx;
 					root.style.setProperty("--chat-visual-height", heightPx);
@@ -254,6 +363,10 @@ export function installChatKeyboardViewport(): () => void {
 					root.style.setProperty("--chat-visual-top", topPx);
 					root.style.setProperty("--chat-vv-top", topPx);
 				}
+				if (offsetTopPx !== lastOffsetTopPx) {
+					lastOffsetTopPx = offsetTopPx;
+					root.style.setProperty("--chat-vv-offset-top", offsetTopPx);
+				}
 				if (!overlayActive) {
 					overlayActive = true;
 					root.setAttribute("data-chat-keyboard-overlay", "");
@@ -262,11 +375,13 @@ export function installChatKeyboardViewport(): () => void {
 				overlayActive = false;
 				lastHeightPx = "";
 				lastTopPx = "";
+				lastOffsetTopPx = "";
 				root.removeAttribute("data-chat-keyboard-overlay");
 				root.style.removeProperty("--chat-visual-height");
 				root.style.removeProperty("--chat-visual-top");
 				root.style.removeProperty("--chat-vv-height");
 				root.style.removeProperty("--chat-vv-top");
+				root.style.removeProperty("--chat-vv-offset-top");
 			}
 
 			if (becameOpen || heightChanged || focusChanged) {
@@ -286,6 +401,7 @@ export function installChatKeyboardViewport(): () => void {
 			} else if (visibleHeight > normalHeight) {
 				normalHeight = visibleHeight;
 			}
+			syncNormalHeightProperty();
 			lastVisibleHeight = visibleHeight;
 			lastFocusedEl = null;
 		}
@@ -296,11 +412,13 @@ export function installChatKeyboardViewport(): () => void {
 		window.clearTimeout(firstFocusTimer);
 		window.clearTimeout(lastFocusTimer);
 		normalHeight = Math.max(viewport.height, window.innerHeight);
+		syncNormalHeightProperty();
 		sync();
 		firstFocusTimer = window.setTimeout(() => {
 			if (!isEditingChatInput()) {
 				normalHeight = Math.max(viewport.height, window.innerHeight);
 			}
+			syncNormalHeightProperty();
 			sync();
 		}, 200);
 	};
@@ -320,6 +438,89 @@ export function installChatKeyboardViewport(): () => void {
 		}, 420);
 	};
 
+	const onTouchStart = (event: TouchEvent): void => {
+		if (event.touches.length !== 1) return;
+		const touch = event.touches[0];
+		touchStartX = touch.clientX;
+		touchStartY = touch.clientY;
+	};
+
+	const onTouchMove = (event: TouchEvent): void => {
+		if (
+			!keyboardOpen ||
+			!overlayActive ||
+			viewport.scale > 1.01 ||
+			event.touches.length !== 1 ||
+			!root.hasAttribute("data-chat-page")
+		) {
+			return;
+		}
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+
+		if (
+			target.closest(
+				'input[type="range"], [role="slider"], .chat-slim-slider, .chat-slider-control, .chat-avatar-crop-stage',
+			)
+		) {
+			return;
+		}
+
+		const touch = event.touches[0];
+		const dx = touch.clientX - touchStartX;
+		const dy = touch.clientY - touchStartY;
+		const distance = Math.hypot(dx, dy);
+
+		// 保留轻触抖动容差，绝不在点按按钮/候选词产生微移时调用 preventDefault() 吞掉 WebKit 合成 click
+		const isTapControl =
+			target.closest(
+				'button, a[href], summary, label, [role="button"], [role="menuitem"], [role="option"], [role="tab"]',
+			) !== null;
+		if (distance < (isTapControl ? 10 : 4)) {
+			return;
+		}
+
+		const editable = target.closest(
+			'input, textarea, [contenteditable]:not([contenteditable="false"])',
+		);
+		if (
+			editable instanceof HTMLElement &&
+			(editable.isContentEditable || editable.matches("input, textarea"))
+		) {
+			// 横向滑动留给原生光标放大镜/选区；纵向仅在输入框自身不可再滚时拦截整页拖动
+			if (Math.abs(dx) >= Math.abs(dy)) {
+				return;
+			}
+			const editableStyle = getComputedStyle(editable);
+			if (
+				canScrollAxis(
+					editableStyle.overflowY,
+					editable.scrollTop,
+					editable.clientHeight,
+					editable.scrollHeight,
+					dy,
+				)
+			) {
+				return;
+			}
+			if (Math.abs(dy) <= 10) {
+				return;
+			}
+			if (event.cancelable) {
+				event.preventDefault();
+			}
+			return;
+		}
+
+		if (hasScrollableTouchAncestor(target, dx, dy)) {
+			return;
+		}
+
+		if (event.cancelable) {
+			event.preventDefault();
+		}
+	};
+
 	viewport.addEventListener("resize", sync, { passive: true });
 	viewport.addEventListener("scroll", sync, { passive: true });
 	window.addEventListener("resize", sync, { passive: true });
@@ -327,6 +528,8 @@ export function installChatKeyboardViewport(): () => void {
 	window.addEventListener("pageshow", onFocusChange);
 	document.addEventListener("focusin", onFocusChange);
 	document.addEventListener("focusout", onFocusChange);
+	document.addEventListener("touchstart", onTouchStart, { passive: true });
+	document.addEventListener("touchmove", onTouchMove, { passive: false });
 	sync();
 
 	return () => {
@@ -340,7 +543,10 @@ export function installChatKeyboardViewport(): () => void {
 		window.removeEventListener("pageshow", onFocusChange);
 		document.removeEventListener("focusin", onFocusChange);
 		document.removeEventListener("focusout", onFocusChange);
+		document.removeEventListener("touchstart", onTouchStart);
+		document.removeEventListener("touchmove", onTouchMove);
 		clearKeyboardLayout();
+		clearNormalHeightProperty();
 		keyboardOpen = false;
 	};
 }

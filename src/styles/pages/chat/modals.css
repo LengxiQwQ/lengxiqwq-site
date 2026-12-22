@@ -351,7 +351,11 @@ html[data-chat-page] #chat-modal-layer {
 }
 
 html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-modal-backdrop:not([data-chat-modal-closing])) {
-	@media (width >= 768px) {
+	@media (width >= 1024px),
+		(width >= 768px) and (height >= 500px),
+		(width >= 768px) and (hover: hover),
+		(width >= 768px) and (pointer: fine),
+		(width >= 768px) and (pointer: none) {
 		background-color: var(--chat-modal-shade);
 		transition-duration: 180ms;
 		transition-timing-function: ease;
@@ -449,7 +453,7 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 	display: none;
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	html[data-chat-page] #chat-modal-layer {
 		--chat-modal-shade: rgb(8 13 23 / 0.4);
 		font-size: var(--mobile-type-label);
@@ -475,6 +479,8 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 	}
 
 	.chat-modal-backdrop:has(.chat-sheet-dragging)::before {
+		-webkit-backdrop-filter: none !important;
+		backdrop-filter: none !important;
 		transition: none !important;
 	}
 
@@ -547,10 +553,15 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 		transition: height 200ms var(--ease-decelerate);
 	}
 
-	.chat-dialog-card[data-chat-sheet="expandable"].chat-sheet-expanded {
+	.chat-dialog-card[data-chat-sheet="expandable"].chat-sheet-expanded,
+	html[data-chat-page][data-chat-keyboard-open] .chat-dialog-card[data-chat-sheet="expandable"] {
 		--chat-sheet-height: 100%;
 		height: 100%;
 		max-height: 100%;
+	}
+
+	html[data-chat-page][data-chat-keyboard-open] .chat-dialog-card[data-chat-sheet="expandable"] {
+		transition: none;
 	}
 
 	.chat-dialog-card.chat-activity-sheet[data-chat-sheet="expandable"]:not(.chat-sheet-expanded) {
@@ -969,7 +980,11 @@ html[data-chat-page][data-chat-modal-open="true"] #chat-modal-layer:has(> .chat-
 	to { transform: translateY(0); }
 }
 
-@media (min-width: 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	.chat-modal-backdrop .chat-dialog-card {
 		/* 居中悬浮弹窗不贴屏幕底边，隔离内部底栏与滚动区的底部安全区。 */
 		--chat-safe-bottom: 0px;
@@ -1048,7 +1063,7 @@ html[data-wallpaper-mode="none"] .chat-dialog-card {
 	border: 1px solid var(--skin-line);
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	html[data-chat-page] #chat-modal-layer .chat-modal-backdrop .chat-dialog-card {
 		border-inline: 0 !important;
 		border-bottom: 0 !important;
@@ -1100,7 +1115,11 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 /* ─── 个人中心弹窗：桌面端左右双栏 + 小铅笔行内编辑 ─────────────── */
-@media (min-width: 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	.chat-dialog-card.chat-profile-dialog {
 		width: min(54rem, calc(100vw - 3rem));
 		max-height: min(44rem, 86dvh);
@@ -1116,7 +1135,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 }
 
 /* iPad 竖屏（768px–1023px）充分利用视口宽高，避免双栏过窄 */
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (768px <= width < 1024px) and (height >= 500px) {
 	.chat-dialog-card.chat-user-detail-dialog,
 	.chat-dialog-card.chat-user-detail-dialog--ai {
 		width: calc(100vw - 2rem);
@@ -1130,7 +1149,11 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	}
 }
 
-@media (min-width: 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 
 	.chat-modal-backdrop:has(> :is(.chat-avatar-modal-dialog, .chat-status-modal-dialog)) {
 		background: rgb(15 23 42 / 0.2);
@@ -1245,7 +1268,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	opacity: 0.82;
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-room-info-dialog .chat-profile-inline-input {
 		min-block-size: 42px;
 		height: 42px;
@@ -1501,7 +1524,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	background: transparent;
 }
 
-@media (max-width: 767px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-detail-tabs {
 		width: 100%;
 		gap: 0.25rem;
@@ -1562,7 +1585,7 @@ button:hover:not(:disabled) > .chat-detail-row-action {
 	background: var(--skin-surface);
 }
 
-@media (max-width: 767px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-admin-sticky-footer {
 		position: sticky;
 		bottom: 0;
@@ -1721,7 +1744,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	padding: 0.75rem 0.9rem;
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-modal-backdrop:has(> :is(.chat-avatar-modal-dialog, .chat-status-modal-dialog)) {
 		align-items: center;
 		padding: 16px;
@@ -2388,7 +2411,11 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	width: min(36rem, calc(100% - 1rem));
 }
 
-@media (min-width: 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	.chat-thread-modal-body .chat-input-box {
 		min-height: 4rem;
 		max-height: 28dvh;
@@ -2787,7 +2814,11 @@ button.chat-read-receipts-wrap:active {
 
 
 
-@media (min-width: 768px) {
+@media (width >= 1024px),
+	(width >= 768px) and (height >= 500px),
+	(width >= 768px) and (hover: hover),
+	(width >= 768px) and (pointer: fine),
+	(width >= 768px) and (pointer: none) {
 	.chat-dialog-card.chat-stats-dialog {
 		width: min(64rem, calc(100vw - 2.5rem));
 		height: min(50rem, calc(100vh - 2.5rem));
@@ -3032,7 +3063,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	}
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-stats-mvp-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 0.55rem;
@@ -3574,7 +3605,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	border-color: color-mix(in oklab, var(--skin-accent) 30%, transparent);
 }
 
-@media (width < 768px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-stats-workspace .text-xs {
 		font-size: var(--mobile-type-caption);
 	}

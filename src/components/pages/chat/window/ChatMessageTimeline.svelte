@@ -168,6 +168,7 @@ let lastClientHeight = 0;
 let prevObservedScrollTop = 0;
 let programmaticScrollUntil = 0;
 let isUserTouching = false;
+let touchStartY = 0;
 let touchMinY = 0;
 let isSmoothScrolling = false;
 let isShiftingWindow = false;
@@ -1381,6 +1382,14 @@ function handleMessageScroll() {
 		((session.isAnyPanelResizing && !isUserTouching) ||
 			(layoutChanged && (!movedUpward || clampedByLayout)))
 	) {
+		if (
+			viewportHeightChanged &&
+			!isUserTouching &&
+			!isSmoothScrolling &&
+			!isShiftingWindow
+		) {
+			snapScrollToBottom();
+		}
 		return;
 	}
 
@@ -1887,10 +1896,14 @@ onMount(() => {
 		if (!session.isAnyPanelResizing) {
 			updateImageConstraints();
 		}
+		const containerShrank =
+			messageContainer !== null &&
+			lastClientHeight > 0 &&
+			messageContainer.clientHeight < lastClientHeight - 0.5;
 		if (
 			followsLayoutAtBottom &&
 			!isUserTouching &&
-			(!isActivelyScrolling || session.isAnyPanelResizing) &&
+			(!isActivelyScrolling || session.isAnyPanelResizing || containerShrank) &&
 			!isSmoothScrolling &&
 			!isShiftingWindow
 		) {
@@ -1974,7 +1987,8 @@ onMount(() => {
 		cancelProgrammaticScroll();
 		if (e.touches.length === 1) {
 			isUserTouching = true;
-			touchMinY = e.touches[0].clientY;
+			touchStartY = e.touches[0].clientY;
+			touchMinY = touchStartY;
 		}
 	};
 
@@ -1988,6 +2002,19 @@ onMount(() => {
 			detachFromBottom();
 			if (showUnreadJumpBar) {
 				checkingHistoryAfterScroll = true;
+			}
+		}
+		if (
+			session.isMobileLayout &&
+			curY - touchStartY > 36 &&
+			document.documentElement.hasAttribute("data-chat-keyboard-open")
+		) {
+			const active = document.activeElement;
+			if (
+				active instanceof HTMLElement &&
+				active.closest(".chat-input-dock") !== null
+			) {
+				active.blur();
 			}
 		}
 	};

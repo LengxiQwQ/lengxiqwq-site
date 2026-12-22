@@ -997,7 +997,7 @@ function placeGlobalToast(node: HTMLDivElement) {
     {#if session.mobileDrawer !== "none"}
       <button
         type="button"
-        class="chat-mobile-drawer-backdrop md:hidden"
+        class="chat-mobile-drawer-backdrop"
         class:chat-drawer-dragging={session.isDrawerDragging}
         style:opacity={session.drawerBackdropOpacity}
         aria-label="关闭侧边抽屉"

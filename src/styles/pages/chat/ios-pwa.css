@@ -32,6 +32,10 @@
 		visibility: visible;
 		transition: none !important;
 	}
+
+	html[data-chat-page][data-is-iphone][data-chat-keyboard-overlay] body > #chat-ios-top-edge {
+		top: var(--chat-vv-offset-top, 0px);
+	}
 }
 
 /*

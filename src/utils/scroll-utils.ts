@@ -15,7 +15,10 @@ let lastScrollTop = 0;
 
 /** 优化的滚动处理函数（从 Layout.astro 迁出；visit:end 切页后也会调用） */
 export function scrollFunction(): void {
-	if (document.documentElement.classList.contains("is-page-transitioning")) {
+	if (
+		document.documentElement.classList.contains("is-page-transitioning") ||
+		document.documentElement.hasAttribute("data-chat-page")
+	) {
 		return;
 	}
 

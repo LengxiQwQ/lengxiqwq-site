@@ -40,6 +40,7 @@ import {
 	attachSwipeDismiss,
 	formatSwipeBackdropAlpha,
 } from "./chatSwipeDismiss";
+import { CHAT_MOBILE_MEDIA_QUERY, isEditingChatInput } from "./chatViewport";
 
 interface Props {
 	open: boolean;
@@ -108,8 +109,15 @@ function placeBackdrop(node: HTMLDivElement) {
 }
 
 $effect(() => {
-	// 退场期间弹窗仍挂在 DOM 上，遮罩随 open 状态开始退场。
+	// 退场期间弹窗仍挂在 DOM 上，遮罩随 open 状态开始退场；同步收起弹窗内软键盘，避免键盘滞留到动画结束。
 	backdropEl?.toggleAttribute("data-chat-modal-closing", !open);
+	if (
+		!open &&
+		dialogEl?.contains(document.activeElement) &&
+		isEditingChatInput(document.activeElement)
+	) {
+		(document.activeElement as HTMLElement).blur();
+	}
 });
 
 const sheetBackdropAlpha = $derived.by(() => {
@@ -194,14 +202,86 @@ $effect(() => {
 	const dialog = dialogEl;
 	if (!open || !dialog) return;
 
-	return attachSwipeDismiss(dialog, {
+	let kbSwipeTracking = false;
+	let kbSwipeStartX = 0;
+	let kbSwipeStartY = 0;
+
+	const canPullDownToDismissKeyboard = (target: EventTarget | null): boolean => {
+		if (!(target instanceof Element)) return false;
+		if (
+			target.closest(
+				'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-no-sheet-drag], .chat-slim-slider, .chat-slider-control',
+			)
+		) {
+			return false;
+		}
+		let node: HTMLElement | null =
+			target instanceof HTMLElement ? target : target.parentElement;
+		while (node && node !== dialog) {
+			const overflowY = getComputedStyle(node).overflowY;
+			if (
+				(overflowY === "auto" || overflowY === "scroll") &&
+				node.scrollHeight > node.clientHeight + 1 &&
+				node.scrollTop > 1
+			) {
+				return false;
+			}
+			node = node.parentElement;
+		}
+		return true;
+	};
+
+	const onKeyboardTouchStart = (e: TouchEvent) => {
+		if (
+			e.touches.length !== 1 ||
+			!document.documentElement.hasAttribute("data-chat-keyboard-open") ||
+			topChatModal() !== backdropEl ||
+			!window.matchMedia(CHAT_MOBILE_MEDIA_QUERY).matches ||
+			!canPullDownToDismissKeyboard(e.target)
+		) {
+			kbSwipeTracking = false;
+			return;
+		}
+		kbSwipeTracking = true;
+		kbSwipeStartX = e.touches[0].clientX;
+		kbSwipeStartY = e.touches[0].clientY;
+	};
+
+	const onKeyboardTouchMove = (e: TouchEvent) => {
+		if (!kbSwipeTracking || e.touches.length !== 1) return;
+		const dx = e.touches[0].clientX - kbSwipeStartX;
+		const dy = e.touches[0].clientY - kbSwipeStartY;
+		if (dy > 36 && dy > Math.abs(dx) * 1.2) {
+			kbSwipeTracking = false;
+			if (
+				dialog.contains(document.activeElement) &&
+				isEditingChatInput(document.activeElement)
+			) {
+				(document.activeElement as HTMLElement).blur();
+			}
+		}
+	};
+
+	const onKeyboardTouchEnd = () => {
+		kbSwipeTracking = false;
+	};
+
+	dialog.addEventListener("touchstart", onKeyboardTouchStart, { passive: true });
+	dialog.addEventListener("touchmove", onKeyboardTouchMove, { passive: true });
+	dialog.addEventListener("touchend", onKeyboardTouchEnd, { passive: true });
+	dialog.addEventListener("touchcancel", onKeyboardTouchEnd, { passive: true });
+
+	const detachSwipe = attachSwipeDismiss(dialog, {
 		axis: "y",
 		direction: 1,
 		isActive: () =>
-			window.matchMedia("(width < 768px)").matches &&
+			window.matchMedia(CHAT_MOBILE_MEDIA_QUERY).matches &&
 			topChatModal() === backdropEl &&
 			!document.querySelector(".fancybox__container"),
 		canStart: (target) => {
+			if (document.documentElement.hasAttribute("data-chat-keyboard-open")) {
+				return false;
+			}
 			const el = target instanceof Element ? target : null;
 			return !(el?.closest(".chat-dialog-header") && el.closest("button, a[href]"));
 		},
@@ -219,6 +299,14 @@ $effect(() => {
 			dismissDragY = 0;
 		},
 	});
+
+	return () => {
+		detachSwipe();
+		dialog.removeEventListener("touchstart", onKeyboardTouchStart);
+		dialog.removeEventListener("touchmove", onKeyboardTouchMove);
+		dialog.removeEventListener("touchend", onKeyboardTouchEnd);
+		dialog.removeEventListener("touchcancel", onKeyboardTouchEnd);
+	};
 });
 
 function startDrag(event: PointerEvent) {
@@ -243,6 +331,15 @@ function finishDrag(event: PointerEvent, cancelled = false) {
 	if (cancelled || Math.abs(delta) <= 8) return;
 	suppressHandleClick = true;
 	if (delta < -56) expanded = true;
+	if (
+		delta > 48 &&
+		document.documentElement.hasAttribute("data-chat-keyboard-open") &&
+		dialogEl?.contains(document.activeElement) &&
+		isEditingChatInput(document.activeElement)
+	) {
+		(document.activeElement as HTMLElement).blur();
+		return;
+	}
 	if (delta > 80) {
 		if (expanded) expanded = false;
 		else onClose();
@@ -262,7 +359,7 @@ function handleBackdropClick(e: MouseEvent) {
 
 function handleContentScrollCapture(e: Event) {
 	if (!expandOnScroll || mobile !== "expandable" || expanded) return;
-	if (!window.matchMedia("(width < 768px)").matches) return;
+	if (!window.matchMedia(CHAT_MOBILE_MEDIA_QUERY).matches) return;
 	const target = e.target;
 	if (!(target instanceof HTMLElement)) return;
 	if (target.scrollTop > 4 && target.scrollHeight > target.clientHeight + 2) {

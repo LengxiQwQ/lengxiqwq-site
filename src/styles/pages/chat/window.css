@@ -240,6 +240,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	min-height: 5.25rem;
 	max-height: 50dvh;
 	overflow-y: auto;
+	overscroll-behavior-y: contain;
 	resize: none;
 	border: none;
 	box-sizing: border-box;
@@ -255,7 +256,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	position: relative;
 }
 
-@media (max-width: 767px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-input-box {
 		min-height: 3.6rem;
 		max-height: 45dvh;
@@ -289,7 +290,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	font-family: inherit;
 }
 
-@media (max-width: 767px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-input-box[contenteditable]:is(:empty, [data-empty="true"])::before {
 		top: 0.55rem;
 		left: 0.95rem;
@@ -328,6 +329,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	min-height: 5.25rem;
 	max-height: 50dvh;
 	overflow-y: auto;
+	overscroll-behavior-y: contain;
 	box-sizing: border-box;
 	padding: 0.75rem min(1.75rem, 2.5vw) 0.5rem;
 	font-size: 0.875rem;
@@ -337,7 +339,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	outline: none;
 }
 
-@media (max-width: 767px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-input-preview-box {
 		min-height: 2.65rem;
 		max-height: 45dvh;
@@ -394,7 +396,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	padding: 0.25rem min(1.75rem, 2.5vw) max(0.75rem, var(--chat-safe-bottom)) min(1.45rem, 2.3vw);
 }
 
-@media (max-width: 767px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-input-toolbar {
 		padding: 0.2rem 0.75rem max(0.55rem, var(--chat-safe-bottom));
 	}
@@ -404,7 +406,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	padding: 0.5rem min(1.75rem, 2.5vw) 0.35rem;
 }
 
-@media (max-width: 767px) {
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
 	.chat-attachment-bar {
 		padding: 0.45rem 1rem 0.3rem;
 	}
@@ -1555,7 +1557,7 @@ html[data-wallpaper-mode="none"] .chat-scroll-bottom-btn {
 }
 
 /* 平板端 (768px ~ 1023px) */
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (768px <= width < 1024px) and (height >= 500px) {
 	.chat-pinned-action-btn {
 		width: 26px;
 		height: 26px;
