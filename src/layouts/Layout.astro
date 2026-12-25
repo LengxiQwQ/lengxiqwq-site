@@ -15,6 +15,7 @@ import WavesEffect from "@components/features/WavesEffect.astro";
 import ConfigCarrier from "@components/layout/ConfigCarrier.astro";
 import DevWallpaperPreview from "@/components/dev/DevWallpaperPreview.astro";
 import HomeThemeInit from "@/components/home-themes/HomeThemeInit.astro";
+import MacaronSvgDefs from "@/components/home-themes/macaron/MacaronSvgDefs.astro";
 import BrowserChrome from "@/components/layout/BrowserChrome.astro";
 
 import {
@@ -784,6 +785,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
     <!-- 页面顶部渐变高光效果（已禁用，Header 已支持壁纸亮度自适应黑白字） -->
     {shouldShowTopHighlight && <div class="top-gradient-highlight" />}
     <ConfigCarrier />
+    <MacaronSvgDefs />
     <MusicManager />
     <slot />
 

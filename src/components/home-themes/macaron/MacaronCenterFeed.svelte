@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronCategory, MacaronPost, MacaronProject } from "./types";
 import { playZakkaSfx } from "./zakkaSfx";
@@ -32,7 +32,7 @@ const PAGE_SIZE = 6;
 
 let viewMode = $state<"list" | "grid">("list");
 let sortBy = $state<"latest" | "words">("latest");
-let currentPage = $state(Math.max(1, initialPage || 1));
+let currentPage = $state(Math.max(1, untrack(() => initialPage) || 1));
 let prevFilterSig: string | null = null;
 
 const featuredProjects = $derived(projects.slice(0, 2));
@@ -134,7 +134,7 @@ function goPage(p: number, shouldScroll = true) {
 
 						<div class="mj-project-body">
 							<div class="mj-project-head">
-								<a href={proj.url} class="mj-project-title">{proj.title}</a>
+								<a href={proj.url} class="mj-marker-title mj-project-title">{proj.title}</a>
 								{#if proj.published}
 									<time class="mj-project-date mj-tabular">{proj.published}</time>
 								{/if}
@@ -250,7 +250,7 @@ function goPage(p: number, shouldScroll = true) {
 			{/if}
 		</div>
 
-		<div class="mj-filter-strip">
+		<div class="mj-journal-sheet is-static mj-filter-strip">
 			<div class="mj-filter-pills" role="tablist" aria-label="按分类筛选文章">
 				<button
 					type="button"
@@ -356,6 +356,8 @@ function goPage(p: number, shouldScroll = true) {
 					alt=""
 					width="68"
 					height="68"
+					loading="lazy"
+					decoding="async"
 				/>
 				<p>这组标签下面还没记笔记，点下方重置即可看全部手账~</p>
 				<button
@@ -380,7 +382,7 @@ function goPage(p: number, shouldScroll = true) {
 						<div class="mj-post-main">
 							<div class="mj-post-meta-top">
 								{#if post.pinned}
-									<span class="mj-pinned-seal">置顶</span>
+									<span class="mj-seal-chip is-dashed">置顶</span>
 								{/if}
 								{#if post.category}
 									<button
@@ -403,7 +405,7 @@ function goPage(p: number, shouldScroll = true) {
 							</div>
 
 							<h3 class="mj-post-title">
-								<a href={post.url}>
+								<a href={post.url} class="mj-marker-title" class:is-warm={post.pinned}>
 									{post.title}
 									{#if post.password}
 										<span class="mj-lock-icon"><MacaronIcon name="lock" size={15} /></span>
@@ -420,7 +422,7 @@ function goPage(p: number, shouldScroll = true) {
 									{#each post.tags.slice(0, 4) as tag (tag)}
 										<button
 											type="button"
-											class="mj-post-tag"
+											class="mj-washi-tag"
 											class:is-selected={selectedTag === tag}
 											onclick={() => {
 												playZakkaSfx("sticker");
@@ -431,7 +433,7 @@ function goPage(p: number, shouldScroll = true) {
 										</button>
 									{/each}
 								</div>
-								<a href={post.url} class="mj-read-more">
+								<a href={post.url} class="mj-marker-title mj-read-more">
 									<span>阅读全文</span>
 									<MacaronIcon name="arrow-right" size={13} />
 								</a>
@@ -656,26 +658,17 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-project-title {
+		--mj-marker-color: var(--mj-ink);
+		--mj-marker-pos: 82%;
+		--mj-marker-h: 0.44em;
 		font-family: var(--mj-font-display);
 		font-size: 1.04rem;
 		font-weight: 700;
-		color: var(--mj-ink);
 		text-decoration: none;
 		line-height: 1.4;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		background-image: linear-gradient(var(--mj-marker), var(--mj-marker));
-		background-repeat: no-repeat;
-		background-position: 0 82%;
-		background-size: 0% 0.44em;
-		transition: color 0.18s ease, background-size 0.36s var(--mj-ease-paper);
-	}
-
-	.mj-project-card:hover .mj-project-title,
-	.mj-project-title:hover {
-		color: var(--mj-accent-ink);
-		background-size: 100% 0.44em;
 	}
 
 	.mj-project-date {
@@ -825,39 +818,15 @@ function goPage(p: number, shouldScroll = true) {
 		scroll-margin-top: calc(var(--mj-nav-h) + 1.2rem);
 	}
 
+	/* 筛选索引条（复用 .mj-journal-sheet.is-static 手工毛边纸原语，保持常态浅影不随悬停跳影） */
 	.mj-filter-strip {
-		position: relative;
-		z-index: 1;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.6rem;
 		padding: 0.54rem 0.72rem;
-		border-radius: 6px;
-		background: transparent;
-		border: none;
 		margin-bottom: 1rem;
-	}
-
-	.mj-filter-strip::before {
-		content: "";
-		position: absolute;
-		inset: 0;
-		z-index: -1;
-		border-radius: 6px;
-		background: var(--mj-paper);
-		filter:
-			url("#mj-paper-edge")
-			drop-shadow(0 2px 7px rgba(84, 58, 42, 0.055));
-		pointer-events: none;
-	}
-
-	:global(html.dark) .mj-filter-strip::before {
-		box-shadow: inset 0 0 0 1px rgba(255, 245, 240, 0.06);
-		filter:
-			url("#mj-paper-edge")
-			drop-shadow(0 3px 10px rgba(4, 2, 10, 0.28));
 	}
 
 	.mj-filter-pills {
@@ -1052,16 +1021,6 @@ function goPage(p: number, shouldScroll = true) {
 		color: var(--mj-ink-3);
 	}
 
-	.mj-pinned-seal {
-		padding: 0.08rem 0.42rem;
-		border-radius: 4px;
-		border: 1.5px dashed var(--mj-seal);
-		color: var(--mj-seal-ink);
-		font-family: var(--mj-font-display);
-		font-size: 0.68rem;
-		font-weight: 700;
-	}
-
 	.mj-post-cat {
 		padding: 0.1rem 0.5rem;
 		border-radius: 5px;
@@ -1086,28 +1045,11 @@ function goPage(p: number, shouldScroll = true) {
 		color: var(--mj-ink);
 	}
 
-	/* 文章标题荧光笔逐行扫过效果（Marker Swipe） */
+	/* 文章标题淡彩荧光笔逐行扫过（复用全局 .mj-marker-title 原语） */
 	.mj-post-title a {
 		display: inline;
-		color: inherit;
 		text-decoration: none;
 		padding: 0 2px;
-		background-image: linear-gradient(var(--mj-marker), var(--mj-marker));
-		background-repeat: no-repeat;
-		background-position: 0 78%;
-		background-size: 0% 0.46em;
-		transition: color 0.18s ease, background-size 0.38s var(--mj-ease-paper);
-	}
-
-	.mj-post-card.is-pinned .mj-post-title a {
-		background-image: linear-gradient(var(--mj-marker-warm), var(--mj-marker-warm));
-		background-size: 100% 0.46em;
-	}
-
-	.mj-post-card:hover .mj-post-title a,
-	.mj-post-title a:focus-visible {
-		color: var(--mj-accent-ink);
-		background-size: 100% 0.46em;
 	}
 
 	.mj-lock-icon {
@@ -1144,74 +1086,22 @@ function goPage(p: number, shouldScroll = true) {
 		gap: 0.42rem;
 	}
 
-	/* 马卡龙斜纹和纸小胶带标签（长方形标签端正 0deg 摆放，低饱和五色轮换） */
-	.mj-post-tag {
-		--tag-bg: var(--mj-pink-soft);
-		--tag-ink: var(--mj-pink-ink);
-		padding: 0.16rem 0.54rem;
-		border-radius: 3px;
-		border: 1px dashed transparent;
-		background-color: var(--tag-bg);
-		background-image: var(--mj-tape-stripes);
-		color: var(--tag-ink);
-		font-size: 0.72rem;
-		font-weight: 600;
-		cursor: pointer;
-		transition:
-			transform 0.2s var(--mj-ease-paper),
-			border-color 0.16s ease,
-			box-shadow 0.18s ease;
-	}
-
-	.mj-post-tag:nth-child(5n + 2) {
-		--tag-bg: var(--mj-mint-soft);
-		--tag-ink: var(--mj-mint-ink);
-	}
-
-	.mj-post-tag:nth-child(5n + 3) {
-		--tag-bg: var(--mj-sky-soft);
-		--tag-ink: var(--mj-sky-ink);
-	}
-
-	.mj-post-tag:nth-child(5n + 4) {
-		--tag-bg: var(--mj-lemon-soft);
-		--tag-ink: var(--mj-lemon-ink);
-	}
-
-	.mj-post-tag:nth-child(5n + 5) {
-		--tag-bg: var(--mj-lavender-soft);
-		--tag-ink: var(--mj-lavender-ink);
-	}
-
-	.mj-post-tag:hover {
-		transform: translateY(-1.5px) scale(1.03);
-		box-shadow: var(--mj-shadow-sm);
-	}
-
-	.mj-post-tag.is-selected {
-		border-color: var(--mj-accent);
-		box-shadow: var(--mj-shadow-sm);
-	}
-
 	.mj-read-more {
+		--mj-marker-color: var(--mj-accent-ink);
+		--mj-marker-pos: 82%;
+		--mj-marker-h: 0.42em;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;
 		font-size: 0.8rem;
 		font-weight: 700;
-		color: var(--mj-accent-ink);
 		text-decoration: none;
 		padding: 0 2px;
-		background-image: linear-gradient(var(--mj-marker), var(--mj-marker));
-		background-repeat: no-repeat;
-		background-position: 0 82%;
-		background-size: 0% 0.42em;
-		transition: gap 0.18s ease, background-size 0.32s var(--mj-ease-paper);
+		transition: gap 0.18s ease, color 0.18s ease, background-size 0.32s var(--mj-ease-paper);
 	}
 
 	.mj-post-card:hover .mj-read-more {
 		gap: 0.42rem;
-		background-size: 100% 0.42em;
 	}
 
 	/* 贴进手账内页的象牙白边相片框（列表态严格锁定统一高度，避免竖屏封面撑高卡片） */

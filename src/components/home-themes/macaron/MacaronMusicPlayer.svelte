@@ -255,6 +255,8 @@ onMount(() => {
 					class:is-spinning={musicState.isPlaying}
 					width="58"
 					height="58"
+					loading="lazy"
+					decoding="async"
 				/>
 				<span class="mj-vinyl-hole" aria-hidden="true"></span>
 			</div>

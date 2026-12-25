@@ -4,8 +4,13 @@ import {
 	HOME_THEME_STORAGE_KEY,
 	HOME_THEMES,
 } from "./registry";
+import { getSerializableThemeRoutes } from "./routes";
 
 const validIds = HOME_THEMES.map((item) => item.id);
+const customThemeIds = HOME_THEMES.filter(
+	(item) => item.mode === "custom-svelte",
+).map((item) => item.id);
+const routeRules = getSerializableThemeRoutes();
 ---
 
 <script
@@ -15,6 +20,8 @@ const validIds = HOME_THEMES.map((item) => item.id);
 		storageKey: HOME_THEME_STORAGE_KEY,
 		defaultTheme: DEFAULT_HOME_THEME,
 		validIds,
+		customThemeIds,
+		routeRules,
 	}}
 >
 	(function () {
@@ -27,10 +34,34 @@ const validIds = HOME_THEMES.map((item) => item.id);
 			}
 		} catch (_) {}
 
-		var path = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
-		var isHome = path === "/" || /^\/\d+$/.test(path);
+		var rawPath = (window.location.pathname || "/").split(/[?#]/)[0] || "/";
+		var path = rawPath.replace(/\/+$/, "") || "/";
+		var isAdaptedRoute = false;
+		for (var i = 0; i < routeRules.length; i++) {
+			var rule = routeRules[i];
+			if (rule.exact !== undefined && path === rule.exact) {
+				isAdaptedRoute = true;
+				break;
+			}
+			if (
+				rule.prefix !== undefined &&
+				(path === rule.prefix || path.indexOf(rule.prefix + "/") === 0)
+			) {
+				isAdaptedRoute = true;
+				break;
+			}
+			if (rule.pattern) {
+				try {
+					if (new RegExp(rule.pattern).test(path)) {
+						isAdaptedRoute = true;
+						break;
+					}
+				} catch (_) {}
+			}
+		}
+
 		root.setAttribute("data-home-theme", theme);
-		if (theme !== "classic-firefly" && isHome) {
+		if (customThemeIds.indexOf(theme) !== -1 && isAdaptedRoute) {
 			root.setAttribute("data-home-theme-active", "true");
 		} else {
 			root.removeAttribute("data-home-theme-active");

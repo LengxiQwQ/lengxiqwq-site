@@ -1,7 +1,7 @@
 import { HOME_THEME_CHANGE_EVENT } from "@/components/home-themes/registry";
+import { isCustomThemeRoute } from "@/components/home-themes/routes";
 import {
 	getStoredHomeTheme,
-	isStyledHomeRoute,
 	syncHomeThemeForRoute,
 } from "@/components/home-themes/state";
 import {
@@ -503,7 +503,7 @@ function registerSwupHooks(): void {
 		);
 		const toCustomHome =
 			getStoredHomeTheme() !== "classic-firefly" &&
-			isStyledHomeRoute(visit.to.url);
+			isCustomThemeRoute(visit.to.url);
 
 		// 先回顶，让后续 FLIP 在 scroll=0 的坐标系内计算：
 		// 若在切页后才回顶，FLIP 的 invert 是按切页前滚动位置校准的，scroll 一复位就会导致
@@ -685,6 +685,16 @@ export function setupSwupTransitions(): void {
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, (e) => {
 			const detail = (e as CustomEvent<{ themeId?: string }>).detail;
 			if (detail?.themeId !== "classic-firefly") return;
+			// 切回原版流萤时重置可能残留的滚动锁与导航隐藏态，保证原版布局零污染恢复
+			document.documentElement.style.overflow = "";
+			document.documentElement.classList.remove("is-page-transitioning");
+			const navbar = document.getElementById("navbar-wrapper");
+			navbar?.classList.remove("navbar-hidden");
+			document.body.classList.remove("dynamic-navbar-hidden");
+			document.body.classList.toggle(
+				"is-home",
+				pathsEqual(window.location.pathname, url("/")),
+			);
 			requestAnimationFrame(() => {
 				updateMainGridCols();
 				updateSidebarComponentsVisibility();

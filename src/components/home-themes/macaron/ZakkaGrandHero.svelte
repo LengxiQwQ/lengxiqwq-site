@@ -1,7 +1,12 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
-import MacaronIcon, { type MacaronIconName } from "./MacaronIcon.svelte";
+import MacaronIcon from "./MacaronIcon.svelte";
+import {
+	handleQuickCopySocialClick,
+	isExternalSocialLink,
+	mapSocialIcon,
+} from "./socialContact";
 import type { MacaronProfileLink } from "./types";
 import { playZakkaSfx } from "./zakkaSfx";
 
@@ -39,65 +44,9 @@ const HERO_QUICK_LINKS = [
 
 const RIBBON_TONES = ["pink", "lemon", "mint", "sky", "lavender"] as const;
 
-function mapHeroSocialIcon(iconKey: string): MacaronIconName {
-	const key = iconKey.toLowerCase();
-	if (key.includes("mail")) return "mail";
-	if (key.includes("github")) return "github";
-	if (key.includes("bili")) return "bilibili";
-	if (key.includes("youtube")) return "youtube";
-	if (key.includes("qq")) return "qq";
-	return "external";
-}
-
-async function copyHeroContact(text: string): Promise<boolean> {
-	try {
-		if (navigator.clipboard && window.isSecureContext) {
-			await navigator.clipboard.writeText(text);
-			return true;
-		}
-		const ta = document.createElement("textarea");
-		ta.value = text;
-		ta.style.position = "fixed";
-		ta.style.left = "-9999px";
-		document.body.appendChild(ta);
-		ta.focus();
-		ta.select();
-		const ok = document.execCommand("copy");
-		document.body.removeChild(ta);
-		return ok;
-	} catch {
-		return false;
-	}
-}
-
 async function handleHeroSocialClick(e: MouseEvent, link: MacaronProfileLink) {
-	if (link.isMailto) {
-		e.preventDefault();
-		playZakkaSfx("stamp");
-		const email = link.encodedEmail
-			? (() => {
-					try {
-						return atob(link.encodedEmail);
-					} catch {
-						return link.copyText || "";
-					}
-				})()
-			: link.copyText || "";
-		if (email) {
-			const ok = await copyHeroContact(email);
-			onCopyToast(ok ? `已复制邮箱：${email}` : `邮箱：${email}`);
-		}
-		return;
-	}
-	if (link.isQQ && !link.isQmUrl && (link.qqNumber || link.copyText)) {
-		e.preventDefault();
-		playZakkaSfx("stamp");
-		const qq = link.qqNumber || link.copyText || "";
-		const ok = await copyHeroContact(qq);
-		onCopyToast(ok ? `已复制 QQ：${qq}` : `QQ：${qq}`);
-		return;
-	}
-	playZakkaSfx("paper");
+	const handled = await handleQuickCopySocialClick(e, link, onCopyToast);
+	playZakkaSfx(handled ? "stamp" : "paper");
 }
 
 interface HeroWallpaper {
@@ -535,10 +484,10 @@ const activeBubbleSticker = $derived(
 		: null,
 );
 
-// 鼠标视差 rAF 节流（直写 CSS 变量，零 Svelte 状态重算）
+// 鼠标视差 rAF 节流（把 getBoundingClientRect 与 CSS 变量写入统一收拢到 rAF，每帧最多 1 次）
 let parallaxRaf = 0;
-let pendingPx = 0;
-let pendingPy = 0;
+let pendingClientX = 0;
+let pendingClientY = 0;
 
 // 拖拽状态
 let stageEl: HTMLElement | null = $state(null);
@@ -630,13 +579,17 @@ function applyParallaxVars(x: number, y: number) {
 function handleStagePointerMove(e: PointerEvent) {
 	if (!stageEl || draggingId || !heroVisible) return;
 	if (window.innerWidth < 1024) return;
-	const rect = stageEl.getBoundingClientRect();
-	pendingPx = ((e.clientX - rect.left) / rect.width - 0.5) * 12;
-	pendingPy = ((e.clientY - rect.top) / rect.height - 0.5) * 10;
+	pendingClientX = e.clientX;
+	pendingClientY = e.clientY;
 	if (!parallaxRaf) {
 		parallaxRaf = requestAnimationFrame(() => {
 			parallaxRaf = 0;
-			applyParallaxVars(pendingPx, pendingPy);
+			if (!stageEl) return;
+			const rect = stageEl.getBoundingClientRect();
+			if (rect.width <= 0 || rect.height <= 0) return;
+			const px = ((pendingClientX - rect.left) / rect.width - 0.5) * 12;
+			const py = ((pendingClientY - rect.top) / rect.height - 0.5) * 10;
+			applyParallaxVars(px, py);
 		});
 	}
 }
@@ -955,6 +908,7 @@ onMount(() => {
 					class="mj-hero-wallpaper"
 					class:is-active={idx === wpIndex}
 					style={`object-position:${wp.position || "center"}`}
+					fetchpriority={idx === wpIndex ? "high" : undefined}
 					decoding="async"
 				/>
 			{/if}
@@ -979,7 +933,7 @@ onMount(() => {
 		<div class="mj-sky-tools">
 			<button
 				type="button"
-				class="mj-sky-pill"
+				class="mj-btn-dashed mj-sky-pill"
 				class:is-on={sfxEnabled}
 				aria-label={sfxEnabled ? "关闭轻音效" : "开启风铃与盖章轻音效"}
 				onclick={onToggleSfx}
@@ -999,7 +953,7 @@ onMount(() => {
 				<span class="mj-tape mj-tape-lemon mj-sheet-top-tape" aria-hidden="true"></span>
 
 				<div class="mj-sheet-avatar">
-					<img src={avatar} alt={ownerName} width="66" height="66" />
+					<img src={avatar} alt={ownerName} width="66" height="66" decoding="async" />
 				</div>
 
 				<div class="mj-sheet-owner">
@@ -1019,7 +973,7 @@ onMount(() => {
 					{#each HERO_QUICK_LINKS as item (item.href)}
 						<a
 							href={item.href}
-							class="mj-sheet-link"
+							class="mj-hl-stroke mj-sheet-link"
 							onclick={() => playZakkaSfx("paper")}
 						>
 							{item.label}
@@ -1031,12 +985,13 @@ onMount(() => {
 			{#if socialLinks.length > 0}
 				<div class="mj-hero-ribbons" aria-label="站长社交书签">
 					{#each socialLinks.slice(0, 5) as link, idx (link.name)}
-						{@const iconName = mapHeroSocialIcon(link.icon)}
+						{@const iconName = mapSocialIcon(link.icon)}
+						{@const external = isExternalSocialLink(link)}
 						{@const tone = RIBBON_TONES[idx % RIBBON_TONES.length]}
 						<a
-							href={link.isMailto || (link.isQQ && !link.isQmUrl) ? "#" : link.url}
-							target={link.isMailto || (link.isQQ && !link.isQmUrl) ? undefined : "_blank"}
-							rel={link.isMailto || (link.isQQ && !link.isQmUrl) ? "me" : "me noopener noreferrer"}
+							href={external ? link.url : "#"}
+							target={external ? "_blank" : undefined}
+							rel={external ? "me noopener noreferrer" : "me"}
 							class={`mj-bookmark-ribbon tone-${tone}`}
 							aria-label={link.copyText ? `${link.name}（点击复制）` : link.name}
 							title={link.copyText ? `${link.name}：${link.copyText}` : link.name}
@@ -1079,10 +1034,10 @@ onMount(() => {
 				}}
 			>
 				{#if item.kind === "character" && item.src}
-					<img src={item.src} alt={item.label} class="mj-char-img" decoding="async" draggable="false" />
+					<img src={item.src} alt={item.label} class="mj-char-img" fetchpriority="low" decoding="async" draggable="false" />
 				{:else if item.kind === "miku" && item.src}
 					<div class="mj-miku-diecut">
-						<img src={item.src} alt={item.label} decoding="async" draggable="false" />
+						<img src={item.src} alt={item.label} fetchpriority="low" decoding="async" draggable="false" />
 					</div>
 				{:else if item.kind === "note"}
 					<div class="mj-hero-sticky">
@@ -1150,7 +1105,7 @@ onMount(() => {
 	{/if}
 
 	<!-- 5. 底部中央向下浏览引导 + 右下角极简壁纸胶片条与贴纸袋 -->
-	<button type="button" class="mj-scroll-cue" onclick={onScrollToDesk}>
+	<button type="button" class="mj-btn-dashed mj-scroll-cue" onclick={onScrollToDesk}>
 		<span>向下浏览</span>
 		<span class="mj-scroll-arrow"><MacaronIcon name="arrow-down" size={13} /></span>
 	</button>
@@ -1232,7 +1187,7 @@ onMount(() => {
 						class="mj-tray-item"
 						onclick={() => addStickerFromCatalog(entry)}
 					>
-						<img src={entry.src} alt={entry.label} loading="lazy" />
+						<img src={entry.src} alt={entry.label} loading="lazy" decoding="async" />
 						<span>{entry.label}</span>
 					</button>
 				{/each}
@@ -1371,36 +1326,16 @@ onMount(() => {
 		gap: 0.45rem;
 	}
 
-	/* 长方形按钮端正 0deg 摆放 */
+	/* 长方形按钮复用全局 .mj-btn-dashed 原语（保持端正 0deg） */
 	.mj-sky-pill {
-		position: relative;
-		z-index: 1;
-		display: inline-flex;
-		align-items: center;
+		--btn-fill: var(--mj-lemon-soft);
+		--btn-hover-ink: var(--mj-ink);
 		gap: 0.36rem;
 		height: 2.25rem;
 		padding: 0 0.78rem;
-		border-radius: var(--mj-radius-handdrawn);
-		border: 2px dashed var(--mj-border-strong);
-		background-color: var(--mj-paper);
-		color: var(--mj-ink);
 		font-size: 0.78rem;
 		font-weight: 600;
-		cursor: pointer;
 		box-shadow: 0 4px 12px rgba(48, 34, 30, 0.12);
-		transition:
-			transform 0.22s var(--mj-ease-paper),
-			border-color 0.2s ease,
-			background-color 0.2s ease,
-			color 0.2s ease;
-	}
-
-	.mj-sky-pill:hover {
-		transform: translateY(-1.5px) scale(1.03);
-		border-color: var(--mj-accent);
-		background-color: var(--mj-lemon-soft);
-		background-image: var(--mj-hl-stripes);
-		color: var(--mj-ink);
 	}
 
 	.mj-sky-pill:hover :global(svg) {
@@ -1590,12 +1525,14 @@ onMount(() => {
 		border-top: 1px dashed var(--mj-border);
 	}
 
-	/* Hero 扉页快捷入口：手绘微弧 + 45° 斜纹荧光笔（clip-path 从左向右居中刷出） */
+	/* Hero 扉页快捷入口：复用全局 .mj-hl-stroke 居中向两边展开的斜纹荧光笔原语 */
 	.mj-sheet-link {
-		--hl-tilt: -1.3deg;
-		--hl-bg: var(--mj-accent-soft);
-		position: relative;
-		z-index: 1;
+		--mj-hl-left: 0.04rem;
+		--mj-hl-right: 0.04rem;
+		--mj-hl-h: 1.32rem;
+		--mj-hl-opacity: 0.96;
+		--mj-hl-tilt: -1.3deg;
+		--mj-hl-bg: var(--mj-accent-soft);
 		padding: 0.24rem 0.52rem;
 		font-size: 0.86rem;
 		font-weight: 600;
@@ -1606,48 +1543,27 @@ onMount(() => {
 	}
 
 	.mj-sheet-link:nth-child(2) {
-		--hl-tilt: 1.1deg;
-		--hl-bg: var(--mj-mint-soft);
+		--mj-hl-tilt: 1.1deg;
+		--mj-hl-bg: var(--mj-mint-soft);
 	}
 
 	.mj-sheet-link:nth-child(3) {
-		--hl-tilt: -1deg;
-		--hl-bg: var(--mj-lemon-soft);
+		--mj-hl-tilt: -1deg;
+		--mj-hl-bg: var(--mj-lemon-soft);
 	}
 
 	.mj-sheet-link:nth-child(4) {
-		--hl-tilt: 1.2deg;
-		--hl-bg: var(--mj-sky-soft);
+		--mj-hl-tilt: 1.2deg;
+		--mj-hl-bg: var(--mj-sky-soft);
 	}
 
 	.mj-sheet-link:nth-child(5) {
-		--hl-tilt: -1.2deg;
-		--hl-bg: var(--mj-lavender-soft);
-	}
-
-	.mj-sheet-link::before {
-		content: "";
-		position: absolute;
-		left: 0.04rem;
-		right: 0.04rem;
-		top: 52%;
-		height: 1.32rem;
-		border-radius: var(--mj-radius-handdrawn);
-		background-color: var(--hl-bg);
-		background-image: var(--mj-tape-stripes);
-		z-index: -1;
-		transform: translateY(-50%) rotate(var(--hl-tilt));
-		clip-path: inset(0% 50% 0% 50%);
-		opacity: 0.96;
-		transition: clip-path 0.32s var(--mj-ease-paper);
+		--mj-hl-tilt: -1.2deg;
+		--mj-hl-bg: var(--mj-lavender-soft);
 	}
 
 	.mj-sheet-link:hover {
 		color: var(--mj-ink);
-	}
-
-	.mj-sheet-link:hover::before {
-		clip-path: inset(0% 0% 0% 0%);
 	}
 
 	/* 底部垂挂 5 条斜纹和纸马卡龙书签丝带：上端插进纸卡背面 12px，悬停顺滑下抽绝不裂开缝隙 */
@@ -1927,38 +1843,26 @@ onMount(() => {
 		animation: mjSparkleBurst 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
-	/* 5. 底部中央端正手绘虚线纸签 + 右下角规整工具托盘（长方形按钮一律端正 0deg，去纯色厚块） */
-	.mj-scroll-cue {
+	/* 5. 底部中央端正手绘虚线纸签（复用 .mj-btn-dashed 原语，保留水平居中位移） */
+	.mj-scroll-cue.mj-btn-dashed {
 		position: absolute;
 		bottom: 16px;
 		left: 50%;
 		transform: translateX(-50%);
 		z-index: 28;
-		display: inline-flex;
-		align-items: center;
 		gap: 0.42rem;
 		padding: 0.38rem 0.98rem;
-		border-radius: var(--mj-radius-handdrawn);
-		border: 2px dashed var(--mj-border-strong);
-		background-color: var(--mj-paper);
-		color: var(--mj-ink);
 		font-size: 0.76rem;
 		font-weight: 700;
-		cursor: pointer;
 		box-shadow: 0 4px 14px rgba(42, 28, 24, 0.14);
-		transition:
-			transform 0.22s var(--mj-ease-paper),
-			border-color 0.2s ease,
-			background-color 0.2s ease,
-			color 0.2s ease;
 	}
 
-	.mj-scroll-cue:hover {
+	.mj-scroll-cue.mj-btn-dashed:hover {
 		transform: translate(-50%, -2px) scale(1.03);
-		border-color: var(--mj-accent);
-		background-color: var(--mj-accent-soft);
-		background-image: var(--mj-hl-stripes);
-		color: var(--mj-accent-ink);
+	}
+
+	.mj-scroll-cue.mj-btn-dashed:active {
+		transform: translate(-50%, 0) scale(0.97);
 	}
 
 	.mj-scroll-arrow {
@@ -2253,7 +2157,7 @@ onMount(() => {
 		.mj-sticker-item.kind-miku {
 			width: 48px !important;
 		}
-		.mj-scroll-cue {
+		.mj-scroll-cue.mj-btn-dashed {
 			bottom: 58px;
 		}
 		.mj-hero-dock {

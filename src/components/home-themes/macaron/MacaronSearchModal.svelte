@@ -1,16 +1,77 @@
+<script lang="ts" module>
+import type { MacaronPost } from "./types";
+
+interface RemotePostMeta {
+	id: string;
+	title: string;
+	description?: string;
+	publishedDate?: string;
+	published?: number;
+	category?: string;
+	password?: boolean;
+	image?: string;
+	url: string;
+}
+
+// 跨组件实例共享的客户端轻量搜索索引缓存（同会话仅拉取一次 /api/allPostMeta.json）
+let cachedRemotePosts: MacaronPost[] | null = null;
+let inflightRemotePosts: Promise<MacaronPost[]> | null = null;
+
+async function fetchRemotePostsIndex(): Promise<MacaronPost[]> {
+	if (cachedRemotePosts) return cachedRemotePosts;
+	if (inflightRemotePosts) return inflightRemotePosts;
+
+	inflightRemotePosts = fetch("/api/allPostMeta.json", {
+		signal: AbortSignal.timeout(6000),
+	})
+		.then((res) => {
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			return res.json() as Promise<RemotePostMeta[]>;
+		})
+		.then((list) => {
+			const mapped: MacaronPost[] = (Array.isArray(list) ? list : []).map(
+				(item) => ({
+					id: item.id,
+					title: item.title || "",
+					description: item.description || "",
+					url: item.url || "/",
+					published: item.publishedDate || "",
+					publishedTs: typeof item.published === "number" ? item.published : 0,
+					category: (item.category || "").trim(),
+					tags: [],
+					image: item.image || "",
+					pinned: false,
+					words: 0,
+					minutes: 0,
+					password: Boolean(item.password),
+				}),
+			);
+			cachedRemotePosts = mapped;
+			inflightRemotePosts = null;
+			return mapped;
+		})
+		.catch((err) => {
+			inflightRemotePosts = null;
+			throw err;
+		});
+
+	return inflightRemotePosts;
+}
+</script>
+
 <script lang="ts">
-import { onMount, tick } from "svelte";
+import { tick } from "svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
-import type { MacaronPost, MacaronProject } from "./types";
+import type { MacaronProject } from "./types";
 
 interface Props {
 	open: boolean;
-	posts: MacaronPost[];
-	projects: MacaronProject[];
+	posts?: MacaronPost[];
+	projects?: MacaronProject[];
 	onClose: () => void;
 }
 
-let { open, posts, projects, onClose }: Props = $props();
+let { open, posts = [], projects = [], onClose }: Props = $props();
 
 let query = $state("");
 let activeIndex = $state(0);
@@ -18,6 +79,30 @@ let inputEl: HTMLInputElement | null = $state(null);
 let dialogEl: HTMLDivElement | null = $state(null);
 let listEl: HTMLDivElement | null = $state(null);
 let previousActiveEl: HTMLElement | null = null;
+
+// 子页面未内联全量 posts 时，首次打开搜索框按需懒加载 /api/allPostMeta.json
+let remotePosts = $state<MacaronPost[]>(cachedRemotePosts ?? []);
+let remoteStatus = $state<"idle" | "loading" | "ready" | "error">(
+	cachedRemotePosts ? "ready" : "idle",
+);
+
+const effectivePosts = $derived(posts.length > 0 ? posts : remotePosts);
+
+function ensureRemotePosts(forceRetry = false) {
+	if (posts.length > 0) return;
+	if (!forceRetry && (remoteStatus === "loading" || remoteStatus === "ready")) {
+		return;
+	}
+	remoteStatus = "loading";
+	void fetchRemotePostsIndex()
+		.then((list) => {
+			remotePosts = list;
+			remoteStatus = "ready";
+		})
+		.catch(() => {
+			remoteStatus = "error";
+		});
+}
 
 const QUICK_ROUTES = [
 	{
@@ -68,9 +153,11 @@ interface SearchResultItem {
 }
 
 const results = $derived.by<SearchResultItem[]>(() => {
+	// 弹窗关闭时短路，零无效数组过滤与映射开销
+	if (!open) return [];
 	const q = query.trim().toLowerCase();
 	if (!q) {
-		const topPosts = posts.slice(0, 4).map((p) => ({
+		const topPosts = effectivePosts.slice(0, 4).map((p) => ({
 			id: `post-${p.id}`,
 			title: p.title,
 			desc: p.description,
@@ -86,6 +173,15 @@ const results = $derived.by<SearchResultItem[]>(() => {
 			kind: "项目",
 			meta: pr.statusLabel,
 		}));
+		if (topProjects.length === 0 && topPosts.length === 0) {
+			return QUICK_ROUTES.slice(0, 4).map((r) => ({
+				id: `route-${r.url}`,
+				title: r.title,
+				desc: r.desc,
+				url: r.url,
+				kind: r.kind,
+			}));
+		}
 		return [...topProjects, ...topPosts];
 	}
 
@@ -104,7 +200,7 @@ const results = $derived.by<SearchResultItem[]>(() => {
 			meta: pr.tags.slice(0, 2).join(" · "),
 		}));
 
-	const matchedPosts = posts
+	const matchedPosts = effectivePosts
 		.filter((p) => {
 			const hay =
 				`${p.title} ${p.description} ${p.category} ${p.tags.join(" ")}`.toLowerCase();
@@ -135,6 +231,7 @@ const results = $derived.by<SearchResultItem[]>(() => {
 $effect(() => {
 	if (typeof document === "undefined") return;
 	if (open) {
+		ensureRemotePosts();
 		previousActiveEl = document.activeElement as HTMLElement | null;
 		const prevOverflow = document.documentElement.style.overflow;
 		document.documentElement.style.overflow = "hidden";
@@ -211,7 +308,9 @@ function handleKeydown(e: KeyboardEvent) {
 	}
 }
 
-onMount(() => {
+// 仅在弹窗打开时挂载全局键盘拦截，关闭后立即解绑
+$effect(() => {
+	if (!open || typeof document === "undefined") return;
 	document.addEventListener("keydown", handleKeydown);
 	return () => document.removeEventListener("keydown", handleKeydown);
 });
@@ -257,7 +356,20 @@ onMount(() => {
 
 			<div class="mj-search-body">
 				<div class="mj-search-meta">
-					<span>{query.trim() ? `找到 ${results.length} 条结果` : "推荐阅读"}</span>
+					<span class="mj-search-status">
+						<span>{query.trim() ? `找到 ${results.length} 条结果` : "推荐阅读"}</span>
+						{#if posts.length === 0 && remoteStatus === "loading"}
+							<span class="mj-search-hint">· 正在加载文章索引…</span>
+						{:else if posts.length === 0 && remoteStatus === "error"}
+							<button
+								type="button"
+								class="mj-search-retry"
+								onclick={() => ensureRemotePosts(true)}
+							>
+								索引加载失败，点击重试
+							</button>
+						{/if}
+					</span>
 					<a href="/search/" class="mj-full-search-link" onclick={onClose}>
 						全文搜索
 						<MacaronIcon name="arrow-right" size={13} />
@@ -271,6 +383,8 @@ onMount(() => {
 							alt=""
 							width="64"
 							height="64"
+							loading="lazy"
+							decoding="async"
 							class="mj-empty-sticker"
 						/>
 						<p>没有找到关于「{query}」的内容，换个关键词试试？</p>
@@ -449,9 +563,33 @@ onMount(() => {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 0.5rem;
 		padding: 0.15rem 0.35rem 0.6rem;
 		font-size: 0.76rem;
 		color: var(--mj-ink-3);
+	}
+
+	.mj-search-status {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		min-width: 0;
+	}
+
+	.mj-search-hint {
+		opacity: 0.85;
+	}
+
+	.mj-search-retry {
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: var(--mj-accent-ink);
+		font-size: inherit;
+		font-weight: 600;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		cursor: pointer;
 	}
 
 	.mj-full-search-link {

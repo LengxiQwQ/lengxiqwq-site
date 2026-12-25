@@ -1,0 +1,155 @@
+/* ==========================================================================
+   多主题外壳隔离规则、原生表面美化与 View Transitions 换肤过渡
+   所有全局样式严格限定在 data-home-theme-active="true" 或手账外壳容器内，
+   确保对原版流萤 classic-firefly 与未适配子页面 0 污染、0 冲突。
+   ========================================================================== */
+
+html[data-home-theme][data-home-theme-active="true"] #top-row,
+html[data-home-theme][data-home-theme-active="true"] #banner-wrapper,
+html[data-home-theme][data-home-theme-active="true"] #wallpaper-wrapper,
+html[data-home-theme][data-home-theme-active="true"] #overlay-wallpaper,
+html[data-home-theme][data-home-theme-active="true"] #fullscreen-wallpaper,
+html[data-home-theme][data-home-theme-active="true"] #left-sidebar-wrapper,
+html[data-home-theme][data-home-theme-active="true"] #left-sidebar-dynamic,
+html[data-home-theme][data-home-theme-active="true"] #right-sidebar-static,
+html[data-home-theme][data-home-theme-active="true"] #right-sidebar-dynamic,
+html[data-home-theme][data-home-theme-active="true"] #category-bar-wrapper,
+html[data-home-theme][data-home-theme-active="true"] #mobile-bottom-sidebar,
+html[data-home-theme][data-home-theme-active="true"] .floating-controls-container,
+html[data-home-theme][data-home-theme-active="true"] #heatmap-tooltip,
+html[data-home-theme][data-home-theme-active="true"] #nav-menu-panel,
+html[data-home-theme][data-home-theme-active="true"] .site-footer,
+html[data-home-theme][data-home-theme-active="true"] #content-panel-inner > footer,
+html[data-home-theme][data-home-theme-active="true"] .classic-home-content,
+html[data-home-theme][data-home-theme-active="true"] .classic-theme-fallback,
+html[data-home-theme][data-home-theme-active="true"] .top-gradient-highlight {
+	display: none !important;
+}
+
+html[data-home-theme][data-home-theme-active="true"] #content-panel {
+	position: relative !important;
+	top: 0 !important;
+	margin-top: 0 !important;
+	padding: 0 !important;
+	width: 100% !important;
+	min-height: 100vh !important;
+	pointer-events: auto !important;
+	transform: none !important;
+}
+
+html[data-home-theme][data-home-theme-active="true"] #content-panel-inner,
+html[data-home-theme][data-home-theme-active="true"] #main-grid,
+html[data-home-theme][data-home-theme-active="true"] #content-column,
+html[data-home-theme][data-home-theme-active="true"] #swup-container,
+html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
+	display: block !important;
+	width: 100% !important;
+	max-width: none !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	gap: 0 !important;
+	overflow: visible !important;
+	opacity: 1 !important;
+	transform: none !important;
+	animation: none !important;
+	filter: none !important;
+}
+
+/* 接管全页基底：GPU 友好 20×20 点阵手账纸单层 SVG 瓦片（无横竖网格线，无 fixed 滚屏重绘） */
+html[data-home-theme="macaron-journal"][data-home-theme-active="true"] {
+	background-color: var(--mj-bg) !important;
+	background-image: none !important;
+}
+
+html[data-home-theme="macaron-journal"][data-home-theme-active="true"] body {
+	background-color: var(--mj-bg) !important;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.15' fill='%23ad9073' fill-opacity='0.34'/%3E%3C/svg%3E") !important;
+	background-size: 20px 20px !important;
+	background-repeat: repeat !important;
+	background-attachment: scroll !important;
+	color: var(--mj-ink) !important;
+	font-family: var(--mj-font-body) !important;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* 暗色模式：深可可点阵手账纸单层瓦片 */
+html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"] body {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.1' fill='%23ebceda' fill-opacity='0.14'/%3E%3C/svg%3E") !important;
+}
+
+/* 非激活态（classic-firefly 或未适配子页）首屏立隐，零 FOUC */
+html:not([data-home-theme-active="true"]) #macaron-journal-root,
+html:not([data-home-theme-active="true"]) .mj-shell {
+	display: none;
+}
+
+/* View Transitions 丝滑主题换肤过渡（仅在主动切换主题时生效） */
+html.is-theme-switching::view-transition-old(root) {
+	animation: mjThemeFadeOut 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+html.is-theme-switching::view-transition-new(root) {
+	animation: mjThemeFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes mjThemeFadeOut {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+@keyframes mjThemeFadeIn {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+/* 浏览器原生表面融入杂货铺手账世界（仅在手账主题激活时接管） */
+html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::selection {
+	background: var(--mj-accent-soft);
+	color: var(--mj-accent-ink);
+}
+
+html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar {
+	width: 9px;
+	height: 9px;
+}
+
+html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar-track {
+	background: var(--mj-bg);
+}
+
+html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb {
+	background: var(--mj-border-strong);
+	border-radius: 999px;
+	border: 2px solid var(--mj-bg);
+}
+
+html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb:hover {
+	background: var(--mj-accent);
+}
+
+:is(#macaron-journal-root, .mj-shell) :focus-visible {
+	outline: 2px solid var(--mj-accent);
+	outline-offset: 2px;
+}
+
+:is(#macaron-journal-root, .mj-shell) .mj-search-input:focus-visible {
+	outline: none;
+}
+
+:is(#macaron-journal-root, .mj-shell) .mj-slider:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 2px var(--mj-accent-ring);
+}
+
+:is(#macaron-journal-root, .mj-shell) button,
+:is(#macaron-journal-root, .mj-shell) a {
+	font-family: inherit;
+}

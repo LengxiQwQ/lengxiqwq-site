@@ -251,25 +251,50 @@ export interface MacaronActivityEntry {
 	titles: string[];
 }
 
-export interface MacaronHomeData {
+export type MacaronShellLayout =
+	| "three-col"
+	| "two-col-left"
+	| "two-col-right"
+	| "single";
+
+/**
+ * 轻量子页面共享外壳数据契约（推荐所有非首页子页面通过 `buildMacaronSubpageShellData()` 消费）
+ * `posts` / `projects` / `categories` / `tags` / `subtitles` 均为可选：子页省略时大幅瘦身 SSR HTML，
+ * 用户打开搜索弹窗时由 `MacaronSearchModal` 自动懒拉取 `/api/allPostMeta.json` 并缓存。
+ */
+export interface MacaronBaseShellData {
 	siteTitle: string;
 	siteLogo: string;
 	siteDescription: string;
-	subtitles: string[];
+	subtitles?: string[];
 	navLinks: MacaronNavItem[];
 	siteSwitcher: MacaronSiteSwitcherItem[];
 	profile: MacaronProfileData;
 	announcement: MacaronAnnouncementData;
 	playlist: MacaronTrack[];
-	categories: MacaronCategory[];
-	tags: MacaronTag[];
-	projects: MacaronProject[];
-	posts: MacaronPost[];
+	categories?: MacaronCategory[];
+	tags?: MacaronTag[];
+	projects?: MacaronProject[];
+	posts?: MacaronPost[];
 	dynamics: MacaronDynamicItem[];
 	friends: MacaronFriendItem[];
 	albums: MacaronAlbumPreview[];
 	stats: MacaronStatsData;
 	activityMap: Record<string, MacaronActivityEntry>;
 	commentConfig: CommentConfig;
+}
+
+/**
+ * 完整手账外壳数据契约（包含全量 posts / projects / categories / tags，供首页直接消费）
+ */
+export interface MacaronShellData extends MacaronBaseShellData {
+	subtitles: string[];
+	categories: MacaronCategory[];
+	tags: MacaronTag[];
+	projects: MacaronProject[];
+	posts: MacaronPost[];
+}
+
+export interface MacaronHomeData extends MacaronShellData {
 	initialPage: number;
 }

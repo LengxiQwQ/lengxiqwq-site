@@ -1,0 +1,257 @@
+/* ==========================================================================
+   冷汐的杂货铺 — 马卡龙二次元手账设计 Token（单一事实源）
+   覆盖亮色/暗色 × 5 套马卡龙强调色、字体栈、手绘微弧与和纸斜纹变量
+   ========================================================================== */
+
+:root {
+	/* 杂货铺手账桌基底（亮色：温润燕麦奶油和纸） */
+	--mj-bg: #f6efe4;
+	--mj-grid-line: rgba(178, 154, 129, 0.13);
+	--mj-dot: rgba(173, 146, 118, 0.34);
+	--mj-paper: #fffdf8;
+	--mj-paper-warm: #faf3e8;
+	--mj-paper-inset: #f2e8da;
+	--mj-kraft: #efe3cf;
+	--mj-kraft-border: #d8c4a6;
+	--mj-surface-tint: #f5ecdf;
+
+	/* 温暖可可墨色层级（全量满足 WCAG AA >= 4.5:1 对比度） */
+	--mj-ink: #382e2b;
+	--mj-ink-2: #62544f;
+	--mj-ink-3: #786963;
+
+	/* 纸张边线与自然叠纸暖影 */
+	--mj-border: #e5d8c8;
+	--mj-border-strong: #d5c3ae;
+	--mj-stitch: rgba(196, 173, 148, 0.72);
+	--mj-shadow-sm:
+		0 2px 5px rgba(84, 58, 42, 0.06),
+		0 1px 2px rgba(84, 58, 42, 0.04);
+	--mj-shadow-card:
+		0 2px 6px rgba(84, 58, 42, 0.055),
+		0 10px 24px -12px rgba(84, 58, 42, 0.12);
+	--mj-shadow-paper:
+		0 1px 2px rgba(84, 58, 42, 0.06),
+		0 6px 14px -6px rgba(84, 58, 42, 0.12);
+	--mj-shadow-hover:
+		0 8px 18px -6px rgba(84, 58, 42, 0.14),
+		0 18px 34px -16px rgba(84, 58, 42, 0.16);
+	--mj-shadow-float:
+		0 16px 40px -10px rgba(64, 42, 32, 0.22),
+		0 4px 12px rgba(64, 42, 32, 0.09);
+	--mj-sticker-shadow: drop-shadow(0 4px 5px rgba(64, 42, 32, 0.18));
+	--mj-sticker-shadow-lift: drop-shadow(0 12px 16px rgba(64, 42, 32, 0.25));
+
+	/* 马卡龙粉彩五色家族 */
+	--mj-pink: #df7b97;
+	--mj-pink-ink: #a94060;
+	--mj-pink-soft: #fdebf0;
+	--mj-pink-tint: #fff6f8;
+
+	--mj-mint: #63b496;
+	--mj-mint-ink: #297359;
+	--mj-mint-soft: #e4f5ed;
+	--mj-mint-tint: #f2faf6;
+
+	--mj-sky: #6eaadc;
+	--mj-sky-ink: #2b6796;
+	--mj-sky-soft: #e6f3fc;
+	--mj-sky-tint: #f3f9fe;
+
+	--mj-lemon: #e7c055;
+	--mj-lemon-ink: #7d590c;
+	--mj-lemon-soft: #fff4c6;
+	--mj-lemon-note: #fff5c4;
+	--mj-lemon-line: rgba(206, 173, 94, 0.34);
+
+	--mj-lavender: #a690dc;
+	--mj-lavender-ink: #5e489d;
+	--mj-lavender-soft: #f0ebfd;
+	--mj-lavender-tint: #f7f4fe;
+
+	/* 朱红橡胶章专用墨色 */
+	--mj-seal: #d65b6c;
+	--mj-seal-ink: #b63f51;
+	--mj-seal-solid: #b93d50;
+	--mj-on-seal: #fffdf9;
+
+	/* 默认主强调色：草莓奶昔粉（区分柔色装饰与高对比实心按钮底色） */
+	--mj-accent: var(--mj-pink);
+	--mj-accent-solid: #c24b70;
+	--mj-on-accent: #fffdf9;
+	--mj-accent-ink: var(--mj-pink-ink);
+	--mj-accent-soft: var(--mj-pink-soft);
+	--mj-accent-ring: rgba(223, 123, 151, 0.3);
+
+	/* 字体栈 */
+	--mj-font-display:
+		var(--font-zen-maru-gothic), "PingFang SC", "Hiragino Sans GB",
+		"Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+	--mj-font-body:
+		"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", var(--font-inter),
+		system-ui, sans-serif;
+	--mj-font-mono:
+		var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+	/* 导航、手绘微弧与和纸斜纹工艺变量 */
+	--mj-nav-h: 66px;
+	--mj-radius: 14px;
+	--mj-radius-sm: 10px;
+	--mj-radius-handdrawn: 255px 15px 225px 15px / 15px 225px 15px 255px;
+	--mj-ease-paper: cubic-bezier(0.22, 1, 0.36, 1);
+	--mj-tape-stripes: repeating-linear-gradient(
+		45deg,
+		rgba(255, 255, 255, 0.28) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-hl-stripes: repeating-linear-gradient(
+		45deg,
+		color-mix(in srgb, var(--mj-accent) 22%, transparent) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-marker: color-mix(in srgb, var(--mj-accent) 14%, transparent);
+	--mj-marker-warm: color-mix(in srgb, var(--mj-lemon) 20%, transparent);
+}
+
+@media (max-width: 680px) {
+	:root {
+		--mj-nav-h: 58px;
+	}
+}
+
+/* 可切换马卡龙主强调色（确保每组实心按钮均满足 WCAG AA >= 4.5:1） */
+html[data-macaron-accent="mint"] {
+	--mj-accent: var(--mj-mint);
+	--mj-accent-solid: #2f7d60;
+	--mj-on-accent: #fffdf9;
+	--mj-accent-ink: var(--mj-mint-ink);
+	--mj-accent-soft: var(--mj-mint-soft);
+	--mj-accent-ring: rgba(99, 180, 150, 0.3);
+}
+
+html[data-macaron-accent="sky"] {
+	--mj-accent: var(--mj-sky);
+	--mj-accent-solid: #3274a8;
+	--mj-on-accent: #fffdf9;
+	--mj-accent-ink: var(--mj-sky-ink);
+	--mj-accent-soft: var(--mj-sky-soft);
+	--mj-accent-ring: rgba(110, 170, 220, 0.3);
+}
+
+html[data-macaron-accent="lavender"] {
+	--mj-accent: var(--mj-lavender);
+	--mj-accent-solid: #6a52ae;
+	--mj-on-accent: #fffdf9;
+	--mj-accent-ink: var(--mj-lavender-ink);
+	--mj-accent-soft: var(--mj-lavender-soft);
+	--mj-accent-ring: rgba(166, 144, 220, 0.32);
+}
+
+html[data-macaron-accent="lemon"] {
+	--mj-accent: var(--mj-lemon);
+	--mj-accent-solid: #f0d06c;
+	--mj-on-accent: #382e2b;
+	--mj-accent-ink: var(--mj-lemon-ink);
+	--mj-accent-soft: var(--mj-lemon-soft);
+	--mj-accent-ring: rgba(231, 192, 85, 0.34);
+}
+
+/* 深夜暖光台灯下的手账书桌（暗色模式） */
+html.dark {
+	--mj-bg: #1a1620;
+	--mj-grid-line: rgba(232, 206, 215, 0.045);
+	--mj-dot: rgba(235, 206, 218, 0.11);
+	--mj-paper: #241f2b;
+	--mj-paper-warm: #2c2535;
+	--mj-paper-inset: #1e1925;
+	--mj-kraft: #2e2629;
+	--mj-kraft-border: #493c40;
+	--mj-surface-tint: #2d2636;
+
+	--mj-ink: #f4ebe4;
+	--mj-ink-2: #cabbb4;
+	--mj-ink-3: #a6968f;
+
+	--mj-border: #3a3145;
+	--mj-border-strong: #4e435d;
+	--mj-stitch: rgba(198, 174, 186, 0.25);
+	--mj-shadow-sm: 0 2px 8px rgba(6, 3, 10, 0.32);
+	--mj-shadow-card:
+		0 4px 12px rgba(6, 3, 10, 0.34),
+		0 14px 32px -12px rgba(6, 3, 10, 0.5);
+	--mj-shadow-paper:
+		0 3px 10px rgba(6, 3, 10, 0.36),
+		0 12px 24px -10px rgba(6, 3, 10, 0.45);
+	--mj-shadow-hover:
+		0 10px 24px rgba(4, 2, 8, 0.48),
+		0 22px 42px -14px rgba(4, 2, 8, 0.6);
+	--mj-shadow-float: 0 18px 46px -8px rgba(4, 2, 8, 0.68);
+	--mj-sticker-shadow: drop-shadow(0 5px 7px rgba(5, 2, 10, 0.46));
+	--mj-sticker-shadow-lift: drop-shadow(0 14px 18px rgba(4, 2, 8, 0.62));
+
+	--mj-pink: #f19cb4;
+	--mj-pink-ink: #f8b4c7;
+	--mj-pink-soft: rgba(241, 156, 180, 0.16);
+	--mj-pink-tint: rgba(241, 156, 180, 0.08);
+
+	--mj-mint: #85d4b6;
+	--mj-mint-ink: #9de0c6;
+	--mj-mint-soft: rgba(133, 212, 182, 0.15);
+	--mj-mint-tint: rgba(133, 212, 182, 0.07);
+
+	--mj-sky: #90c6f0;
+	--mj-sky-ink: #a9d4f5;
+	--mj-sky-soft: rgba(144, 198, 240, 0.15);
+	--mj-sky-tint: rgba(144, 198, 240, 0.08);
+
+	--mj-lemon: #f2d277;
+	--mj-lemon-ink: #f7df96;
+	--mj-lemon-soft: rgba(242, 210, 119, 0.16);
+	--mj-lemon-note: #342c1e;
+	--mj-lemon-line: rgba(242, 210, 119, 0.14);
+
+	--mj-lavender: #c2b0f2;
+	--mj-lavender-ink: #d4c6f7;
+	--mj-lavender-soft: rgba(194, 176, 242, 0.16);
+	--mj-lavender-tint: rgba(194, 176, 242, 0.08);
+
+	--mj-seal: #f18394;
+	--mj-seal-ink: #f7a2b0;
+	--mj-seal-solid: #f18394;
+	--mj-on-seal: #211820;
+
+	--mj-accent-solid: var(--mj-accent);
+	--mj-on-accent: #211820;
+	--mj-tape-stripes: repeating-linear-gradient(
+		45deg,
+		rgba(255, 255, 255, 0.14) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-hl-stripes: repeating-linear-gradient(
+		45deg,
+		color-mix(in srgb, var(--mj-accent) 26%, transparent) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-marker: color-mix(in srgb, var(--mj-accent) 16%, transparent);
+	--mj-marker-warm: color-mix(in srgb, var(--mj-lemon) 15%, transparent);
+}
+
+html.dark[data-macaron-accent="mint"],
+html.dark[data-macaron-accent="sky"],
+html.dark[data-macaron-accent="lavender"],
+html.dark[data-macaron-accent="lemon"] {
+	--mj-accent-solid: var(--mj-accent);
+	--mj-on-accent: #211820;
+	--mj-tape-stripes: repeating-linear-gradient(
+		45deg,
+		rgba(255, 255, 255, 0.14) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-hl-stripes: repeating-linear-gradient(
+		45deg,
+		color-mix(in srgb, var(--mj-accent) 26%, transparent) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-marker: color-mix(in srgb, var(--mj-accent) 16%, transparent);
+	--mj-marker-warm: color-mix(in srgb, var(--mj-lemon) 15%, transparent);
+}

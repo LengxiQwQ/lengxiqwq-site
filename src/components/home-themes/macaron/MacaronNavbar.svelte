@@ -1,5 +1,6 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
+import { normalizeThemePathname } from "../routes";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type {
@@ -14,6 +15,8 @@ interface Props {
 	siteLogo: string;
 	navLinks: MacaronNavItem[];
 	siteSwitcher: MacaronSiteSwitcherItem[];
+	currentPath?: string;
+	hasHero?: boolean;
 	isDark: boolean;
 	isPlayingMusic: boolean;
 	sfxEnabled: boolean;
@@ -30,6 +33,8 @@ let {
 	siteLogo,
 	navLinks,
 	siteSwitcher,
+	currentPath = "/",
+	hasHero = true,
 	isDark,
 	isPlayingMusic,
 	sfxEnabled,
@@ -57,13 +62,32 @@ let openDropdown = $state<string | null>(null);
 let siteMenuOpen = $state(false);
 let paletteOpen = $state(false);
 let mobileDrawerOpen = $state(false);
-let isPinned = $state(false);
-let menuPlacement = $state<"up" | "down">("up");
+let isPinned = $state(untrack(() => !hasHero));
+let menuPlacement = $state<"up" | "down">(
+	untrack(() => (hasHero ? "up" : "down")),
+);
 let sentinelEl: HTMLDivElement | null = $state(null);
 let headerEl: HTMLElement | null = $state(null);
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let lastHoverOpenedName: string | null = null;
 let lastHoverOpenedAt = 0;
+
+function isNavUrlActive(linkUrl: string, external?: boolean): boolean {
+	if (external || !linkUrl || linkUrl === "#") return false;
+	const current = normalizeThemePathname(currentPath);
+	const target = normalizeThemePathname(linkUrl);
+	if (target === "/") {
+		return current === "/" || /^\/\d+$/.test(current);
+	}
+	return current === target || current.startsWith(`${target}/`);
+}
+
+function isNavGroupActive(link: MacaronNavItem): boolean {
+	if (isNavUrlActive(link.url, link.external)) return true;
+	return Boolean(
+		link.children?.some((child) => isNavUrlActive(child.url, child.external)),
+	);
+}
 
 function updateMenuPlacement() {
 	if (!headerEl || typeof window === "undefined") return;
@@ -179,6 +203,8 @@ onMount(() => {
 
 	let placementRaf = 0;
 	const schedulePlacementSync = () => {
+		// 仅当存在已展开的下拉菜单时才随滚动重算展开方向，避免常规滚屏读取布局
+		if (!openDropdown && !siteMenuOpen && !paletteOpen) return;
 		if (placementRaf) return;
 		placementRaf = requestAnimationFrame(() => {
 			placementRaf = 0;
@@ -230,8 +256,7 @@ onMount(() => {
 
 <header
 	class="mj-navbar-wrap"
-	class:is-pinned={isPinned}
-	class:open-up={!isPinned}
+	class:is-pinned={isPinned || !hasHero}
 	bind:this={headerEl}
 >
 	<nav class="mj-navbar" aria-label="主导航">
@@ -240,12 +265,12 @@ onMount(() => {
 			{#if siteSwitcher.length > 0}
 				<button
 					type="button"
-					class="mj-brand-btn"
+					class="mj-hl-stroke mj-brand-btn"
 					aria-haspopup="menu"
 					aria-expanded={siteMenuOpen}
 					onclick={toggleSiteMenu}
 				>
-					<img src={siteLogo} alt={siteTitle} class="mj-brand-avatar" width="32" height="32" />
+					<img src={siteLogo} alt={siteTitle} class="mj-brand-avatar" width="32" height="32" decoding="async" />
 					<span class="mj-brand-title">{siteTitle}</span>
 					<span class="mj-brand-caret" class:open={siteMenuOpen}>
 						<MacaronIcon name="chevron-down" size={14} />
@@ -283,8 +308,8 @@ onMount(() => {
 					</div>
 				{/if}
 			{:else}
-				<a href="/" class="mj-brand-btn">
-					<img src={siteLogo} alt={siteTitle} class="mj-brand-avatar" width="32" height="32" />
+				<a href="/" class="mj-hl-stroke mj-brand-btn">
+					<img src={siteLogo} alt={siteTitle} class="mj-brand-avatar" width="32" height="32" decoding="async" />
 					<span class="mj-brand-title">{siteTitle}</span>
 				</a>
 			{/if}
@@ -301,8 +326,9 @@ onMount(() => {
 					>
 						<button
 							type="button"
-							class="mj-nav-link"
+							class="mj-hl-stroke mj-nav-link"
 							class:is-open={openDropdown === link.name}
+							class:is-active={isNavGroupActive(link)}
 							aria-haspopup="menu"
 							aria-expanded={openDropdown === link.name}
 							onclick={() => toggleDropdown(link.name)}
@@ -328,6 +354,7 @@ onMount(() => {
 										target={child.external ? "_blank" : undefined}
 										rel={child.external ? "noopener noreferrer" : undefined}
 										class="mj-menu-item"
+										class:is-current={isNavUrlActive(child.url, child.external)}
 										role="menuitem"
 										onclick={closeAllMenus}
 									>
@@ -350,8 +377,8 @@ onMount(() => {
 						href={link.url}
 						target={link.external ? "_blank" : undefined}
 						rel={link.external ? "noopener noreferrer" : undefined}
-						class="mj-nav-link"
-						class:is-active={link.url === "/"}
+						class="mj-hl-stroke mj-nav-link"
+						class:is-active={isNavUrlActive(link.url, link.external)}
 						role="menuitem"
 					>
 						{#if link.icon}
@@ -370,7 +397,7 @@ onMount(() => {
 		<div class="mj-tools">
 			<button
 				type="button"
-				class="mj-icon-btn mj-search-icon-btn"
+				class="mj-btn-dashed is-square mj-icon-btn mj-search-icon-btn"
 				aria-label="搜索全站文章与项目（Ctrl K）"
 				onclick={() => {
 					playZakkaSfx("paper");
@@ -382,7 +409,7 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="mj-icon-btn mj-music-btn"
+				class="mj-btn-dashed is-square mj-icon-btn mj-music-btn"
 				class:is-playing={isPlayingMusic}
 				aria-label={isPlayingMusic ? "暂停背景音乐" : "播放背景音乐"}
 				onclick={onToggleMusic}
@@ -392,7 +419,7 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="mj-icon-btn mj-sfx-btn"
+				class="mj-btn-dashed is-square mj-icon-btn mj-sfx-btn"
 				class:is-playing={sfxEnabled}
 				aria-label={sfxEnabled ? "关闭杂货铺轻音效" : "开启杂货铺风铃与盖章轻音效"}
 				onclick={onToggleSfx}
@@ -402,7 +429,7 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="mj-icon-btn mj-theme-mode-btn"
+				class="mj-btn-dashed is-square mj-icon-btn mj-theme-mode-btn"
 				aria-label={isDark ? "切换到奶油亮色手账" : "切换到台灯暗夜手账"}
 				onclick={() => {
 					playZakkaSfx("paper");
@@ -415,7 +442,7 @@ onMount(() => {
 			<div class="mj-palette-wrap">
 				<button
 					type="button"
-					class="mj-icon-btn mj-palette-btn"
+					class="mj-btn-dashed is-square mj-icon-btn mj-palette-btn"
 					class:is-open={paletteOpen}
 					aria-label="调整马卡龙强调色"
 					aria-haspopup="menu"
@@ -457,7 +484,7 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="mj-icon-btn mj-mobile-trigger"
+				class="mj-btn-dashed is-square mj-icon-btn mj-mobile-trigger"
 				aria-label="展开导航菜单"
 				aria-expanded={mobileDrawerOpen}
 				onclick={() => (mobileDrawerOpen = !mobileDrawerOpen)}
@@ -480,12 +507,12 @@ onMount(() => {
 		>
 			<div class="mj-drawer-head">
 				<div class="mj-drawer-brand">
-					<img src={siteLogo} alt={siteTitle} width="28" height="28" />
+					<img src={siteLogo} alt={siteTitle} width="28" height="28" loading="lazy" decoding="async" />
 					<span>{siteTitle}</span>
 				</div>
 				<button
 					type="button"
-					class="mj-icon-btn"
+					class="mj-btn-dashed is-square mj-icon-btn"
 					aria-label="关闭导航菜单"
 					onclick={() => (mobileDrawerOpen = false)}
 				>
@@ -640,9 +667,15 @@ onMount(() => {
 		align-items: center;
 	}
 
+	/* 品牌名正背后斜纹手绘荧光笔（复用全局 .mj-hl-stroke 原语，仅定制偏移与斜纹） */
 	.mj-brand-btn {
-		position: relative;
-		z-index: 1;
+		--mj-hl-left: 2.3rem;
+		--mj-hl-right: 0.3rem;
+		--mj-hl-h: 1.28rem;
+		--mj-hl-tilt: -1.2deg;
+		--mj-hl-bg: var(--mj-accent-soft);
+		--mj-hl-stripes-img: var(--mj-hl-stripes);
+		--mj-hl-opacity: 0.96;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.55rem;
@@ -655,30 +688,8 @@ onMount(() => {
 		transition: color 0.18s ease;
 	}
 
-	/* 品牌名正背后斜纹手绘荧光笔涂抹（从中间向左右两边展开） */
-	.mj-brand-btn::after {
-		content: "";
-		position: absolute;
-		left: 2.3rem;
-		right: 0.3rem;
-		top: 52%;
-		height: 1.28rem;
-		border-radius: var(--mj-radius-handdrawn);
-		background-color: var(--mj-accent-soft);
-		background-image: var(--mj-hl-stripes);
-		z-index: -1;
-		transform: translateY(-50%) rotate(-1.2deg);
-		clip-path: inset(0% 50% 0% 50%);
-		opacity: 0.96;
-		transition: clip-path 0.32s var(--mj-ease-paper);
-	}
-
 	.mj-brand-btn:hover {
 		color: var(--mj-accent-ink);
-	}
-
-	.mj-brand-btn:hover::after {
-		clip-path: inset(0% 0% 0% 0%);
 	}
 
 	.mj-brand-avatar {
@@ -726,12 +737,14 @@ onMount(() => {
 		align-items: center;
 	}
 
-	/* 主导航项：手绘微弧 + 45° 斜条纹和纸荧光笔（clip-path 从左向右一寸寸刷开，居中在文字背后） */
+	/* 主导航项：复用全局 .mj-hl-stroke 居中展开斜纹手绘荧光笔原语 */
 	.mj-nav-link {
-		--hl-tilt: -1.3deg;
-		--hl-color: var(--mj-accent-soft);
-		position: relative;
-		z-index: 1;
+		--mj-hl-left: 0.1rem;
+		--mj-hl-right: 0.1rem;
+		--mj-hl-h: 1.34rem;
+		--mj-hl-opacity: 0.92;
+		--mj-hl-tilt: -1.3deg;
+		--mj-hl-bg: var(--mj-accent-soft);
 		display: inline-flex;
 		align-items: center;
 		gap: 0.34rem;
@@ -750,39 +763,20 @@ onMount(() => {
 
 	.mj-nav-links > :nth-child(2n) .mj-nav-link,
 	.mj-nav-links > .mj-nav-link:nth-child(2n) {
-		--hl-tilt: 1.1deg;
-		--hl-color: var(--mj-mint-soft);
+		--mj-hl-tilt: 1.1deg;
+		--mj-hl-bg: var(--mj-mint-soft);
 	}
 
 	.mj-nav-links > :nth-child(3n) .mj-nav-link,
 	.mj-nav-links > .mj-nav-link:nth-child(3n) {
-		--hl-tilt: -1deg;
-		--hl-color: var(--mj-lemon-soft);
+		--mj-hl-tilt: -1deg;
+		--mj-hl-bg: var(--mj-lemon-soft);
 	}
 
 	.mj-nav-links > :nth-child(5n) .mj-nav-link,
 	.mj-nav-links > .mj-nav-link:nth-child(5n) {
-		--hl-tilt: 1.2deg;
-		--hl-color: var(--mj-sky-soft);
-	}
-
-	.mj-nav-link::before {
-		content: "";
-		position: absolute;
-		left: 0.1rem;
-		right: 0.1rem;
-		top: 52%;
-		height: 1.34rem;
-		border-radius: var(--mj-radius-handdrawn);
-		background-color: var(--hl-color);
-		background-image: var(--mj-tape-stripes);
-		z-index: -1;
-		transform: translateY(-50%) rotate(var(--hl-tilt));
-		clip-path: inset(0% 50% 0% 50%);
-		opacity: 0.92;
-		transition:
-			clip-path 0.32s var(--mj-ease-paper),
-			height 0.18s ease;
+		--mj-hl-tilt: 1.2deg;
+		--mj-hl-bg: var(--mj-sky-soft);
 	}
 
 	.mj-nav-ico {
@@ -805,27 +799,18 @@ onMount(() => {
 		color: var(--mj-ink);
 	}
 
-	.mj-nav-link:hover::before,
-	.mj-nav-link.is-open::before {
-		clip-path: inset(0% 0% 0% 0%);
-	}
-
-	.mj-nav-link.is-active {
+	.mj-nav-links .mj-nav-link.is-active {
+		--mj-hl-bg: var(--mj-accent-soft);
+		--mj-hl-stripes-img: var(--mj-hl-stripes);
+		--mj-hl-h: 1.42rem;
+		--mj-hl-tilt: -1.2deg;
+		--mj-hl-opacity: 1;
 		color: var(--mj-accent-ink);
 		font-weight: 700;
 	}
 
-	.mj-nav-link.is-active::before {
-		background-color: var(--mj-accent-soft);
-		background-image: var(--mj-hl-stripes);
-		height: 1.42rem;
-		transform: translateY(-50%) rotate(-1.2deg);
-		clip-path: inset(0% 0% 0% 0%);
-		opacity: 1;
-	}
-
-	.mj-nav-link.is-active:hover::before {
-		height: 1.48rem;
+	.mj-nav-links .mj-nav-link.is-active:hover {
+		--mj-hl-h: 1.48rem;
 	}
 
 	.mj-nav-badge {
@@ -987,31 +972,7 @@ onMount(() => {
 		gap: 0.46rem;
 	}
 
-	/* 右侧正方形工具图标组：2px 浅棕虚线手绘微弧框 + 轻微交替微倾，悬停平滑回正 + 柔彩斜纹填充 */
-	.mj-icon-btn {
-		--btn-tilt: 0deg;
-		--btn-fill: var(--mj-accent-soft);
-		position: relative;
-		z-index: 1;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 2.28rem;
-		height: 2.28rem;
-		border-radius: var(--mj-radius-handdrawn);
-		border: 2px dashed var(--mj-border-strong);
-		background-color: var(--mj-paper);
-		color: var(--mj-ink-2);
-		cursor: pointer;
-		transform: rotate(var(--btn-tilt));
-		transition:
-			transform 0.22s var(--mj-ease-paper),
-			border-color 0.2s ease,
-			background-color 0.2s ease,
-			color 0.2s ease,
-			box-shadow 0.2s ease;
-	}
-
+	/* 右侧正方形工具图标组（虚线框与微倾悬停回正由全局 .mj-btn-dashed.is-square 提供，此处仅配置交替角度与柔彩底色） */
 	.mj-search-icon-btn {
 		--btn-tilt: -2.4deg;
 		--btn-fill: var(--mj-accent-soft);
@@ -1037,26 +998,12 @@ onMount(() => {
 		--btn-fill: var(--mj-lavender-soft);
 	}
 
-	.mj-icon-btn:hover,
-	.mj-icon-btn.is-open {
-		border-color: var(--mj-accent);
-		background-color: var(--btn-fill);
-		background-image: var(--mj-hl-stripes);
-		color: var(--mj-accent-ink);
-		transform: rotate(0deg) translateY(-2px) scale(1.06);
-		box-shadow: var(--mj-shadow-sm);
-	}
-
 	.mj-icon-btn :global(svg) {
 		transition: transform 0.2s var(--mj-ease-paper);
 	}
 
 	.mj-sfx-btn:hover :global(svg) {
 		animation: mjBellRing 0.55s ease;
-	}
-
-	.mj-icon-btn:active {
-		transform: rotate(0deg) scale(0.95);
 	}
 
 	.mj-icon-btn.is-playing {
@@ -1321,11 +1268,9 @@ onMount(() => {
 		.mj-sfx-btn {
 			display: none;
 		}
-		.mj-icon-btn {
+		.mj-icon-btn.is-square {
 			width: 2.05rem;
 			height: 2.05rem;
-			padding: 0;
-			justify-content: center;
 		}
 		.mj-brand-avatar {
 			width: 1.75rem;

@@ -1,8 +1,16 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import MacaronIcon, { type MacaronIconName } from "./MacaronIcon.svelte";
+import MacaronIcon from "./MacaronIcon.svelte";
 import MacaronMusicPlayer from "./MacaronMusicPlayer.svelte";
 import type { MusicBridgeSnapshot } from "./musicStore.svelte";
+import {
+	copyTextToClipboard,
+	getSocialHref,
+	isExternalSocialLink,
+	mapSocialIcon,
+	openDirectMail,
+	openDirectQQ,
+} from "./socialContact";
 import type {
 	MacaronActivityEntry,
 	MacaronAnnouncementData,
@@ -173,16 +181,6 @@ const recentTotalEntries = $derived.by(() => {
 	return total;
 });
 
-function mapSocialIcon(iconKey: string): MacaronIconName {
-	const key = iconKey.toLowerCase();
-	if (key.includes("mail")) return "mail";
-	if (key.includes("github")) return "github";
-	if (key.includes("bili")) return "bilibili";
-	if (key.includes("youtube")) return "youtube";
-	if (key.includes("qq")) return "qq";
-	return "external";
-}
-
 function handleAvatarTap() {
 	if (avatarClickResetTimer) clearTimeout(avatarClickResetTimer);
 	avatarClicks += 1;
@@ -228,113 +226,47 @@ function scheduleClosePopover(name: string) {
 	}, 200);
 }
 
-async function copyToClipboard(text: string): Promise<boolean> {
-	try {
-		if (navigator.clipboard && window.isSecureContext) {
-			await navigator.clipboard.writeText(text);
-			return true;
-		}
-		const textarea = document.createElement("textarea");
-		textarea.value = text;
-		textarea.style.position = "fixed";
-		textarea.style.left = "-9999px";
-		textarea.style.top = "-9999px";
-		document.body.appendChild(textarea);
-		textarea.focus();
-		textarea.select();
-		const ok = document.execCommand("copy");
-		document.body.removeChild(textarea);
-		return ok;
-	} catch {
-		return false;
-	}
+function markCopiedTemporarily(name: string) {
+	copiedSocialKey = name;
+	if (copiedResetTimer) clearTimeout(copiedResetTimer);
+	copiedResetTimer = setTimeout(() => {
+		if (copiedSocialKey === name) copiedSocialKey = null;
+		copiedResetTimer = null;
+	}, 2000);
 }
 
 async function handleCopyContact(link: MacaronProfileLink) {
 	if (!link.copyText) return;
 	playZakkaSfx("stamp");
-	const ok = await copyToClipboard(link.copyText);
+	const ok = await copyTextToClipboard(link.copyText);
 	if (ok) {
-		copiedSocialKey = link.name;
-		if (copiedResetTimer) clearTimeout(copiedResetTimer);
-		copiedResetTimer = setTimeout(() => {
-			if (copiedSocialKey === link.name) copiedSocialKey = null;
-			copiedResetTimer = null;
-		}, 2000);
+		markCopiedTemporarily(link.name);
 		onCopyToast(`已复制 ${link.name}：${link.copyText}`);
 	} else {
 		onCopyToast(`${link.name}：${link.copyText}`);
 	}
 }
 
-function triggerDirectMail(link: MacaronProfileLink) {
-	try {
-		const decoded = link.encodedEmail
-			? atob(link.encodedEmail)
-			: link.copyText || "";
-		if (decoded) {
-			window.location.href = `mailto:${decoded}`;
-		}
-	} catch {
-		if (link.copyText) {
-			window.location.href = `mailto:${link.copyText}`;
-		}
-	}
-}
-
 async function triggerDirectQQ(link: MacaronProfileLink, e?: MouseEvent) {
-	const qq = link.qqNumber || link.copyText || "";
-	if (link.isQmUrl && link.url) {
-		window.open(link.url, "_blank", "noopener,noreferrer");
-		return;
-	}
-	if (!qq) return;
-
-	const isMobile =
-		/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-			navigator.userAgent,
-		);
-	if (!isMobile) {
-		e?.preventDefault();
+	if (!link.isQmUrl) {
 		playZakkaSfx("stamp");
-		const ok = await copyToClipboard(qq);
-		if (ok) {
-			copiedSocialKey = link.name;
-			if (copiedResetTimer) clearTimeout(copiedResetTimer);
-			copiedResetTimer = setTimeout(() => {
-				if (copiedSocialKey === link.name) copiedSocialKey = null;
-				copiedResetTimer = null;
-			}, 2000);
-		}
-		window.location.href = `tencent://message/?uin=${qq}&Site=在线客服&Menu=yes`;
-		onCopyToast(
-			`已复制 QQ 号（${qq}），由于电脑版 QQ 限制，请在 QQ 搜索栏粘贴添加好友`,
-		);
-	} else {
-		void copyToClipboard(qq);
-		if (!e) {
-			window.location.href = `mqqapi://card/show_pslcard?src_type=internal&version=1&uin=${qq}&card_type=person&source=sharecard`;
-		}
 	}
+	await openDirectQQ(link, {
+		event: e,
+		onCopied: () => markCopiedTemporarily(link.name),
+		onToast: onCopyToast,
+	});
 }
 
 function handlePrimarySocialClick(e: MouseEvent, link: MacaronProfileLink) {
 	if (link.isMailto) {
 		e.preventDefault();
-		triggerDirectMail(link);
+		openDirectMail(link);
 		return;
 	}
 	if (link.isQQ && !link.isQmUrl && link.qqNumber) {
 		void triggerDirectQQ(link, e);
 	}
-}
-
-function getSocialHref(link: MacaronProfileLink): string {
-	if (link.isMailto) return "#";
-	if (link.isQQ && !link.isQmUrl && link.qqNumber) {
-		return `mqqapi://card/show_pslcard?src_type=internal&version=1&uin=${link.qqNumber}&card_type=person&source=sharecard`;
-	}
-	return link.url;
 }
 
 onMount(() => {
@@ -401,7 +333,7 @@ onMount(() => {
 							aria-label="点击站长头像（连续点 5 次有彩蛋）"
 							onclick={handleAvatarTap}
 						>
-							<img src={profile.avatar} alt={profile.name} width="96" height="96" />
+							<img src={profile.avatar} alt={profile.name} width="96" height="96" loading="lazy" decoding="async" />
 						</button>
 						<span class="mj-polaroid-sign" aria-hidden="true">LengxiQwQ</span>
 						<img
@@ -410,6 +342,8 @@ onMount(() => {
 							class="mj-badge-peek"
 							width="46"
 							height="42"
+							loading="lazy"
+							decoding="async"
 							aria-hidden="true"
 						/>
 
@@ -438,7 +372,7 @@ onMount(() => {
 			<div class="mj-board-body">
 				<div class="mj-badge-name-row">
 					<h2 class="mj-badge-name">{profile.name}</h2>
-					<span class="mj-owner-seal" aria-label="杂货铺店长">店长</span>
+					<span class="mj-seal-chip mj-owner-seal" aria-label="杂货铺店长">店长</span>
 				</div>
 
 				<!-- 柔和马卡龙手账浅色签语条（无深黑沉重感） -->
@@ -454,6 +388,7 @@ onMount(() => {
 				<div class="mj-stamp-socials">
 					{#each profile.links as link, idx (link.name)}
 						{@const socialKey = mapSocialIcon(link.icon)}
+						{@const external = isExternalSocialLink(link)}
 						{@const hasPopover = Boolean(link.copyText)}
 						{@const isFirst = idx === 0}
 						{@const isLast = idx === profile.links.length - 1}
@@ -475,16 +410,8 @@ onMount(() => {
 						>
 							<a
 								href={getSocialHref(link)}
-								target={
-									link.isMailto || (link.isQQ && !link.isQmUrl)
-										? undefined
-										: "_blank"
-								}
-								rel={
-									link.isMailto || (link.isQQ && !link.isQmUrl)
-										? "me"
-										: "me noopener noreferrer"
-								}
+								target={external ? "_blank" : undefined}
+								rel={external ? "me noopener noreferrer" : "me"}
 								class="mj-social-btn"
 								class:has-simple-tip={!hasPopover}
 								data-social={socialKey}
@@ -532,7 +459,7 @@ onMount(() => {
 												title="发送邮件"
 												onclick={(e) => {
 													e.stopPropagation();
-													triggerDirectMail(link);
+													openDirectMail(link);
 												}}
 											>
 												<MacaronIcon name="send" size={13} />
@@ -1020,16 +947,8 @@ onMount(() => {
 	}
 
 	.mj-owner-seal {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
 		padding: 0.08rem 0.34rem;
-		border-radius: 4px;
-		border: 1.5px solid var(--mj-seal);
-		color: var(--mj-seal-ink);
-		font-family: var(--mj-font-display);
 		font-size: 0.66rem;
-		font-weight: 700;
 		line-height: 1.15;
 	}
 

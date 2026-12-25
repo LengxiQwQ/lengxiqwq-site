@@ -484,7 +484,7 @@ onMount(() => {
 				{@const recTrack = playlist[currentOmikuji.trackIdx % Math.max(1, playlist.length)]}
 				<div class={`mj-omi-slip tone-${currentOmikuji.tone}`}>
 					<div class="mj-omi-slip-head">
-						<span class="mj-omi-rank">{currentOmikuji.rank}</span>
+						<span class="mj-seal-chip is-filled mj-omi-rank">{currentOmikuji.rank}</span>
 						<span class="mj-omi-yi">宜：{currentOmikuji.good}</span>
 					</div>
 					<p class="mj-omi-poem">{currentOmikuji.poem}</p>
@@ -1093,13 +1093,7 @@ onMount(() => {
 
 	.mj-omi-rank {
 		padding: 0.08rem 0.46rem;
-		border-radius: 4px;
-		border: 1.5px solid var(--mj-seal);
-		background: var(--mj-pink-soft);
-		color: var(--mj-seal-ink);
-		font-family: var(--mj-font-display);
 		font-size: 0.76rem;
-		font-weight: 700;
 	}
 
 	.mj-omi-yi {

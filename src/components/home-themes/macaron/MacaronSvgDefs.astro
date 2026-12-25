@@ -1,0 +1,35 @@
+---
+/**
+ * 全站共享的马卡龙手账 SVG 滤镜定义（在 Layout.astro 全局仅挂载 1 份，跨 Swup 切页常驻）。
+ * 任意子页面使用 .mj-journal-sheet 均可直接渲染 #mj-paper-edge 手工纸微毛边。
+ * 注意：绝不可设置 display: none，否则浏览器会跳过 SVG <defs> 解析导致滤镜失效。
+ */
+---
+
+<svg
+	class="mj-global-svg-defs"
+	width="0"
+	height="0"
+	aria-hidden="true"
+	focusable="false"
+	style="position:fixed;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;"
+>
+	<defs>
+		<filter id="mj-paper-edge" x="-4%" y="-4%" width="108%" height="108%">
+			<feTurbulence
+				type="fractalNoise"
+				baseFrequency="0.038"
+				numOctaves="2"
+				seed="7"
+				result="noise"
+			/>
+			<feDisplacementMap
+				in="SourceGraphic"
+				in2="noise"
+				scale="2.5"
+				xChannelSelector="R"
+				yChannelSelector="G"
+			/>
+		</filter>
+	</defs>
+</svg>

@@ -101,3 +101,11 @@ export async function loadThemeComponent(
 	pendingLoads.set(id, promise);
 	return promise;
 }
+
+/** 悬停/聚焦切换控件时静默预加载目标主题 chunk，确保点击秒切零等待 */
+export function preloadThemeComponent(id: HomeThemeId): void {
+	const meta = getHomeThemeMeta(id);
+	if (meta.mode !== "custom-svelte" || !meta.loader) return;
+	if (componentCache.has(id) || pendingLoads.has(id)) return;
+	void loadThemeComponent(id);
+}

@@ -6,12 +6,10 @@ import {
 	HOME_THEME_CHANGE_EVENT,
 	HOME_THEMES,
 	type HomeThemeId,
+	preloadThemeComponent,
 } from "./registry";
-import {
-	getStoredHomeTheme,
-	isStyledHomeRoute,
-	switchHomeThemeSmoothly,
-} from "./state";
+import { hasAdaptedSubpages, isCustomThemeRoute } from "./routes";
+import { getStoredHomeTheme, switchHomeThemeSmoothly } from "./state";
 
 interface Props {
 	variant?: "classic" | "macaron";
@@ -24,10 +22,19 @@ let activeTheme = $state<HomeThemeId>(DEFAULT_HOME_THEME);
 let isOpen = $state(false);
 let effectivePlacement = $state<"down" | "up">("down");
 let switchingTo = $state<HomeThemeId | null>(null);
-let onHomeRoute = $state(true);
+let onAdaptedRoute = $state(true);
 let rootEl: HTMLDivElement | null = $state(null);
 
 const currentMeta = $derived(getHomeThemeMeta(activeTheme));
+const adaptedSubpagesExist = hasAdaptedSubpages();
+
+function preloadOtherThemes() {
+	for (const item of HOME_THEMES) {
+		if (item.id !== activeTheme && item.mode === "custom-svelte") {
+			preloadThemeComponent(item.id);
+		}
+	}
+}
 
 function computeSafePlacement(): "down" | "up" {
 	if (!rootEl || typeof window === "undefined") return placement;
@@ -43,7 +50,7 @@ function computeSafePlacement(): "down" | "up" {
 function syncState() {
 	activeTheme = getStoredHomeTheme();
 	if (typeof window !== "undefined") {
-		onHomeRoute = isStyledHomeRoute(window.location.pathname);
+		onAdaptedRoute = isCustomThemeRoute(window.location.pathname);
 	}
 }
 
@@ -59,7 +66,7 @@ async function selectTheme(id: HomeThemeId) {
 	switchingTo = null;
 	if (
 		typeof window !== "undefined" &&
-		!isStyledHomeRoute(window.location.pathname)
+		!isCustomThemeRoute(window.location.pathname)
 	) {
 		window.location.href = "/";
 	}
@@ -68,6 +75,7 @@ async function selectTheme(id: HomeThemeId) {
 function toggleMenu() {
 	const next = !isOpen;
 	if (next) {
+		preloadOtherThemes();
 		effectivePlacement = computeSafePlacement();
 		if (typeof window !== "undefined") {
 			window.dispatchEvent(new CustomEvent("mj:style-switcher-open"));
@@ -126,12 +134,14 @@ onMount(() => {
 		type="button"
 		class={variant === "classic"
 			? "btn-plain scale-animation rounded-lg h-11 w-11 flex items-center justify-center active:scale-90"
-			: "mj-theme-trigger"}
+			: "mj-btn-dashed mj-theme-trigger"}
 		aria-haspopup="menu"
 		aria-expanded={isOpen}
-		aria-label="切换主页主题风格"
-		title={variant === "classic" ? `主页主题：${currentMeta.name}` : undefined}
+		aria-label="切换站点主题风格"
+		title={variant === "classic" ? `主题风格：${currentMeta.name}` : undefined}
 		disabled={switchingTo !== null}
+		onmouseenter={preloadOtherThemes}
+		onfocus={preloadOtherThemes}
 		onclick={toggleMenu}
 	>
 		<span class="switcher-dots" aria-hidden="true">
@@ -151,10 +161,10 @@ onMount(() => {
 			class="switcher-popover"
 			class:open-up={effectivePlacement === "up"}
 			role="menu"
-			aria-label="选择主页主题"
+			aria-label="选择主题风格"
 		>
 			<div class="switcher-header">
-				<span class="switcher-title">主页主题切换</span>
+				<span class="switcher-title">{adaptedSubpagesExist ? "站点主题切换" : "主页主题切换"}</span>
 				<span class="switcher-count">{HOME_THEMES.length} 套可用</span>
 			</div>
 			<div class="switcher-list">
@@ -166,6 +176,8 @@ onMount(() => {
 						aria-checked={selected}
 						class="switcher-option"
 						class:is-selected={selected}
+						onmouseenter={() => preloadThemeComponent(item.id)}
+						onfocus={() => preloadThemeComponent(item.id)}
 						onclick={() => selectTheme(item.id)}
 					>
 						<div class="option-top">
@@ -193,8 +205,10 @@ onMount(() => {
 				{/each}
 			</div>
 			<div class="switcher-footer">
-				{#if onHomeRoute}
-					仅切换主页外观，子页面保持原版结构
+				{#if onAdaptedRoute}
+					{adaptedSubpagesExist
+						? "已适配页面同步切换，其余页面保持原版结构"
+						: "仅切换主页外观，子页面保持原版结构"}
 				{:else}
 					选择新主题将返回主页立即生效
 				{/if}
@@ -216,41 +230,13 @@ onMount(() => {
 		height: 0.68rem;
 	}
 
-	/* 长方形按钮端正 0deg 摆放，保留 2px 虚线与手绘微弧及悬停柔彩斜纹 */
+	/* 长方形按钮尺寸配置（虚线微弧、端正 0deg 与悬停柔彩斜纹由全局 .mj-btn-dashed 原语统一提供） */
 	.mj-theme-trigger {
-		position: relative;
-		z-index: 1;
-		display: inline-flex;
-		align-items: center;
 		gap: 0.45rem;
 		height: 2.25rem;
 		padding: 0 0.74rem;
-		border-radius: var(--mj-radius-handdrawn, 255px 15px 225px 15px / 15px 225px 15px 255px);
-		border: 2px dashed var(--mj-border-strong, #d5c3ae);
-		background-color: var(--mj-paper, #fffdf9);
-		color: var(--mj-ink, #392f2d);
 		font-size: 0.8125rem;
 		font-weight: 600;
-		cursor: pointer;
-		transition:
-			transform 0.22s var(--mj-ease-paper, cubic-bezier(0.22, 1, 0.36, 1)),
-			border-color 0.2s ease,
-			background-color 0.2s ease,
-			color 0.2s ease,
-			box-shadow 0.2s ease;
-	}
-
-	.mj-theme-trigger:hover {
-		border-color: var(--mj-accent, #e07d99);
-		background-color: var(--mj-accent-soft, #fce9ee);
-		background-image: var(--mj-hl-stripes, none);
-		color: var(--mj-accent-ink, #a94060);
-		transform: translateY(-1.5px) scale(1.03);
-		box-shadow: var(--mj-shadow-sm, 0 2px 6px rgba(84, 58, 42, 0.08));
-	}
-
-	.mj-theme-trigger:active {
-		transform: scale(0.97);
 	}
 
 	.switcher-dots {
