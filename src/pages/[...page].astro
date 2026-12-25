@@ -3,6 +3,8 @@ import type { GetStaticPaths } from "astro";
 import { Icon } from "astro-icon/components";
 import Pagination from "@/components/common/Pagination.astro";
 import HomeFeaturedProjects from "@/components/home/HomeFeaturedProjects.astro";
+import HomeThemeHost from "@/components/home-themes/HomeThemeHost.svelte";
+import { buildMacaronHomeData } from "@/components/home-themes/macaron/buildHomeData";
 import PostPage from "@/components/layout/PostPage.astro";
 import { siteConfig } from "@/config";
 import I18nKey from "@/i18n/i18nKey";
@@ -33,32 +35,38 @@ const showFeaturedProjects =
 const featuredProjects = showFeaturedProjects
 	? (await getSortedProjects()).slice(0, 2)
 	: [];
+
+const homePageData = await buildMacaronHomeData(page.currentPage);
 ---
 
 <MainGridLayout heading={heading}>
-  {
-    showFeaturedProjects && featuredProjects.length > 0 && (
-      <HomeFeaturedProjects projects={featuredProjects} />
-      <div class="flex items-center gap-2.5 mb-3.5 px-1 onload-animation">
-        <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-(--primary)/10 text-(--primary)">
-          <Icon name="material-symbols:article-outline-rounded" class="text-xl" />
+  <HomeThemeHost client:load data={homePageData} />
+
+  <div class="classic-home-content">
+    {
+      showFeaturedProjects && featuredProjects.length > 0 && (
+        <HomeFeaturedProjects projects={featuredProjects} />
+        <div class="flex items-center gap-2.5 mb-3.5 px-1 onload-animation">
+          <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-(--primary)/10 text-(--primary)">
+            <Icon name="material-symbols:article-outline-rounded" class="text-xl" />
+          </div>
+          <h2 class="font-bold text-lg text-neutral-800 dark:text-neutral-100">
+            {i18n(I18nKey.recentPosts)}
+          </h2>
         </div>
-        <h2 class="font-bold text-lg text-neutral-800 dark:text-neutral-100">
-          {i18n(I18nKey.recentPosts)}
-        </h2>
-      </div>
-    )
-  }
-  <PostPage page={page} />
-  {
-    page.total > page.size && (
-      <Pagination
-        class="mx-auto onload-animation"
-        page={page}
-        style={`animation-delay: calc(var(--content-delay) + ${len * 50}ms)`}
-      />
-    )
-  }
+      )
+    }
+    <PostPage page={page} />
+    {
+      page.total > page.size && (
+        <Pagination
+          class="mx-auto onload-animation"
+          page={page}
+          style={`animation-delay: calc(var(--content-delay) + ${len * 50}ms)`}
+        />
+      )
+    }
+  </div>
 </MainGridLayout>
 
 <script>

@@ -17,7 +17,8 @@ let lastScrollTop = 0;
 export function scrollFunction(): void {
 	if (
 		document.documentElement.classList.contains("is-page-transitioning") ||
-		document.documentElement.hasAttribute("data-chat-page")
+		document.documentElement.hasAttribute("data-chat-page") ||
+		document.documentElement.hasAttribute("data-home-theme-active")
 	) {
 		return;
 	}

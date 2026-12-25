@@ -227,6 +227,12 @@
     document.addEventListener("password:decrypted", () => {
       requestAnimationFrame(enhanceElements);
     });
+    window.addEventListener("lengxi:home-theme-change", () => {
+      requestAnimationFrame(enhanceElements);
+    });
+    window.addEventListener("lengxi:github-stars-refresh", () => {
+      requestAnimationFrame(enhanceElements);
+    });
   }
 
   if (document.readyState === "loading") {

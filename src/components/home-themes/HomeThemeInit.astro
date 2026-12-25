@@ -1,0 +1,52 @@
+---
+import {
+	DEFAULT_HOME_THEME,
+	HOME_THEME_STORAGE_KEY,
+	HOME_THEMES,
+} from "./registry";
+
+const validIds = HOME_THEMES.map((item) => item.id);
+---
+
+<script
+	is:inline
+	data-swup-ignore-script
+	define:vars={{
+		storageKey: HOME_THEME_STORAGE_KEY,
+		defaultTheme: DEFAULT_HOME_THEME,
+		validIds,
+	}}
+>
+	(function () {
+		var root = document.documentElement;
+		var theme = defaultTheme;
+		try {
+			var stored = localStorage.getItem(storageKey);
+			if (stored && validIds.indexOf(stored) !== -1) {
+				theme = stored;
+			}
+		} catch (_) {}
+
+		var path = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
+		var isHome = path === "/" || /^\/\d+$/.test(path);
+		root.setAttribute("data-home-theme", theme);
+		if (theme !== "classic-firefly" && isHome) {
+			root.setAttribute("data-home-theme-active", "true");
+		} else {
+			root.removeAttribute("data-home-theme-active");
+		}
+
+		try {
+			var accent = localStorage.getItem("lengxi-macaron-accent");
+			if (
+				accent === "strawberry" ||
+				accent === "mint" ||
+				accent === "sky" ||
+				accent === "lavender" ||
+				accent === "lemon"
+			) {
+				root.setAttribute("data-macaron-accent", accent);
+			}
+		} catch (_) {}
+	})();
+</script>

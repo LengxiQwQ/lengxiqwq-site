@@ -1,3 +1,9 @@
+import { HOME_THEME_CHANGE_EVENT } from "@/components/home-themes/registry";
+import {
+	getStoredHomeTheme,
+	isStyledHomeRoute,
+	syncHomeThemeForRoute,
+} from "@/components/home-themes/state";
 import {
 	applyChatAppearanceToDocument,
 	clearChatAppearanceFromDocument,
@@ -445,6 +451,7 @@ function registerSwupHooks(): void {
 	window.swup.hooks.on(
 		"content:replace",
 		(visit?: { to?: { url?: string } }) => {
+			syncHomeThemeForRoute(visit?.to?.url || window.location.pathname);
 			transitionChatPageWithWallpaper(visit?.to?.url);
 
 			initializeFloatingPanels();
@@ -491,6 +498,12 @@ function registerSwupHooks(): void {
 		const fromChatPage =
 			document.documentElement.hasAttribute("data-chat-page");
 		const toChatPage = pathsEqual(visit.to.url, url("/chat/"));
+		const fromCustomHome = document.documentElement.hasAttribute(
+			"data-home-theme-active",
+		);
+		const toCustomHome =
+			getStoredHomeTheme() !== "classic-firefly" &&
+			isStyledHomeRoute(visit.to.url);
 
 		// 先回顶，让后续 FLIP 在 scroll=0 的坐标系内计算：
 		// 若在切页后才回顶，FLIP 的 invert 是按切页前滚动位置校准的，scroll 一复位就会导致
@@ -508,11 +521,13 @@ function registerSwupHooks(): void {
 		const contentPanel = document.querySelector(
 			".content-panel",
 		) as HTMLElement | null;
-		// FLIP 只在 is-home 状态变化（首页↔非首页）时才有意义；进出独立全屏聊天室跳过内容面板 FLIP，避免垂直错位
+		// FLIP 只在 is-home 状态变化（首页↔非首页）时才有意义；进出独立全屏聊天室或自定义主题首页跳过内容面板 FLIP，避免垂直错位
 		if (
 			isHomePage !== wasHome &&
 			!fromChatPage &&
 			!toChatPage &&
+			!fromCustomHome &&
+			!toCustomHome &&
 			contentPanel
 		) {
 			const oldTop = contentPanel.getBoundingClientRect().top; // 类切换前读
@@ -666,6 +681,31 @@ function registerSwupHooks(): void {
 
 /** 注册 Swup 钩子（swup 就绪时立即执行，否则等待 swup:enable 事件） */
 export function setupSwupTransitions(): void {
+	if (typeof window !== "undefined") {
+		window.addEventListener(HOME_THEME_CHANGE_EVENT, (e) => {
+			const detail = (e as CustomEvent<{ themeId?: string }>).detail;
+			if (detail?.themeId !== "classic-firefly") return;
+			requestAnimationFrame(() => {
+				updateMainGridCols();
+				updateSidebarComponentsVisibility();
+				updateFullscreenTitleParallax();
+				syncFullscreenOverlays();
+				syncFullscreenBlur();
+				syncBannerHomeTextVisibility();
+				updateNavbarTransparency(
+					document.documentElement.getAttribute(
+						"data-wallpaper-mode",
+					) as WALLPAPER_MODE,
+				);
+				scrollFunction();
+				if (typeof window.initSemifullScrollDetection === "function") {
+					window.initSemifullScrollDetection();
+				}
+				window.setTimeout(() => updateSidebarComponentsVisibility(), 260);
+			});
+		});
+	}
+
 	if (window?.swup?.hooks) {
 		registerSwupHooks();
 	} else {

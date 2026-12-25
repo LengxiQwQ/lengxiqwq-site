@@ -162,6 +162,13 @@ const managerConfigStr = JSON.stringify({
     else if (config.playMode === 'one') state.playMode = 1;
     else state.playMode = 0;
 
+    // 同步初始音量到 audio 元素，避免首次播放与滑块显示的音量不一致
+    try {
+        var initVol = Number.isFinite(state.volume) ? Math.max(0, Math.min(1, state.volume)) : 0.7;
+        state.volume = initVol;
+        audio.volume = initVol;
+    } catch (_e) {}
+
     // ── Event helpers ────────────────────────────────────────
     function emit(name, detail) {
         window.dispatchEvent(new CustomEvent(name, { detail: detail || {} }));
@@ -343,7 +350,7 @@ const managerConfigStr = JSON.stringify({
     }
 
     // ── Lyrics ───────────────────────────────────────────────
-    function loadLyrics(track) {
+    function loadLyrics(track, ver) {
         state.lyrics = [];
         state.currentLrcIndex = -1;
 
@@ -359,12 +366,17 @@ const managerConfigStr = JSON.stringify({
         if (isLrcUrl) {
             emit('fm:lyrics', { lyrics: [], status: 'loading' });
             fetch(track.lrc)
-                .then(function (r) { return r.text(); })
+                .then(function (r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.text();
+                })
                 .then(function (text) {
+                    if (ver !== undefined && ver !== loadVersion) return;
                     state.lyrics = parseLRC(text);
-                    emit('fm:lyrics', { lyrics: state.lyrics, status: 'loaded' });
+                    emit('fm:lyrics', { lyrics: state.lyrics, status: state.lyrics.length > 0 ? 'loaded' : 'none' });
                 })
                 .catch(function () {
+                    if (ver !== undefined && ver !== loadVersion) return;
                     state.lyrics = [];
                     emit('fm:lyrics', { lyrics: [], status: 'failed' });
                 });
@@ -427,7 +439,7 @@ const managerConfigStr = JSON.stringify({
             });
         }
 
-        loadLyrics(track);
+        loadLyrics(track, ver);
 
         updateMediaSessionMetadata(track);
 
