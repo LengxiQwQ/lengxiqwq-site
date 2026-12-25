@@ -84,10 +84,24 @@
 	--mj-font-body: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", var(--font-inter), system-ui, sans-serif;
 	--mj-font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 
-	/* 导航与圆角（收敛大圆角，真实纸品手感） */
+	/* 导航、手绘微弧与和纸斜纹工艺变量 */
 	--mj-nav-h: 66px;
 	--mj-radius: 14px;
 	--mj-radius-sm: 10px;
+	--mj-radius-handdrawn: 255px 15px 225px 15px / 15px 225px 15px 255px;
+	--mj-ease-paper: cubic-bezier(0.22, 1, 0.36, 1);
+	--mj-tape-stripes: repeating-linear-gradient(
+		45deg,
+		rgba(255, 255, 255, 0.28) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-hl-stripes: repeating-linear-gradient(
+		45deg,
+		color-mix(in srgb, var(--mj-accent) 22%, transparent) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-marker: color-mix(in srgb, var(--mj-accent) 14%, transparent);
+	--mj-marker-warm: color-mix(in srgb, var(--mj-lemon) 20%, transparent);
 }
 
 @media (max-width: 680px) {
@@ -193,6 +207,18 @@ html.dark {
 
 	--mj-accent-solid: var(--mj-accent);
 	--mj-on-accent: #211820;
+	--mj-tape-stripes: repeating-linear-gradient(
+		45deg,
+		rgba(255, 255, 255, 0.14) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-hl-stripes: repeating-linear-gradient(
+		45deg,
+		color-mix(in srgb, var(--mj-accent) 26%, transparent) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-marker: color-mix(in srgb, var(--mj-accent) 16%, transparent);
+	--mj-marker-warm: color-mix(in srgb, var(--mj-lemon) 15%, transparent);
 }
 
 html.dark[data-macaron-accent="mint"],
@@ -201,6 +227,18 @@ html.dark[data-macaron-accent="lavender"],
 html.dark[data-macaron-accent="lemon"] {
 	--mj-accent-solid: var(--mj-accent);
 	--mj-on-accent: #211820;
+	--mj-tape-stripes: repeating-linear-gradient(
+		45deg,
+		rgba(255, 255, 255, 0.14) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-hl-stripes: repeating-linear-gradient(
+		45deg,
+		color-mix(in srgb, var(--mj-accent) 26%, transparent) 0 2px,
+		transparent 2px 7px
+	);
+	--mj-marker: color-mix(in srgb, var(--mj-accent) 16%, transparent);
+	--mj-marker-warm: color-mix(in srgb, var(--mj-lemon) 15%, transparent);
 }
 
 /* ==========================================================================
@@ -364,30 +402,50 @@ html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit
 		transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 摊开手账单页纸（底部极淡双层叠纸感） */
+/* 摊开手账单页纸（去生硬外框，底面伪元素挂载 #mj-paper-edge 细腻手工纸微毛边 + 暖色纸影） */
 .mj-journal-sheet {
 	position: relative;
-	background: var(--mj-paper);
-	border: 1px solid var(--mj-border);
-	border-radius: 12px;
-	box-shadow:
-		0 1px 0 var(--mj-paper),
-		0 3px 0 -1px var(--mj-paper-warm),
-		0 4px 0 -1px var(--mj-border),
-		0 8px 20px -10px rgba(84, 58, 42, 0.13);
+	z-index: 1;
+	background: transparent;
+	border: none;
+	border-radius: 6px;
 	color: var(--mj-ink);
-	transition:
-		border-color 0.22s ease,
-		box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-		transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+	transition: transform 0.26s var(--mj-ease-paper);
 }
 
-html.dark .mj-journal-sheet {
-	box-shadow:
-		0 1px 0 var(--mj-paper),
-		0 3px 0 -1px var(--mj-paper-warm),
-		0 4px 0 -1px var(--mj-border),
-		0 10px 24px -10px rgba(5, 2, 10, 0.55);
+.mj-journal-sheet::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: 6px;
+	background: var(--mj-sheet-bg, var(--mj-paper));
+	filter:
+		url("#mj-paper-edge")
+		drop-shadow(0 2px 7px rgba(84, 58, 42, 0.055));
+	transition: filter 0.28s var(--mj-ease-paper), background-color 0.2s ease;
+	pointer-events: none;
+}
+
+.mj-journal-sheet:hover::before {
+	filter:
+		url("#mj-paper-edge")
+		drop-shadow(0 6px 14px rgba(84, 58, 42, 0.12))
+		drop-shadow(0 16px 32px rgba(84, 58, 42, 0.15));
+}
+
+html.dark .mj-journal-sheet::before {
+	box-shadow: inset 0 0 0 1px rgba(255, 245, 240, 0.06);
+	filter:
+		url("#mj-paper-edge")
+		drop-shadow(0 3px 10px rgba(4, 2, 10, 0.28));
+}
+
+html.dark .mj-journal-sheet:hover::before {
+	filter:
+		url("#mj-paper-edge")
+		drop-shadow(0 8px 18px rgba(4, 2, 10, 0.52))
+		drop-shadow(0 20px 36px rgba(4, 2, 10, 0.62));
 }
 
 .mj-card-stitched::after {

@@ -838,9 +838,10 @@ onMount(() => {
 	}
 
 	.mj-play-fab.is-playing {
-		background: var(--mj-accent-solid);
-		border-color: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		background: var(--mj-accent-soft);
+		border: 2px solid var(--mj-accent);
+		color: var(--mj-accent-ink);
+		box-shadow: 0 0 0 3px var(--mj-accent-ring);
 	}
 
 	.mj-play-fab:active {

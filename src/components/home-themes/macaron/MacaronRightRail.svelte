@@ -1047,20 +1047,26 @@ onMount(() => {
 	}
 
 	.mj-omi-btn {
-		padding: 0.36rem 0.72rem;
+		padding: 0.34rem 0.76rem;
 		border-radius: 999px;
-		border: none;
-		background: var(--mj-seal-solid);
-		color: var(--mj-on-seal);
+		border: 1.5px solid var(--mj-seal);
+		background: var(--mj-paper);
+		color: var(--mj-seal-ink);
 		font-size: 0.74rem;
 		font-weight: 700;
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: transform 0.15s ease, opacity 0.15s ease;
+		transition: transform 0.16s ease, background-color 0.16s ease;
 	}
 
 	.mj-omi-btn:hover:not(:disabled) {
+		background: var(--mj-pink-soft);
 		transform: translateY(-1px);
+	}
+
+	.mj-omi-btn:disabled {
+		opacity: 0.65;
+		cursor: wait;
 	}
 
 	.mj-omi-slip {
@@ -1086,10 +1092,11 @@ onMount(() => {
 	}
 
 	.mj-omi-rank {
-		padding: 0.1rem 0.48rem;
+		padding: 0.08rem 0.46rem;
 		border-radius: 4px;
-		background: var(--mj-seal-solid);
-		color: var(--mj-on-seal);
+		border: 1.5px solid var(--mj-seal);
+		background: var(--mj-pink-soft);
+		color: var(--mj-seal-ink);
 		font-family: var(--mj-font-display);
 		font-size: 0.76rem;
 		font-weight: 700;
@@ -1190,33 +1197,27 @@ onMount(() => {
 	}
 
 	.mj-memopad-perf {
-		height: 3px;
-		border-bottom: 1px solid var(--mj-border);
+		height: 5px;
+		border-bottom: 1.5px dashed var(--mj-border-strong);
 		background: var(--mj-paper-warm);
 	}
 
 	.mj-memopad-pages {
-		padding: 0.5rem 0.56rem 0.62rem;
+		padding: 0.62rem 0.88rem 0.78rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.35rem;
+		gap: 0.65rem;
 	}
 
 	.mj-memo-entry {
 		display: block;
-		padding: 0.45rem 0.52rem;
-		border-radius: 7px;
 		text-decoration: none;
 		color: var(--mj-ink);
-		transition:
-			background-color 0.16s ease,
-			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-			color 0.15s ease;
+		transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.15s ease;
 	}
 
 	.mj-memo-entry:hover {
-		background: var(--mj-paper-warm);
-		transform: translateX(2px);
+		transform: translateX(3px);
 	}
 
 	.mj-memo-entry:hover .mj-memo-text {
@@ -1247,14 +1248,23 @@ onMount(() => {
 	}
 
 	.mj-memo-text {
+		--memo-lh: 24px;
 		margin: 0;
 		font-size: 0.8rem;
-		line-height: 1.56;
+		line-height: var(--memo-lh);
 		color: var(--mj-ink-2);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
+		background-image: repeating-linear-gradient(
+			to bottom,
+			transparent 0,
+			transparent calc(var(--memo-lh) - 1px),
+			var(--mj-grid-line) calc(var(--memo-lh) - 1px),
+			var(--mj-grid-line) var(--memo-lh)
+		);
+		background-position: 0 0;
 	}
 
 	/* 4. 牛皮衬底彩色留言小纸条墙（无外框白盒） */

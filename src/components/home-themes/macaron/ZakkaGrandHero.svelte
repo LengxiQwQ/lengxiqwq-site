@@ -1371,51 +1371,36 @@ onMount(() => {
 		gap: 0.45rem;
 	}
 
+	/* 长方形按钮端正 0deg 摆放 */
 	.mj-sky-pill {
 		position: relative;
 		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.36rem;
-		height: 2.2rem;
+		height: 2.25rem;
 		padding: 0 0.78rem;
-		border-radius: 10px;
-		border: 1.5px dashed var(--mj-border-strong);
-		background: var(--mj-paper);
+		border-radius: var(--mj-radius-handdrawn);
+		border: 2px dashed var(--mj-border-strong);
+		background-color: var(--mj-paper);
 		color: var(--mj-ink);
 		font-size: 0.78rem;
 		font-weight: 600;
 		cursor: pointer;
-		overflow: hidden;
-		transform: rotate(1.2deg);
 		box-shadow: 0 4px 12px rgba(48, 34, 30, 0.12);
 		transition:
-			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-			border-color 0.16s ease,
-			border-style 0.16s ease,
-			color 0.16s ease;
-	}
-
-	.mj-sky-pill::before {
-		content: "";
-		position: absolute;
-		inset: 2px;
-		border-radius: 7px;
-		background: var(--mj-lemon-soft);
-		z-index: -1;
-		transform-origin: left center;
-		transform: scaleX(0);
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+			transform 0.22s var(--mj-ease-paper),
+			border-color 0.2s ease,
+			background-color 0.2s ease,
+			color 0.2s ease;
 	}
 
 	.mj-sky-pill:hover {
-		transform: rotate(1.2deg) scale(1.03);
+		transform: translateY(-1.5px) scale(1.03);
 		border-color: var(--mj-accent);
-		border-style: solid;
-	}
-
-	.mj-sky-pill:hover::before {
-		transform: scaleX(1);
+		background-color: var(--mj-lemon-soft);
+		background-image: var(--mj-hl-stripes);
+		color: var(--mj-ink);
 	}
 
 	.mj-sky-pill:hover :global(svg) {
@@ -1423,14 +1408,10 @@ onMount(() => {
 	}
 
 	.mj-sky-pill.is-on {
-		background: var(--mj-mint-soft);
+		background-color: var(--mj-mint-soft);
+		background-image: var(--mj-tape-stripes);
 		border-color: var(--mj-mint);
-		border-style: solid;
 		color: var(--mj-mint-ink);
-	}
-
-	.mj-sky-pill.is-on::before {
-		display: none;
 	}
 
 	/* 3. 中央纯净实体手账扉页 + 底部垂挂马卡龙书签丝带（零高斯模糊、零渐变、稳固不跳动） */
@@ -1448,37 +1429,51 @@ onMount(() => {
 		align-items: center;
 	}
 
+	/* 实体手工毛边纸扉页（纸面放进 ::before 挂 #mj-paper-edge 滤镜，文字与头像保持 100% 锐利） */
 	.mj-frosted-sheet {
 		position: relative;
 		z-index: 4;
 		width: 100%;
 		padding: 1.85rem 2.1rem 1.55rem;
-		border-radius: 8px;
-		background-color: var(--mj-paper);
-		background-image: radial-gradient(var(--mj-dot) 1px, transparent 1px);
-		background-size: 16px 16px;
-		border: 1.5px solid var(--mj-border-strong);
-		box-shadow:
-			0 2px 6px rgba(56, 38, 30, 0.1),
-			0 18px 38px -16px rgba(42, 26, 20, 0.28);
+		border-radius: 6px;
+		background: transparent;
+		border: none;
 		text-align: center;
 		color: var(--mj-ink);
 		user-select: text;
 	}
 
-	.mj-frosted-sheet::after {
+	.mj-frosted-sheet::before {
 		content: "";
 		position: absolute;
-		inset: 6px;
-		border-radius: 5px;
-		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 70%, transparent);
+		inset: 0;
+		z-index: -1;
+		border-radius: 6px;
+		background-color: var(--mj-paper);
+		background-image: radial-gradient(var(--mj-dot) 1px, transparent 1px);
+		background-size: 16px 16px;
+		filter:
+			url("#mj-paper-edge")
+			drop-shadow(0 3px 6px rgba(56, 38, 30, 0.12))
+			drop-shadow(0 18px 34px rgba(42, 26, 20, 0.24));
 		pointer-events: none;
 	}
 
-	:global(html.dark) .mj-frosted-sheet {
-		box-shadow:
-			0 4px 12px rgba(4, 2, 10, 0.45),
-			0 22px 46px -14px rgba(4, 2, 10, 0.65);
+	.mj-frosted-sheet::after {
+		content: "";
+		position: absolute;
+		inset: 8px;
+		border-radius: 4px;
+		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 58%, transparent);
+		pointer-events: none;
+	}
+
+	:global(html.dark) .mj-frosted-sheet::before {
+		box-shadow: inset 0 0 0 1px rgba(255, 245, 240, 0.08);
+		filter:
+			url("#mj-paper-edge")
+			drop-shadow(0 5px 12px rgba(4, 2, 10, 0.48))
+			drop-shadow(0 22px 44px rgba(4, 2, 10, 0.64));
 	}
 
 	.mj-sheet-top-tape {
@@ -1595,13 +1590,13 @@ onMount(() => {
 		border-top: 1px dashed var(--mj-border);
 	}
 
-	/* Hero 扉页快捷入口：手绘微斜马卡龙荧光笔（适当放大居中在文字背后） */
+	/* Hero 扉页快捷入口：手绘微弧 + 45° 斜纹荧光笔（clip-path 从左向右居中刷出） */
 	.mj-sheet-link {
-		--hl-tilt: -1.6deg;
+		--hl-tilt: -1.3deg;
 		--hl-bg: var(--mj-accent-soft);
 		position: relative;
 		z-index: 1;
-		padding: 0.22rem 0.48rem;
+		padding: 0.24rem 0.52rem;
 		font-size: 0.86rem;
 		font-weight: 600;
 		letter-spacing: 0.04em;
@@ -1611,22 +1606,22 @@ onMount(() => {
 	}
 
 	.mj-sheet-link:nth-child(2) {
-		--hl-tilt: 1.4deg;
+		--hl-tilt: 1.1deg;
 		--hl-bg: var(--mj-mint-soft);
 	}
 
 	.mj-sheet-link:nth-child(3) {
-		--hl-tilt: -1.2deg;
+		--hl-tilt: -1deg;
 		--hl-bg: var(--mj-lemon-soft);
 	}
 
 	.mj-sheet-link:nth-child(4) {
-		--hl-tilt: 1.5deg;
+		--hl-tilt: 1.2deg;
 		--hl-bg: var(--mj-sky-soft);
 	}
 
 	.mj-sheet-link:nth-child(5) {
-		--hl-tilt: -1.4deg;
+		--hl-tilt: -1.2deg;
 		--hl-bg: var(--mj-lavender-soft);
 	}
 
@@ -1636,16 +1631,15 @@ onMount(() => {
 		left: 0.04rem;
 		right: 0.04rem;
 		top: 52%;
-		height: 1.26rem;
-		border-radius: 9px 4px 10px 5px / 5px 9px 4px 9px;
-		background: var(--hl-bg);
+		height: 1.32rem;
+		border-radius: var(--mj-radius-handdrawn);
+		background-color: var(--hl-bg);
+		background-image: var(--mj-tape-stripes);
 		z-index: -1;
-		transform-origin: left center;
-		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(0);
-		opacity: 0;
-		transition:
-			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-			opacity 0.15s ease;
+		transform: translateY(-50%) rotate(var(--hl-tilt));
+		clip-path: inset(0% 50% 0% 50%);
+		opacity: 0.96;
+		transition: clip-path 0.32s var(--mj-ease-paper);
 	}
 
 	.mj-sheet-link:hover {
@@ -1653,11 +1647,10 @@ onMount(() => {
 	}
 
 	.mj-sheet-link:hover::before {
-		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(1);
-		opacity: 1;
+		clip-path: inset(0% 0% 0% 0%);
 	}
 
-	/* 底部垂挂 5 条纯平马卡龙书签丝带：上端插进纸卡背面 12px，悬停顺滑下抽绝不裂开缝隙 */
+	/* 底部垂挂 5 条斜纹和纸马卡龙书签丝带：上端插进纸卡背面 12px，悬停顺滑下抽绝不裂开缝隙 */
 	.mj-hero-ribbons {
 		display: flex;
 		align-items: flex-start;
@@ -1672,14 +1665,15 @@ onMount(() => {
 		display: inline-flex;
 		align-items: flex-end;
 		justify-content: center;
-		width: 2.15rem;
+		width: 2.18rem;
 		height: 3.55rem;
 		padding-bottom: 0.92rem;
 		color: #382e2b;
 		text-decoration: none;
+		background-image: var(--mj-tape-stripes);
 		clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 85%, 0 100%);
 		filter: drop-shadow(0 5px 8px rgba(38, 24, 18, 0.2));
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+		transition: transform 0.24s var(--mj-ease-paper), filter 0.2s ease;
 	}
 
 	/* 极克制的错落书签长度，更像真实夹在手账本里的一排彩色丝带 */
@@ -1701,27 +1695,27 @@ onMount(() => {
 	}
 
 	.mj-bookmark-ribbon.tone-pink {
-		background: #f0b3c5;
+		background-color: #f0b3c5;
 		color: #63273b;
 	}
 
 	.mj-bookmark-ribbon.tone-lemon {
-		background: #f3dc8c;
+		background-color: #f3dc8c;
 		color: #5d420c;
 	}
 
 	.mj-bookmark-ribbon.tone-mint {
-		background: #9cd6be;
+		background-color: #9cd6be;
 		color: #1c5340;
 	}
 
 	.mj-bookmark-ribbon.tone-sky {
-		background: #9ecae9;
+		background-color: #9ecae9;
 		color: #1e4b70;
 	}
 
 	.mj-bookmark-ribbon.tone-lavender {
-		background: #c7b8eb;
+		background-color: #c7b8eb;
 		color: #3f2f6d;
 	}
 
@@ -1933,54 +1927,38 @@ onMount(() => {
 		animation: mjSparkleBurst 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
-	/* 5. 底部中央端正虚线手账纸签 + 右下角规整工具托盘 */
+	/* 5. 底部中央端正手绘虚线纸签 + 右下角规整工具托盘（长方形按钮一律端正 0deg，去纯色厚块） */
 	.mj-scroll-cue {
 		position: absolute;
 		bottom: 16px;
 		left: 50%;
-		transform: translateX(-50%) rotate(-1deg);
+		transform: translateX(-50%);
 		z-index: 28;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.42rem;
-		padding: 0.38rem 0.96rem;
-		border-radius: 10px;
-		border: 1.5px dashed var(--mj-border-strong);
-		background: var(--mj-paper);
+		padding: 0.38rem 0.98rem;
+		border-radius: var(--mj-radius-handdrawn);
+		border: 2px dashed var(--mj-border-strong);
+		background-color: var(--mj-paper);
 		color: var(--mj-ink);
 		font-size: 0.76rem;
 		font-weight: 700;
 		cursor: pointer;
-		overflow: hidden;
 		box-shadow: 0 4px 14px rgba(42, 28, 24, 0.14);
 		transition:
-			transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-			border-color 0.18s ease,
-			border-style 0.18s ease,
-			color 0.18s ease;
-	}
-
-	.mj-scroll-cue::before {
-		content: "";
-		position: absolute;
-		inset: 2px;
-		border-radius: 7px;
-		background: var(--mj-accent-soft);
-		z-index: -1;
-		transform-origin: left center;
-		transform: scaleX(0);
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+			transform 0.22s var(--mj-ease-paper),
+			border-color 0.2s ease,
+			background-color 0.2s ease,
+			color 0.2s ease;
 	}
 
 	.mj-scroll-cue:hover {
-		transform: translate(-50%, -2px) rotate(-1deg);
+		transform: translate(-50%, -2px) scale(1.03);
 		border-color: var(--mj-accent);
-		border-style: solid;
+		background-color: var(--mj-accent-soft);
+		background-image: var(--mj-hl-stripes);
 		color: var(--mj-accent-ink);
-	}
-
-	.mj-scroll-cue:hover::before {
-		transform: scaleX(1);
 	}
 
 	.mj-scroll-arrow {
@@ -2002,8 +1980,8 @@ onMount(() => {
 		align-items: center;
 		gap: 0.38rem;
 		padding: 0.34rem 0.52rem 0.34rem 0.62rem;
-		border-radius: 12px;
-		border: 1.5px dashed var(--mj-border-strong);
+		border-radius: var(--mj-radius-handdrawn);
+		border: 2px dashed var(--mj-border-strong);
 		background: var(--mj-paper);
 		box-shadow: 0 6px 18px rgba(42, 28, 24, 0.14);
 	}
@@ -2043,71 +2021,56 @@ onMount(() => {
 	}
 
 	.mj-dock-btn {
-		position: relative;
-		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.28rem;
-		height: 1.84rem;
-		padding: 0 0.48rem;
-		border-radius: 8px;
-		border: 1px dashed transparent;
-		background: transparent;
+		height: 1.88rem;
+		padding: 0 0.5rem;
+		border-radius: var(--mj-radius-handdrawn);
+		border: 1.5px dashed transparent;
+		background-color: transparent;
 		color: var(--mj-ink-2);
 		font-size: 0.74rem;
 		font-weight: 700;
 		white-space: nowrap;
 		flex-shrink: 0;
 		cursor: pointer;
-		overflow: hidden;
-		transition: border-color 0.15s ease, color 0.15s ease, transform 0.16s ease;
-	}
-
-	.mj-dock-btn::before {
-		content: "";
-		position: absolute;
-		inset: 1px;
-		border-radius: 6px;
-		background: var(--mj-accent-soft);
-		z-index: -1;
-		transform-origin: left center;
-		transform: scaleX(0);
-		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+		transition:
+			border-color 0.18s ease,
+			background-color 0.18s ease,
+			color 0.18s ease,
+			transform 0.2s var(--mj-ease-paper);
 	}
 
 	.mj-dock-btn:hover {
-		border-color: color-mix(in srgb, var(--mj-accent) 45%, transparent);
+		border-color: var(--mj-accent);
+		background-color: var(--mj-accent-soft);
+		background-image: var(--mj-hl-stripes);
 		color: var(--mj-accent-ink);
-	}
-
-	.mj-dock-btn:hover::before {
-		transform: scaleX(1);
+		transform: translateY(-1px) scale(1.04);
 	}
 
 	.mj-dock-btn.is-bag {
 		padding: 0 0.68rem;
-		border-radius: 8px;
-		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 55%, transparent);
-		background: var(--mj-accent-soft);
+		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 60%, transparent);
+		background-color: var(--mj-accent-soft);
+		background-image: var(--mj-tape-stripes);
 		color: var(--mj-accent-ink);
-		transform: rotate(-1.2deg);
-	}
-
-	.mj-dock-btn.is-bag::before {
-		display: none;
 	}
 
 	.mj-dock-btn.is-bag:hover {
-		border-style: solid;
 		border-color: var(--mj-accent);
-		transform: rotate(-1.2deg) scale(1.03);
+		transform: translateY(-1px) scale(1.03);
 	}
 
+	/* 展开态告别生硬厚重纯色块，改用柔和斜纹 + 清晰实线框与柔光环 */
 	.mj-dock-btn.is-bag.is-open {
 		border-style: solid;
-		border-color: var(--mj-accent-solid);
-		background: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		border-color: var(--mj-accent);
+		background-color: var(--mj-accent-soft);
+		background-image: var(--mj-hl-stripes);
+		color: var(--mj-accent-ink);
+		box-shadow: 0 0 0 2px var(--mj-accent-ring);
 	}
 
 	/* 贴纸手账袋抽屉 */

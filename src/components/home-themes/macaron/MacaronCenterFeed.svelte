@@ -520,31 +520,30 @@ function goPage(p: number, shouldScroll = true) {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-width: 1.7rem;
-		height: 1.7rem;
+		min-width: 1.68rem;
+		height: 1.68rem;
 		padding: 0 0.36rem;
-		border-radius: 7px;
-		border: 1px dashed var(--mj-border-strong);
+		border-radius: 6px;
+		border: 1px solid var(--mj-border-strong);
 		background: var(--mj-paper);
 		color: var(--mj-ink-2);
 		font-size: 0.72rem;
 		font-weight: 700;
 		cursor: pointer;
-		transition: background-color 0.14s ease, border-color 0.14s ease, border-style 0.14s ease, color 0.14s ease;
+		transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 	}
 
 	.mj-top-page-btn:hover:not(:disabled) {
 		border-color: var(--mj-accent);
-		border-style: solid;
 		background: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 	}
 
 	.mj-top-page-btn.is-current {
-		background: var(--mj-accent-solid);
-		border-style: solid;
-		border-color: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		background: var(--mj-accent-soft);
+		border-color: var(--mj-accent);
+		color: var(--mj-accent-ink);
+		font-weight: 800;
 	}
 
 	.mj-top-page-btn:disabled {
@@ -562,22 +561,27 @@ function goPage(p: number, shouldScroll = true) {
 	.mj-project-card {
 		display: flex;
 		flex-direction: column;
-		padding: 0.72rem;
-		border-radius: 11px;
+		padding: 0.76rem;
+		border-radius: 6px;
 	}
 
 	.mj-project-card:hover {
 		transform: translateY(-3px);
-		border-color: var(--mj-border-strong);
-		box-shadow: var(--mj-shadow-hover);
 	}
 
+	/* 胶带错落斜贴：左卡左上斜贴、右卡顶偏右斜贴，告别千篇一律居中贴 */
 	.mj-proj-tape {
 		top: -9px;
-		left: 50%;
-		transform: translateX(-50%);
-		width: 60px;
-		height: 16px;
+		left: 18px;
+		width: 64px;
+		height: 17px;
+		transform: rotate(-10deg);
+	}
+
+	.mj-project-card:nth-child(2n) .mj-proj-tape {
+		left: auto;
+		right: 22px;
+		transform: rotate(9deg);
 	}
 
 	.mj-project-cover {
@@ -657,16 +661,21 @@ function goPage(p: number, shouldScroll = true) {
 		font-weight: 700;
 		color: var(--mj-ink);
 		text-decoration: none;
-		line-height: 1.35;
-		display: -webkit-box;
-		-webkit-line-clamp: 1;
-		-webkit-box-orient: vertical;
+		line-height: 1.4;
+		white-space: nowrap;
 		overflow: hidden;
-		transition: color 0.15s ease;
+		text-overflow: ellipsis;
+		background-image: linear-gradient(var(--mj-marker), var(--mj-marker));
+		background-repeat: no-repeat;
+		background-position: 0 82%;
+		background-size: 0% 0.44em;
+		transition: color 0.18s ease, background-size 0.36s var(--mj-ease-paper);
 	}
 
+	.mj-project-card:hover .mj-project-title,
 	.mj-project-title:hover {
 		color: var(--mj-accent-ink);
+		background-size: 100% 0.44em;
 	}
 
 	.mj-project-date {
@@ -817,94 +826,73 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-filter-strip {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.6rem;
-		padding: 0.5rem 0.65rem;
-		border-radius: 10px;
+		padding: 0.54rem 0.72rem;
+		border-radius: 6px;
+		background: transparent;
+		border: none;
+		margin-bottom: 1rem;
+	}
+
+	.mj-filter-strip::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		border-radius: 6px;
 		background: var(--mj-paper);
-		border: 1px solid var(--mj-border-strong);
-		box-shadow: var(--mj-shadow-sm);
-		margin-bottom: 0.95rem;
+		filter:
+			url("#mj-paper-edge")
+			drop-shadow(0 2px 7px rgba(84, 58, 42, 0.055));
+		pointer-events: none;
+	}
+
+	:global(html.dark) .mj-filter-strip::before {
+		box-shadow: inset 0 0 0 1px rgba(255, 245, 240, 0.06);
+		filter:
+			url("#mj-paper-edge")
+			drop-shadow(0 3px 10px rgba(4, 2, 10, 0.28));
 	}
 
 	.mj-filter-pills {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.42rem;
+		gap: 0.32rem;
 	}
 
-	/* 分类筛选按钮：手绘微斜马卡龙荧光笔（放大居中在文字背后） */
+	/* 恢复文章筛选区原本清爽简洁的按钮样式 */
 	.mj-filter-pill {
-		--fp-tilt: -1.5deg;
-		--fp-bg: var(--mj-accent-soft);
-		position: relative;
-		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.32rem;
-		height: 2rem;
-		padding: 0 0.68rem;
-		border: none;
+		height: 1.95rem;
+		padding: 0 0.74rem;
+		border-radius: 6px;
+		border: 1px solid transparent;
 		background: transparent;
 		color: var(--mj-ink-2);
-		font-size: 0.83rem;
+		font-size: 0.82rem;
 		font-weight: 600;
 		cursor: pointer;
-		transition: color 0.16s ease;
-	}
-
-	.mj-filter-pill:nth-child(2n) {
-		--fp-tilt: 1.3deg;
-		--fp-bg: var(--mj-mint-soft);
-	}
-
-	.mj-filter-pill:nth-child(3n) {
-		--fp-tilt: -1.1deg;
-		--fp-bg: var(--mj-lemon-soft);
-	}
-
-	.mj-filter-pill::before {
-		content: "";
-		position: absolute;
-		left: 0.1rem;
-		right: 0.1rem;
-		top: 52%;
-		height: 1.26rem;
-		border-radius: 9px 4px 10px 5px / 5px 9px 4px 9px;
-		background: var(--fp-bg);
-		z-index: -1;
-		transform-origin: left center;
-		transform: translateY(-50%) rotate(var(--fp-tilt)) scaleX(0);
-		opacity: 0;
-		transition:
-			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-			opacity 0.16s ease,
-			height 0.18s ease;
+		transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 	}
 
 	.mj-filter-pill:hover {
+		background: var(--mj-paper-warm);
 		color: var(--mj-ink);
 	}
 
-	.mj-filter-pill:hover::before {
-		transform: translateY(-50%) rotate(var(--fp-tilt)) scaleX(1);
-		opacity: 0.95;
-	}
-
 	.mj-filter-pill.is-active {
-		color: var(--mj-accent-ink);
-		font-weight: 700;
-	}
-
-	.mj-filter-pill.is-active::before {
 		background: var(--mj-accent-soft);
-		height: 1.34rem;
-		transform: translateY(-50%) rotate(-1.4deg) scaleX(1);
-		opacity: 1;
+		color: var(--mj-accent-ink);
+		border-color: color-mix(in srgb, var(--mj-accent) 40%, transparent);
 	}
 
 	.mj-pill-count {
@@ -916,62 +904,36 @@ function goPage(p: number, shouldScroll = true) {
 	.mj-filter-actions {
 		display: flex;
 		align-items: center;
-		gap: 0.42rem;
+		gap: 0.38rem;
 	}
 
 	.mj-mini-action {
-		position: relative;
-		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.28rem;
-		height: 1.98rem;
-		padding: 0 0.64rem;
-		border-radius: 8px;
-		border: 1.5px dashed var(--mj-border-strong);
+		height: 1.95rem;
+		padding: 0 0.6rem;
+		border-radius: 6px;
+		border: 1px solid var(--mj-border);
 		background: var(--mj-paper-warm);
 		color: var(--mj-ink-2);
 		font-size: 0.75rem;
 		font-weight: 600;
 		cursor: pointer;
-		overflow: hidden;
-		transition: border-color 0.16s ease, border-style 0.16s ease, color 0.16s ease;
-	}
-
-	.mj-mini-action:last-child {
-		width: 1.98rem;
-		padding: 0;
-		justify-content: center;
-		border-radius: 999px;
-	}
-
-	.mj-mini-action::before {
-		content: "";
-		position: absolute;
-		inset: 2px;
-		border-radius: inherit;
-		background: var(--mj-accent-soft);
-		z-index: -1;
-		transform-origin: left center;
-		transform: scaleX(0);
-		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 	}
 
 	.mj-mini-action:hover {
 		border-color: var(--mj-accent);
-		border-style: solid;
+		background: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
-	}
-
-	.mj-mini-action:hover::before {
-		transform: scaleX(1);
 	}
 
 	.mj-view-switch {
 		display: inline-flex;
 		padding: 2px;
-		border-radius: 8px;
-		border: 1.5px dashed var(--mj-border-strong);
+		border-radius: 7px;
+		border: 1px solid var(--mj-border);
 		background: var(--mj-paper-inset);
 	}
 
@@ -1059,20 +1021,19 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-post-card:hover {
-		transform: translateY(-2px);
-		border-color: var(--mj-border-strong);
-		box-shadow: var(--mj-shadow-hover);
+		transform: translateY(-2.5px);
 	}
 
 	.mj-post-card.is-pinned {
-		background: color-mix(in srgb, var(--mj-lemon-note) 26%, var(--mj-paper));
+		--mj-sheet-bg: color-mix(in srgb, var(--mj-lemon-note) 32%, var(--mj-paper));
 	}
 
 	.mj-pin-corner-tape {
-		top: -8px;
+		top: -9px;
 		right: 26px;
-		width: 60px;
-		height: 16px;
+		width: 62px;
+		height: 17px;
+		transform: rotate(9deg);
 	}
 
 	.mj-post-main {
@@ -1121,18 +1082,32 @@ function goPage(p: number, shouldScroll = true) {
 		font-family: var(--mj-font-display);
 		font-size: 1.14rem;
 		font-weight: 700;
-		line-height: 1.45;
+		line-height: 1.5;
 		color: var(--mj-ink);
 	}
 
+	/* 文章标题荧光笔逐行扫过效果（Marker Swipe） */
 	.mj-post-title a {
+		display: inline;
 		color: inherit;
 		text-decoration: none;
-		transition: color 0.15s ease;
+		padding: 0 2px;
+		background-image: linear-gradient(var(--mj-marker), var(--mj-marker));
+		background-repeat: no-repeat;
+		background-position: 0 78%;
+		background-size: 0% 0.46em;
+		transition: color 0.18s ease, background-size 0.38s var(--mj-ease-paper);
 	}
 
-	.mj-post-title a:hover {
+	.mj-post-card.is-pinned .mj-post-title a {
+		background-image: linear-gradient(var(--mj-marker-warm), var(--mj-marker-warm));
+		background-size: 100% 0.46em;
+	}
+
+	.mj-post-card:hover .mj-post-title a,
+	.mj-post-title a:focus-visible {
 		color: var(--mj-accent-ink);
+		background-size: 100% 0.46em;
 	}
 
 	.mj-lock-icon {
@@ -1166,26 +1141,56 @@ function goPage(p: number, shouldScroll = true) {
 	.mj-post-tags {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.34rem;
+		gap: 0.42rem;
 	}
 
+	/* 马卡龙斜纹和纸小胶带标签（长方形标签端正 0deg 摆放，低饱和五色轮换） */
 	.mj-post-tag {
-		padding: 0.14rem 0.48rem;
-		border-radius: 5px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper-warm);
-		color: var(--mj-ink-2);
+		--tag-bg: var(--mj-pink-soft);
+		--tag-ink: var(--mj-pink-ink);
+		padding: 0.16rem 0.54rem;
+		border-radius: 3px;
+		border: 1px dashed transparent;
+		background-color: var(--tag-bg);
+		background-image: var(--mj-tape-stripes);
+		color: var(--tag-ink);
 		font-size: 0.72rem;
-		font-weight: 500;
+		font-weight: 600;
 		cursor: pointer;
-		transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+		transition:
+			transform 0.2s var(--mj-ease-paper),
+			border-color 0.16s ease,
+			box-shadow 0.18s ease;
 	}
 
-	.mj-post-tag:hover,
+	.mj-post-tag:nth-child(5n + 2) {
+		--tag-bg: var(--mj-mint-soft);
+		--tag-ink: var(--mj-mint-ink);
+	}
+
+	.mj-post-tag:nth-child(5n + 3) {
+		--tag-bg: var(--mj-sky-soft);
+		--tag-ink: var(--mj-sky-ink);
+	}
+
+	.mj-post-tag:nth-child(5n + 4) {
+		--tag-bg: var(--mj-lemon-soft);
+		--tag-ink: var(--mj-lemon-ink);
+	}
+
+	.mj-post-tag:nth-child(5n + 5) {
+		--tag-bg: var(--mj-lavender-soft);
+		--tag-ink: var(--mj-lavender-ink);
+	}
+
+	.mj-post-tag:hover {
+		transform: translateY(-1.5px) scale(1.03);
+		box-shadow: var(--mj-shadow-sm);
+	}
+
 	.mj-post-tag.is-selected {
-		background: var(--mj-accent-soft);
-		border-color: color-mix(in srgb, var(--mj-accent) 42%, transparent);
-		color: var(--mj-accent-ink);
+		border-color: var(--mj-accent);
+		box-shadow: var(--mj-shadow-sm);
 	}
 
 	.mj-read-more {
@@ -1196,15 +1201,17 @@ function goPage(p: number, shouldScroll = true) {
 		font-weight: 700;
 		color: var(--mj-accent-ink);
 		text-decoration: none;
-		transition: gap 0.18s ease;
-	}
-
-	.mj-post-card:hover .mj-post-title a {
-		color: var(--mj-accent-ink);
+		padding: 0 2px;
+		background-image: linear-gradient(var(--mj-marker), var(--mj-marker));
+		background-repeat: no-repeat;
+		background-position: 0 82%;
+		background-size: 0% 0.42em;
+		transition: gap 0.18s ease, background-size 0.32s var(--mj-ease-paper);
 	}
 
 	.mj-post-card:hover .mj-read-more {
 		gap: 0.42rem;
+		background-size: 100% 0.42em;
 	}
 
 	/* 贴进手账内页的象牙白边相片框（列表态严格锁定统一高度，避免竖屏封面撑高卡片） */
@@ -1265,15 +1272,20 @@ function goPage(p: number, shouldScroll = true) {
 	.mj-reset-filter-btn {
 		padding: 0.45rem 1rem;
 		border-radius: 999px;
-		border: none;
-		background: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		border: 1px solid var(--mj-accent);
+		background: var(--mj-accent-soft);
+		color: var(--mj-accent-ink);
 		font-size: 0.82rem;
 		font-weight: 700;
 		cursor: pointer;
+		transition: background-color 0.15s ease, transform 0.16s ease;
 	}
 
-	/* 翻页书签条 */
+	.mj-reset-filter-btn:hover {
+		transform: translateY(-1px);
+	}
+
+	/* 翻页书签条（恢复简洁老样式，去深纯色块与硬底影） */
 	.mj-pagination {
 		display: flex;
 		flex-wrap: wrap;
@@ -1297,28 +1309,26 @@ function goPage(p: number, shouldScroll = true) {
 		height: 2.2rem;
 		padding: 0 0.6rem;
 		border-radius: 8px;
-		border: 1.5px dashed var(--mj-border-strong);
+		border: 1px solid var(--mj-border-strong);
 		background: var(--mj-paper);
 		color: var(--mj-ink-2);
 		font-size: 0.84rem;
 		font-weight: 700;
 		cursor: pointer;
-		transition: background-color 0.16s ease, border-color 0.16s ease, border-style 0.16s ease, color 0.16s ease, transform 0.16s ease;
+		transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 	}
 
 	.mj-page-btn:hover:not(:disabled) {
 		border-color: var(--mj-accent);
-		border-style: solid;
 		background: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
-		transform: scale(1.05);
 	}
 
 	.mj-page-btn.is-current {
-		background: var(--mj-accent-solid);
-		border-style: solid;
-		border-color: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		background: var(--mj-accent-soft);
+		border-color: var(--mj-accent);
+		color: var(--mj-accent-ink);
+		font-weight: 800;
 	}
 
 	.mj-page-btn:disabled {
@@ -1327,43 +1337,24 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-archive-link {
-		position: relative;
-		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.44rem 0.92rem;
-		border-radius: 9px;
-		border: 1.5px dashed var(--mj-border-strong);
+		padding: 0.45rem 0.9rem;
+		border-radius: 8px;
+		border: 1px solid var(--mj-border-strong);
 		background: var(--mj-paper);
 		color: var(--mj-ink-2);
 		font-size: 0.8rem;
 		font-weight: 600;
 		text-decoration: none;
-		overflow: hidden;
-		transition: border-color 0.16s ease, border-style 0.16s ease, color 0.16s ease;
-	}
-
-	.mj-archive-link::before {
-		content: "";
-		position: absolute;
-		inset: 2px;
-		border-radius: 6px;
-		background: var(--mj-mint-soft);
-		z-index: -1;
-		transform-origin: left center;
-		transform: scaleX(0);
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 	}
 
 	.mj-archive-link:hover {
-		border-color: var(--mj-mint);
-		border-style: solid;
-		color: var(--mj-mint-ink);
-	}
-
-	.mj-archive-link:hover::before {
-		transform: scaleX(1);
+		border-color: var(--mj-accent);
+		background: var(--mj-accent-soft);
+		color: var(--mj-accent-ink);
 	}
 
 	@media (max-width: 900px) {

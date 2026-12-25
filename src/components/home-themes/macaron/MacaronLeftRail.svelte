@@ -1326,9 +1326,9 @@ onMount(() => {
 	}
 
 	.mj-sp-action.is-primary:hover {
-		background: var(--mj-accent-solid);
-		border-color: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		background: var(--mj-accent-soft);
+		border-color: var(--mj-accent);
+		color: var(--mj-accent-ink);
 	}
 
 	.mj-sp-arrow {
@@ -1453,10 +1453,10 @@ onMount(() => {
 	}
 
 	.mj-postit-cta:hover {
-		background: var(--mj-accent-solid);
+		background: var(--mj-accent-soft);
 		border-style: solid;
-		border-color: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		border-color: var(--mj-accent);
+		color: var(--mj-accent-ink);
 		transform: translateY(-1px);
 		gap: 0.52rem;
 	}

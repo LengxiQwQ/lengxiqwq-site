@@ -200,7 +200,17 @@ onMount(() => {
 </script>
 
 <div id="macaron-journal-root" class="mj-shell">
-	<!-- 1. 首屏全宽高清大壁纸 Hero（通透雾面硫酸纸扉页 + 垂挂彩色书签丝带 + 可拖拽贴纸） -->
+	<!-- 全局轻量 SVG 手工纸微毛边滤镜（仅作用于静态纸卡底面伪元素，不糊文字图片；勿用 display:none 以免滤镜失效） -->
+	<svg class="mj-svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+		<defs>
+			<filter id="mj-paper-edge" x="-4%" y="-4%" width="108%" height="108%">
+				<feTurbulence type="fractalNoise" baseFrequency="0.038" numOctaves="2" seed="7" result="noise" />
+				<feDisplacementMap in="SourceGraphic" in2="noise" scale="2.5" xChannelSelector="R" yChannelSelector="G" />
+			</filter>
+		</defs>
+	</svg>
+
+	<!-- 1. 首屏全宽高清大壁纸 Hero（实体手账毛边扉页 + 垂挂斜纹彩色书签丝带 + 可拖拽贴纸） -->
 	<ZakkaGrandHero
 		siteTitle={data.siteTitle}
 		subtitles={data.subtitles}
@@ -323,6 +333,15 @@ onMount(() => {
 	.mj-shell {
 		min-height: 100vh;
 		position: relative;
+	}
+
+	.mj-svg-defs {
+		position: fixed;
+		width: 0;
+		height: 0;
+		overflow: hidden;
+		pointer-events: none;
+		opacity: 0;
 	}
 
 	.mj-workspace {

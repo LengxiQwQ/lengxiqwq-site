@@ -370,16 +370,14 @@ onMount(() => {
 		<div class="mj-tools">
 			<button
 				type="button"
-				class="mj-search-btn"
-				aria-label="搜索全站文章与项目"
+				class="mj-icon-btn mj-search-icon-btn"
+				aria-label="搜索全站文章与项目（Ctrl K）"
 				onclick={() => {
 					playZakkaSfx("paper");
 					onOpenSearch();
 				}}
 			>
-				<MacaronIcon name="search" size={15} />
-				<span class="mj-search-text">搜索</span>
-				<kbd class="mj-kbd">Ctrl K</kbd>
+				<MacaronIcon name="search" size={16} />
 			</button>
 
 			<button
@@ -657,23 +655,22 @@ onMount(() => {
 		transition: color 0.18s ease;
 	}
 
-	/* 品牌名正背后微斜手绘荧光笔涂抹（放大居中） */
+	/* 品牌名正背后斜纹手绘荧光笔涂抹（从中间向左右两边展开） */
 	.mj-brand-btn::after {
 		content: "";
 		position: absolute;
 		left: 2.3rem;
-		right: 0.32rem;
+		right: 0.3rem;
 		top: 52%;
-		height: 1.24rem;
-		border-radius: 10px 4px 11px 5px / 5px 9px 4px 10px;
-		background: var(--mj-accent-soft);
+		height: 1.28rem;
+		border-radius: var(--mj-radius-handdrawn);
+		background-color: var(--mj-accent-soft);
+		background-image: var(--mj-hl-stripes);
 		z-index: -1;
-		transform-origin: left center;
-		transform: translateY(-50%) rotate(-1.3deg) scaleX(0);
-		opacity: 0;
-		transition:
-			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-			opacity 0.16s ease;
+		transform: translateY(-50%) rotate(-1.2deg);
+		clip-path: inset(0% 50% 0% 50%);
+		opacity: 0.96;
+		transition: clip-path 0.32s var(--mj-ease-paper);
 	}
 
 	.mj-brand-btn:hover {
@@ -681,8 +678,7 @@ onMount(() => {
 	}
 
 	.mj-brand-btn:hover::after {
-		transform: translateY(-50%) rotate(-1.3deg) scaleX(1);
-		opacity: 1;
+		clip-path: inset(0% 0% 0% 0%);
 	}
 
 	.mj-brand-avatar {
@@ -730,17 +726,17 @@ onMount(() => {
 		align-items: center;
 	}
 
-	/* 主导航项：手绘微斜马卡龙荧光笔（适当放大并居中在文字背后） */
+	/* 主导航项：手绘微弧 + 45° 斜条纹和纸荧光笔（clip-path 从左向右一寸寸刷开，居中在文字背后） */
 	.mj-nav-link {
-		--hl-tilt: -1.6deg;
+		--hl-tilt: -1.3deg;
 		--hl-color: var(--mj-accent-soft);
 		position: relative;
 		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.34rem;
-		height: 2.25rem;
-		padding: 0 0.66rem;
+		height: 2.28rem;
+		padding: 0 0.68rem;
 		border: none;
 		background: transparent;
 		color: var(--mj-ink-2);
@@ -754,38 +750,38 @@ onMount(() => {
 
 	.mj-nav-links > :nth-child(2n) .mj-nav-link,
 	.mj-nav-links > .mj-nav-link:nth-child(2n) {
-		--hl-tilt: 1.3deg;
+		--hl-tilt: 1.1deg;
 		--hl-color: var(--mj-mint-soft);
 	}
 
 	.mj-nav-links > :nth-child(3n) .mj-nav-link,
 	.mj-nav-links > .mj-nav-link:nth-child(3n) {
-		--hl-tilt: -1.1deg;
+		--hl-tilt: -1deg;
 		--hl-color: var(--mj-lemon-soft);
 	}
 
 	.mj-nav-links > :nth-child(5n) .mj-nav-link,
 	.mj-nav-links > .mj-nav-link:nth-child(5n) {
-		--hl-tilt: 1.5deg;
+		--hl-tilt: 1.2deg;
 		--hl-color: var(--mj-sky-soft);
 	}
 
 	.mj-nav-link::before {
 		content: "";
 		position: absolute;
-		left: 0.12rem;
-		right: 0.12rem;
+		left: 0.1rem;
+		right: 0.1rem;
 		top: 52%;
-		height: 1.28rem;
-		border-radius: 10px 4px 11px 5px / 5px 9px 4px 10px;
-		background: var(--hl-color);
+		height: 1.34rem;
+		border-radius: var(--mj-radius-handdrawn);
+		background-color: var(--hl-color);
+		background-image: var(--mj-tape-stripes);
 		z-index: -1;
-		transform-origin: left center;
-		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(0);
-		opacity: 0;
+		transform: translateY(-50%) rotate(var(--hl-tilt));
+		clip-path: inset(0% 50% 0% 50%);
+		opacity: 0.92;
 		transition:
-			transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-			opacity 0.16s ease,
+			clip-path 0.32s var(--mj-ease-paper),
 			height 0.18s ease;
 	}
 
@@ -795,7 +791,7 @@ onMount(() => {
 		justify-content: center;
 		color: var(--mj-ink-3);
 		flex-shrink: 0;
-		transition: color 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: color 0.16s ease;
 	}
 
 	.mj-nav-link:hover .mj-nav-ico,
@@ -811,8 +807,7 @@ onMount(() => {
 
 	.mj-nav-link:hover::before,
 	.mj-nav-link.is-open::before {
-		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(1);
-		opacity: 0.96;
+		clip-path: inset(0% 0% 0% 0%);
 	}
 
 	.mj-nav-link.is-active {
@@ -821,14 +816,16 @@ onMount(() => {
 	}
 
 	.mj-nav-link.is-active::before {
-		background: var(--mj-accent-soft);
-		height: 1.38rem;
-		transform: translateY(-50%) rotate(-1.5deg) scaleX(1);
+		background-color: var(--mj-accent-soft);
+		background-image: var(--mj-hl-stripes);
+		height: 1.42rem;
+		transform: translateY(-50%) rotate(-1.2deg);
+		clip-path: inset(0% 0% 0% 0%);
 		opacity: 1;
 	}
 
 	.mj-nav-link.is-active:hover::before {
-		height: 1.46rem;
+		height: 1.48rem;
 	}
 
 	.mj-nav-badge {
@@ -987,68 +984,10 @@ onMount(() => {
 	.mj-tools {
 		display: flex;
 		align-items: center;
-		gap: 0.44rem;
+		gap: 0.46rem;
 	}
 
-	/* 搜索按钮：正常圆角矩形 + 虚线边框 + 微微倾斜一点点 */
-	.mj-search-btn {
-		position: relative;
-		z-index: 1;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.42rem;
-		height: 2.18rem;
-		padding: 0 0.56rem 0 0.68rem;
-		border-radius: 9px;
-		border: 1.5px dashed var(--mj-border-strong);
-		background: var(--mj-paper-warm);
-		color: var(--mj-ink-2);
-		font-size: 0.8rem;
-		font-weight: 600;
-		cursor: pointer;
-		overflow: hidden;
-		transform: rotate(-0.8deg);
-		transition:
-			border-color 0.18s ease,
-			border-style 0.18s ease,
-			color 0.18s ease,
-			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.mj-search-btn::before {
-		content: "";
-		position: absolute;
-		inset: 2px;
-		border-radius: 6px;
-		background: var(--mj-lemon-soft);
-		z-index: -1;
-		transform-origin: left center;
-		transform: scaleX(0);
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.mj-search-btn:hover {
-		border-color: var(--mj-accent);
-		border-style: solid;
-		color: var(--mj-ink);
-		transform: rotate(-0.8deg) scale(1.03);
-	}
-
-	.mj-search-btn:hover::before {
-		transform: scaleX(1);
-	}
-
-	.mj-kbd {
-		padding: 0.08rem 0.34rem;
-		border-radius: 5px;
-		border: 1px dashed var(--mj-border-strong);
-		background: var(--mj-paper);
-		color: var(--mj-ink-3);
-		font-family: var(--mj-font-mono);
-		font-size: 0.64rem;
-	}
-
-	/* 右侧工具按钮组：规整正常的圆角方形 / 圆形 + 虚线边框 + 微微旋转一点点角度 */
+	/* 右侧正方形工具图标组：2px 浅棕虚线手绘微弧框 + 轻微交替微倾，悬停平滑回正 + 柔彩斜纹填充 */
 	.mj-icon-btn {
 		--btn-tilt: 0deg;
 		--btn-fill: var(--mj-accent-soft);
@@ -1057,61 +996,59 @@ onMount(() => {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 2.18rem;
-		height: 2.18rem;
-		border-radius: 10px;
-		border: 1.5px dashed var(--mj-border-strong);
-		background: var(--mj-paper);
+		width: 2.28rem;
+		height: 2.28rem;
+		border-radius: var(--mj-radius-handdrawn);
+		border: 2px dashed var(--mj-border-strong);
+		background-color: var(--mj-paper);
 		color: var(--mj-ink-2);
 		cursor: pointer;
 		transform: rotate(var(--btn-tilt));
 		transition:
-			transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-			border-color 0.16s ease,
-			border-style 0.16s ease,
-			background-color 0.16s ease,
-			color 0.16s ease;
+			transform 0.22s var(--mj-ease-paper),
+			border-color 0.2s ease,
+			background-color 0.2s ease,
+			color 0.2s ease,
+			box-shadow 0.2s ease;
+	}
+
+	.mj-search-icon-btn {
+		--btn-tilt: -2.4deg;
+		--btn-fill: var(--mj-accent-soft);
 	}
 
 	.mj-music-btn {
-		--btn-tilt: -2.2deg;
+		--btn-tilt: 2.1deg;
 		--btn-fill: var(--mj-mint-soft);
-		border-radius: 999px;
 	}
 
 	.mj-sfx-btn {
-		--btn-tilt: 2deg;
+		--btn-tilt: -2deg;
 		--btn-fill: var(--mj-lemon-soft);
-		border-radius: 9px;
 	}
 
 	.mj-theme-mode-btn {
-		--btn-tilt: -1.8deg;
+		--btn-tilt: 2.2deg;
 		--btn-fill: var(--mj-sky-soft);
-		border-radius: 9px;
 	}
 
 	.mj-palette-btn {
-		--btn-tilt: 2.1deg;
+		--btn-tilt: -2.2deg;
 		--btn-fill: var(--mj-lavender-soft);
-		border-radius: 999px;
 	}
 
 	.mj-icon-btn:hover,
 	.mj-icon-btn.is-open {
 		border-color: var(--mj-accent);
-		border-style: solid;
-		background: var(--btn-fill);
-		color: var(--mj-ink);
-		transform: rotate(var(--btn-tilt)) scale(1.06);
+		background-color: var(--btn-fill);
+		background-image: var(--mj-hl-stripes);
+		color: var(--mj-accent-ink);
+		transform: rotate(0deg) translateY(-2px) scale(1.06);
+		box-shadow: var(--mj-shadow-sm);
 	}
 
 	.mj-icon-btn :global(svg) {
-		transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.mj-icon-btn:hover :global(svg) {
-		transform: scale(1.08);
+		transition: transform 0.2s var(--mj-ease-paper);
 	}
 
 	.mj-sfx-btn:hover :global(svg) {
@@ -1119,13 +1056,13 @@ onMount(() => {
 	}
 
 	.mj-icon-btn:active {
-		transform: rotate(var(--btn-tilt)) scale(0.94);
+		transform: rotate(0deg) scale(0.95);
 	}
 
 	.mj-icon-btn.is-playing {
 		border-color: var(--mj-mint);
-		border-style: solid;
-		background: var(--mj-mint-soft);
+		background-color: var(--mj-mint-soft);
+		background-image: var(--mj-tape-stripes);
 		color: var(--mj-mint-ink);
 	}
 
@@ -1380,13 +1317,10 @@ onMount(() => {
 		.mj-tools {
 			gap: 0.28rem;
 		}
-		.mj-search-text,
-		.mj-kbd,
 		.mj-palette-wrap,
 		.mj-sfx-btn {
 			display: none;
 		}
-		.mj-search-btn,
 		.mj-icon-btn {
 			width: 2.05rem;
 			height: 2.05rem;
