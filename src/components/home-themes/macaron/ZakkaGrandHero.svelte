@@ -1,28 +1,104 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
-import MacaronIcon from "./MacaronIcon.svelte";
+import MacaronIcon, { type MacaronIconName } from "./MacaronIcon.svelte";
+import type { MacaronProfileLink } from "./types";
 import { playZakkaSfx } from "./zakkaSfx";
 
 interface Props {
 	siteTitle: string;
 	subtitles: string[];
-	siteDescription: string;
+	avatar: string;
+	ownerName: string;
+	socialLinks: MacaronProfileLink[];
 	sfxEnabled: boolean;
 	onToggleSfx: () => void;
-	onOpenSearch: () => void;
+	onCopyToast: (msg: string) => void;
 	onScrollToDesk: () => void;
 }
 
 let {
 	siteTitle,
 	subtitles,
-	siteDescription,
+	avatar,
+	ownerName,
+	socialLinks,
 	sfxEnabled,
 	onToggleSfx,
-	onOpenSearch,
+	onCopyToast,
 	onScrollToDesk,
 }: Props = $props();
+
+const HERO_QUICK_LINKS = [
+	{ label: "茶室", href: "/chat/" },
+	{ label: "项目", href: "/projects/" },
+	{ label: "归档", href: "/archive/" },
+	{ label: "友链", href: "/friends/" },
+	{ label: "留言板", href: "/guestbook/" },
+] as const;
+
+const RIBBON_TONES = ["pink", "lemon", "mint", "sky", "lavender"] as const;
+
+function mapHeroSocialIcon(iconKey: string): MacaronIconName {
+	const key = iconKey.toLowerCase();
+	if (key.includes("mail")) return "mail";
+	if (key.includes("github")) return "github";
+	if (key.includes("bili")) return "bilibili";
+	if (key.includes("youtube")) return "youtube";
+	if (key.includes("qq")) return "qq";
+	return "external";
+}
+
+async function copyHeroContact(text: string): Promise<boolean> {
+	try {
+		if (navigator.clipboard && window.isSecureContext) {
+			await navigator.clipboard.writeText(text);
+			return true;
+		}
+		const ta = document.createElement("textarea");
+		ta.value = text;
+		ta.style.position = "fixed";
+		ta.style.left = "-9999px";
+		document.body.appendChild(ta);
+		ta.focus();
+		ta.select();
+		const ok = document.execCommand("copy");
+		document.body.removeChild(ta);
+		return ok;
+	} catch {
+		return false;
+	}
+}
+
+async function handleHeroSocialClick(e: MouseEvent, link: MacaronProfileLink) {
+	if (link.isMailto) {
+		e.preventDefault();
+		playZakkaSfx("stamp");
+		const email = link.encodedEmail
+			? (() => {
+					try {
+						return atob(link.encodedEmail);
+					} catch {
+						return link.copyText || "";
+					}
+				})()
+			: link.copyText || "";
+		if (email) {
+			const ok = await copyHeroContact(email);
+			onCopyToast(ok ? `已复制邮箱：${email}` : `邮箱：${email}`);
+		}
+		return;
+	}
+	if (link.isQQ && !link.isQmUrl && (link.qqNumber || link.copyText)) {
+		e.preventDefault();
+		playZakkaSfx("stamp");
+		const qq = link.qqNumber || link.copyText || "";
+		const ok = await copyHeroContact(qq);
+		onCopyToast(ok ? `已复制 QQ：${qq}` : `QQ：${qq}`);
+		return;
+	}
+	playZakkaSfx("paper");
+}
 
 interface HeroWallpaper {
 	id: string;
@@ -386,9 +462,9 @@ function createDefaultHeroStickers(): HeroSticker[] {
 			kind: "note",
 			noteText: "欢迎随便逛逛~",
 			noteTape: "mint",
-			x: 23,
-			y: 48,
-			w: 120,
+			x: 12.5,
+			y: 56,
+			w: 116,
 			rot: -4,
 			z: 14,
 			lines: [
@@ -429,7 +505,7 @@ const SAFE_EDGE_SLOTS: Array<{ x: number; y: number }> = [
 ];
 
 const HERO_WP_STORAGE = "lengxi-hero-wallpaper-v2";
-const HERO_STICKERS_STORAGE = "lengxi-hero-stickers-v2";
+const HERO_STICKERS_STORAGE = "lengxi-hero-stickers-v3";
 
 let wpIndex = $state(0);
 let prevWpIndex = $state<number | null>(null);
@@ -916,39 +992,61 @@ onMount(() => {
 		</div>
 	</div>
 
-	<!-- 3. 中央半透硫酸纸手工扉页展示区 -->
+	<!-- 3. 中央纯净实体手账扉页（无高斯模糊、无渐变） + 底部垂挂马卡龙书签丝带 -->
 	<div class="mj-hero-center-wrap">
-		<div class="mj-vellum-plaque">
-			<span class="mj-tape mj-tape-pink mj-vellum-tape-l" aria-hidden="true"></span>
-			<span class="mj-tape mj-tape-mint mj-vellum-tape-r" aria-hidden="true"></span>
-			<span class="mj-corner-mark tl" aria-hidden="true"></span>
-			<span class="mj-corner-mark tr" aria-hidden="true"></span>
-			<span class="mj-corner-mark bl" aria-hidden="true"></span>
-			<span class="mj-corner-mark br" aria-hidden="true"></span>
+		<div class="mj-frosted-stage">
+			<div class="mj-frosted-sheet">
+				<span class="mj-tape mj-tape-lemon mj-sheet-top-tape" aria-hidden="true"></span>
 
-			<h1 class="mj-grand-title">{siteTitle}</h1>
+				<div class="mj-sheet-avatar">
+					<img src={avatar} alt={ownerName} width="66" height="66" />
+				</div>
 
-			<p class="mj-grand-typewriter" aria-live="polite">
-				<span>{typedSubtitle}</span>
-				<span class="mj-caret" aria-hidden="true"></span>
-			</p>
+				<div class="mj-sheet-owner">
+					<span class="mj-owner-swatch" aria-hidden="true"></span>
+					<span>{ownerName}</span>
+				</div>
 
-			<p class="mj-grand-desc">{siteDescription}</p>
+				<h1 class="mj-grand-title">{siteTitle}</h1>
 
-			<div class="mj-grand-actions">
-				<a href="/chat/" class="mj-hero-btn is-primary" onclick={() => playZakkaSfx("chime")}>
-					<MacaronIcon name="tea" size={15} />
-					<span>互联茶室</span>
-				</a>
-				<a href="/projects/" class="mj-hero-btn is-mint" onclick={() => playZakkaSfx("paper")}>
-					<MacaronIcon name="rocket" size={15} />
-					<span>自制项目</span>
-				</a>
-				<button type="button" class="mj-hero-btn is-vellum" onclick={onOpenSearch}>
-					<MacaronIcon name="search" size={15} />
-					<span>搜全站</span>
-				</button>
+				<!-- 固定行宽居中打字机，删除与切换时绝不缩窄错位 -->
+				<p class="mj-sheet-subtitle" aria-live="polite">
+					<span class="mj-subtitle-text">{typedSubtitle}</span>
+					<span class="mj-caret" aria-hidden="true"></span>
+				</p>
+
+				<nav class="mj-sheet-links" aria-label="快捷入口">
+					{#each HERO_QUICK_LINKS as item (item.href)}
+						<a
+							href={item.href}
+							class="mj-sheet-link"
+							onclick={() => playZakkaSfx("paper")}
+						>
+							{item.label}
+						</a>
+					{/each}
+				</nav>
 			</div>
+
+			{#if socialLinks.length > 0}
+				<div class="mj-hero-ribbons" aria-label="站长社交书签">
+					{#each socialLinks.slice(0, 5) as link, idx (link.name)}
+						{@const iconName = mapHeroSocialIcon(link.icon)}
+						{@const tone = RIBBON_TONES[idx % RIBBON_TONES.length]}
+						<a
+							href={link.isMailto || (link.isQQ && !link.isQmUrl) ? "#" : link.url}
+							target={link.isMailto || (link.isQQ && !link.isQmUrl) ? undefined : "_blank"}
+							rel={link.isMailto || (link.isQQ && !link.isQmUrl) ? "me" : "me noopener noreferrer"}
+							class={`mj-bookmark-ribbon tone-${tone}`}
+							aria-label={link.copyText ? `${link.name}（点击复制）` : link.name}
+							title={link.copyText ? `${link.name}：${link.copyText}` : link.name}
+							onclick={(e) => void handleHeroSocialClick(e, link)}
+						>
+							<MacaronIcon name={iconName} size={16} />
+						</a>
+					{/each}
+				</div>
+			{/if}
 		</div>
 	</div>
 
@@ -1274,31 +1372,50 @@ onMount(() => {
 	}
 
 	.mj-sky-pill {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.36rem;
-		height: 2.25rem;
-		padding: 0 0.76rem;
-		border-radius: 999px;
-		border: 1px solid rgba(255, 253, 248, 0.82);
-		background: rgba(255, 252, 246, 0.93);
-		color: #382e2b;
+		height: 2.2rem;
+		padding: 0 0.78rem;
+		border-radius: 10px;
+		border: 1.5px dashed var(--mj-border-strong);
+		background: var(--mj-paper);
+		color: var(--mj-ink);
 		font-size: 0.78rem;
 		font-weight: 600;
 		cursor: pointer;
-		box-shadow: 0 4px 14px rgba(48, 34, 30, 0.12);
-		transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+		overflow: hidden;
+		transform: rotate(1.2deg);
+		box-shadow: 0 4px 12px rgba(48, 34, 30, 0.12);
+		transition:
+			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+			border-color 0.16s ease,
+			border-style 0.16s ease,
+			color 0.16s ease;
 	}
 
-	:global(html.dark) .mj-sky-pill {
-		background: rgba(34, 28, 42, 0.9);
-		border-color: rgba(255, 255, 255, 0.16);
-		color: #f4ebe4;
+	.mj-sky-pill::before {
+		content: "";
+		position: absolute;
+		inset: 2px;
+		border-radius: 7px;
+		background: var(--mj-lemon-soft);
+		z-index: -1;
+		transform-origin: left center;
+		transform: scaleX(0);
+		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-sky-pill:hover {
-		transform: translateY(-1px);
+		transform: rotate(1.2deg) scale(1.03);
 		border-color: var(--mj-accent);
+		border-style: solid;
+	}
+
+	.mj-sky-pill:hover::before {
+		transform: scaleX(1);
 	}
 
 	.mj-sky-pill:hover :global(svg) {
@@ -1308,106 +1425,156 @@ onMount(() => {
 	.mj-sky-pill.is-on {
 		background: var(--mj-mint-soft);
 		border-color: var(--mj-mint);
+		border-style: solid;
 		color: var(--mj-mint-ink);
 	}
 
-	/* 3. 中央半透硫酸纸手工扉页展示区 */
+	.mj-sky-pill.is-on::before {
+		display: none;
+	}
+
+	/* 3. 中央纯净实体手账扉页 + 底部垂挂马卡龙书签丝带（零高斯模糊、零渐变、稳固不跳动） */
 	.mj-hero-center-wrap {
 		position: relative;
 		z-index: 12;
 		width: 100%;
-		max-width: 576px;
-		padding: 0 1.2rem;
+		max-width: 492px;
+		padding: 0 1.25rem;
 	}
 
-	.mj-vellum-plaque {
+	.mj-frosted-stage {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+	}
+
+	.mj-frosted-sheet {
 		position: relative;
-		padding: 2rem 2.25rem 1.85rem;
-		border-radius: 14px;
-		border: 1.5px solid rgba(255, 253, 248, 0.84);
-		background: rgba(255, 252, 246, 0.88);
-		backdrop-filter: blur(5px);
+		z-index: 4;
+		width: 100%;
+		padding: 1.85rem 2.1rem 1.55rem;
+		border-radius: 8px;
+		background-color: var(--mj-paper);
+		background-image: radial-gradient(var(--mj-dot) 1px, transparent 1px);
+		background-size: 16px 16px;
+		border: 1.5px solid var(--mj-border-strong);
 		box-shadow:
-			0 18px 44px -18px rgba(42, 28, 26, 0.3),
-			inset 0 0 0 6px rgba(255, 253, 248, 0.35),
-			inset 0 0 0 7px rgba(196, 173, 148, 0.35);
+			0 2px 6px rgba(56, 38, 30, 0.1),
+			0 18px 38px -16px rgba(42, 26, 20, 0.28);
 		text-align: center;
+		color: var(--mj-ink);
 		user-select: text;
 	}
 
-	:global(html.dark) .mj-vellum-plaque {
-		background: rgba(32, 26, 40, 0.8);
-		border-color: rgba(244, 232, 238, 0.18);
-		box-shadow:
-			0 24px 58px -16px rgba(6, 3, 12, 0.68),
-			inset 0 0 0 6px rgba(255, 255, 255, 0.03),
-			inset 0 0 0 7px rgba(210, 184, 198, 0.14);
-	}
-
-	.mj-vellum-tape-l {
-		top: -11px;
-		left: 26px;
-		width: 78px;
-		height: 21px;
-		transform: rotate(-11deg);
-	}
-
-	.mj-vellum-tape-r {
-		top: -10px;
-		right: 26px;
-		width: 76px;
-		height: 21px;
-		transform: rotate(10deg);
-	}
-
-	/* 印刷角标细线 */
-	.mj-corner-mark {
+	.mj-frosted-sheet::after {
+		content: "";
 		position: absolute;
-		width: 12px;
-		height: 12px;
-		border-color: var(--mj-border-strong);
-		border-style: solid;
-		border-width: 0;
-		opacity: 0.78;
+		inset: 6px;
+		border-radius: 5px;
+		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 70%, transparent);
 		pointer-events: none;
 	}
 
-	.mj-corner-mark.tl { top: 12px; left: 12px; border-top-width: 1.5px; border-left-width: 1.5px; }
-	.mj-corner-mark.tr { top: 12px; right: 12px; border-top-width: 1.5px; border-right-width: 1.5px; }
-	.mj-corner-mark.bl { bottom: 12px; left: 12px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
-	.mj-corner-mark.br { bottom: 12px; right: 12px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
-
-	.mj-grand-title {
-		margin: 0 0 0.6rem;
-		font-family: var(--mj-font-display);
-		font-size: clamp(2rem, 3.6vw, 2.75rem);
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		color: var(--mj-ink);
-		line-height: 1.2;
+	:global(html.dark) .mj-frosted-sheet {
+		box-shadow:
+			0 4px 12px rgba(4, 2, 10, 0.45),
+			0 22px 46px -14px rgba(4, 2, 10, 0.65);
 	}
 
-	.mj-grand-typewriter {
-		margin: 0 0 0.85rem;
-		min-height: 1.75rem;
+	.mj-sheet-top-tape {
+		top: -11px;
+		left: 50%;
+		transform: translateX(-50%) rotate(-1.2deg);
+		width: 78px;
+		height: 21px;
+	}
+
+	.mj-sheet-avatar {
+		position: relative;
+		z-index: 1;
+		width: 66px;
+		height: 66px;
+		margin: 0 auto 0.62rem;
+		padding: 3px;
+		border-radius: 14px;
+		background: var(--mj-paper);
+		border: 1.5px solid var(--mj-border-strong);
+		box-shadow: var(--mj-shadow-sm);
+	}
+
+	.mj-sheet-avatar img {
+		width: 100%;
+		height: 100%;
+		border-radius: 10px;
+		object-fit: cover;
+		display: block;
+	}
+
+	.mj-sheet-owner {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		gap: 0.4rem;
+		margin-bottom: 0.35rem;
+		font-size: 0.8rem;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		color: var(--mj-ink-2);
+	}
+
+	.mj-owner-swatch {
+		width: 8px;
+		height: 8px;
+		border-radius: 2px;
+		background: var(--mj-accent);
+		flex-shrink: 0;
+	}
+
+	.mj-grand-title {
+		position: relative;
+		z-index: 1;
+		margin: 0 0 0.52rem;
+		font-family: var(--mj-font-display);
+		font-size: clamp(1.9rem, 3.3vw, 2.48rem);
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		line-height: 1.22;
+		color: var(--mj-ink);
+	}
+
+	/* 占满卡片内宽居中排布，打字机增减字数时整体纹丝不动 */
+	.mj-sheet-subtitle {
+		position: relative;
+		z-index: 1;
+		margin: 0 0 1.08rem;
+		width: 100%;
+		min-height: 1.6rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		gap: 2px;
-		padding: 0.24rem 0.9rem;
-		border-radius: 999px;
-		background: var(--mj-accent-soft);
-		color: var(--mj-accent-ink);
 		font-size: 0.9rem;
-		font-weight: 600;
+		font-weight: 500;
+		line-height: 1.5;
+		color: var(--mj-ink-2);
+	}
+
+	.mj-subtitle-text {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		max-width: 100%;
 	}
 
 	.mj-caret {
 		display: inline-block;
 		width: 2px;
-		height: 0.92em;
+		height: 0.95em;
 		border-radius: 2px;
 		background: var(--mj-accent);
+		flex-shrink: 0;
 		animation: mjHeroBlink 1s steps(1) infinite;
 	}
 
@@ -1416,73 +1583,146 @@ onMount(() => {
 		50%, 100% { opacity: 0; }
 	}
 
-	.mj-grand-desc {
-		margin: 0 auto 1.25rem;
-		max-width: 42ch;
-		font-size: 0.92rem;
-		line-height: 1.75;
-		color: var(--mj-ink-2);
-	}
-
-	.mj-grand-actions {
+	.mj-sheet-links {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: center;
-		gap: 0.55rem;
+		gap: 0.35rem 1.05rem;
+		padding-top: 0.72rem;
+		border-top: 1px dashed var(--mj-border);
 	}
 
-	.mj-hero-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.42rem;
-		height: 2.5rem;
-		padding: 0 1.1rem;
-		border-radius: 999px;
-		border: 1.5px solid transparent;
+	/* Hero 扉页快捷入口：手绘微斜马卡龙荧光笔（适当放大居中在文字背后） */
+	.mj-sheet-link {
+		--hl-tilt: -1.6deg;
+		--hl-bg: var(--mj-accent-soft);
+		position: relative;
+		z-index: 1;
+		padding: 0.22rem 0.48rem;
 		font-size: 0.86rem;
-		font-weight: 700;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		color: var(--mj-ink-2);
 		text-decoration: none;
-		white-space: nowrap;
-		cursor: pointer;
+		transition: color 0.18s ease;
+	}
+
+	.mj-sheet-link:nth-child(2) {
+		--hl-tilt: 1.4deg;
+		--hl-bg: var(--mj-mint-soft);
+	}
+
+	.mj-sheet-link:nth-child(3) {
+		--hl-tilt: -1.2deg;
+		--hl-bg: var(--mj-lemon-soft);
+	}
+
+	.mj-sheet-link:nth-child(4) {
+		--hl-tilt: 1.5deg;
+		--hl-bg: var(--mj-sky-soft);
+	}
+
+	.mj-sheet-link:nth-child(5) {
+		--hl-tilt: -1.4deg;
+		--hl-bg: var(--mj-lavender-soft);
+	}
+
+	.mj-sheet-link::before {
+		content: "";
+		position: absolute;
+		left: 0.04rem;
+		right: 0.04rem;
+		top: 52%;
+		height: 1.26rem;
+		border-radius: 9px 4px 10px 5px / 5px 9px 4px 9px;
+		background: var(--hl-bg);
+		z-index: -1;
+		transform-origin: left center;
+		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(0);
+		opacity: 0;
 		transition:
-			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-			box-shadow 0.18s ease,
-			background-color 0.18s ease;
+			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.15s ease;
 	}
 
-	.mj-hero-btn:hover {
-		transform: translateY(-2px);
-		box-shadow: var(--mj-shadow-paper);
-	}
-
-	.mj-hero-btn :global(svg) {
-		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.mj-hero-btn:hover :global(svg) {
-		transform: scale(1.12) rotate(-6deg);
-	}
-
-	.mj-hero-btn:active {
-		transform: translateY(0) scale(0.97);
-	}
-
-	.mj-hero-btn.is-primary {
-		background: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
-	}
-
-	.mj-hero-btn.is-mint {
-		background: var(--mj-mint-soft);
-		color: var(--mj-mint-ink);
-		border-color: color-mix(in srgb, var(--mj-mint) 40%, transparent);
-	}
-
-	.mj-hero-btn.is-vellum {
-		background: var(--mj-paper);
+	.mj-sheet-link:hover {
 		color: var(--mj-ink);
-		border-color: var(--mj-border-strong);
+	}
+
+	.mj-sheet-link:hover::before {
+		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(1);
+		opacity: 1;
+	}
+
+	/* 底部垂挂 5 条纯平马卡龙书签丝带：上端插进纸卡背面 12px，悬停顺滑下抽绝不裂开缝隙 */
+	.mj-hero-ribbons {
+		display: flex;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 0.52rem;
+		margin-top: -12px;
+		position: relative;
+		z-index: 2;
+	}
+
+	.mj-bookmark-ribbon {
+		display: inline-flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 2.15rem;
+		height: 3.55rem;
+		padding-bottom: 0.92rem;
+		color: #382e2b;
+		text-decoration: none;
+		clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 85%, 0 100%);
+		filter: drop-shadow(0 5px 8px rgba(38, 24, 18, 0.2));
+		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+	}
+
+	/* 极克制的错落书签长度，更像真实夹在手账本里的一排彩色丝带 */
+	.mj-bookmark-ribbon:nth-child(2) {
+		height: 3.72rem;
+	}
+
+	.mj-bookmark-ribbon:nth-child(3) {
+		height: 3.45rem;
+	}
+
+	.mj-bookmark-ribbon:nth-child(4) {
+		height: 3.68rem;
+	}
+
+	.mj-bookmark-ribbon:hover {
+		transform: translateY(6px);
+		filter: drop-shadow(0 8px 12px rgba(38, 24, 18, 0.26));
+	}
+
+	.mj-bookmark-ribbon.tone-pink {
+		background: #f0b3c5;
+		color: #63273b;
+	}
+
+	.mj-bookmark-ribbon.tone-lemon {
+		background: #f3dc8c;
+		color: #5d420c;
+	}
+
+	.mj-bookmark-ribbon.tone-mint {
+		background: #9cd6be;
+		color: #1c5340;
+	}
+
+	.mj-bookmark-ribbon.tone-sky {
+		background: #9ecae9;
+		color: #1e4b70;
+	}
+
+	.mj-bookmark-ribbon.tone-lavender {
+		background: #c7b8eb;
+		color: #3f2f6d;
 	}
 
 	/* 4. 全屏自由拖拽模切贴纸层 */
@@ -1693,37 +1933,54 @@ onMount(() => {
 		animation: mjSparkleBurst 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
-	/* 5. 底部中央下滑提示 + 右下角极简工具组 */
+	/* 5. 底部中央端正虚线手账纸签 + 右下角规整工具托盘 */
 	.mj-scroll-cue {
 		position: absolute;
 		bottom: 16px;
 		left: 50%;
-		transform: translateX(-50%);
+		transform: translateX(-50%) rotate(-1deg);
 		z-index: 28;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.42rem;
-		padding: 0.36rem 0.9rem;
-		border-radius: 999px;
-		border: 1px solid rgba(255, 253, 248, 0.85);
-		background: rgba(255, 252, 246, 0.93);
-		color: #382e2b;
-		font-size: 0.75rem;
+		padding: 0.38rem 0.96rem;
+		border-radius: 10px;
+		border: 1.5px dashed var(--mj-border-strong);
+		background: var(--mj-paper);
+		color: var(--mj-ink);
+		font-size: 0.76rem;
 		font-weight: 700;
 		cursor: pointer;
+		overflow: hidden;
 		box-shadow: 0 4px 14px rgba(42, 28, 24, 0.14);
-		transition: transform 0.18s ease, background-color 0.18s ease;
+		transition:
+			transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+			border-color 0.18s ease,
+			border-style 0.18s ease,
+			color 0.18s ease;
 	}
 
-	:global(html.dark) .mj-scroll-cue {
-		background: rgba(34, 28, 42, 0.9);
-		border-color: rgba(255, 255, 255, 0.16);
-		color: #f4ebe4;
+	.mj-scroll-cue::before {
+		content: "";
+		position: absolute;
+		inset: 2px;
+		border-radius: 7px;
+		background: var(--mj-accent-soft);
+		z-index: -1;
+		transform-origin: left center;
+		transform: scaleX(0);
+		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-scroll-cue:hover {
-		transform: translate(-50%, -2px);
+		transform: translate(-50%, -2px) rotate(-1deg);
 		border-color: var(--mj-accent);
+		border-style: solid;
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-scroll-cue:hover::before {
+		transform: scaleX(1);
 	}
 
 	.mj-scroll-arrow {
@@ -1743,32 +2000,27 @@ onMount(() => {
 		z-index: 32;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.34rem;
-		padding: 0.32rem 0.48rem 0.32rem 0.56rem;
-		border-radius: 999px;
-		border: 1px solid rgba(255, 253, 248, 0.85);
-		background: rgba(255, 252, 246, 0.94);
+		gap: 0.38rem;
+		padding: 0.34rem 0.52rem 0.34rem 0.62rem;
+		border-radius: 12px;
+		border: 1.5px dashed var(--mj-border-strong);
+		background: var(--mj-paper);
 		box-shadow: 0 6px 18px rgba(42, 28, 24, 0.14);
-	}
-
-	:global(html.dark) .mj-hero-dock {
-		background: rgba(34, 28, 42, 0.92);
-		border-color: rgba(255, 255, 255, 0.16);
 	}
 
 	.mj-wp-dots {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.32rem;
+		gap: 0.34rem;
 	}
 
 	.mj-wp-dot {
 		width: 15px;
 		height: 15px;
 		border-radius: 999px;
-		border: 2px solid rgba(255, 253, 248, 0.92);
+		border: 2px solid var(--mj-paper);
 		background: var(--dot);
-		box-shadow: 0 0 0 1px rgba(56, 46, 43, 0.18);
+		box-shadow: 0 0 0 1px rgba(56, 46, 43, 0.2);
 		cursor: pointer;
 		padding: 0;
 		transition: transform 0.16s ease, box-shadow 0.16s ease;
@@ -1786,18 +2038,20 @@ onMount(() => {
 	.mj-dock-sep {
 		width: 1px;
 		height: 16px;
-		background: var(--mj-border-strong);
+		border-left: 1.5px dashed var(--mj-border-strong);
 		margin: 0 0.12rem;
 	}
 
 	.mj-dock-btn {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.28rem;
-		height: 1.8rem;
+		height: 1.84rem;
 		padding: 0 0.48rem;
-		border-radius: 999px;
-		border: 1px solid transparent;
+		border-radius: 8px;
+		border: 1px dashed transparent;
 		background: transparent;
 		color: var(--mj-ink-2);
 		font-size: 0.74rem;
@@ -1805,21 +2059,53 @@ onMount(() => {
 		white-space: nowrap;
 		flex-shrink: 0;
 		cursor: pointer;
-		transition: background-color 0.15s ease, color 0.15s ease;
+		overflow: hidden;
+		transition: border-color 0.15s ease, color 0.15s ease, transform 0.16s ease;
+	}
+
+	.mj-dock-btn::before {
+		content: "";
+		position: absolute;
+		inset: 1px;
+		border-radius: 6px;
+		background: var(--mj-accent-soft);
+		z-index: -1;
+		transform-origin: left center;
+		transform: scaleX(0);
+		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-dock-btn:hover {
-		background: var(--mj-accent-soft);
+		border-color: color-mix(in srgb, var(--mj-accent) 45%, transparent);
 		color: var(--mj-accent-ink);
+	}
+
+	.mj-dock-btn:hover::before {
+		transform: scaleX(1);
 	}
 
 	.mj-dock-btn.is-bag {
-		padding: 0 0.65rem;
+		padding: 0 0.68rem;
+		border-radius: 8px;
+		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 55%, transparent);
 		background: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
+		transform: rotate(-1.2deg);
+	}
+
+	.mj-dock-btn.is-bag::before {
+		display: none;
+	}
+
+	.mj-dock-btn.is-bag:hover {
+		border-style: solid;
+		border-color: var(--mj-accent);
+		transform: rotate(-1.2deg) scale(1.03);
 	}
 
 	.mj-dock-btn.is-bag.is-open {
+		border-style: solid;
+		border-color: var(--mj-accent-solid);
 		background: var(--mj-accent-solid);
 		color: var(--mj-on-accent);
 	}
@@ -1969,20 +2255,29 @@ onMount(() => {
 		.mj-sky-pill-label {
 			display: none;
 		}
-		.mj-vellum-plaque {
-			padding: 1.45rem 1.2rem 1.3rem;
+		.mj-frosted-sheet {
+			padding: 1.5rem 1.25rem 1.35rem;
 		}
-		.mj-grand-desc {
+		.mj-sheet-avatar {
+			width: 58px;
+			height: 58px;
+		}
+		.mj-sheet-subtitle {
 			font-size: 0.84rem;
-			display: -webkit-box;
-			-webkit-line-clamp: 3;
-			-webkit-box-orient: vertical;
-			overflow: hidden;
+			margin-bottom: 0.95rem;
 		}
-		.mj-hero-btn {
-			height: 2.25rem;
-			padding: 0 0.88rem;
-			font-size: 0.8rem;
+		.mj-sheet-links {
+			gap: 0.3rem 0.95rem;
+		}
+		.mj-bookmark-ribbon {
+			width: 1.95rem;
+			height: 3.15rem;
+			padding-bottom: 0.78rem;
+		}
+		.mj-bookmark-ribbon:nth-child(2),
+		.mj-bookmark-ribbon:nth-child(3),
+		.mj-bookmark-ribbon:nth-child(4) {
+			height: 3.15rem;
 		}
 		.mj-sticker-item.kind-stamp,
 		.mj-sticker-item:nth-child(5),

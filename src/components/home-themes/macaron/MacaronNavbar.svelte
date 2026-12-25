@@ -404,7 +404,7 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="mj-icon-btn"
+				class="mj-icon-btn mj-theme-mode-btn"
 				aria-label={isDark ? "切换到奶油亮色手账" : "切换到台灯暗夜手账"}
 				onclick={() => {
 					playZakkaSfx("paper");
@@ -417,7 +417,7 @@ onMount(() => {
 			<div class="mj-palette-wrap">
 				<button
 					type="button"
-					class="mj-icon-btn"
+					class="mj-icon-btn mj-palette-btn"
 					class:is-open={paletteOpen}
 					aria-label="调整马卡龙强调色"
 					aria-haspopup="menu"
@@ -643,22 +643,46 @@ onMount(() => {
 	}
 
 	.mj-brand-btn {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.55rem;
-		padding: 0.28rem 0.62rem 0.28rem 0.32rem;
-		border-radius: 999px;
-		border: 1px solid transparent;
+		padding: 0.28rem 0.62rem 0.28rem 0.28rem;
+		border: none;
 		background: transparent;
 		color: var(--mj-ink);
 		text-decoration: none;
 		cursor: pointer;
-		transition: background-color 0.16s ease, border-color 0.16s ease;
+		transition: color 0.18s ease;
+	}
+
+	/* 品牌名正背后微斜手绘荧光笔涂抹（放大居中） */
+	.mj-brand-btn::after {
+		content: "";
+		position: absolute;
+		left: 2.3rem;
+		right: 0.32rem;
+		top: 52%;
+		height: 1.24rem;
+		border-radius: 10px 4px 11px 5px / 5px 9px 4px 10px;
+		background: var(--mj-accent-soft);
+		z-index: -1;
+		transform-origin: left center;
+		transform: translateY(-50%) rotate(-1.3deg) scaleX(0);
+		opacity: 0;
+		transition:
+			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.16s ease;
 	}
 
 	.mj-brand-btn:hover {
-		background: var(--mj-accent-soft);
-		border-color: color-mix(in srgb, var(--mj-accent) 30%, transparent);
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-brand-btn:hover::after {
+		transform: translateY(-50%) rotate(-1.3deg) scaleX(1);
+		opacity: 1;
 	}
 
 	.mj-brand-avatar {
@@ -672,7 +696,7 @@ onMount(() => {
 	}
 
 	.mj-brand-btn:hover .mj-brand-avatar {
-		transform: scale(1.07);
+		transform: scale(1.06);
 	}
 
 	.mj-brand-title {
@@ -697,7 +721,7 @@ onMount(() => {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.22rem;
+		gap: 0.42rem;
 	}
 
 	.mj-nav-group {
@@ -706,22 +730,63 @@ onMount(() => {
 		align-items: center;
 	}
 
+	/* 主导航项：手绘微斜马卡龙荧光笔（适当放大并居中在文字背后） */
 	.mj-nav-link {
+		--hl-tilt: -1.6deg;
+		--hl-color: var(--mj-accent-soft);
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.34rem;
 		height: 2.25rem;
-		padding: 0 0.68rem;
-		border-radius: 999px;
-		border: 1px solid transparent;
+		padding: 0 0.66rem;
+		border: none;
 		background: transparent;
 		color: var(--mj-ink-2);
-		font-size: 0.87rem;
+		font-size: 0.88rem;
 		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;
 		cursor: pointer;
-		transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+		transition: color 0.18s ease;
+	}
+
+	.mj-nav-links > :nth-child(2n) .mj-nav-link,
+	.mj-nav-links > .mj-nav-link:nth-child(2n) {
+		--hl-tilt: 1.3deg;
+		--hl-color: var(--mj-mint-soft);
+	}
+
+	.mj-nav-links > :nth-child(3n) .mj-nav-link,
+	.mj-nav-links > .mj-nav-link:nth-child(3n) {
+		--hl-tilt: -1.1deg;
+		--hl-color: var(--mj-lemon-soft);
+	}
+
+	.mj-nav-links > :nth-child(5n) .mj-nav-link,
+	.mj-nav-links > .mj-nav-link:nth-child(5n) {
+		--hl-tilt: 1.5deg;
+		--hl-color: var(--mj-sky-soft);
+	}
+
+	.mj-nav-link::before {
+		content: "";
+		position: absolute;
+		left: 0.12rem;
+		right: 0.12rem;
+		top: 52%;
+		height: 1.28rem;
+		border-radius: 10px 4px 11px 5px / 5px 9px 4px 10px;
+		background: var(--hl-color);
+		z-index: -1;
+		transform-origin: left center;
+		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(0);
+		opacity: 0;
+		transition:
+			transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.16s ease,
+			height 0.18s ease;
 	}
 
 	.mj-nav-ico {
@@ -730,7 +795,7 @@ onMount(() => {
 		justify-content: center;
 		color: var(--mj-ink-3);
 		flex-shrink: 0;
-		transition: color 0.16s ease;
+		transition: color 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-nav-link:hover .mj-nav-ico,
@@ -741,22 +806,36 @@ onMount(() => {
 
 	.mj-nav-link:hover,
 	.mj-nav-link.is-open {
-		background: var(--mj-paper-warm);
 		color: var(--mj-ink);
-		border-color: var(--mj-border);
+	}
+
+	.mj-nav-link:hover::before,
+	.mj-nav-link.is-open::before {
+		transform: translateY(-50%) rotate(var(--hl-tilt)) scaleX(1);
+		opacity: 0.96;
 	}
 
 	.mj-nav-link.is-active {
-		background: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
-		border-color: color-mix(in srgb, var(--mj-accent) 28%, transparent);
+		font-weight: 700;
+	}
+
+	.mj-nav-link.is-active::before {
+		background: var(--mj-accent-soft);
+		height: 1.38rem;
+		transform: translateY(-50%) rotate(-1.5deg) scaleX(1);
+		opacity: 1;
+	}
+
+	.mj-nav-link.is-active:hover::before {
+		height: 1.46rem;
 	}
 
 	.mj-nav-badge {
 		font-size: 0.66rem;
 		font-weight: 700;
 		padding: 0.08rem 0.42rem;
-		border-radius: 999px;
+		border-radius: 6px;
 		background: var(--mj-mint-soft);
 		color: var(--mj-mint-ink);
 		line-height: 1.35;
@@ -844,6 +923,7 @@ onMount(() => {
 		color: var(--mj-ink-3);
 	}
 
+	/* 下拉子菜单保持原本简洁清爽的高亮样式 */
 	.mj-menu-item {
 		display: flex;
 		align-items: center;
@@ -874,7 +954,8 @@ onMount(() => {
 		transition: color 0.14s ease;
 	}
 
-	.mj-menu-item:hover .mj-menu-ico {
+	.mj-menu-item:hover .mj-menu-ico,
+	.mj-menu-item.is-current .mj-menu-ico {
 		color: var(--mj-accent-ink);
 	}
 
@@ -906,70 +987,131 @@ onMount(() => {
 	.mj-tools {
 		display: flex;
 		align-items: center;
-		gap: 0.38rem;
+		gap: 0.44rem;
 	}
 
+	/* 搜索按钮：正常圆角矩形 + 虚线边框 + 微微倾斜一点点 */
 	.mj-search-btn {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.42rem;
-		height: 2.2rem;
-		padding: 0 0.62rem 0 0.72rem;
-		border-radius: 999px;
-		border: 1px solid var(--mj-border);
+		height: 2.18rem;
+		padding: 0 0.56rem 0 0.68rem;
+		border-radius: 9px;
+		border: 1.5px dashed var(--mj-border-strong);
 		background: var(--mj-paper-warm);
 		color: var(--mj-ink-2);
 		font-size: 0.8rem;
-		font-weight: 500;
+		font-weight: 600;
 		cursor: pointer;
-		transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+		overflow: hidden;
+		transform: rotate(-0.8deg);
+		transition:
+			border-color 0.18s ease,
+			border-style 0.18s ease,
+			color 0.18s ease,
+			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	.mj-search-btn::before {
+		content: "";
+		position: absolute;
+		inset: 2px;
+		border-radius: 6px;
+		background: var(--mj-lemon-soft);
+		z-index: -1;
+		transform-origin: left center;
+		transform: scaleX(0);
+		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-search-btn:hover {
 		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
-		color: var(--mj-accent-ink);
+		border-style: solid;
+		color: var(--mj-ink);
+		transform: rotate(-0.8deg) scale(1.03);
+	}
+
+	.mj-search-btn:hover::before {
+		transform: scaleX(1);
 	}
 
 	.mj-kbd {
 		padding: 0.08rem 0.34rem;
-		border-radius: 6px;
-		border: 1px solid var(--mj-border);
+		border-radius: 5px;
+		border: 1px dashed var(--mj-border-strong);
 		background: var(--mj-paper);
 		color: var(--mj-ink-3);
 		font-family: var(--mj-font-mono);
-		font-size: 0.65rem;
+		font-size: 0.64rem;
 	}
 
+	/* 右侧工具按钮组：规整正常的圆角方形 / 圆形 + 虚线边框 + 微微旋转一点点角度 */
 	.mj-icon-btn {
+		--btn-tilt: 0deg;
+		--btn-fill: var(--mj-accent-soft);
 		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 2.2rem;
-		height: 2.2rem;
-		border-radius: 999px;
-		border: 1px solid var(--mj-border);
+		width: 2.18rem;
+		height: 2.18rem;
+		border-radius: 10px;
+		border: 1.5px dashed var(--mj-border-strong);
 		background: var(--mj-paper);
 		color: var(--mj-ink-2);
 		cursor: pointer;
-		transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+		transform: rotate(var(--btn-tilt));
+		transition:
+			transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+			border-color 0.16s ease,
+			border-style 0.16s ease,
+			background-color 0.16s ease,
+			color 0.16s ease;
+	}
+
+	.mj-music-btn {
+		--btn-tilt: -2.2deg;
+		--btn-fill: var(--mj-mint-soft);
+		border-radius: 999px;
+	}
+
+	.mj-sfx-btn {
+		--btn-tilt: 2deg;
+		--btn-fill: var(--mj-lemon-soft);
+		border-radius: 9px;
+	}
+
+	.mj-theme-mode-btn {
+		--btn-tilt: -1.8deg;
+		--btn-fill: var(--mj-sky-soft);
+		border-radius: 9px;
+	}
+
+	.mj-palette-btn {
+		--btn-tilt: 2.1deg;
+		--btn-fill: var(--mj-lavender-soft);
+		border-radius: 999px;
 	}
 
 	.mj-icon-btn:hover,
 	.mj-icon-btn.is-open {
 		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
-		color: var(--mj-accent-ink);
-		transform: translateY(-1.5px);
+		border-style: solid;
+		background: var(--btn-fill);
+		color: var(--mj-ink);
+		transform: rotate(var(--btn-tilt)) scale(1.06);
 	}
 
 	.mj-icon-btn :global(svg) {
-		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-icon-btn:hover :global(svg) {
-		transform: scale(1.1);
+		transform: scale(1.08);
 	}
 
 	.mj-sfx-btn:hover :global(svg) {
@@ -977,11 +1119,12 @@ onMount(() => {
 	}
 
 	.mj-icon-btn:active {
-		transform: translateY(0) scale(0.95);
+		transform: rotate(var(--btn-tilt)) scale(0.94);
 	}
 
 	.mj-icon-btn.is-playing {
 		border-color: var(--mj-mint);
+		border-style: solid;
 		background: var(--mj-mint-soft);
 		color: var(--mj-mint-ink);
 	}

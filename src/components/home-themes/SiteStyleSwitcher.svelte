@@ -217,34 +217,55 @@ onMount(() => {
 	}
 
 	.mj-theme-trigger {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.45rem;
-		height: 2.25rem;
+		height: 2.2rem;
 		padding: 0 0.72rem;
-		border-radius: 999px;
-		border: 1px solid var(--mj-border, #e7d9ca);
+		border-radius: 10px;
+		border: 1.5px dashed var(--mj-border-strong, #d5c3ae);
 		background: var(--mj-paper, #fffdf9);
 		color: var(--mj-ink, #392f2d);
 		font-size: 0.8125rem;
 		font-weight: 600;
 		cursor: pointer;
+		overflow: hidden;
+		transform: rotate(-1deg);
 		box-shadow: 0 1px 3px rgba(85, 61, 48, 0.06);
 		transition:
 			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
 			border-color 0.18s ease,
-			background-color 0.18s ease,
-			box-shadow 0.18s ease;
+			border-style 0.18s ease,
+			color 0.18s ease;
+	}
+
+	.mj-theme-trigger::before {
+		content: "";
+		position: absolute;
+		inset: 2px;
+		border-radius: 7px;
+		background: var(--mj-accent-soft, #fce9ee);
+		z-index: -1;
+		transform-origin: left center;
+		transform: scaleX(0);
+		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-theme-trigger:hover {
 		border-color: var(--mj-accent, #e07d99);
-		background: var(--mj-accent-soft, #fce9ee);
-		transform: translateY(-1px);
+		border-style: solid;
+		color: var(--mj-accent-ink, #a94060);
+		transform: rotate(-1deg) scale(1.03);
+	}
+
+	.mj-theme-trigger:hover::before {
+		transform: scaleX(1);
 	}
 
 	.mj-theme-trigger:active {
-		transform: translateY(0) scale(0.97);
+		transform: rotate(-1deg) scale(0.96);
 	}
 
 	.switcher-dots {

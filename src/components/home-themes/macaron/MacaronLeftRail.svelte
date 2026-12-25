@@ -153,6 +153,26 @@ const monthCalendar = $derived.by(() => {
 	};
 });
 
+const todayInfo = (() => {
+	const now = new Date();
+	const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+	return {
+		day: String(now.getDate()).padStart(2, "0"),
+		ym: `${now.getFullYear()} · ${String(now.getMonth() + 1).padStart(2, "0")}月`,
+		weekday: weekdays[now.getDay()],
+	};
+})();
+
+const recentTotalEntries = $derived.by(() => {
+	let total = 0;
+	for (const week of heatmapWeeks) {
+		for (const cell of week) {
+			if (!cell.future) total += cell.count;
+		}
+	}
+	return total;
+});
+
 function mapSocialIcon(iconKey: string): MacaronIconName {
 	const key = iconKey.toLowerCase();
 	if (key.includes("mail")) return "mail";
@@ -346,171 +366,198 @@ onMount(() => {
 </script>
 
 <aside class="mj-left-rail" aria-label="站长名片、音乐与更新日历">
-	<!-- 顶部随页面滚走区：站长名片 + 常驻小站公告 -->
+	<!-- 顶部随页面滚走区：站长钉板名片 + 常驻小站公告 -->
 	<div class="mj-left-top">
-		<!-- 1. 站长拍立得名片（保留顶部扁平夹子，去掉下方横线槽） -->
+		<!-- 1. 站长手账钉板名片（外框端正稳固，仅上方头像拍立得以一颗图钉 + 细绳悬挂，悬停轻晃） -->
 		<section
 			class="mj-shop-badge"
 			class:has-secret={avatarSecretActive || openSocialPopover !== null}
 			aria-label="站长名片"
 		>
-			<span class="mj-flat-clip" aria-hidden="true"></span>
-			<div class="mj-polaroid-avatar-wrap">
-				<button
-					type="button"
-					class="mj-polaroid-photo-btn"
-					class:is-bouncing={avatarSecretActive}
-					aria-label="点击站长头像（连续点 5 次有彩蛋）"
-					onclick={handleAvatarTap}
-				>
-					<img src={profile.avatar} alt={profile.name} width="96" height="96" />
-				</button>
-				<img
-					src="/assets/decor/stickers/peek-cat.webp"
-					alt=""
-					class="mj-badge-peek"
-					width="46"
-					height="42"
-					aria-hidden="true"
-				/>
+			<!-- 柔和马卡龙格纹小钉板区：顶钉固定，细绳与拍立得头像作为独立挂件轻晃 -->
+			<div class="mj-board-header">
+				<span class="mj-board-nail" aria-hidden="true"></span>
 
-				{#if avatarSecretActive}
-					<div class="mj-secret-bubble" role="status">
-						被你点出小笼包彩蛋啦 OωO
-					</div>
-					{#key avatarBurstKey}
-						<div class="mj-avatar-confetti" aria-hidden="true">
-							{#each [
-								{ bx: "-46px", by: "-34px", c: "#DF7B97" },
-								{ bx: "48px", by: "-30px", c: "#63B496" },
-								{ bx: "-38px", by: "26px", c: "#E7C055" },
-								{ bx: "42px", by: "28px", c: "#6EAADC" },
-								{ bx: "0px", by: "-48px", c: "#A690DC" },
-							] as p}
-								<span style={`--bx:${p.bx}; --by:${p.by}; background:${p.c};`}></span>
-							{/each}
-						</div>
-					{/key}
-				{/if}
-			</div>
-
-			<div class="mj-badge-name-row">
-				<h2 class="mj-badge-name">{profile.name}</h2>
-				<span class="mj-owner-seal" aria-label="杂货铺店长">店长</span>
-			</div>
-
-			<!-- 复古凸字标签机贴条 -->
-			<div class="mj-dymo-label">{profile.bio}</div>
-
-			<p class="mj-badge-intro">{profile.intro}</p>
-
-			<!-- 5 枚社交入口：放大内部矢量图标、不放大外框、无歪头；Email / QQ 悬停弹出可复制或直连 -->
-			<div class="mj-stamp-socials">
-				{#each profile.links as link, idx (link.name)}
-					{@const socialKey = mapSocialIcon(link.icon)}
-					{@const hasPopover = Boolean(link.copyText)}
-					{@const isFirst = idx === 0}
-					{@const isLast = idx === profile.links.length - 1}
-					{@const alignClass = isFirst ? "align-left" : isLast ? "align-right" : "align-center"}
-					<div
-						class="mj-social-item"
-						class:is-open={hasPopover && openSocialPopover === link.name}
-						onmouseenter={hasPopover ? () => openPopoverFor(link.name) : undefined}
-						onmouseleave={hasPopover ? () => scheduleClosePopover(link.name) : undefined}
-						onfocusin={hasPopover ? () => openPopoverFor(link.name) : undefined}
-						onfocusout={hasPopover
-							? (e) => {
-									const next = e.relatedTarget as Node | null;
-									if (!next || !(e.currentTarget as HTMLElement).contains(next)) {
-										scheduleClosePopover(link.name);
-									}
-								}
-							: undefined}
+				<div class="mj-avatar-pendulum">
+					<svg
+						class="mj-avatar-strings"
+						viewBox="0 0 120 26"
+						aria-hidden="true"
 					>
-						<a
-							href={getSocialHref(link)}
-							target={
-								link.isMailto || (link.isQQ && !link.isQmUrl)
-									? undefined
-									: "_blank"
-							}
-							rel={
-								link.isMailto || (link.isQQ && !link.isQmUrl)
-									? "me"
-									: "me noopener noreferrer"
-							}
-							class="mj-social-btn"
-							class:has-simple-tip={!hasPopover}
-							data-social={socialKey}
-							data-tip={!hasPopover ? link.name : undefined}
-							aria-label={link.name}
-							onclick={(e) => handlePrimarySocialClick(e, link)}
-						>
-							<span class="mj-social-ico">
-								<MacaronIcon name={socialKey} size={23} />
-							</span>
-						</a>
+						<path
+							d="M 60 3 L 22 25 M 60 3 L 98 25"
+							class="mj-rope-line"
+							fill="none"
+						/>
+					</svg>
 
-						{#if hasPopover}
-							<div
-								class={`mj-social-popover ${alignClass}`}
-								role="dialog"
-								aria-label={`${link.name} 联系方式`}
-							>
-								<div class="mj-social-popover-card">
-									<span class="mj-sp-ico" data-social={socialKey}>
-										<MacaronIcon name={socialKey} size={15} />
-									</span>
-									<span class="mj-sp-text mj-tabular">{link.copyText}</span>
-									<button
-										type="button"
-										class="mj-sp-action"
-										class:is-copied={copiedSocialKey === link.name}
-										aria-label={`复制 ${link.name}：${link.copyText}`}
-										title={copiedSocialKey === link.name ? "已复制" : "复制"}
-										onclick={(e) => {
-											e.stopPropagation();
-											void handleCopyContact(link);
-										}}
-									>
-										<MacaronIcon
-											name={copiedSocialKey === link.name ? "check" : "copy"}
-											size={14}
-										/>
-									</button>
-									{#if link.isMailto}
-										<button
-											type="button"
-											class="mj-sp-action is-primary"
-											aria-label="直接发送邮件"
-											title="发送邮件"
-											onclick={(e) => {
-												e.stopPropagation();
-												triggerDirectMail(link);
-											}}
-										>
-											<MacaronIcon name="send" size={13} />
-										</button>
-									{:else if link.isQQ}
-										<button
-											type="button"
-											class="mj-sp-action is-primary"
-											aria-label="打开 QQ"
-											title="打开 QQ"
-											onclick={(e) => {
-												e.stopPropagation();
-												void triggerDirectQQ(link);
-											}}
-										>
-											<MacaronIcon name="external" size={13} />
-										</button>
-									{/if}
-									<span class={`mj-sp-arrow ${alignClass}`} aria-hidden="true"></span>
-								</div>
+					<div class="mj-polaroid-avatar-wrap">
+						<span class="mj-photo-eyelet is-left" aria-hidden="true"></span>
+						<span class="mj-photo-eyelet is-right" aria-hidden="true"></span>
+						<button
+							type="button"
+							class="mj-polaroid-photo-btn"
+							class:is-bouncing={avatarSecretActive}
+							aria-label="点击站长头像（连续点 5 次有彩蛋）"
+							onclick={handleAvatarTap}
+						>
+							<img src={profile.avatar} alt={profile.name} width="96" height="96" />
+						</button>
+						<span class="mj-polaroid-sign" aria-hidden="true">LengxiQwQ</span>
+						<img
+							src="/assets/decor/stickers/peek-cat.webp"
+							alt=""
+							class="mj-badge-peek"
+							width="46"
+							height="42"
+							aria-hidden="true"
+						/>
+
+						{#if avatarSecretActive}
+							<div class="mj-secret-bubble" role="status">
+								被你点出小笼包彩蛋啦 OωO
 							</div>
+							{#key avatarBurstKey}
+								<div class="mj-avatar-confetti" aria-hidden="true">
+									{#each [
+										{ bx: "-46px", by: "-34px", c: "#DF7B97" },
+										{ bx: "48px", by: "-30px", c: "#63B496" },
+										{ bx: "-38px", by: "26px", c: "#E7C055" },
+										{ bx: "42px", by: "28px", c: "#6EAADC" },
+										{ bx: "0px", by: "-48px", c: "#A690DC" },
+									] as p}
+										<span style={`--bx:${p.bx}; --by:${p.by}; background:${p.c};`}></span>
+									{/each}
+								</div>
+							{/key}
 						{/if}
 					</div>
-				{/each}
+				</div>
+			</div>
+
+			<div class="mj-board-body">
+				<div class="mj-badge-name-row">
+					<h2 class="mj-badge-name">{profile.name}</h2>
+					<span class="mj-owner-seal" aria-label="杂货铺店长">店长</span>
+				</div>
+
+				<!-- 柔和马卡龙手账浅色签语条（无深黑沉重感） -->
+				<div class="mj-bio-ribbon">
+					<span class="mj-bio-dot" aria-hidden="true"></span>
+					<span>{profile.bio}</span>
+					<span class="mj-bio-dot" aria-hidden="true"></span>
+				</div>
+
+				<p class="mj-badge-intro">{profile.intro}</p>
+
+				<!-- 5 枚马卡龙浅彩邮票感社交入口；Email / QQ 悬停弹出可复制或直连 -->
+				<div class="mj-stamp-socials">
+					{#each profile.links as link, idx (link.name)}
+						{@const socialKey = mapSocialIcon(link.icon)}
+						{@const hasPopover = Boolean(link.copyText)}
+						{@const isFirst = idx === 0}
+						{@const isLast = idx === profile.links.length - 1}
+						{@const alignClass = isFirst ? "align-left" : isLast ? "align-right" : "align-center"}
+						<div
+							class="mj-social-item"
+							class:is-open={hasPopover && openSocialPopover === link.name}
+							onmouseenter={hasPopover ? () => openPopoverFor(link.name) : undefined}
+							onmouseleave={hasPopover ? () => scheduleClosePopover(link.name) : undefined}
+							onfocusin={hasPopover ? () => openPopoverFor(link.name) : undefined}
+							onfocusout={hasPopover
+								? (e) => {
+										const next = e.relatedTarget as Node | null;
+										if (!next || !(e.currentTarget as HTMLElement).contains(next)) {
+											scheduleClosePopover(link.name);
+										}
+									}
+								: undefined}
+						>
+							<a
+								href={getSocialHref(link)}
+								target={
+									link.isMailto || (link.isQQ && !link.isQmUrl)
+										? undefined
+										: "_blank"
+								}
+								rel={
+									link.isMailto || (link.isQQ && !link.isQmUrl)
+										? "me"
+										: "me noopener noreferrer"
+								}
+								class="mj-social-btn"
+								class:has-simple-tip={!hasPopover}
+								data-social={socialKey}
+								data-tip={!hasPopover ? link.name : undefined}
+								aria-label={link.name}
+								onclick={(e) => handlePrimarySocialClick(e, link)}
+							>
+								<span class="mj-social-ico">
+									<MacaronIcon name={socialKey} size={22} />
+								</span>
+							</a>
+
+							{#if hasPopover}
+								<div
+									class={`mj-social-popover ${alignClass}`}
+									role="dialog"
+									aria-label={`${link.name} 联系方式`}
+								>
+									<div class="mj-social-popover-card">
+										<span class="mj-sp-ico" data-social={socialKey}>
+											<MacaronIcon name={socialKey} size={15} />
+										</span>
+										<span class="mj-sp-text mj-tabular">{link.copyText}</span>
+										<button
+											type="button"
+											class="mj-sp-action"
+											class:is-copied={copiedSocialKey === link.name}
+											aria-label={`复制 ${link.name}：${link.copyText}`}
+											title={copiedSocialKey === link.name ? "已复制" : "复制"}
+											onclick={(e) => {
+												e.stopPropagation();
+												void handleCopyContact(link);
+											}}
+										>
+											<MacaronIcon
+												name={copiedSocialKey === link.name ? "check" : "copy"}
+												size={14}
+											/>
+										</button>
+										{#if link.isMailto}
+											<button
+												type="button"
+												class="mj-sp-action is-primary"
+												aria-label="直接发送邮件"
+												title="发送邮件"
+												onclick={(e) => {
+													e.stopPropagation();
+													triggerDirectMail(link);
+												}}
+											>
+												<MacaronIcon name="send" size={13} />
+											</button>
+										{:else if link.isQQ}
+											<button
+												type="button"
+												class="mj-sp-action is-primary"
+												aria-label="打开 QQ"
+												title="打开 QQ"
+												onclick={(e) => {
+													e.stopPropagation();
+													void triggerDirectQQ(link);
+												}}
+											>
+												<MacaronIcon name="external" size={13} />
+											</button>
+										{/if}
+										<span class={`mj-sp-arrow ${alignClass}`} aria-hidden="true"></span>
+									</div>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
 			</div>
 		</section>
 
@@ -553,9 +600,21 @@ onMount(() => {
 			{onSelectTrack}
 		/>
 
-		<section class="mj-stamp-card" aria-label="站点更新日历">
-			<div class="mj-stamp-card-head">
-				<span class="mj-stamp-card-title">更新日历</span>
+		<!-- 4. 双线圈日系小台历（更新日历：今日撕页日期头 + 手账集章热力 / 月历） -->
+		<section class="mj-desk-calendar" aria-label="站点更新日历">
+			<!-- 顶部 6 枚双线金属装订环 -->
+			<div class="mj-cal-coils" aria-hidden="true">
+				{#each [0, 1, 2, 3, 4, 5] as ring (ring)}
+					<span class="mj-cal-coil">
+						<i class="mj-coil-wire"></i>
+						<i class="mj-coil-hole"></i>
+					</span>
+				{/each}
+			</div>
+
+			<!-- 彩色台历眉条 -->
+			<div class="mj-cal-topbar">
+				<span class="mj-stamp-card-title">更新台历</span>
 				<div class="mj-cal-tabs" role="tablist">
 					<button
 						type="button"
@@ -568,7 +627,7 @@ onMount(() => {
 							calendarTab = "heatmap";
 						}}
 					>
-						热力
+						集章
 					</button>
 					<button
 						type="button"
@@ -586,65 +645,87 @@ onMount(() => {
 				</div>
 			</div>
 
-			{#if calendarTab === "heatmap"}
-				<div class="mj-heatmap-grid" role="img" aria-label="近 15 周更新热力">
-					{#each heatmapWeeks as week, wIdx (wIdx)}
-						<div class="mj-heat-col">
-							{#each week as cell (cell.date)}
-								<button
-									type="button"
-									class={`mj-heat-cell lv-${cell.level}`}
-									class:is-future={cell.future}
-									disabled={cell.future}
-									aria-label={`${cell.date}：${cell.count} 条记录`}
-									onmouseenter={() => (hoveredCell = cell)}
-									onfocus={() => (hoveredCell = cell)}
-									onmouseleave={() => (hoveredCell = null)}
-								></button>
+			<div class="mj-cal-sheet">
+				<!-- 今日撕页日期头，让非日更博客台历也饱满有生活气 -->
+				<div class="mj-cal-today-strip">
+					<div class="mj-today-date-box">
+						<strong class="mj-today-day mj-tabular">{todayInfo.day}</strong>
+						<div class="mj-today-meta">
+							<span class="mj-tabular">{todayInfo.ym}</span>
+							<span>{todayInfo.weekday}</span>
+						</div>
+					</div>
+					<div class="mj-cal-stat-badge mj-tabular">
+						<span>近15周</span>
+						<strong>{recentTotalEntries} 篇</strong>
+					</div>
+				</div>
+
+				{#if calendarTab === "heatmap"}
+					<div class="mj-heatmap-grid" role="img" aria-label="近 15 周更新集章记录">
+						{#each heatmapWeeks as week, wIdx (wIdx)}
+							<div class="mj-heat-col">
+								{#each week as cell (cell.date)}
+									<button
+										type="button"
+										class={`mj-heat-cell lv-${cell.level}`}
+										class:is-future={cell.future}
+										disabled={cell.future}
+										aria-label={`${cell.date}：${cell.count} 条记录`}
+										onmouseenter={() => (hoveredCell = cell)}
+										onfocus={() => (hoveredCell = cell)}
+										onmouseleave={() => (hoveredCell = null)}
+									></button>
+								{/each}
+							</div>
+						{/each}
+					</div>
+					<div class="mj-heat-footer">
+						<span class="mj-heat-status mj-tabular">
+							{#if hoveredCell}
+								{#if hoveredCell.count > 0 && hoveredCell.titles[0]}
+									{hoveredCell.date.slice(5)} · {hoveredCell.titles[0]}
+								{:else}
+									{hoveredCell.date} · {hoveredCell.count > 0 ? `更新 ${hoveredCell.count} 条` : "无更新"}
+								{/if}
+							{:else}
+								悬停查看每日足迹
+							{/if}
+						</span>
+						<span class="mj-heat-legend" aria-hidden="true">
+							<i class="lv-0"></i><i class="lv-1"></i><i class="lv-2"></i><i class="lv-3"></i>
+						</span>
+					</div>
+				{:else}
+					<div class="mj-month-box">
+						<div class="mj-month-label">{monthCalendar.label}</div>
+						<div class="mj-week-header">
+							{#each ["日", "一", "二", "三", "四", "五", "六"] as wd (wd)}
+								<span>{wd}</span>
 							{/each}
 						</div>
-					{/each}
-				</div>
-				<div class="mj-heat-footer">
-					<span class="mj-tabular">
-						{#if hoveredCell}
-							{hoveredCell.date} · {hoveredCell.count > 0 ? `更新 ${hoveredCell.count} 条` : "无更新"}
-						{:else}
-							近 15 周更新记录
-						{/if}
-					</span>
-					<span class="mj-heat-legend" aria-hidden="true">
-						<i class="lv-0"></i><i class="lv-1"></i><i class="lv-2"></i><i class="lv-3"></i>
-					</span>
-				</div>
-			{:else}
-				<div class="mj-month-box">
-					<div class="mj-month-label">{monthCalendar.label}</div>
-					<div class="mj-week-header">
-						{#each ["日", "一", "二", "三", "四", "五", "六"] as wd (wd)}
-							<span>{wd}</span>
-						{/each}
+						<div class="mj-month-grid">
+							{#each monthCalendar.cells as c, idx (idx)}
+								{#if c.day === null}
+									<span></span>
+								{:else}
+									<span
+										class="mj-day-cell mj-tabular"
+										class:is-today={c.isToday}
+										class:has-entry={c.count > 0}
+										title={c.count > 0 ? `${c.dateKey}：更新 ${c.count} 条` : undefined}
+									>
+										{c.day}
+										{#if c.count > 0}
+											<i class="mj-day-dot" aria-hidden="true"></i>
+										{/if}
+									</span>
+								{/if}
+							{/each}
+						</div>
 					</div>
-					<div class="mj-month-grid">
-						{#each monthCalendar.cells as c, idx (idx)}
-							{#if c.day === null}
-								<span></span>
-							{:else}
-								<span
-									class="mj-day-cell mj-tabular"
-									class:is-today={c.isToday}
-									class:has-entry={c.count > 0}
-								>
-									{c.day}
-									{#if c.count > 0}
-										<i class="mj-day-dot" aria-hidden="true"></i>
-									{/if}
-								</span>
-							{/if}
-						{/each}
-					</div>
-				</div>
-			{/if}
+				{/if}
+			</div>
 		</section>
 	</div>
 </aside>
@@ -653,15 +734,15 @@ onMount(() => {
 	.mj-left-rail {
 		display: flex;
 		flex-direction: column;
-		gap: 1.45rem;
-		padding-top: 0.72rem;
+		gap: 1.5rem;
+		padding-top: 0.25rem;
 		height: 100%;
 	}
 
 	.mj-left-top {
 		display: flex;
 		flex-direction: column;
-		gap: 1.45rem;
+		gap: 1.55rem;
 	}
 
 	.mj-left-sticky {
@@ -669,7 +750,7 @@ onMount(() => {
 		top: calc(var(--mj-nav-h) + 1.15rem);
 		display: flex;
 		flex-direction: column;
-		gap: 1.35rem;
+		gap: 1.55rem;
 	}
 
 	@media (max-width: 959px) {
@@ -682,57 +763,152 @@ onMount(() => {
 		}
 	}
 
-	/* 1. 站长拍立得名片（保留顶夹，去掉下方横线槽，端正 0° 摆放） */
+	/* 1. 站长手账钉板名片（外框稳固端正，仅挂在细绳上的拍立得头像在悬停时左右轻晃，全程纯平无渐变） */
 	.mj-shop-badge {
 		position: relative;
 		z-index: 2;
-		padding: 1.38rem 1.15rem 1.18rem;
 		background: var(--mj-paper);
 		border: 1.5px solid var(--mj-border-strong);
-		border-radius: 10px;
+		border-radius: 12px;
 		box-shadow: var(--mj-shadow-paper);
 		text-align: center;
 		transition:
-			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
 			box-shadow 0.24s ease,
-			border-color 0.2s ease;
+			border-color 0.22s ease;
 	}
 
 	.mj-shop-badge:hover,
 	.mj-shop-badge:focus-within,
 	.mj-shop-badge.has-secret {
-		z-index: 25;
+		z-index: 26;
 	}
 
 	.mj-shop-badge:hover {
-		transform: translateY(-3px);
-		border-color: color-mix(in srgb, var(--mj-accent) 45%, var(--mj-border-strong));
+		border-color: color-mix(in srgb, var(--mj-accent) 46%, var(--mj-border-strong));
 		box-shadow: var(--mj-shadow-hover);
 	}
 
-	.mj-shop-badge:hover :global(.mj-flat-clip) {
-		transform: translateX(-50%) translateY(-1.5px);
+	/* 上半部柔和马卡龙格纹小钉板区（顶部固定纯平圆钉，细绳挂着头像拍立得） */
+	.mj-board-header {
+		position: relative;
+		padding: 14px 0 0;
+		border-radius: 10px 10px 0 0;
+		margin-bottom: 58px;
+		height: 112px;
+		border-bottom: 1.5px dashed var(--mj-border-strong);
+		background-color: var(--mj-accent-soft);
+		background-image:
+			linear-gradient(90deg, color-mix(in srgb, var(--mj-paper) 56%, transparent) 50%, transparent 50%),
+			linear-gradient(color-mix(in srgb, var(--mj-paper) 56%, transparent) 50%, transparent 50%);
+		background-size: 16px 16px;
+	}
+
+	:global(html.dark) .mj-board-header {
+		background-image:
+			linear-gradient(90deg, rgba(255, 255, 255, 0.05) 50%, transparent 50%),
+			linear-gradient(rgba(255, 255, 255, 0.05) 50%, transparent 50%);
+	}
+
+	/* 纯平扁平插画风圆头图钉（无渐变，固定在钉板正上方作为头像旋转轴心） */
+	.mj-board-nail {
+		position: absolute;
+		top: 9px;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 12px;
+		height: 12px;
+		border-radius: 999px;
+		background: var(--mj-accent);
+		border: 2px solid var(--mj-paper);
+		box-shadow: 0 2px 4px rgba(64, 42, 30, 0.24);
+		z-index: 16;
+		pointer-events: none;
+	}
+
+	/* 独立摆动挂件：仅在鼠标悬停头像挂件本身时绕顶钉轻晃，放到名片其他区域不晃 */
+	.mj-avatar-pendulum {
+		position: relative;
+		z-index: 12;
+		width: 120px;
+		margin: 0 auto;
+		transform-origin: 50% 1px;
+		will-change: transform;
+	}
+
+	.mj-avatar-pendulum:hover {
+		animation: mjAvatarSwing 1.05s cubic-bezier(0.25, 0.46, 0.45, 0.94) 1;
+	}
+
+	@keyframes mjAvatarSwing {
+		0% { transform: rotate(0deg); }
+		20% { transform: rotate(4.2deg); }
+		42% { transform: rotate(-3.1deg); }
+		64% { transform: rotate(1.7deg); }
+		84% { transform: rotate(-0.7deg); }
+		100% { transform: rotate(0deg); }
+	}
+
+	.mj-avatar-strings {
+		display: block;
+		width: 120px;
+		height: 26px;
+		margin: 0 auto -6px;
+		position: relative;
+		z-index: 14;
+		pointer-events: none;
+		overflow: visible;
+	}
+
+	.mj-rope-line {
+		stroke: #b59a7e;
+		stroke-width: 1.7;
+		stroke-linecap: round;
+	}
+
+	:global(html.dark) .mj-rope-line {
+		stroke: #94829c;
+	}
+
+	.mj-board-body {
+		padding: 0 1.1rem 1.15rem;
 	}
 
 	.mj-polaroid-avatar-wrap {
 		position: relative;
 		z-index: 12;
 		width: 112px;
-		margin: 0 auto 0.78rem;
-		padding: 7px 7px 18px;
+		margin: 0 auto;
+		padding: 9px 7px 6px;
 		background: #fffdf9;
-		border: 1px solid var(--mj-border);
-		border-radius: 4px;
-		box-shadow: 0 4px 10px -5px rgba(72, 48, 38, 0.16);
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+		border: 1px solid var(--mj-border-strong);
+		border-radius: 5px;
+		box-shadow:
+			0 2px 4px rgba(72, 48, 38, 0.1),
+			0 8px 16px -8px rgba(72, 48, 38, 0.2);
 	}
 
 	:global(html.dark) .mj-polaroid-avatar-wrap {
 		background: #2f2838;
 	}
 
-	.mj-shop-badge:hover .mj-polaroid-avatar-wrap {
-		transform: translateY(-2px);
+	.mj-photo-eyelet {
+		position: absolute;
+		top: 2.5px;
+		width: 5px;
+		height: 5px;
+		border-radius: 999px;
+		background: var(--mj-bg);
+		border: 1.5px solid #b89a78;
+		z-index: 15;
+		pointer-events: none;
+	}
+
+	.mj-photo-eyelet.is-left {
+		left: 15px;
+	}
+
+	.mj-photo-eyelet.is-right {
+		right: 15px;
 	}
 
 	.mj-polaroid-photo-btn {
@@ -749,7 +925,7 @@ onMount(() => {
 	}
 
 	.mj-polaroid-photo-btn:hover img {
-		transform: scale(1.05);
+		transform: scale(1.06);
 	}
 
 	.mj-polaroid-photo-btn:active {
@@ -768,10 +944,22 @@ onMount(() => {
 		transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
+	.mj-polaroid-sign {
+		display: block;
+		margin-top: 4px;
+		font-family: var(--mj-font-mono);
+		font-size: 0.6rem;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		color: var(--mj-ink-3);
+		line-height: 1.25;
+		user-select: none;
+	}
+
 	.mj-badge-peek {
 		position: absolute;
-		right: -13px;
-		bottom: -5px;
+		right: -15px;
+		bottom: -4px;
 		width: 45px;
 		height: auto;
 		filter: var(--mj-sticker-shadow);
@@ -779,7 +967,7 @@ onMount(() => {
 		transition: transform 0.24s ease;
 	}
 
-	.mj-shop-badge:hover .mj-badge-peek {
+	.mj-avatar-pendulum:hover .mj-badge-peek {
 		transform: translateY(-2px);
 	}
 
@@ -845,40 +1033,48 @@ onMount(() => {
 		line-height: 1.15;
 	}
 
-	/* 复古凸字标签机贴条 */
-	.mj-dymo-label {
-		display: inline-block;
-		padding: 0.2rem 0.72rem;
-		margin-bottom: 0.62rem;
-		border-radius: 3px;
-		background: #473936;
-		color: #fdf6ec;
-		font-family: var(--mj-font-mono);
-		font-size: 0.72rem;
+	/* 柔和马卡龙和纸签语条（轻透奶油粉彩，告别厚重黑底） */
+	.mj-bio-ribbon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.38rem;
+		padding: 0.24rem 0.72rem;
+		margin-bottom: 0.65rem;
+		border-radius: 999px;
+		background: var(--mj-accent-soft);
+		border: 1px dashed color-mix(in srgb, var(--mj-accent) 52%, transparent);
+		color: var(--mj-accent-ink);
+		font-family: var(--mj-font-body);
+		font-size: 0.74rem;
 		font-weight: 600;
-		letter-spacing: 0.04em;
-		box-shadow: 0 2px 4px rgba(56, 40, 34, 0.14);
+		letter-spacing: 0.02em;
 	}
 
-	:global(html.dark) .mj-dymo-label {
-		background: #3d3145;
-		color: #f8e8ee;
+	.mj-bio-dot {
+		width: 4px;
+		height: 4px;
+		border-radius: 999px;
+		background: var(--mj-accent);
+		opacity: 0.75;
+		flex-shrink: 0;
 	}
 
 	.mj-badge-intro {
-		margin: 0 0 0.92rem;
+		margin: 0 0 0.85rem;
+		padding-bottom: 0.78rem;
+		border-bottom: 1px dashed var(--mj-border);
 		font-size: 0.8rem;
 		line-height: 1.66;
 		color: var(--mj-ink-2);
 	}
 
-	/* 社交图标区（按钮不放大、内部图标饱满放大、无歪头，支持 Email / QQ 悬停弹出） */
+	/* 社交图标区（淡马卡龙邮票徽章感，支持 Email / QQ 悬停弹出） */
 	.mj-stamp-socials {
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		gap: 0.44rem;
-		padding-top: 0.15rem;
 	}
 
 	.mj-social-item {
@@ -897,15 +1093,16 @@ onMount(() => {
 		width: 2.35rem;
 		height: 2.35rem;
 		border-radius: 10px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper-warm);
-		color: var(--mj-ink-2);
+		border: 1px dashed color-mix(in srgb, var(--soc-color) 46%, var(--mj-border-strong));
+		background: color-mix(in srgb, var(--soc-soft) 52%, var(--mj-paper));
+		color: var(--soc-ink);
 		text-decoration: none;
 		box-shadow: none;
 		transition:
 			transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
 			background-color 0.16s ease,
 			border-color 0.16s ease,
+			border-style 0.16s ease,
 			color 0.16s ease,
 			box-shadow 0.2s ease;
 	}
@@ -1264,58 +1461,102 @@ onMount(() => {
 		gap: 0.52rem;
 	}
 
-	/* 4. 更新日历（从右侧迁入左侧吸顶区，与音乐播放器同行） */
-	.mj-stamp-card {
+	/* 4. 双线圈日系小台历（顶部金属环 + 彩眉条 + 今日日期头 + 集章热力/月历） */
+	.mj-desk-calendar {
 		position: relative;
-		padding: 0.95rem 1rem;
-		border-radius: 10px;
+		margin-top: 8px;
+		border-radius: 11px;
 		border: 1.5px solid var(--mj-border-strong);
 		background: var(--mj-paper);
-		box-shadow: var(--mj-shadow-paper);
+		box-shadow:
+			0 1px 0 var(--mj-paper),
+			0 4px 0 -1px var(--mj-paper-warm),
+			0 5px 0 -1px var(--mj-border-strong),
+			0 10px 22px -10px rgba(84, 58, 42, 0.15);
 		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
 	}
 
-	.mj-stamp-card:hover {
-		transform: translateY(-2px);
-		box-shadow: var(--mj-shadow-hover);
+	:global(html.dark) .mj-desk-calendar {
+		box-shadow:
+			0 1px 0 var(--mj-paper),
+			0 4px 0 -1px var(--mj-paper-warm),
+			0 5px 0 -1px var(--mj-border-strong),
+			0 12px 26px -10px rgba(5, 2, 10, 0.56);
 	}
 
-	.mj-stamp-card::before,
-	.mj-stamp-card::after {
-		content: "";
+	.mj-desk-calendar:hover {
+		transform: translateY(-2px);
+	}
+
+	/* 顶部 6 枚双线装订铁环 + 对应打孔 */
+	.mj-cal-coils {
 		position: absolute;
-		top: 50%;
+		top: -10px;
+		left: 16px;
+		right: 16px;
+		display: flex;
+		justify-content: space-between;
+		pointer-events: none;
+		z-index: 6;
+	}
+
+	.mj-cal-coil {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
 		width: 12px;
-		height: 12px;
+	}
+
+	.mj-coil-wire {
+		display: block;
+		width: 7px;
+		height: 15px;
+		border-radius: 999px;
+		border: 2px solid #8c7b72;
+		background: transparent;
+		position: relative;
+		z-index: 2;
+	}
+
+	:global(html.dark) .mj-coil-wire {
+		border-color: #b7a7bd;
+	}
+
+	.mj-coil-hole {
+		display: block;
+		width: 7px;
+		height: 7px;
+		margin-top: -4px;
 		border-radius: 999px;
 		background: var(--mj-bg);
-		border: 1.5px solid var(--mj-border-strong);
-		transform: translateY(-50%);
+		border: 1.5px solid color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border-strong));
+		z-index: 1;
 	}
 
-	.mj-stamp-card::before { left: -7px; }
-	.mj-stamp-card::after { right: -7px; }
-
-	.mj-stamp-card-head {
+	.mj-cal-topbar {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-bottom: 0.65rem;
+		padding: 0.72rem 0.9rem 0.52rem;
+		border-radius: 9px 9px 0 0;
+		background: var(--mj-accent-soft);
+		border-bottom: 1.5px dashed color-mix(in srgb, var(--mj-accent) 38%, var(--mj-border-strong));
 	}
 
 	.mj-stamp-card-title {
 		font-family: var(--mj-font-display);
-		font-size: 0.9rem;
+		font-size: 0.88rem;
 		font-weight: 700;
-		color: var(--mj-ink);
+		color: var(--mj-accent-ink);
 	}
 
 	.mj-cal-tabs {
 		display: inline-flex;
 		padding: 2px;
 		border-radius: 999px;
-		background: var(--mj-paper-inset);
-		border: 1px solid var(--mj-border);
+		background: color-mix(in srgb, var(--mj-paper) 72%, transparent);
+		border: 1px solid color-mix(in srgb, var(--mj-accent) 28%, var(--mj-border));
 	}
 
 	.mj-cal-tab {
@@ -1323,10 +1564,11 @@ onMount(() => {
 		border-radius: 999px;
 		border: none;
 		background: transparent;
-		color: var(--mj-ink-3);
-		font-size: 0.69rem;
+		color: var(--mj-ink-2);
+		font-size: 0.68rem;
 		font-weight: 700;
 		cursor: pointer;
+		transition: background-color 0.14s ease, color 0.14s ease;
 	}
 
 	.mj-cal-tab.is-active {
@@ -1335,14 +1577,73 @@ onMount(() => {
 		box-shadow: var(--mj-shadow-sm);
 	}
 
+	.mj-cal-sheet {
+		padding: 0.68rem 0.88rem 0.82rem;
+	}
+
+	.mj-cal-today-strip {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin-bottom: 0.62rem;
+		padding-bottom: 0.55rem;
+		border-bottom: 1px dashed var(--mj-border);
+	}
+
+	.mj-today-date-box {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+	}
+
+	.mj-today-day {
+		font-family: var(--mj-font-mono);
+		font-size: 1.5rem;
+		font-weight: 800;
+		line-height: 1;
+		color: var(--mj-ink);
+		letter-spacing: -0.02em;
+	}
+
+	.mj-today-meta {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		font-size: 0.67rem;
+		font-weight: 600;
+		line-height: 1.25;
+		color: var(--mj-ink-3);
+	}
+
+	.mj-cal-stat-badge {
+		display: inline-flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 1px;
+		padding: 0.22rem 0.52rem;
+		border-radius: 7px;
+		background: var(--mj-paper-warm);
+		border: 1px solid var(--mj-border);
+		font-size: 0.63rem;
+		color: var(--mj-ink-3);
+		line-height: 1.2;
+	}
+
+	.mj-cal-stat-badge strong {
+		font-family: var(--mj-font-mono);
+		font-size: 0.74rem;
+		color: var(--mj-accent-ink);
+	}
+
 	.mj-heatmap-grid {
 		display: grid;
 		grid-template-columns: repeat(15, minmax(0, 1fr));
 		gap: 3px;
-		padding: 0.38rem;
+		padding: 0.44rem;
 		border-radius: 8px;
 		background: var(--mj-paper-warm);
-		border: 1px dashed var(--mj-border-strong);
+		border: 1px solid var(--mj-border);
 	}
 
 	.mj-heat-col {
@@ -1355,48 +1656,74 @@ onMount(() => {
 		aspect-ratio: 1 / 1;
 		width: 100%;
 		padding: 0;
-		border: none;
-		border-radius: 999px;
+		border: 1px solid color-mix(in srgb, var(--mj-border) 78%, transparent);
+		border-radius: 3px;
 		cursor: pointer;
-		transition: transform 0.12s ease;
+		transition: transform 0.14s ease, border-color 0.14s ease;
 	}
 
 	.mj-heat-cell:hover:not(:disabled) {
-		transform: scale(1.25);
+		transform: scale(1.28);
+		border-color: var(--mj-accent-ink);
 	}
 
-	.mj-heat-cell.is-future { opacity: 0.24; cursor: default; }
-	.mj-heat-cell.lv-0, .mj-heat-legend i.lv-0 { background: var(--mj-paper-inset); }
-	.mj-heat-cell.lv-1, .mj-heat-legend i.lv-1 { background: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-paper)); }
-	.mj-heat-cell.lv-2, .mj-heat-legend i.lv-2 { background: color-mix(in srgb, var(--mj-accent) 62%, var(--mj-paper)); }
-	.mj-heat-cell.lv-3, .mj-heat-cell.lv-4, .mj-heat-legend i.lv-3 { background: var(--mj-accent); }
+	.mj-heat-cell.is-future { opacity: 0.25; cursor: default; }
+	.mj-heat-cell.lv-0, .mj-heat-legend i.lv-0 {
+		background: var(--mj-paper);
+	}
+	.mj-heat-cell.lv-1, .mj-heat-legend i.lv-1 {
+		border-radius: 999px;
+		border-color: transparent;
+		background: color-mix(in srgb, var(--mj-accent) 48%, var(--mj-paper));
+	}
+	.mj-heat-cell.lv-2, .mj-heat-legend i.lv-2 {
+		border-radius: 999px;
+		border-color: transparent;
+		background: color-mix(in srgb, var(--mj-accent) 78%, var(--mj-paper));
+	}
+	.mj-heat-cell.lv-3, .mj-heat-cell.lv-4, .mj-heat-legend i.lv-3 {
+		border-radius: 999px;
+		border-color: transparent;
+		background: var(--mj-accent-solid);
+	}
 
 	.mj-heat-footer {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-top: 0.5rem;
-		font-size: 0.69rem;
+		gap: 0.45rem;
+		margin-top: 0.52rem;
+		font-size: 0.68rem;
 		color: var(--mj-ink-3);
+	}
+
+	.mj-heat-status {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.mj-heat-legend {
 		display: inline-flex;
+		align-items: center;
 		gap: 3px;
+		flex-shrink: 0;
 	}
 
 	.mj-heat-legend i {
 		display: inline-block;
 		width: 8px;
 		height: 8px;
-		border-radius: 999px;
+		border-radius: 3px;
+		border: 1px solid color-mix(in srgb, var(--mj-border) 78%, transparent);
 	}
 
 	.mj-month-box {
 		padding: 0.45rem;
 		border-radius: 8px;
 		background: var(--mj-paper-warm);
-		border: 1px dashed var(--mj-border-strong);
+		border: 1px solid var(--mj-border);
 	}
 
 	.mj-month-label {
@@ -1405,6 +1732,7 @@ onMount(() => {
 		font-size: 0.78rem;
 		font-weight: 700;
 		margin-bottom: 0.4rem;
+		color: var(--mj-ink);
 	}
 
 	.mj-week-header,
@@ -1436,11 +1764,12 @@ onMount(() => {
 		background: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 		font-weight: 700;
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mj-accent) 42%, transparent);
 	}
 
 	.mj-day-cell.is-today {
-		background: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		background: var(--mj-seal-solid);
+		color: var(--mj-on-seal);
 		font-weight: 700;
 	}
 

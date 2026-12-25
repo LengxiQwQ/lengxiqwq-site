@@ -464,49 +464,49 @@ onMount(() => {
 		</div>
 	</section>
 
-	<!-- 2. 杂货铺彩蛋：每日幸运抽签筒（Omikuji + 推荐联动点歌） -->
+	<!-- 2. 杂货铺彩蛋：温润牛皮纸御神签袋（与上方纯白小票拉开一白一牛皮的材质对比） -->
 	<section class="mj-omikuji-box" aria-label="杂货铺每日幸运签筒">
-		<span class="mj-tape mj-tape-lemon mj-omi-tape" aria-hidden="true"></span>
+		<div class="mj-omikuji-frame">
+			<div class="mj-omikuji-top">
+				<div class="mj-omi-shaker" class:is-shaking={shakingOmikuji} aria-hidden="true">
+					<MacaronIcon name="fortune" size={20} />
+				</div>
+				<div class="mj-omi-copy">
+					<div class="mj-omi-title">今日幸运签</div>
+					<div class="mj-omi-sub">摇一签，看看运势与推荐歌曲</div>
+				</div>
+				<button type="button" class="mj-omi-btn" disabled={shakingOmikuji} onclick={drawOmikuji}>
+					{shakingOmikuji ? "摇签中..." : currentOmikuji ? "再抽一签" : "摇一签"}
+				</button>
+			</div>
 
-		<div class="mj-omikuji-top">
-			<div class="mj-omi-shaker" class:is-shaking={shakingOmikuji} aria-hidden="true">
-				<MacaronIcon name="fortune" size={20} />
-			</div>
-			<div class="mj-omi-copy">
-				<div class="mj-omi-title">今日幸运签</div>
-				<div class="mj-omi-sub">摇一签，看看运势与推荐歌曲</div>
-			</div>
-			<button type="button" class="mj-omi-btn" disabled={shakingOmikuji} onclick={drawOmikuji}>
-				{shakingOmikuji ? "摇签中..." : currentOmikuji ? "再抽一签" : "摇一签"}
-			</button>
+			{#if currentOmikuji}
+				{@const recTrack = playlist[currentOmikuji.trackIdx % Math.max(1, playlist.length)]}
+				<div class={`mj-omi-slip tone-${currentOmikuji.tone}`}>
+					<div class="mj-omi-slip-head">
+						<span class="mj-omi-rank">{currentOmikuji.rank}</span>
+						<span class="mj-omi-yi">宜：{currentOmikuji.good}</span>
+					</div>
+					<p class="mj-omi-poem">{currentOmikuji.poem}</p>
+					<div class="mj-omi-slip-foot">
+						<span class="mj-omi-ji">忌：{currentOmikuji.avoid}</span>
+						{#if recTrack}
+							<button
+								type="button"
+								class="mj-omi-bgm"
+								onclick={() => {
+									onSelectTrack(currentOmikuji!.trackIdx % playlist.length);
+									onToast(`正在为你播放今日签运曲目《${recTrack.name}》 ♪`);
+								}}
+							>
+								<MacaronIcon name="play" size={11} />
+								<span class="mj-omi-bgm-title">听《{recTrack.name}》</span>
+							</button>
+						{/if}
+					</div>
+				</div>
+			{/if}
 		</div>
-
-		{#if currentOmikuji}
-			{@const recTrack = playlist[currentOmikuji.trackIdx % Math.max(1, playlist.length)]}
-			<div class={`mj-omi-slip tone-${currentOmikuji.tone}`}>
-				<div class="mj-omi-slip-head">
-					<span class="mj-omi-rank">{currentOmikuji.rank}</span>
-					<span class="mj-omi-yi">宜：{currentOmikuji.good}</span>
-				</div>
-				<p class="mj-omi-poem">{currentOmikuji.poem}</p>
-				<div class="mj-omi-slip-foot">
-					<span class="mj-omi-ji">忌：{currentOmikuji.avoid}</span>
-					{#if recTrack}
-						<button
-							type="button"
-							class="mj-omi-bgm"
-							onclick={() => {
-								onSelectTrack(currentOmikuji!.trackIdx % playlist.length);
-								onToast(`正在为你播放今日签运曲目《${recTrack.name}》 ♪`);
-							}}
-						>
-							<MacaronIcon name="play" size={11} />
-							<span class="mj-omi-bgm-title">听《{recTrack.name}》</span>
-						</button>
-					{/if}
-				</div>
-			</div>
-		{/if}
 	</section>
 
 	<!-- 3. 顶部涂胶撕页动态便签本 -->
@@ -975,13 +975,13 @@ onMount(() => {
 		animation: mjSparkleBurst 0.54s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
-	/* 2. 每日幸运抽签筒（纯扁平哑光和纸卡，彻底去垂直渐变） */
+	/* 2. 每日幸运签：温润牛皮纸御神签袋（去顶胶带，配朱红细内框，与纯白小票材质分层） */
 	.mj-omikuji-box {
 		position: relative;
-		padding: 1rem 0.95rem 0.95rem;
+		padding: 0.36rem;
 		border-radius: 10px;
-		border: 1.5px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		border: 1.5px solid var(--mj-kraft-border);
+		background: var(--mj-kraft);
 		box-shadow: var(--mj-shadow-paper);
 		transition:
 			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
@@ -991,40 +991,38 @@ onMount(() => {
 
 	.mj-omikuji-box:hover {
 		transform: translateY(-2px);
-		border-color: color-mix(in srgb, var(--mj-lemon) 72%, var(--mj-border-strong));
+		border-color: color-mix(in srgb, var(--mj-seal) 55%, var(--mj-kraft-border));
 		box-shadow: var(--mj-shadow-hover);
 	}
 
-	.mj-omi-tape {
-		top: -9px;
-		left: 50%;
-		transform: translateX(-50%);
-		width: 60px;
-		height: 17px;
+	.mj-omikuji-frame {
+		padding: 0.66rem 0.68rem 0.64rem;
+		border-radius: 7px;
+		border: 1px dashed color-mix(in srgb, var(--mj-seal) 48%, var(--mj-kraft-border));
 	}
 
 	.mj-omikuji-top {
 		display: flex;
 		align-items: center;
-		gap: 0.6rem;
+		gap: 0.56rem;
 	}
 
 	.mj-omi-shaker {
-		width: 2.35rem;
-		height: 2.35rem;
-		border-radius: 9px;
-		background: var(--mj-lemon-soft);
-		border: 1px solid color-mix(in srgb, var(--mj-lemon) 55%, var(--mj-border));
-		color: var(--mj-lemon-ink);
+		width: 2.3rem;
+		height: 2.3rem;
+		border-radius: 8px;
+		background: color-mix(in srgb, var(--mj-paper) 88%, var(--mj-pink-soft));
+		border: 1.5px solid color-mix(in srgb, var(--mj-seal) 45%, var(--mj-kraft-border));
+		color: var(--mj-seal-ink);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		flex-shrink: 0;
-		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease;
 	}
 
 	.mj-omikuji-box:hover .mj-omi-shaker:not(.is-shaking) {
-		border-color: var(--mj-lemon);
+		border-color: var(--mj-seal);
 	}
 
 	.mj-omi-shaker.is-shaking {
@@ -1045,20 +1043,20 @@ onMount(() => {
 
 	.mj-omi-sub {
 		font-size: 0.7rem;
-		color: var(--mj-ink-3);
+		color: var(--mj-ink-2);
 	}
 
 	.mj-omi-btn {
 		padding: 0.36rem 0.72rem;
 		border-radius: 999px;
 		border: none;
-		background: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		background: var(--mj-seal-solid);
+		color: var(--mj-on-seal);
 		font-size: 0.74rem;
 		font-weight: 700;
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: transform 0.15s ease;
+		transition: transform 0.15s ease, opacity 0.15s ease;
 	}
 
 	.mj-omi-btn:hover:not(:disabled) {
@@ -1066,11 +1064,12 @@ onMount(() => {
 	}
 
 	.mj-omi-slip {
-		margin-top: 0.75rem;
-		padding: 0.7rem 0.78rem;
+		margin-top: 0.7rem;
+		padding: 0.68rem 0.75rem;
 		border-radius: 6px;
-		border: 1px dashed var(--mj-border-strong);
+		border: 1px solid var(--mj-border-strong);
 		background: var(--mj-paper);
+		box-shadow: var(--mj-shadow-sm);
 		animation: mjSlipUnfold 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
@@ -1191,34 +1190,33 @@ onMount(() => {
 	}
 
 	.mj-memopad-perf {
-		height: 5px;
-		border-bottom: 1.5px dashed var(--mj-border-strong);
+		height: 3px;
+		border-bottom: 1px solid var(--mj-border);
 		background: var(--mj-paper-warm);
 	}
 
 	.mj-memopad-pages {
-		padding: 0.62rem 0.88rem 0.78rem;
+		padding: 0.5rem 0.56rem 0.62rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.62rem;
+		gap: 0.35rem;
 	}
 
 	.mj-memo-entry {
 		display: block;
-		padding-bottom: 0.55rem;
-		border-bottom: 1px dashed var(--mj-border);
+		padding: 0.45rem 0.52rem;
+		border-radius: 7px;
 		text-decoration: none;
 		color: var(--mj-ink);
-		transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.15s ease;
-	}
-
-	.mj-memo-entry:last-child {
-		padding-bottom: 0;
-		border-bottom: none;
+		transition:
+			background-color 0.16s ease,
+			transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+			color 0.15s ease;
 	}
 
 	.mj-memo-entry:hover {
-		transform: translateX(3px);
+		background: var(--mj-paper-warm);
+		transform: translateX(2px);
 	}
 
 	.mj-memo-entry:hover .mj-memo-text {
@@ -1249,23 +1247,14 @@ onMount(() => {
 	}
 
 	.mj-memo-text {
-		--memo-lh: 24px;
 		margin: 0;
 		font-size: 0.8rem;
-		line-height: var(--memo-lh);
+		line-height: 1.56;
 		color: var(--mj-ink-2);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
-		background-image: repeating-linear-gradient(
-			to bottom,
-			transparent 0,
-			transparent calc(var(--memo-lh) - 1px),
-			var(--mj-grid-line) calc(var(--memo-lh) - 1px),
-			var(--mj-grid-line) var(--memo-lh)
-		);
-		background-position: 0 0;
 	}
 
 	/* 4. 牛皮衬底彩色留言小纸条墙（无外框白盒） */
@@ -1460,16 +1449,19 @@ onMount(() => {
 		padding: 0.5rem 0;
 	}
 
-	/* 5. 直贴桌面：扁平双环友邻徽章 + 端正拍立得相片（去金属渐变与歪斜） */
+	/* 5. 直贴桌面：软木质感友邻徽章板 + 端正拍立得相片 */
 	.mj-badges-ribbon {
 		display: grid;
 		grid-template-columns: repeat(4, 1fr);
 		gap: 0.6rem;
 		justify-items: center;
-		padding: 0.72rem 0.6rem;
+		padding: 0.75rem 0.62rem;
 		border-radius: 10px;
-		background: var(--mj-paper-warm);
-		border: 1px dashed var(--mj-border-strong);
+		background-color: var(--mj-kraft);
+		background-image: radial-gradient(color-mix(in srgb, var(--mj-kraft-border) 55%, transparent) 1px, transparent 1px);
+		background-size: 10px 10px;
+		border: 1.5px solid var(--mj-kraft-border);
+		box-shadow: inset 0 2px 5px rgba(72, 48, 32, 0.08);
 	}
 
 	.mj-tin-badge {

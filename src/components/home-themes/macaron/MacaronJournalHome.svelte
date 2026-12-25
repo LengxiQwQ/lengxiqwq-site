@@ -200,14 +200,16 @@ onMount(() => {
 </script>
 
 <div id="macaron-journal-root" class="mj-shell">
-	<!-- 1. 首屏全宽高清大壁纸 Hero（含边缘可拖拽贴纸、壁纸切换、中央和纸扉页） -->
+	<!-- 1. 首屏全宽高清大壁纸 Hero（通透雾面硫酸纸扉页 + 垂挂彩色书签丝带 + 可拖拽贴纸） -->
 	<ZakkaGrandHero
 		siteTitle={data.siteTitle}
 		subtitles={data.subtitles}
-		siteDescription={data.siteDescription}
+		avatar={data.profile.avatar}
+		ownerName={data.profile.name}
+		socialLinks={data.profile.links}
 		{sfxEnabled}
 		onToggleSfx={toggleSfx}
-		onOpenSearch={() => (searchOpen = true)}
+		onCopyToast={showToast}
 		onScrollToDesk={scrollToDesk}
 	/>
 

@@ -71,6 +71,10 @@ const playModeIcon = $derived<MacaronIconName>(
 			: "repeat",
 );
 
+const trackCounter = $derived(
+	`${String(musicState.currentIndex + 1).padStart(2, "0")} / ${String(Math.max(1, musicState.playlist.length)).padStart(2, "0")}`,
+);
+
 const playModeLabel = $derived(
 	musicState.playMode === 1
 		? "单曲循环"
@@ -252,6 +256,7 @@ onMount(() => {
 					width="58"
 					height="58"
 				/>
+				<span class="mj-vinyl-hole" aria-hidden="true"></span>
 			</div>
 
 			<div class="mj-music-info">
@@ -264,9 +269,13 @@ onMount(() => {
 
 				<div class="mj-music-subrow">
 					<div class="mj-time-readout mj-tabular" aria-live="polite">
-						<span>{displayCurrentTime}</span>
-						<span class="mj-time-slash">/</span>
-						<span>{musicState.durationStr}</span>
+						{#if musicState.duration > 0 || isDraggingProgress}
+							<span>{displayCurrentTime}</span>
+							<span class="mj-time-slash">/</span>
+							<span>{musicState.durationStr}</span>
+						{:else}
+							<span>{trackCounter}</span>
+						{/if}
 					</div>
 
 					<div class="mj-vol-group">
@@ -603,6 +612,19 @@ onMount(() => {
 
 	.mj-vinyl-cover.is-spinning {
 		animation-play-state: running;
+	}
+
+	.mj-vinyl-hole {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		width: 10px;
+		height: 10px;
+		border-radius: 999px;
+		background: var(--mj-paper);
+		border: 1.5px solid var(--mj-border-strong);
+		pointer-events: none;
 	}
 
 	@keyframes mjVinylSpin {
