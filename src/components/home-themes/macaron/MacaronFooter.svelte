@@ -10,7 +10,7 @@ interface Props {
 	friends: MacaronFriendItem[];
 }
 
-let { siteTitle, friends }: Props = $props();
+let { siteTitle, friends: _friends }: Props = $props();
 
 let activeMascotId = $state<string | null>(null);
 let activeGreeting = $state("");
@@ -81,7 +81,7 @@ function pressCounterBell() {
 	playZakkaSfx("chime");
 	const hostMascot = FOOTER_MASCOTS[1] ?? FOOTER_MASCOTS[0];
 	activeMascotId = hostMascot.id;
-	activeGreeting = "叮~ 谢谢逛完冷汐的杂货铺，下次再来试听新碟呀 OωO";
+	activeGreeting = "叮~ 谢谢逛完冷汐的杂货铺，下次再来喝茶翻手账呀 OωO";
 
 	bellTimer = setTimeout(() => {
 		bellRinging = false;
@@ -104,17 +104,16 @@ const footerLinks = [
 	{ label: "关于冷汐", href: "/about/" },
 ];
 
-const featuredFriends = $derived(friends.slice(0, 6));
 const currentYear = new Date().getFullYear();
 </script>
 
 <footer class="mj-footer-zone">
-	<!-- 趴在黑胶封底页脚上边缘的 6 位 v06 乐队探头店员 + 录音室黄铜小按铃 -->
+	<!-- 趴在杂货铺手账封底上边缘的 6 位探头小店员 + 桌沿马卡龙按铃 -->
 	<div
 		bind:this={peekingRowEl}
 		class="mj-peeking-row"
 		class:is-waving={waveAll}
-		aria-label="桌边探头乐队店员"
+		aria-label="桌边探头小店员"
 	>
 		{#each FOOTER_MASCOTS as mascot, idx (mascot.id)}
 			<div class="mj-peek-slot" style={`--wave-delay:${idx * 85}ms`}>
@@ -139,13 +138,13 @@ const currentYear = new Date().getFullYear();
 			</div>
 		{/each}
 
-		<!-- 扁平哑光黄铜录音室柜台小按铃 -->
+		<!-- 扁平哑光马卡龙杂货铺柜台小按铃 -->
 		<div class="mj-counter-bell-slot">
 			<button
 				type="button"
 				class="mj-counter-bell"
 				class:is-ringing={bellRinging}
-				aria-label="按一下录音室黄铜小按铃，和探头店员打招呼"
+				aria-label="按一下杂货铺桌沿小按铃，和探头店员打招呼"
 				onclick={pressCounterBell}
 			>
 				<span class="mj-bell-tip" aria-hidden="true">叮~</span>
@@ -172,7 +171,6 @@ const currentYear = new Date().getFullYear();
 						stroke-width="1.8"
 						stroke-linecap="round"
 					/>
-					<!-- 双阶暖木录音台底座 -->
 					<rect x="8.5" y="27" width="31" height="3.2" rx="1.4" fill="var(--mj-bell-rim)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
 					<rect x="6" y="30.2" width="36" height="4" rx="2" fill="var(--mj-bell-base)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
 				</svg>
@@ -180,30 +178,12 @@ const currentYear = new Date().getFullYear();
 		</div>
 	</div>
 
-	<!-- 黑胶封底 Liner Notes 细竖条纹卡纸页脚（两侧半圆封套缺口 + 复古唱片目录） -->
+	<!-- 统一手缝虚线杂货铺手账封底卡片 -->
 	<div class="mj-card mj-footer-card">
-		<span class="mj-footer-notch is-left" aria-hidden="true"></span>
-		<span class="mj-footer-notch is-right" aria-hidden="true"></span>
-
-		<div class="mj-liner-spine" aria-hidden="true">
-			<span class="mj-liner-code">SIDE B · LINER NOTES</span>
-			<span class="mj-liner-rule"></span>
-			<svg class="mj-liner-doodle" viewBox="0 0 26 14" width="22" height="12">
-				<rect x="1.5" y="2.5" width="14" height="9" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
-				<circle cx="5.8" cy="7" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2" />
-				<circle cx="11.2" cy="7" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2" />
-				<path d="M19 10.5V4l5-1v6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-				<circle cx="18" cy="10.8" r="1.3" fill="currentColor" />
-			</svg>
-			<span class="mj-liner-rpm">33⅓ RPM · STEREO</span>
-		</div>
-
 		<div class="mj-footer-top">
 			<a href="/console/" class="mj-footer-brand-link">
-				<span class="mj-vinyl-mini-mark" aria-hidden="true">
-					<i></i>
-				</span>
 				<span class="mj-footer-title">{siteTitle}</span>
+				<span class="mj-seal-chip is-dashed mj-footer-seal">手账封底</span>
 				<span class="mj-footer-sep" aria-hidden="true">/</span>
 				<strong class="mj-footer-owner">LengxiQwQ</strong>
 			</a>
@@ -216,24 +196,7 @@ const currentYear = new Date().getFullYear();
 			</nav>
 		</div>
 
-		{#if featuredFriends.length > 0}
-			<div class="mj-footer-friends">
-				<span class="mj-footer-friends-label">
-					<MacaronIcon name="heart" size={13} />
-					<span>常逛友邻</span>
-				</span>
-				<div class="mj-footer-friends-list">
-					{#each featuredFriends as f (f.siteurl)}
-						<a href={f.siteurl} target="_blank" rel="noopener noreferrer" class="mj-friend-pill">
-							{f.title}
-						</a>
-					{/each}
-					<a href="/friends/" class="mj-friend-pill is-more">全部友链 →</a>
-				</div>
-			</div>
-		{/if}
-
-		<!-- 底部左右对称封底制作人员信息 -->
+		<!-- 底部左右对称版权与致谢信息 -->
 		<div class="mj-footer-bottom">
 			<div class="mj-colophon-group">
 				<span>&copy; {currentYear} LengxiQwQ. All Rights Reserved.</span>
@@ -325,7 +288,7 @@ const currentYear = new Date().getFullYear();
 		-webkit-user-drag: none;
 	}
 
-	/* 哑光黄铜录音室柜台小按铃 */
+	/* 扁平哑光马卡龙杂货铺桌沿小按铃 */
 	.mj-counter-bell-slot {
 		position: relative;
 		display: flex;
@@ -335,26 +298,18 @@ const currentYear = new Date().getFullYear();
 	}
 
 	.mj-counter-bell {
-		--mj-bell-dome: #e8c77a;
-		--mj-bell-rim: #d6b164;
-		--mj-bell-base: #7c5c4c;
-		--mj-bell-stroke: #463530;
-		--mj-bell-shine: #fff8e6;
+		--mj-bell-dome: var(--v01-bell-dome, #fce3eb);
+		--mj-bell-rim: var(--v01-bell-rim, #e489a4);
+		--mj-bell-base: var(--v01-bell-base, #e7c89b);
+		--mj-bell-stroke: var(--v01-bell-stroke, #7a4b58);
+		--mj-bell-shine: var(--v01-bell-shine, #fffdf9);
 		position: relative;
 		border: none;
 		background: transparent;
 		padding: 2px;
 		color: var(--mj-accent);
 		cursor: pointer;
-		transition: transform 0.26s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
-	}
-
-	:global(html.dark) .mj-counter-bell {
-		--mj-bell-dome: #c9a458;
-		--mj-bell-rim: #a98643;
-		--mj-bell-base: #4c3b46;
-		--mj-bell-stroke: #1e1724;
-		--mj-bell-shine: #f4dfad;
+		transition: transform 0.26s var(--v01-ease, cubic-bezier(0.22, 1, 0.36, 1));
 	}
 
 	.mj-counter-bell:hover { transform: scale(1.08); }
@@ -404,8 +359,7 @@ const currentYear = new Date().getFullYear();
 		padding: 0.14rem 0.48rem;
 		border-radius: 6px;
 		border: 1.25px dashed var(--mj-accent);
-		background-color: var(--mj-paper, var(--mj-paper));
-		background-image: var(--v01-sugar-dots-dense);
+		background-color: var(--mj-paper);
 		color: var(--mj-accent-ink);
 		font-family: var(--mj-font-display);
 		font-size: 0.68rem;
@@ -433,9 +387,8 @@ const currentYear = new Date().getFullYear();
 		max-width: min(16rem, calc(100vw - 2rem));
 		padding: 0.56rem 0.82rem;
 		border-radius: 10px;
-		border: 1.5px dashed var(--mj-accent);
-		background-color: var(--mj-paper, var(--mj-paper));
-		background-image: var(--v01-sugar-dots-dense);
+		border: 1px solid var(--mj-border-strong);
+		background-color: var(--mj-paper);
 		color: var(--mj-ink);
 		font-size: 0.78rem;
 		line-height: 1.48;
@@ -476,9 +429,9 @@ const currentYear = new Date().getFullYear();
 		left: 50%;
 		width: 10px;
 		height: 10px;
-		background: var(--mj-paper, var(--mj-paper));
-		border-right: 1.5px dashed var(--mj-accent);
-		border-bottom: 1.5px dashed var(--mj-accent);
+		background: var(--mj-paper);
+		border-right: 1px solid var(--mj-border-strong);
+		border-bottom: 1px solid var(--mj-border-strong);
 		transform: translate(-50%, -50%) rotate(45deg);
 	}
 
@@ -498,85 +451,18 @@ const currentYear = new Date().getFullYear();
 		to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 	}
 
-	/* 黑胶封底 Liner Notes 细条纹卡纸页脚（两侧半圆封套缺口 + 点阵纹理） */
+	/* 清爽哑光杂货铺手账封底卡片（外框干净实线，虚线留给导航按钮与红印章） */
 	.mj-footer-card {
 		position: relative;
 		z-index: 5;
-		padding: 1.2rem 1.8rem 1.38rem;
-		border-radius: 12px;
-		border: 1.5px solid var(--mj-border-strong);
-		background-color: var(--mj-paper, var(--mj-paper));
-		background-image:
-			var(--v01-paper-grain),
-			var(--v01-sugar-dots),
-			var(--v01-sugar-dots);
-		background-size: 160px 160px, 12px 12px, 16px 16px;
-		overflow: hidden;
-	}
-
-	.mj-footer-card::before {
-		content: "";
-		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
-		height: 6px;
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper-warm));
-		background-image: var(--v01-candy-stripe);
-		border-bottom: 1.5px dashed color-mix(in srgb, var(--mj-accent) 48%, var(--mj-border-strong));
-	}
-
-	.mj-footer-notch {
-		position: absolute;
-		top: 50%;
-		transform: translateY(-50%);
-		width: 14px;
-		height: 14px;
-		border-radius: 999px;
-		background: var(--mj-bg);
-		border: 1.5px solid var(--mj-border-strong);
-		pointer-events: none;
-		z-index: 3;
-	}
-
-	.mj-footer-notch.is-left { left: -7px; }
-	.mj-footer-notch.is-right { right: -7px; }
-
-	.mj-liner-spine {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		margin-bottom: 0.85rem;
-		padding-top: 0.14rem;
-		font-family: var(--mj-font-mono);
-		font-size: 0.64rem;
-		font-weight: 700;
-		letter-spacing: 0.08em;
-		color: var(--mj-ink-3);
-	}
-
-	.mj-liner-code {
-		padding: 0.1rem 0.48rem;
-		border-radius: 4px;
-		border: 1px dashed var(--mj-accent);
+		padding: 1.38rem 1.8rem 1.3rem;
+		border-radius: 14px;
+		border: 1px solid var(--mj-border);
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		color: var(--mj-accent-ink);
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
+		box-shadow: var(--mj-shadow-paper);
 	}
-
-	.mj-liner-rule {
-		flex: 1;
-		border-top: 1.5px dashed var(--mj-border-strong);
-		opacity: 0.72;
-	}
-
-	.mj-liner-doodle {
-		color: var(--mj-accent);
-		opacity: 0.82;
-		flex-shrink: 0;
-	}
-
-	.mj-liner-rpm { white-space: nowrap; }
 
 	.mj-footer-top {
 		display: flex;
@@ -584,14 +470,14 @@ const currentYear = new Date().getFullYear();
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.85rem 1rem;
-		padding-bottom: 0.92rem;
-		border-bottom: 1.5px dashed var(--mj-border);
+		padding-bottom: 0.96rem;
+		border-bottom: 1px solid var(--mj-border);
 	}
 
 	.mj-footer-brand-link {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.44rem;
+		gap: 0.46rem;
 		color: var(--mj-ink);
 		text-decoration: none;
 		transition: color 0.16s ease;
@@ -599,32 +485,14 @@ const currentYear = new Date().getFullYear();
 
 	.mj-footer-brand-link:hover { color: var(--mj-accent-ink); }
 
-	.mj-vinyl-mini-mark {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.38rem;
-		height: 1.38rem;
-		border-radius: 999px;
-		background: var(--v01-vinyl-disc, #3a3036);
-		border: 1.5px solid var(--mj-border-strong);
-		flex-shrink: 0;
-		transition: transform 0.4s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
+	.mj-footer-seal {
+		font-size: 0.64rem;
+		padding: 0.06rem 0.4rem;
 	}
-
-	.mj-vinyl-mini-mark i {
-		width: 0.5rem;
-		height: 0.5rem;
-		border-radius: 999px;
-		background: var(--mj-accent);
-		box-shadow: inset 0 0 0 1.5px var(--mj-paper);
-	}
-
-	.mj-footer-brand-link:hover .mj-vinyl-mini-mark { transform: rotate(90deg); }
 
 	.mj-footer-title {
 		font-family: var(--mj-font-display);
-		font-size: 1.04rem;
+		font-size: 1.06rem;
 		font-weight: 700;
 	}
 
@@ -640,91 +508,39 @@ const currentYear = new Date().getFullYear();
 	.mj-footer-nav {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.36rem 0.52rem;
+		gap: 0.38rem 0.48rem;
 	}
 
-	/* 票根风格页脚导航链接 */
+	/* 清爽无虚线圆角矩形页脚文字导航链接 */
 	.mj-footer-link {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.26rem;
-		padding: 0.2rem 0.56rem;
-		border-radius: 5px;
-		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 55%, transparent);
-		background-image: var(--v01-sugar-dots-dense);
+		padding: 0.22rem 0.6rem;
+		border-radius: 7px;
+		border: none;
+		background-color: transparent;
 		font-size: 0.81rem;
 		font-weight: 600;
 		color: var(--mj-ink-2);
 		text-decoration: none;
+		box-shadow: none;
 		transition:
-			color 0.16s ease,
-			border-color 0.16s ease,
-			background-image 0.16s ease,
-			transform 0.24s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
+			color 0.18s ease,
+			background-color 0.18s ease,
+			transform 0.22s var(--v01-ease, cubic-bezier(0.22, 1, 0.36, 1));
 	}
 
-	.mj-footer-link:hover {
-		border-color: var(--mj-accent);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+	.mj-footer-link:hover,
+	.mj-footer-link:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 74%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.04);
+		transform: scale(1.025);
+		box-shadow: none;
 	}
 
-	.mj-footer-friends {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.55rem 0.75rem;
-		padding: 0.84rem 0;
-		border-bottom: 1.5px dashed var(--mj-border);
-	}
-
-	.mj-footer-friends-label {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		font-size: 0.76rem;
-		font-weight: 700;
-		color: var(--mj-pink-ink);
-	}
-
-	.mj-footer-friends-list {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.42rem;
-	}
-
-	.mj-friend-pill {
-		padding: 0.22rem 0.6rem;
-		border-radius: 5px;
-		border: 1.25px dashed var(--mj-border-strong);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		color: var(--mj-ink-2);
-		font-size: 0.75rem;
-		font-weight: 600;
-		text-decoration: none;
-		transition:
-			border-color 0.15s ease,
-			border-style 0.15s ease,
-			background-image 0.15s ease,
-			color 0.15s ease,
-			transform 0.24s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
-	}
-
-	.mj-friend-pill:hover {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		color: var(--mj-accent-ink);
-		transform: scale(1.04);
-	}
-
-	.mj-friend-pill.is-more {
-		border-color: var(--mj-mint);
-		background-image: var(--v01-candy-stripe-mint), var(--v01-sugar-dots-dense);
-		color: var(--mj-mint-ink);
-		font-weight: 700;
+	.mj-footer-link:active {
+		transform: scale(0.97);
 	}
 
 	.mj-footer-bottom {

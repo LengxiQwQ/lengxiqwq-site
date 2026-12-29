@@ -1,6 +1,6 @@
 /* ==========================================================================
    冷汐的杂货铺 — 马卡龙二次元手账 × 日系杂货铺设计系统入口
-   单一事实源：Token / 多主题隔离 / 手账 UI 原语 / 10 套作用域隔离变体样式 / 交互手感控制
+   单一事实源：Token / 多主题隔离 / 手账 UI 原语 / 全站统一零位移中心缩放手感
    ========================================================================== */
 
 @import "./tokens.css";
@@ -9,11 +9,14 @@
 @import "./flagship.css";
 
 /* ==========================================================================
-   全局统一大卡片手感系统（单一事实源：缩放与柔暖非线性阴影同频展开）
+   全站统一零位移中心缩放系统（单一事实源）
+   - 所有卡片统一采用中心缩放 scale(1.01)（零 translateY，彻底杜绝边沿悬停上下抖动）
+   - 紧凑利落的 0.2s cubic-bezier(0.25, 0.1, 0.25, 1) 曲线，消除 0.44s 拖尾滞后清晰感
+   - 所有阴影均采用原生可平滑插值的 box-shadow / 单层 drop-shadow，零滤镜生硬跳变
    由 html[data-mj-card-scale] / [data-mj-card-shadow] / [data-mj-mini-scale] 实时驱动
    ========================================================================== */
 
-/* 0. 统一全站大卡片的缩放与阴影缓动节拍（0.44s 柔顺非线性减速，绝不突然变黑发闷） */
+/* 0. 全站大卡片统一缓动节拍 */
 #macaron-journal-root
 	:is(
 		.mj-project-card,
@@ -21,23 +24,22 @@
 		.mj-shop-badge,
 		.mj-postit-note,
 		.mj-music-card,
-		.mj-cassette-deck,
 		.mj-desk-calendar,
 		.mj-thermal-receipt,
 		.mj-omikuji-box,
 		.mj-memopad,
-		.mj-cork-wall,
-		.mj-desk-pins,
-		.mj-desk-polaroids
+		.mj-badges-ribbon,
+		.mj-footer-card
 	) {
+	transform-origin: center center;
 	transition:
-		transform var(--mj-dur-card, 0.44s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-		box-shadow var(--mj-dur-card, 0.44s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-		filter var(--mj-dur-card, 0.44s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-		border-color 0.28s ease;
+		transform var(--mj-dur-card, 0.2s) var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		box-shadow var(--mj-dur-card, 0.2s) var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		filter var(--mj-dur-card, 0.2s) var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		border-color 0.18s ease !important;
 }
 
-/* 1. 大卡片默认统一轻微非线性缩放（data-mj-card-scale="on" 或未设置时默认开启微放大） */
+/* 1. 全站大卡片统一中心微缩放（零 translateY，鼠标停在任何边沿缝隙绝不抖动） */
 html:not([data-mj-card-scale="off"])
 	#macaron-journal-root
 	:is(
@@ -46,19 +48,16 @@ html:not([data-mj-card-scale="off"])
 		.mj-shop-badge,
 		.mj-postit-note,
 		.mj-music-card,
-		.mj-cassette-deck,
 		.mj-desk-calendar,
 		.mj-thermal-receipt,
 		.mj-omikuji-box,
 		.mj-memopad,
-		.mj-cork-wall,
-		.mj-desk-pins,
-		.mj-desk-polaroids
+		.mj-badges-ribbon
 	):hover {
-	transform: scale(1.012) !important;
+	transform: scale(1.01) !important;
 }
 
-/* 显式关闭大卡片缩放时（data-mj-card-scale="off"）：保持完全静止 */
+/* 显式关闭大卡片缩放时：保持完全静止 */
 html[data-mj-card-scale="off"]
 	#macaron-journal-root
 	:is(
@@ -67,100 +66,80 @@ html[data-mj-card-scale="off"]
 		.mj-shop-badge,
 		.mj-postit-note,
 		.mj-music-card,
-		.mj-cassette-deck,
 		.mj-desk-calendar,
 		.mj-thermal-receipt,
 		.mj-omikuji-box,
 		.mj-memopad,
-		.mj-cork-wall,
-		.mj-desk-pins,
-		.mj-desk-polaroids,
+		.mj-badges-ribbon,
 		.mj-footer-card
 	):hover {
 	transform: none !important;
 }
 
-/* 2. 大卡片悬停阴影统一柔暖非线性展开（deep 为默认通透暖影；subtle 极轻浅影；off 无变化） */
+/* 2. 全站卡片悬停阴影统一平滑展开 */
 html:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
 	#macaron-journal-root
 	:is(
+		.mj-project-card,
+		.mj-post-card,
 		.mj-shop-badge,
 		.mj-postit-note,
 		.mj-music-card,
-		.mj-cassette-deck,
 		.mj-desk-calendar,
 		.mj-omikuji-box,
-		.mj-memopad
+		.mj-memopad,
+		.mj-badges-ribbon
 	):hover {
 	box-shadow: var(--mj-shadow-hover) !important;
 }
 
+/* 热敏小票常态与悬停保持严格单层 drop-shadow，确保 CSS 平滑插值零跳变 */
 html:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
 	#macaron-journal-root
 	.mj-thermal-receipt:hover {
-	filter:
-		drop-shadow(0 5px 12px rgba(84, 58, 42, 0.09))
-		drop-shadow(0 14px 26px rgba(84, 58, 42, 0.08)) !important;
+	filter: drop-shadow(0 12px 22px rgba(84, 58, 42, 0.14)) !important;
 }
 
-html[data-mj-card-shadow="subtle"]
+html.dark:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
 	#macaron-journal-root
-	.mj-journal-sheet:not(.is-static):hover::before {
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 4px 10px rgba(84, 58, 42, 0.075)) !important;
-}
-
-html.dark[data-mj-card-shadow="subtle"]
-	#macaron-journal-root
-	.mj-journal-sheet:not(.is-static):hover::before {
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 5px 14px rgba(4, 2, 10, 0.38)) !important;
+	.mj-thermal-receipt:hover {
+	filter: drop-shadow(0 12px 24px rgba(4, 2, 10, 0.62)) !important;
 }
 
 html[data-mj-card-shadow="subtle"]
 	#macaron-journal-root
 	:is(
+		.mj-project-card,
+		.mj-post-card,
 		.mj-shop-badge,
 		.mj-postit-note,
 		.mj-music-card,
-		.mj-cassette-deck,
 		.mj-desk-calendar,
 		.mj-omikuji-box,
 		.mj-memopad,
-		.mj-cork-wall
+		.mj-badges-ribbon
 	):hover {
 	box-shadow: var(--mj-shadow-card) !important;
 }
 
-html[data-mj-card-shadow="off"]
+html[data-mj-card-shadow="subtle"]
 	#macaron-journal-root
-	.mj-journal-sheet:not(.is-static):hover::before {
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 2px 7px rgba(84, 58, 42, 0.055)) !important;
-}
-
-html.dark[data-mj-card-shadow="off"]
-	#macaron-journal-root
-	.mj-journal-sheet:not(.is-static):hover::before {
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 3px 10px rgba(4, 2, 10, 0.28)) !important;
+	.mj-thermal-receipt:hover {
+	filter: drop-shadow(0 7px 14px rgba(84, 58, 42, 0.12)) !important;
 }
 
 html[data-mj-card-shadow="off"]
 	#macaron-journal-root
 	:is(
+		.mj-project-card,
+		.mj-post-card,
 		.mj-shop-badge,
 		.mj-postit-note,
 		.mj-music-card,
-		.mj-cassette-deck,
 		.mj-desk-calendar,
 		.mj-omikuji-box,
 		.mj-memopad,
-		.mj-cork-wall
+		.mj-badges-ribbon
 	):hover {
 	box-shadow: var(--mj-shadow-paper) !important;
 }
@@ -168,35 +147,36 @@ html[data-mj-card-shadow="off"]
 html[data-mj-card-shadow="off"]
 	#macaron-journal-root
 	.mj-thermal-receipt:hover {
-	filter: drop-shadow(0 4px 8px rgba(84, 58, 42, 0.11)) !important;
+	filter: drop-shadow(0 4px 10px rgba(84, 58, 42, 0.09)) !important;
 }
 
-/* 3. 小卡片与小物件轻缩放（默认开启平滑微缩；关闭时极致静止） */
+/* 3. 小卡片与小物件统一中心微缩放（同样零 translateY 防边沿抖动） */
 html:not([data-mj-mini-scale="off"])
 	#macaron-journal-root
 	:is(.mj-polaroid-print, .mj-tin-badge, .mj-note-slip) {
+	transform-origin: center center;
 	transition:
-		transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
-		box-shadow 0.22s ease,
-		border-color 0.2s ease;
+		transform var(--mj-dur-card, 0.2s) var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		box-shadow var(--mj-dur-card, 0.2s) var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		border-color 0.18s ease !important;
 }
 
 html:not([data-mj-mini-scale="off"])
 	#macaron-journal-root
 	.mj-polaroid-print:hover {
-	transform: scale(1.035);
+	transform: scale(1.025);
 }
 
 html:not([data-mj-mini-scale="off"])
 	#macaron-journal-root
 	.mj-tin-badge:hover {
-	transform: scale(1.08);
+	transform: scale(1.06);
 }
 
 html:not([data-mj-mini-scale="off"])
 	#macaron-journal-root
 	.mj-note-slip:hover {
-	transform: scale(1.016);
+	transform: scale(1.015);
 }
 
 html[data-mj-mini-scale="off"]
@@ -208,9 +188,8 @@ html[data-mj-mini-scale="off"]
 		.mj-washi-tag,
 		.mj-btn-dashed,
 		.v01-lace-btn,
-		.v07-vf-btn,
+		.mj-soft-btn,
 		.mj-page-btn,
-		.mj-top-page-btn,
 		.mj-filter-pill,
 		.mj-mini-action,
 		.mj-social-btn

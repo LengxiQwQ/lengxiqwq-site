@@ -30,10 +30,10 @@ export interface FooterMascotItem {
 
 export const VARIANT_META: VariantMeta = {
 	id: VARIANT_ID,
-	name: "糖纸活页 · 杂货铺旗舰版",
-	englishName: "Flagship Sugar-Paper Loose-Leaf Journal",
+	name: "柔毛手缝 · 杂货铺手账",
+	englishName: "Unified Stitched Macaron Zakka Journal",
 	tagline:
-		"以 V01 草莓糖纸手账为主体，融合 V08 活页打孔/回形针/导航栏/木签筒与 V07 可切换花房标本名片",
+		"以柔毛手工棉纸与全站统一马卡龙虚线缝边为主线，融汇和纸胶带、活页打孔、彩色回形针、热敏小票、木签筒与桌边探头店员",
 	swatches: ["#FFFDF8", "#DF7B97", "#63B496", "#F7E5B4"],
 };
 

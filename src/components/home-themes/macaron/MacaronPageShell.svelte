@@ -435,7 +435,7 @@ onMount(() => {
 		align-self: start;
 	}
 
-	/* 右下角蕾丝糖纸书签（悬停 0 位移、原地稳固） */
+	/* 右下角清爽哑光进度书签（悬停 0 位移、原地稳固，虚线仅留给内部按键悬停） */
 	.mj-origami-bookmark {
 		position: fixed;
 		right: 18px;
@@ -447,27 +447,17 @@ onMount(() => {
 		gap: 0.24rem;
 		padding: 0.36rem 0.36rem 0.84rem;
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
-		border: 1.5px dashed var(--v01-lace-outer);
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
+		border: 1px solid var(--mj-border-strong);
 		border-radius: 11px 11px 3px 3px;
 		box-shadow: var(--mj-shadow-float);
 		clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 89%, 0 100%);
 		animation: mjBookmarkIn 0.24s var(--mj-ease-paper);
 		transition:
 			border-color 0.2s ease,
-			border-style 0.2s ease,
 			box-shadow 0.2s ease,
 			opacity 0.2s ease;
-	}
-
-	.mj-origami-bookmark::before {
-		content: "";
-		position: absolute;
-		inset: 3px 3px 10px 3px;
-		border: 1px dotted var(--v01-lace-inner);
-		border-radius: 7px 7px 2px 2px;
-		pointer-events: none;
 	}
 
 	@media (max-width: 1560px) {
@@ -479,11 +469,6 @@ onMount(() => {
 			border-radius: 10px 0 0 10px;
 			clip-path: none;
 			opacity: 0.92;
-		}
-		.mj-origami-bookmark::before {
-			inset: 3px 0 3px 3px;
-			border-right: none;
-			border-radius: 7px 0 0 7px;
 		}
 		.mj-origami-bookmark:hover {
 			opacity: 1;
@@ -498,7 +483,6 @@ onMount(() => {
 	}
 
 	.mj-origami-bookmark:hover {
-		border-style: dotted;
 		border-color: var(--mj-accent);
 	}
 
@@ -524,24 +508,31 @@ onMount(() => {
 		width: 2.3rem;
 		padding: 0.32rem 0;
 		border-radius: 8px;
-		border: 1px dashed transparent;
+		border: none;
 		background: transparent;
 		color: var(--mj-ink-2);
 		text-decoration: none;
+		box-shadow: none;
 		cursor: pointer;
-		transition: border-color 0.16s ease, color 0.16s ease;
+		transition: background-color 0.18s ease, color 0.18s ease, transform 0.22s var(--v01-ease);
 	}
 
-	.mj-bm-btn:hover {
-		border-color: var(--mj-accent);
-		background-image: var(--v01-candy-stripe);
+	.mj-bm-btn:hover,
+	.mj-bm-btn:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
+		transform: scale(1.03);
+		box-shadow: none;
 	}
 
-	.mj-bm-btn.is-tea:hover {
-		border-color: var(--mj-mint);
-		background-image: var(--v01-candy-stripe-mint);
+	.mj-bm-btn.is-tea:hover,
+	.mj-bm-btn.is-tea:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-mint-soft) 72%, var(--mj-paper));
 		color: var(--mj-mint-ink);
+	}
+
+	.mj-bm-btn:active {
+		transform: scale(0.96);
 	}
 
 	.mj-bm-pct {
@@ -552,7 +543,7 @@ onMount(() => {
 
 	.mj-bm-line {
 		width: 1.4rem;
-		border-top: 1px dotted var(--v01-lace-outer);
+		border-top: 1px solid var(--mj-border);
 	}
 
 	.mj-toast {
@@ -561,18 +552,16 @@ onMount(() => {
 		bottom: 1.65rem;
 		transform: translateX(-50%);
 		z-index: 160;
-		padding: 0.58rem 1.18rem;
-		border-radius: 999px;
-		border: 1.5px dashed var(--mj-accent);
+		padding: 0.56rem 1.08rem;
+		border-radius: 10px;
+		border: 1px solid var(--mj-border-strong);
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		color: var(--mj-ink);
 		font-size: 0.84rem;
 		font-weight: 600;
-		box-shadow:
-			inset 0 0 0 2.5px var(--mj-paper),
-			var(--mj-shadow-float);
+		box-shadow: var(--mj-shadow-float);
 		animation: mjToastUp 0.2s var(--mj-ease-paper);
 	}
 

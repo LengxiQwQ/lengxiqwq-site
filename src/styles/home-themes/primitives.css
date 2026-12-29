@@ -3,7 +3,7 @@
    供首页及所有子页面直接复用：改一处，全站同步生效。
    ========================================================================== */
 
-/* 1. 通用手账纸页（收敛圆角 + 柔和纸影） */
+/* 1. 通用手账纸页（干净哑光纸边 + 柔和纸影，虚线仅留给交互按钮与印章） */
 .mj-card {
 	position: relative;
 	background: var(--mj-paper);
@@ -26,15 +26,18 @@
 	pointer-events: none;
 }
 
-/* 2. 摊开手账单页纸（底面挂载 #mj-paper-edge 柔羽化毛边 + 缩放/暖影同频非线性展开） */
+/* 2. 摊开手账单页纸（::before 静态保留 #mj-paper-edge 柔毛纸边，阴影走原生可平滑插值的 box-shadow，彻底消除滤镜跳变卡顿） */
 .mj-journal-sheet {
 	position: relative;
 	z-index: 1;
 	background: transparent;
 	border: none;
 	border-radius: 6px;
+	box-shadow: var(--mj-shadow-paper);
 	color: var(--mj-ink);
-	transition: transform var(--mj-dur-card, 0.44s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
+	transition:
+		transform var(--mj-dur-card, 0.2s) var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		box-shadow var(--mj-dur-card, 0.2s) var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .mj-journal-sheet::before {
@@ -44,34 +47,18 @@
 	z-index: -1;
 	border-radius: 6px;
 	background: var(--mj-sheet-bg, var(--mj-paper));
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 2px 6px rgba(84, 58, 42, 0.05));
-	transition:
-		filter var(--mj-dur-card, 0.44s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-		background-color 0.24s ease;
+	filter: url("#mj-paper-edge");
+	transition: background-color 0.24s ease;
 	pointer-events: none;
 }
 
-.mj-journal-sheet:not(.is-static):hover::before {
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 6px 14px rgba(84, 58, 42, 0.09))
-		drop-shadow(0 16px 32px rgba(84, 58, 42, 0.085));
+.mj-journal-sheet:not(.is-static):hover {
+	box-shadow: var(--mj-shadow-hover);
 }
 
 html.dark .mj-journal-sheet::before {
 	box-shadow: inset 0 0 0 1px rgba(255, 245, 240, 0.06);
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 3px 10px rgba(8, 4, 16, 0.24));
-}
-
-html.dark .mj-journal-sheet:not(.is-static):hover::before {
-	filter:
-		url("#mj-paper-edge")
-		drop-shadow(0 8px 18px rgba(8, 4, 16, 0.36))
-		drop-shadow(0 18px 34px rgba(8, 4, 16, 0.34));
+	filter: url("#mj-paper-edge");
 }
 
 /* 3. 五色花纹半透明手撕和纸胶带（两侧轻微柔化羽化，告别生硬 1px 锯齿截断） */
@@ -235,6 +222,34 @@ html.dark .mj-tape {
 	gap: 0.34rem;
 }
 
+/* 4b. 侧栏紧凑手账章节标头（与主栏 .mj-notebook-divider 共用彩铅+虚线语法） */
+.mj-rail-divider {
+	display: flex;
+	align-items: flex-end;
+	gap: 0.52rem;
+	margin-bottom: 0.62rem;
+	padding: 0 0.14rem;
+}
+
+.mj-rail-divider .mj-divider-tag {
+	font-size: 0.9rem;
+	padding: 0 0.34rem 0.08rem;
+}
+
+.mj-rail-divider .mj-divider-tag::after {
+	height: 0.36rem;
+	bottom: 0.06rem;
+}
+
+.mj-rail-divider .mj-divider-line {
+	margin-bottom: 0.32rem;
+}
+
+.mj-rail-divider .mj-divider-more {
+	font-size: 0.72rem;
+	margin-bottom: 0.08rem;
+}
+
 /* 5. 居中向两边展开的斜纹手绘荧光笔原语（导航栏、品牌名、Hero 快捷链接及子页面通用）
       支持自定义变量：--mj-hl-bg / --mj-hl-tilt / --mj-hl-h / --mj-hl-left / --mj-hl-right / --mj-hl-stripes-img / --mj-hl-opacity */
 .mj-hl-stroke {
@@ -268,59 +283,66 @@ html.dark .mj-tape {
 	clip-path: inset(0% 0% 0% 0%);
 }
 
-/* 6. 手绘 2px 虚线微弧按钮原语
-      长方形默认端正 0deg；加 .is-square 时支持 --btn-tilt 微倾并在悬停时平滑回正 + 柔和斜纹底色 */
+/* 6. 全站统一圆角矩形手账虚线按钮原语（去胶囊、零阴影、统一柔和柔彩微缩手感） */
 .mj-btn-dashed {
 	--btn-tilt: 0deg;
-	--btn-fill: var(--mj-accent-soft);
-	--btn-hover-ink: var(--mj-accent-ink);
+	--btn-accent: var(--mj-accent);
+	--btn-ink: var(--mj-accent-ink);
+	--btn-soft: var(--mj-accent-soft);
 	position: relative;
 	z-index: 1;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: var(--mj-radius-handdrawn);
-	border: 2px dashed var(--mj-border-strong);
+	border-radius: 8px;
+	border: 1.5px dashed var(--mj-stitch-card);
 	background-color: var(--mj-paper);
-	color: var(--mj-ink);
+	color: var(--mj-ink-2);
+	box-shadow: none;
 	cursor: pointer;
 	transition:
 		transform 0.22s var(--mj-ease-paper),
-		border-color 0.2s ease,
-		background-color 0.2s ease,
-		color 0.2s ease,
-		box-shadow 0.2s ease;
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease;
 }
 
-.mj-btn-dashed:hover,
-.mj-btn-dashed.is-open {
-	border-color: var(--mj-accent);
-	background-color: var(--btn-fill);
-	background-image: var(--mj-hl-stripes);
-	color: var(--btn-hover-ink);
-	transform: translateY(-1.5px) scale(1.03);
-	box-shadow: var(--mj-shadow-sm);
+.mj-btn-dashed:hover:not(:disabled),
+.mj-btn-dashed:focus-visible:not(:disabled),
+.mj-btn-dashed.is-open,
+.mj-btn-dashed.is-active {
+	border-style: dashed;
+	border-color: var(--btn-accent);
+	background-color: color-mix(in srgb, var(--btn-soft) 68%, var(--mj-paper));
+	color: var(--btn-ink);
+	transform: scale(1.025);
+	box-shadow: none;
 }
 
-.mj-btn-dashed:active {
+.mj-btn-dashed:active:not(:disabled) {
 	transform: scale(0.97);
+	box-shadow: none;
+}
+
+.mj-btn-dashed:disabled {
+	opacity: 0.36;
+	cursor: not-allowed;
 }
 
 .mj-btn-dashed.is-square {
-	width: 2.28rem;
-	height: 2.28rem;
+	width: 2.24rem;
+	height: 2.24rem;
 	padding: 0;
-	color: var(--mj-ink-2);
-	transform: rotate(var(--btn-tilt));
+	border-radius: 999px;
 }
 
-.mj-btn-dashed.is-square:hover,
+.mj-btn-dashed.is-square:hover:not(:disabled),
 .mj-btn-dashed.is-square.is-open {
-	transform: rotate(0deg) translateY(-2px) scale(1.06);
+	transform: scale(1.04);
 }
 
-.mj-btn-dashed.is-square:active {
-	transform: rotate(0deg) scale(0.95);
+.mj-btn-dashed.is-square:active:not(:disabled) {
+	transform: scale(0.96);
 }
 
 /* 7. 标题淡彩荧光笔逐行扫过原语（支持 .is-warm 置顶暖柠底纹） */
@@ -346,65 +368,76 @@ html.dark .mj-tape {
 	background-size: 100% var(--mj-marker-h, 0.46em);
 }
 
-/* 8. 五色轮换马卡龙斜纹和纸小胶带标签原语（长方形端正 0deg 摆放） */
+/* 8. 五色轮换马卡龙和纸小胶带标签原语（统一零阴影微缩手感） */
 .mj-washi-tag {
 	--tag-bg: var(--mj-pink-soft);
 	--tag-ink: var(--mj-pink-ink);
+	--tag-edge: var(--mj-pink);
 	display: inline-flex;
 	align-items: center;
 	padding: 0.16rem 0.54rem;
-	border-radius: 3px;
-	border: 1px dashed transparent;
+	border-radius: 4px;
+	border: 1.25px dashed transparent;
 	background-color: var(--tag-bg);
 	background-image: var(--mj-tape-stripes);
 	color: var(--tag-ink);
 	font-size: 0.72rem;
 	font-weight: 600;
 	text-decoration: none;
+	box-shadow: none;
 	cursor: pointer;
 	transition:
 		transform 0.2s var(--mj-ease-paper),
-		border-color 0.16s ease,
-		box-shadow 0.18s ease;
+		border-color 0.18s ease;
 }
 
 .mj-washi-tag:nth-child(5n + 2),
 .mj-washi-tag.tone-mint {
 	--tag-bg: var(--mj-mint-soft);
 	--tag-ink: var(--mj-mint-ink);
+	--tag-edge: var(--mj-mint);
 }
 
 .mj-washi-tag:nth-child(5n + 3),
 .mj-washi-tag.tone-sky {
 	--tag-bg: var(--mj-sky-soft);
 	--tag-ink: var(--mj-sky-ink);
+	--tag-edge: var(--mj-sky);
 }
 
 .mj-washi-tag:nth-child(5n + 4),
 .mj-washi-tag.tone-lemon {
 	--tag-bg: var(--mj-lemon-soft);
 	--tag-ink: var(--mj-lemon-ink);
+	--tag-edge: var(--mj-lemon);
 }
 
 .mj-washi-tag:nth-child(5n + 5),
 .mj-washi-tag.tone-lavender {
 	--tag-bg: var(--mj-lavender-soft);
 	--tag-ink: var(--mj-lavender-ink);
+	--tag-edge: var(--mj-lavender);
 }
 
 .mj-washi-tag.tone-pink {
 	--tag-bg: var(--mj-pink-soft);
 	--tag-ink: var(--mj-pink-ink);
+	--tag-edge: var(--mj-pink);
 }
 
 .mj-washi-tag:hover {
-	transform: translateY(-1.5px) scale(1.03);
-	box-shadow: var(--mj-shadow-sm);
+	border-color: var(--tag-edge);
+	transform: scale(1.025);
+	box-shadow: none;
+}
+
+.mj-washi-tag:active {
+	transform: scale(0.97);
 }
 
 .mj-washi-tag.is-selected {
-	border-color: var(--mj-accent);
-	box-shadow: var(--mj-shadow-sm);
+	border-color: var(--tag-edge);
+	box-shadow: none;
 }
 
 /* 9. 手账朱红印章原语 */

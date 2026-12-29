@@ -466,9 +466,8 @@ onMount(() => {
 		</div>
 	</section>
 
-	<!-- 2. 草莓糖纸蝴蝶结幸运签信封袋（粉彩糖纸袋 + 手绘丝带蝴蝶结 + 蕾丝边签纸） -->
-	<section class="mj-omikuji-box" aria-label="杂货铺每日幸运签袋">
-		<div class="mj-omi-flap" aria-hidden="true"></div>
+	<!-- 2. 杂货铺手缝蝴蝶结幸运签卡（丝带蝴蝶结 + 木质抽签筒 + 虚线手账签纸） -->
+	<section class="mj-omikuji-box" aria-label="杂货铺每日幸运签">
 		<!-- 居中系带丝带蝴蝶结 SVG -->
 		<div class="mj-omi-ribbon-knot" aria-hidden="true">
 			<svg viewBox="0 0 88 22" width="84" height="20">
@@ -525,7 +524,7 @@ onMount(() => {
 						{#if recTrack}
 							<button
 								type="button"
-								class="v01-lace-btn mj-omi-bgm"
+								class="mj-soft-btn mj-omi-bgm"
 								onclick={() => {
 									onSelectTrack(currentOmikuji!.trackIdx % playlist.length);
 									onToast(`正在为你播放今日签运曲目《${recTrack.name}》 ♪`);
@@ -577,66 +576,66 @@ onMount(() => {
 		</svg>
 	</section>
 
-	<!-- 4. 蕾丝边糖纸留言纸条墙（粉彩小纽扣平针固定） -->
+	<!-- 4. 淡彩手缝留言纸条墙（直贴燕麦点阵手账桌，告别多余外框套框） -->
 	<section class="mj-cork-wall" aria-label="最新访客评论">
-		<div class="mj-wall-head">
-			<span class="mj-wall-label">最新评论</span>
-			<a href="/guestbook/" class="mj-wall-more">去留言 →</a>
+		<div class="mj-rail-divider">
+			<h2 class="mj-divider-tag tone-lavender">最新评论</h2>
+			<span class="mj-divider-line" aria-hidden="true"></span>
+			<a href="/guestbook/" class="mj-divider-more">去留言 →</a>
 		</div>
 
-		<div class="mj-looseleaf-rail">
-			{#if commentsLoading}
-				<div class="mj-slips-stack">
-					{#each [0, 1, 2] as idx}
-						<div class={`mj-note-slip tone-${SLIP_TONES[idx]}`} aria-hidden="true">
-							<div class="mj-sk-line w-40"></div>
-							<div class="mj-sk-line w-85"></div>
+		{#if commentsLoading}
+			<div class="mj-slips-stack">
+				{#each [0, 1, 2] as idx}
+					<div class={`mj-note-slip tone-${SLIP_TONES[idx]}`} aria-hidden="true">
+						<div class="mj-sk-line w-40"></div>
+						<div class="mj-sk-line w-85"></div>
+					</div>
+				{/each}
+			</div>
+		{:else if commentsError || comments.length === 0}
+			<div class="mj-note-slip tone-lemon">
+				<p class="mj-empty-note">留言夹还空着，去留言板贴第一张纸条吧~</p>
+			</div>
+		{:else}
+			<div class="mj-slips-stack">
+				{#each comments as entry, idx (entry.id)}
+					<a
+						href={getCommentHref(entry)}
+						class={`mj-note-slip tone-${SLIP_TONES[idx % SLIP_TONES.length]}`}
+					>
+						<div class="mj-slip-top">
+							<img
+								src={entry.avatar || getDiceBearGlassAvatar(entry.nick || "guest")}
+								alt={entry.nick}
+								width="24"
+								height="24"
+								loading="lazy"
+								decoding="async"
+								onerror={(e) => handleAvatarFallback(e, entry.nick)}
+							/>
+							<span class="mj-slip-nick">{entry.nick}</span>
+							<span class="mj-slip-src">{extractSourceLabel(entry.url)}</span>
 						</div>
-					{/each}
-				</div>
-			{:else if commentsError || comments.length === 0}
-				<div class="mj-note-slip tone-lemon">
-					<p class="mj-empty-note">留言夹还空着，去留言板贴第一张纸条吧~</p>
-				</div>
-			{:else}
-				<div class="mj-slips-stack">
-					{#each comments as entry, idx (entry.id)}
-						<a
-							href={getCommentHref(entry)}
-							class={`mj-note-slip tone-${SLIP_TONES[idx % SLIP_TONES.length]}`}
-						>
-							<div class="mj-slip-top">
-								<img
-									src={entry.avatar || getDiceBearGlassAvatar(entry.nick || "guest")}
-									alt={entry.nick}
-									width="24"
-									height="24"
-									loading="lazy"
-									decoding="async"
-									onerror={(e) => handleAvatarFallback(e, entry.nick)}
-								/>
-								<span class="mj-slip-nick">{entry.nick}</span>
-								<span class="mj-slip-src">{extractSourceLabel(entry.url)}</span>
-							</div>
-							<p class="mj-slip-body">{entry.content}</p>
-							<time class="mj-slip-time mj-tabular">{formatRelativeTime(entry.time)}</time>
-						</a>
-					{/each}
-				</div>
-			{/if}
-		</div>
+						<p class="mj-slip-body">{entry.content}</p>
+						<time class="mj-slip-time mj-tabular">{formatRelativeTime(entry.time)}</time>
+					</a>
+				{/each}
+			</div>
+		{/if}
 	</section>
 
-	<!-- 5. 草莓格纹蕾丝友邻徽章板 -->
+	<!-- 5. 杂货铺手缝友邻徽章板 -->
 	{#if friends.length > 0}
 		<section class="mj-desk-pins" aria-label="友情链接">
-			<div class="mj-desk-mini-head">
-				<span>友情链接</span>
+			<div class="mj-rail-divider">
+				<h2 class="mj-divider-tag tone-mint">友情链接</h2>
+				<span class="mj-divider-line" aria-hidden="true"></span>
 				<div class="mj-desk-head-actions">
 					{#if friends.length > FRIEND_SHOWCASE_LIMIT}
 						<button
 							type="button"
-							class="v01-lace-btn mj-friends-shuffle"
+							class="mj-soft-btn is-ghost mj-friends-shuffle"
 							aria-label="随机换一批友邻"
 							title="换一批"
 							onclick={shuffleFriends}
@@ -644,7 +643,7 @@ onMount(() => {
 							<MacaronIcon name="refresh" size={12} />
 						</button>
 					{/if}
-					<a href="/friends/">全部友链 →</a>
+					<a href="/friends/" class="mj-divider-more">全部友链 →</a>
 				</div>
 			</div>
 			<div class="mj-badges-ribbon">
@@ -673,12 +672,13 @@ onMount(() => {
 		</section>
 	{/if}
 
-	<!-- 6. 奶油波点扇贝角贴旅途相册 -->
+	<!-- 6. 和纸胶带三联拍立得旅途相册 -->
 	{#if albums.length > 0}
 		<section class="mj-desk-polaroids" aria-label="旅途相册">
-			<div class="mj-desk-mini-head">
-				<span>旅途相册</span>
-				<a href="/gallery/">全部相册 →</a>
+			<div class="mj-rail-divider">
+				<h2 class="mj-divider-tag tone-lemon">旅途相册</h2>
+				<span class="mj-divider-line" aria-hidden="true"></span>
+				<a href="/gallery/" class="mj-divider-more">全部相册 →</a>
 			</div>
 			<div class="mj-polaroids-row">
 				{#each albums.slice(0, 3) as album, i (album.id)}
@@ -686,10 +686,11 @@ onMount(() => {
 						href={album.url}
 						class="mj-polaroid-print"
 						aria-label={album.name}
+						title={album.name}
 					>
 						<span class={`mj-p-tape ${i === 0 ? "mj-tape-pink" : i === 1 ? "mj-tape-mint" : "mj-tape-sky"}`} aria-hidden="true"></span>
 						<div class="mj-p-frame">
-							<img src={album.cover} alt={album.name} loading="lazy" decoding="async" />
+							<img src={album.cover} alt={album.name} loading="eager" decoding="async" />
 						</div>
 						<span class="mj-p-caption">{album.name.split("·")[0].trim()}</span>
 					</a>
@@ -712,25 +713,25 @@ onMount(() => {
 		position: relative;
 		padding: 1.12rem 1.1rem 1.05rem;
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots), var(--v01-paper-grain);
-		background-size: 16px 16px, 180px 180px;
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		border-radius: 0;
-		filter: drop-shadow(0 4px 8px rgba(84, 58, 42, 0.11));
+		filter: drop-shadow(0 4px 10px rgba(84, 58, 42, 0.09));
 		font-family: var(--mj-font-mono);
 		margin: 7px 0;
-		transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), filter 0.24s ease;
+		transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), filter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	:global(html.dark) .mj-thermal-receipt {
-		filter: drop-shadow(0 6px 14px rgba(4, 2, 8, 0.55));
+		filter: drop-shadow(0 6px 14px rgba(4, 2, 8, 0.48));
 	}
 
 	.mj-thermal-receipt:hover {
-		filter: drop-shadow(0 8px 16px rgba(84, 58, 42, 0.16));
+		filter: drop-shadow(0 12px 22px rgba(84, 58, 42, 0.14));
 	}
 
 	:global(html.dark) .mj-thermal-receipt:hover {
-		filter: drop-shadow(0 10px 20px rgba(4, 2, 8, 0.68));
+		filter: drop-shadow(0 12px 24px rgba(4, 2, 10, 0.62));
 	}
 
 	.mj-thermal-receipt::before,
@@ -828,7 +829,7 @@ onMount(() => {
 	}
 
 	.mj-r-line:hover {
-		background-image: var(--v01-candy-stripe);
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 45%, transparent);
 	}
 
 	.mj-r-line:hover .mj-r-dots {
@@ -868,9 +869,7 @@ onMount(() => {
 		padding: 0.38rem 0.5rem;
 		border-radius: 8px;
 		background-color: color-mix(in srgb, var(--mj-pink-tint) 60%, var(--mj-paper));
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
-		border: 1px dashed var(--v01-lace-outer);
+		border: 1px solid var(--mj-border);
 	}
 
 	.mj-gift-row {
@@ -896,8 +895,8 @@ onMount(() => {
 
 	.mj-reprint-btn {
 		gap: 0.22rem;
-		padding: 0.22rem 0.52rem;
-		border-radius: 999px;
+		padding: 0.22rem 0.5rem;
+		border-radius: 7px;
 		color: var(--mj-ink-2);
 		font-family: var(--mj-font-body);
 		font-size: 0.68rem;
@@ -964,11 +963,10 @@ onMount(() => {
 		width: 58px;
 		height: 58px;
 		border-radius: 999px;
-		border: 2px dashed var(--mj-seal);
-		box-shadow: inset 0 0 0 2px var(--mj-paper), inset 0 0 0 3.2px color-mix(in srgb, var(--mj-seal) 62%, transparent);
+		border: 1.8px dashed var(--mj-seal);
+		box-shadow: inset 0 0 0 2px var(--mj-paper), inset 0 0 0 3px color-mix(in srgb, var(--mj-seal) 52%, transparent);
 		color: var(--mj-seal-ink);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe);
+		background-color: color-mix(in srgb, var(--mj-pink-soft) 52%, var(--mj-paper));
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -978,12 +976,13 @@ onMount(() => {
 		line-height: 1.1;
 		transform: rotate(-9deg);
 		opacity: 0.94;
-		transition: transform 0.24s var(--v01-spring), opacity 0.16s ease;
+		transition: transform 0.22s var(--v01-ease), opacity 0.16s ease, background-color 0.18s ease;
 	}
 
 	.mj-stamp-pad:hover .mj-inked-seal {
 		opacity: 1;
-		transform: rotate(-5deg) scale(1.06);
+		background-color: color-mix(in srgb, var(--mj-pink-soft) 80%, var(--mj-paper));
+		transform: rotate(-6deg);
 	}
 
 	.mj-inked-seal.is-fresh-thud {
@@ -1024,36 +1023,20 @@ onMount(() => {
 		animation: mjSparkleBurst 0.54s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
-	/* 2. 草莓糖纸蝴蝶结幸运签信封袋（默认沉稳不动，顺从全局大卡片缩放开关） */
+	/* 2. 杂货铺蝴蝶结幸运签卡（外框干净实线，摇一签按钮与签等章保留虚线） */
 	.mj-omikuji-box {
 		position: relative;
-		padding: 0.34rem 0.42rem 0.44rem;
-		border-radius: 13px;
-		border: 1.5px dashed var(--v01-lace-outer);
-		background-color: color-mix(in srgb, var(--mj-pink-tint) 68%, var(--mj-paper));
-		background-image: var(--v01-sugar-dots), var(--v01-paper-grain);
-		background-size: 16px 16px, 180px 180px;
+		padding: 0.36rem 0.44rem 0.46rem;
+		border-radius: 14px;
+		border: 1px solid var(--mj-border);
+		background-color: color-mix(in srgb, var(--mj-pink-tint) 55%, var(--mj-paper));
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		box-shadow: var(--mj-shadow-paper);
 		overflow: hidden;
 		transition:
-			transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
 			box-shadow 0.24s ease,
 			border-color 0.2s ease;
-	}
-
-	/* 粉彩格纹三角信封封盖 */
-	.mj-omi-flap {
-		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
-		height: 26px;
-		background-color: color-mix(in srgb, var(--mj-pink-soft) 55%, var(--mj-paper));
-		background-image: var(--v01-gingham-pink);
-		background-size: 16px 16px;
-		clip-path: polygon(0 0, 100% 0, 50% 100%);
-		pointer-events: none;
-		z-index: 1;
 	}
 
 	.mj-omi-ribbon-knot {
@@ -1061,12 +1044,12 @@ onMount(() => {
 		z-index: 3;
 		display: flex;
 		justify-content: center;
-		margin: 2px 0 0.28rem;
+		margin: 1px 0 0.24rem;
 		pointer-events: none;
 	}
 
 	.mj-omikuji-box:hover {
-		border-color: var(--mj-accent);
+		border-color: var(--mj-border-strong);
 		box-shadow: var(--mj-shadow-hover);
 	}
 
@@ -1127,8 +1110,8 @@ onMount(() => {
 	}
 
 	.mj-omi-btn {
-		padding: 0.34rem 0.76rem;
-		border-radius: 999px;
+		padding: 0.34rem 0.72rem;
+		border-radius: 8px;
 		color: var(--mj-seal-ink);
 		font-size: 0.73rem;
 		font-weight: 700;
@@ -1146,7 +1129,7 @@ onMount(() => {
 		margin-top: 0.72rem;
 		padding: 0.72rem 0.78rem 0.68rem;
 		border-radius: 8px;
-		border: 1.5px dashed var(--v01-lace-outer);
+		border: 1px solid var(--mj-border);
 		background-color: var(--mj-paper);
 		box-shadow: var(--mj-shadow-sm);
 		animation: mjSlipUnfold 0.24s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1169,7 +1152,7 @@ onMount(() => {
 	.mj-omi-rank {
 		padding: 0.08rem 0.46rem;
 		font-size: 0.76rem;
-		background-image: var(--v01-candy-stripe);
+		background-color: color-mix(in srgb, var(--mj-pink-soft) 68%, var(--mj-paper));
 	}
 
 	.mj-omi-yi {
@@ -1205,10 +1188,13 @@ onMount(() => {
 	}
 
 	.mj-omi-bgm {
+		--btn-accent: var(--mj-mint);
+		--btn-ink: var(--mj-mint-ink);
+		--btn-soft: var(--mj-mint-soft);
 		gap: 0.28rem;
 		max-width: 100%;
-		padding: 0.24rem 0.64rem;
-		border-radius: 999px;
+		padding: 0.24rem 0.6rem;
+		border-radius: 7px;
 		color: var(--mj-mint-ink);
 		font-size: 0.7rem;
 		font-weight: 700;
@@ -1220,10 +1206,10 @@ onMount(() => {
 		white-space: nowrap;
 	}
 
-	/* 3. 海盐横线动态便签本（非粉色主题卡：去掉强行虚线花边，保留干净晴空便签质感与 1:1 横线对齐） */
+	/* 3. 海盐横线动态便签本（干净晴空实线纸边 + 顶部撕页孔 + 1:1 横线对齐） */
 	.mj-memopad {
 		position: relative;
-		border-radius: 12px 12px 4px 12px;
+		border-radius: 14px 14px 4px 14px;
 		border: 1px solid color-mix(in srgb, var(--mj-sky) 40%, var(--mj-border));
 		background-color: var(--mj-paper);
 		background-image: var(--v01-paper-grain);
@@ -1233,7 +1219,7 @@ onMount(() => {
 	}
 
 	.mj-memopad:hover {
-		border-color: color-mix(in srgb, var(--mj-sky) 68%, var(--mj-border-strong));
+		border-color: color-mix(in srgb, var(--mj-sky) 65%, var(--mj-border-strong));
 	}
 
 	.mj-memopad-spine {
@@ -1296,10 +1282,9 @@ onMount(() => {
 
 	.mj-memo-pin {
 		padding: 0.04rem 0.4rem;
-		border-radius: 999px;
-		border: 1px dashed var(--mj-lemon);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe-lemon);
+		border-radius: 5px;
+		border: none;
+		background-color: var(--mj-lemon-soft);
 		color: var(--mj-lemon-ink);
 		font-size: 0.64rem;
 	}
@@ -1338,61 +1323,21 @@ onMount(() => {
 		pointer-events: none;
 	}
 
-	/* 4. 蕾丝边糖纸留言条墙（默认沉稳不动，顺从全局大卡片缩放开关） */
+	/* 4. 淡彩手缝留言条墙（去框中框嵌套，4 张虚线纸条直接贴在点阵手账桌上） */
 	.mj-cork-wall {
-		padding: 0.2rem 0.05rem;
-		transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
-	}
-
-	.mj-looseleaf-rail {
-		position: relative;
-		padding: 0.62rem 0.5rem 0.58rem;
-		border-radius: 12px;
-		border: 1px solid color-mix(in srgb, var(--mj-border) 72%, transparent);
-		background-color: color-mix(in srgb, var(--mj-paper-warm) 54%, var(--mj-paper));
-		background-image: var(--v01-paper-grain);
-		background-size: 180px 180px;
-	}
-
-	.mj-wall-head,
-	.mj-desk-mini-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		margin-bottom: 0.65rem;
-		padding: 0 0.2rem;
-	}
-
-	.mj-wall-label,
-	.mj-desk-mini-head span {
-		font-family: var(--mj-font-display);
-		font-size: 0.9rem;
-		font-weight: 700;
-		color: var(--mj-ink);
-	}
-
-	.mj-wall-more,
-	.mj-desk-mini-head a {
-		font-size: 0.74rem;
-		font-weight: 600;
-		color: var(--mj-ink-3);
-		text-decoration: none;
-	}
-
-	.mj-wall-more:hover,
-	.mj-desk-mini-head a:hover {
-		color: var(--mj-accent-ink);
+		padding: 0;
 	}
 
 	.mj-desk-head-actions {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.45rem;
+		gap: 0.4rem;
+		margin-bottom: 0.04rem;
 	}
 
 	.mj-friends-shuffle {
-		width: 1.6rem;
-		height: 1.6rem;
+		width: 1.56rem;
+		height: 1.56rem;
 		padding: 0;
 		border-radius: 999px;
 		color: var(--mj-ink-3);
@@ -1401,7 +1346,7 @@ onMount(() => {
 	.mj-friends-shuffle :global(svg) {
 		display: block;
 		transform-origin: center center;
-		transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.34s var(--v01-ease);
 	}
 
 	.mj-friends-shuffle:hover :global(svg) {
@@ -1411,27 +1356,26 @@ onMount(() => {
 	.mj-slips-stack {
 		display: flex;
 		flex-direction: column;
-		gap: 0.6rem;
+		gap: 0.62rem;
 	}
 
 	.mj-note-slip {
 		--pin-color: var(--mj-pink);
 		position: relative;
 		display: block;
-		padding: 0.64rem 0.76rem 0.58rem;
-		border-radius: 9px;
-		border: 1px solid color-mix(in srgb, var(--pin-color) 28%, var(--mj-border));
+		padding: 0.68rem 0.8rem 0.6rem;
+		border-radius: 10px;
+		border: 1px solid color-mix(in srgb, var(--pin-color) 32%, var(--mj-border));
 		box-shadow: var(--mj-shadow-sm);
 		text-decoration: none;
 		color: var(--mj-ink);
 		transition:
-			transform 0.36s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-			box-shadow 0.36s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
+			transform 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
+			box-shadow 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 			border-color 0.2s ease;
 	}
 
 	.mj-note-slip:hover {
-		transform: scale(1.016);
 		border-color: color-mix(in srgb, var(--pin-color) 62%, var(--mj-border-strong));
 		box-shadow: var(--mj-shadow-hover);
 		z-index: 4;
@@ -1487,10 +1431,10 @@ onMount(() => {
 
 	.mj-slip-src {
 		margin-left: auto;
-		padding: 0.04rem 0.38rem;
-		border-radius: 999px;
+		padding: 0.04rem 0.36rem;
+		border-radius: 5px;
 		background: var(--mj-paper);
-		border: 1px dashed var(--v01-lace-inner);
+		border: 1px solid var(--mj-border);
 		font-size: 0.62rem;
 		font-weight: 700;
 		color: var(--mj-ink-2);
@@ -1536,23 +1480,23 @@ onMount(() => {
 		padding: 0.5rem 0;
 	}
 
-	/* 5. 清爽奶油友邻徽章板（去掉强行格纹与双层蕾丝花边，让友邻头像干净突出） */
-	.mj-desk-pins {
-		transition: transform var(--mj-dur-card, 0.44s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
-	}
-
+	/* 5. 清爽哑光友邻徽章板（虚线仅留给换一批小按钮） */
 	.mj-badges-ribbon {
 		display: grid;
 		grid-template-columns: repeat(4, 1fr);
 		gap: 0.6rem;
 		justify-items: center;
-		padding: 0.78rem 0.64rem;
-		border-radius: 13px;
+		padding: 0.8rem 0.66rem;
+		border-radius: 14px;
 		background-color: var(--mj-paper);
 		background-image: var(--v01-paper-grain);
 		background-size: 180px 180px;
 		border: 1px solid var(--mj-border);
 		box-shadow: var(--mj-shadow-paper);
+	}
+
+	.mj-badges-ribbon:hover {
+		border-color: var(--mj-border-strong);
 	}
 
 	.mj-tin-badge {
@@ -1566,13 +1510,12 @@ onMount(() => {
 		border: 1.25px solid var(--mj-border-strong);
 		box-shadow: var(--mj-shadow-sm);
 		transition:
-			transform 0.34s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
+			transform 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 			border-color 0.2s ease,
-			box-shadow 0.34s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
+			box-shadow 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
 	}
 
 	.mj-tin-badge:hover {
-		transform: scale(1.06);
 		border-color: var(--mj-accent);
 		box-shadow: 0 3px 10px -2px rgba(84, 58, 42, 0.12);
 	}
@@ -1586,11 +1529,7 @@ onMount(() => {
 		background: var(--mj-paper-inset);
 	}
 
-	/* 6. 奶油扇贝角贴旅途相册（外层容器沉稳不动，单张小拍立得平滑微缩） */
-	.mj-desk-polaroids {
-		transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
-	}
-
+	/* 6. 和纸胶带三联拍立得旅途相册 */
 	.mj-polaroids-row {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1603,19 +1542,20 @@ onMount(() => {
 		display: flex;
 		flex-direction: column;
 		padding: 6px 6px 8px;
-		border-radius: 6px;
+		border-radius: 8px;
 		border: 1px solid var(--mj-border);
 		background-color: var(--mj-paper);
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		box-shadow: var(--mj-shadow-sm);
 		text-decoration: none;
 		transition:
-			transform 0.36s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-			box-shadow 0.36s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
+			transform 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
+			box-shadow 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 			border-color 0.2s ease;
 	}
 
 	.mj-polaroid-print:hover {
-		transform: scale(1.035);
 		border-color: var(--mj-border-strong);
 		box-shadow: var(--mj-shadow-hover);
 		z-index: 5;
@@ -1635,7 +1575,7 @@ onMount(() => {
 	.mj-p-frame {
 		aspect-ratio: 1 / 1;
 		overflow: hidden;
-		border-radius: 3px;
+		border-radius: 4px;
 		background: var(--mj-paper-inset);
 		border: 1px solid var(--mj-border);
 	}

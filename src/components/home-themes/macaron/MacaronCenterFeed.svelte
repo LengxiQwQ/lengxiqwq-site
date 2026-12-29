@@ -117,16 +117,6 @@ function goPage(p: number, shouldScroll = true) {
 				{#each featuredProjects as proj (proj.id)}
 					{@const extraSiteLink = proj.links?.find((l) => !l.disabled && l.kind === "site")}
 					<article class="mj-journal-sheet mj-project-card">
-						<!-- 对角相纸取景框 L 角标（左上粉彩 + 右下薄荷，悬停静置点亮不缩放） -->
-						<div class="mj-viewfinder" aria-hidden="true">
-							<svg class="mj-vf-corner is-tl" viewBox="0 0 18 18" width="15" height="15">
-								<path d="M2 14V3.5A1.5 1.5 0 0 1 3.5 2H14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-							</svg>
-							<svg class="mj-vf-corner is-br" viewBox="0 0 18 18" width="15" height="15">
-								<path d="M4 16H14.5A1.5 1.5 0 0 0 16 14.5V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-							</svg>
-						</div>
-
 						<a href={proj.url} class="mj-project-cover">
 							{#if proj.image}
 								<img src={proj.image} alt={proj.title} loading="lazy" decoding="async" />
@@ -215,45 +205,12 @@ function goPage(p: number, shouldScroll = true) {
 		</section>
 	{/if}
 
-	<!-- 2. 博客文章阅读流（糖纸波点肌理 + 四角相纸取景框 + 草莓波浪标题线 + 双层蕾丝圆圈分页） -->
+	<!-- 2. 博客文章阅读流（柔毛手工纸 + 手缝虚线框 + 活页打孔与彩色回形针 + 草莓波浪标题线） -->
 	<section id="mj-articles-anchor" class="mj-articles-section" aria-label="博客文章">
 		<div class="mj-notebook-divider">
 			<h2 class="mj-divider-tag tone-mint">文章随笔</h2>
 			<span class="mj-divider-line" aria-hidden="true"></span>
 			<span class="mj-divider-count mj-tabular">共 {filteredPosts.length} 篇</span>
-			{#if totalPages > 1}
-				<nav class="mj-top-pager" aria-label="文章顶部分页">
-					<button
-						type="button"
-						class="mj-top-page-btn"
-						disabled={currentPage <= 1}
-						aria-label="上一页"
-						onclick={() => goPage(currentPage - 1, false)}
-					>
-						<MacaronIcon name="chevron-left" size={13} />
-					</button>
-					{#each Array.from({ length: totalPages }, (_, i) => i + 1) as p (p)}
-						<button
-							type="button"
-							class="mj-top-page-btn mj-tabular"
-							class:is-current={p === currentPage}
-							aria-current={p === currentPage ? "page" : undefined}
-							onclick={() => goPage(p, false)}
-						>
-							<span class="mj-page-num">{p}</span>
-						</button>
-					{/each}
-					<button
-						type="button"
-						class="mj-top-page-btn"
-						disabled={currentPage >= totalPages}
-						aria-label="下一页"
-						onclick={() => goPage(currentPage + 1, false)}
-					>
-						<MacaronIcon name="chevron-right" size={13} />
-					</button>
-				</nav>
-			{/if}
 		</div>
 
 		<div class="mj-journal-sheet is-static mj-filter-strip">
@@ -293,7 +250,7 @@ function goPage(p: number, shouldScroll = true) {
 			<div class="mj-filter-actions">
 				<button
 					type="button"
-					class="v01-lace-btn mj-mini-action"
+					class="mj-soft-btn mj-mini-action"
 					aria-label={sortBy === "latest" ? "切换按字数排序" : "切换按最新排序"}
 					onclick={() => {
 						playZakkaSfx("paper");
@@ -331,7 +288,7 @@ function goPage(p: number, shouldScroll = true) {
 					</button>
 				</div>
 
-				<button type="button" class="v01-lace-btn mj-mini-action is-icon" aria-label="搜索文章" onclick={onOpenSearch}>
+				<button type="button" class="mj-soft-btn mj-mini-action is-icon" aria-label="搜索文章" onclick={onOpenSearch}>
 					<MacaronIcon name="search" size={14} />
 				</button>
 			</div>
@@ -385,7 +342,7 @@ function goPage(p: number, shouldScroll = true) {
 						<span class="mj-post-holes" aria-hidden="true"><i></i><i></i><i></i></span>
 						<span class="mj-post-margin-line" aria-hidden="true"></span>
 
-						<!-- 右上角 V08 扁平彩色回形针（主要用于文章卡片右上角夹纸） -->
+						<!-- 右上角扁平彩色回形针（柔和错色点缀） -->
 						<span
 							class={`mj-post-paperclip tone-${pIdx % 4}`}
 							aria-hidden="true"
@@ -399,16 +356,6 @@ function goPage(p: number, shouldScroll = true) {
 								/>
 							</svg>
 						</span>
-
-						<!-- 对角相纸取景框 L 角标（左上粉彩避让装订孔 + 右下薄荷，悬停静置点亮不缩放） -->
-						<div class="mj-viewfinder" aria-hidden="true">
-							<svg class="mj-vf-corner is-tl" viewBox="0 0 18 18" width="15" height="15">
-								<path d="M2 14V3.5A1.5 1.5 0 0 1 3.5 2H14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-							</svg>
-							<svg class="mj-vf-corner is-br" viewBox="0 0 18 18" width="15" height="15">
-								<path d="M4 16H14.5A1.5 1.5 0 0 0 16 14.5V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-							</svg>
-						</div>
 
 						<div class="mj-post-main">
 							<div class="mj-post-meta-top">
@@ -541,84 +488,13 @@ function goPage(p: number, shouldScroll = true) {
 		white-space: nowrap;
 	}
 
-	/* 顶部分页：双层蕾丝虚线圆圈（零实心色块） */
-	.mj-top-pager {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		margin-bottom: 0.04rem;
-		flex-shrink: 0;
-	}
-
-	.mj-top-page-btn {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 1.82rem;
-		height: 1.82rem;
-		padding: 0;
-		border-radius: 999px;
-		border: 1.5px dashed var(--v01-lace-outer);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
-		color: var(--mj-ink-2);
-		font-family: var(--mj-font-mono);
-		font-size: 0.72rem;
-		font-weight: 700;
-		cursor: pointer;
-		transition:
-			transform 0.24s var(--v01-spring),
-			border-color 0.18s ease,
-			border-style 0.18s ease,
-			color 0.16s ease,
-			box-shadow 0.2s ease;
-	}
-
-	.mj-top-page-btn::before {
-		content: "";
-		position: absolute;
-		inset: 2px;
-		border-radius: 999px;
-		border: 1px dotted var(--v01-lace-inner);
-		pointer-events: none;
-	}
-
-	.mj-top-page-btn:hover:not(:disabled) {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-color: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-accent-soft));
-		background-image: var(--v01-candy-stripe);
-		color: var(--mj-accent-ink);
-		transform: scale(1.04);
-		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.08);
-	}
-
-	.mj-top-page-btn.is-current {
-		border-style: dotted;
-		border-width: 1.8px;
-		border-color: var(--mj-accent);
-		background-color: color-mix(in srgb, var(--mj-paper) 92%, var(--mj-accent-soft));
-		background-image: var(--v01-candy-stripe);
-		color: var(--mj-accent-ink);
-		font-weight: 800;
-		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.08);
-	}
-
-	.mj-top-page-btn:disabled {
-		opacity: 0.34;
-		cursor: not-allowed;
-	}
-
 	.mj-page-num {
 		position: relative;
 		z-index: 1;
 	}
 
 	/* =====================================================================
-	   精选项目卡 & 文章卡：默认沉稳不动（顺从全局 data-mj-card-scale 开关）
-	   + 四角蕾丝糖点相纸取景框 L-frame + 仅标题悬停触发的手绘草莓波浪线
+	   精选项目卡 & 文章卡：纯净柔毛手工棉纸（去外围虚线框，虚线仅留给交互按钮）
 	   ===================================================================== */
 	.mj-projects-grid {
 		display: grid;
@@ -630,51 +506,14 @@ function goPage(p: number, shouldScroll = true) {
 		position: relative;
 		display: flex;
 		flex-direction: column;
-		padding: 0.88rem;
+		padding: 0.9rem;
 		border-radius: 8px;
-		transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+		transition: transform 0.36s var(--v01-ease);
 	}
 
 	.mj-project-card:hover,
 	.mj-post-card:hover {
 		z-index: 6;
-	}
-
-	/* 对角相纸取景框 L-frame（左上粉彩 + 右下薄荷，固定 inset 仅点亮、零缩放零位移） */
-	.mj-viewfinder {
-		position: absolute;
-		inset: 6px;
-		pointer-events: none;
-		z-index: 4;
-		opacity: 0.24;
-		transition: opacity 0.24s ease;
-	}
-
-	/* 文章活页卡取景框左侧避开装订打孔与边线，贴齐正文区左上角 */
-	.mj-post-card .mj-viewfinder {
-		inset: 6px 6px 6px 35px;
-	}
-
-	.mj-project-card:hover .mj-viewfinder,
-	.mj-post-card:hover .mj-viewfinder {
-		opacity: 0.96;
-	}
-
-	.mj-vf-corner {
-		position: absolute;
-		display: block;
-	}
-
-	.mj-vf-corner.is-tl {
-		top: 0;
-		left: 0;
-		color: var(--mj-pink);
-	}
-
-	.mj-vf-corner.is-br {
-		bottom: 0;
-		right: 0;
-		color: var(--mj-mint);
 	}
 
 	.mj-project-cover {
@@ -685,7 +524,7 @@ function goPage(p: number, shouldScroll = true) {
 		border-radius: 8px;
 		overflow: hidden;
 		background: var(--mj-paper-inset);
-		border: 1.5px dashed var(--v01-lace-inner);
+		border: 1px solid var(--mj-border);
 	}
 
 	.mj-project-cover img {
@@ -693,14 +532,24 @@ function goPage(p: number, shouldScroll = true) {
 		height: 100%;
 		object-fit: cover;
 		display: block;
-		transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.38s var(--v01-ease), filter 0.28s ease;
+	}
+
+	:global(html.dark) .mj-project-cover img,
+	:global(html.dark) .mj-post-cover img {
+		filter: brightness(0.9) contrast(1.02);
+	}
+
+	:global(html.dark) .mj-project-cover:hover img,
+	:global(html.dark) .mj-post-cover:hover img {
+		filter: brightness(0.98) contrast(1.01);
 	}
 
 	.mj-project-cover:hover img {
 		transform: scale(1.04);
 	}
 
-	/* 糖纸穿孔小吊牌状态标 */
+	/* 穿孔小吊牌状态标（圆角矩形纸签，非胶囊） */
 	.mj-hang-tag {
 		position: absolute;
 		top: 9px;
@@ -708,20 +557,18 @@ function goPage(p: number, shouldScroll = true) {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.18rem 0.54rem 0.18rem 0.42rem;
-		border-radius: 999px;
+		padding: 0.16rem 0.5rem 0.16rem 0.4rem;
+		border-radius: 6px;
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
-		border: 1.5px dashed var(--mj-mint);
-		box-shadow: 0 3px 8px rgba(48, 34, 28, 0.14);
+		border: 1px solid color-mix(in srgb, var(--mj-mint) 62%, var(--mj-border));
+		box-shadow: 0 2px 6px rgba(48, 34, 28, 0.1);
 		color: var(--mj-mint-ink);
 		font-size: 0.68rem;
 		font-weight: 700;
 	}
 
 	.mj-hang-tag.is-dev {
-		border-color: var(--mj-seal);
+		border-color: color-mix(in srgb, var(--mj-seal) 56%, var(--mj-border));
 		color: var(--mj-seal-ink);
 	}
 
@@ -811,12 +658,10 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-mini-tag {
-		padding: 0.12rem 0.5rem;
-		border-radius: 999px;
-		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
-		border: 1px dashed var(--v01-lace-inner);
+		padding: 0.12rem 0.46rem;
+		border-radius: 5px;
+		background-color: var(--mj-paper-warm);
+		border: 1px solid var(--mj-border);
 		color: var(--mj-ink-2);
 		font-size: 0.69rem;
 		font-weight: 600;
@@ -843,7 +688,7 @@ function goPage(p: number, shouldScroll = true) {
 		justify-content: space-between;
 		gap: 0.45rem;
 		padding-top: 0.58rem;
-		border-top: 1px dashed var(--v01-lace-inner);
+		border-top: 1px solid var(--mj-border);
 	}
 
 	.mj-project-links {
@@ -854,52 +699,55 @@ function goPage(p: number, shouldScroll = true) {
 		min-width: 0;
 	}
 
-	/* 糖纸双层虚线 GitHub Star 徽章 */
+	/* 圆角矩形虚线 GitHub Star 与外链按钮（保留适度手账虚线点睛，去胶囊） */
 	.mj-gh-star-pill {
 		display: inline-flex;
 		align-items: stretch;
-		border-radius: 999px;
-		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 56%, var(--mj-border-strong));
+		border-radius: 8px;
+		border: 1.5px dashed var(--mj-stitch-accent);
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
 		color: var(--mj-accent-ink);
 		font-size: 0.73rem;
 		font-weight: 700;
 		text-decoration: none;
 		overflow: hidden;
+		box-shadow: none;
 		transition:
-			border-style 0.16s ease,
-			border-color 0.16s ease,
-			transform 0.24s var(--v01-spring);
+			border-color 0.18s ease,
+			background-color 0.18s ease,
+			transform 0.22s var(--v01-ease);
 	}
 
-	.mj-gh-star-pill:hover {
-		border-style: dotted;
+	.mj-gh-star-pill:hover,
+	.mj-gh-star-pill:focus-visible {
 		border-color: var(--mj-accent);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
-		transform: scale(1.04);
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
+		transform: scale(1.025);
+		box-shadow: none;
+	}
+
+	.mj-gh-star-pill:active {
+		transform: scale(0.97);
 	}
 
 	.mj-gh-star-main {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.24rem 0.5rem 0.24rem 0.58rem;
+		padding: 0.24rem 0.5rem 0.24rem 0.54rem;
 	}
 
 	.mj-gh-star-sep {
 		width: 1px;
-		border-left: 1px dotted color-mix(in srgb, var(--mj-accent) 48%, transparent);
+		border-left: 1px dashed color-mix(in srgb, var(--mj-accent) 42%, transparent);
 	}
 
 	.mj-gh-star-num {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.22rem;
-		padding: 0.24rem 0.56rem 0.24rem 0.46rem;
-		background-image: var(--v01-candy-stripe);
+		padding: 0.24rem 0.52rem 0.24rem 0.46rem;
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 45%, var(--mj-paper));
 		font-family: var(--mj-font-mono);
 		font-weight: 700;
 	}
@@ -908,30 +756,33 @@ function goPage(p: number, shouldScroll = true) {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.26rem;
-		padding: 0.24rem 0.6rem;
-		border-radius: 999px;
-		border: 1.5px dashed var(--v01-lace-inner);
+		padding: 0.24rem 0.58rem;
+		border-radius: 8px;
+		border: 1.5px dashed var(--mj-stitch-card);
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
 		color: var(--mj-ink-2);
 		font-size: 0.73rem;
 		font-weight: 600;
 		text-decoration: none;
+		box-shadow: none;
 		transition:
-			border-style 0.16s ease,
-			border-color 0.16s ease,
-			color 0.16s ease,
-			transform 0.24s var(--v01-spring);
+			border-color 0.18s ease,
+			background-color 0.18s ease,
+			color 0.18s ease,
+			transform 0.22s var(--v01-ease);
 	}
 
-	.mj-proj-ext-pill:hover {
-		border-style: dotted;
+	.mj-proj-ext-pill:hover,
+	.mj-proj-ext-pill:focus-visible {
 		border-color: var(--mj-accent);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.04);
+		transform: scale(1.025);
+		box-shadow: none;
+	}
+
+	.mj-proj-ext-pill:active {
+		transform: scale(0.97);
 	}
 
 	.mj-proj-detail-link {
@@ -962,17 +813,8 @@ function goPage(p: number, shouldScroll = true) {
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.6rem;
-		padding: 0.58rem 0.78rem;
-		margin-bottom: 1rem;
-	}
-
-	.mj-filter-strip::after {
-		content: "";
-		position: absolute;
-		inset: 4px;
-		border-radius: 4px;
-		border: 1px dotted var(--v01-lace-inner);
-		pointer-events: none;
+		padding: 0.58rem 0.82rem;
+		margin-bottom: 1.15rem;
 	}
 
 	.mj-filter-pills {
@@ -984,47 +826,45 @@ function goPage(p: number, shouldScroll = true) {
 		gap: 0.38rem;
 	}
 
-	/* 分类筛选胶囊：糖纸波点 + 双层蕾丝虚线，零实心填充块 */
+	/* 分类筛选切换：纯净无虚线圆角矩形标签 */
 	.mj-filter-pill {
 		position: relative;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.32rem;
 		height: 1.96rem;
-		padding: 0 0.78rem;
-		border-radius: 999px;
-		border: 1.5px dashed transparent;
+		padding: 0 0.74rem;
+		border-radius: 7px;
+		border: none;
 		background-color: transparent;
 		color: var(--mj-ink-2);
 		font-size: 0.81rem;
 		font-weight: 600;
+		box-shadow: none;
 		cursor: pointer;
 		transition:
-			border-color 0.18s ease,
-			border-style 0.18s ease,
-			color 0.16s ease,
-			transform 0.24s var(--v01-spring),
-			box-shadow 0.2s ease;
+			background-color 0.18s ease,
+			color 0.18s ease,
+			transform 0.22s var(--v01-ease);
 	}
 
-	.mj-filter-pill:hover {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
+	.mj-filter-pill:hover,
+	.mj-filter-pill:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.04);
+		transform: scale(1.025);
+		box-shadow: none;
 	}
 
 	.mj-filter-pill.is-active {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-color: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-accent-soft));
-		background-image: var(--v01-candy-stripe);
+		background-color: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 		font-weight: 700;
-		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.07);
+		box-shadow: none;
+	}
+
+	.mj-filter-pill:active {
+		transform: scale(0.97);
 	}
 
 	.mj-pill-count {
@@ -1043,52 +883,63 @@ function goPage(p: number, shouldScroll = true) {
 
 	.mj-mini-action {
 		gap: 0.28rem;
-		height: 1.98rem;
-		padding: 0 0.68rem;
-		border-radius: 999px;
+		height: 1.96rem;
+		padding: 0 0.64rem;
+		border-radius: 7px;
 		color: var(--mj-ink-2);
 		font-size: 0.75rem;
 		font-weight: 700;
 	}
 
 	.mj-mini-action.is-icon {
-		width: 1.98rem;
+		width: 1.96rem;
 		padding: 0;
+		border-radius: 999px;
 	}
 
 	.mj-view-switch {
 		display: inline-flex;
+		gap: 2px;
 		padding: 2px;
-		border-radius: 999px;
-		border: 1.5px dashed var(--v01-lace-inner);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
+		border-radius: 8px;
+		border: 1px solid var(--mj-border);
+		background-color: var(--mj-paper-warm);
 	}
 
 	.mj-view-btn {
-		width: 1.72rem;
+		width: 1.76rem;
 		height: 1.66rem;
-		border-radius: 999px;
-		border: 1px dotted transparent;
+		border-radius: 6px;
+		border: none;
 		background: transparent;
 		color: var(--mj-ink-3);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		box-shadow: none;
 		cursor: pointer;
-		transition: color 0.16s ease, border-color 0.16s ease;
+		transition:
+			color 0.18s ease,
+			background-color 0.18s ease,
+			transform 0.22s var(--v01-ease);
 	}
 
-	.mj-view-btn:hover {
+	.mj-view-btn:hover,
+	.mj-view-btn:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 		color: var(--mj-accent-ink);
+		transform: scale(1.04);
+		box-shadow: none;
 	}
 
 	.mj-view-btn.is-active {
-		border-color: var(--mj-accent);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe);
+		background-color: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
+		box-shadow: none;
+	}
+
+	.mj-view-btn:active {
+		transform: scale(0.96);
 	}
 
 	.mj-active-filter-bar {
@@ -1103,38 +954,52 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-active-chip {
+		--btn-ink: var(--mj-accent-ink);
+		--btn-soft: var(--mj-accent-soft);
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.2rem 0.65rem;
-		border-radius: 999px;
-		border: 1.5px dashed var(--mj-accent);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
-		color: var(--mj-accent-ink);
+		padding: 0.2rem 0.6rem;
+		border-radius: 6px;
+		border: none;
+		background-color: var(--btn-soft);
+		color: var(--btn-ink);
 		font-size: 0.76rem;
 		font-weight: 700;
+		box-shadow: none;
 		cursor: pointer;
+		transition:
+			opacity 0.18s ease,
+			transform 0.22s var(--v01-ease);
+	}
+
+	.mj-active-chip:hover,
+	.mj-active-chip:focus-visible {
+		opacity: 0.88;
+		transform: scale(1.025);
+		box-shadow: none;
+	}
+
+	.mj-active-chip:active {
+		transform: scale(0.97);
 	}
 
 	.mj-active-chip.is-tag {
-		border-color: var(--mj-lavender);
-		background-image: var(--v01-candy-stripe-lavender), var(--v01-sugar-dots-dense);
-		color: var(--mj-lavender-ink);
+		--btn-ink: var(--mj-lavender-ink);
+		--btn-soft: var(--mj-lavender-soft);
 	}
 
-	/* 摊开糖纸文章流 */
+	/* 摊开糖纸文章流（留足回形针呼吸空间，避免卡片上下顶撞） */
 	.mj-posts-flow {
 		display: flex;
 		flex-direction: column;
-		gap: 1.1rem;
+		gap: 1.38rem;
 	}
 
 	.mj-posts-flow.is-grid {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 1.05rem;
+		gap: 1.28rem 1.08rem;
 	}
 
 	.mj-post-card {
@@ -1142,10 +1007,10 @@ function goPage(p: number, shouldScroll = true) {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 216px;
 		gap: 1.25rem;
-		padding: 1.22rem 1.35rem 1.22rem 2.95rem;
+		padding: 1.24rem 1.38rem 1.24rem 2.95rem;
 		align-items: stretch;
 		contain: style;
-		transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+		transition: transform 0.36s var(--v01-ease);
 	}
 
 	.mj-post-card:not(:has(.mj-post-cover)) {
@@ -1168,12 +1033,12 @@ function goPage(p: number, shouldScroll = true) {
 		background-size: 180px 180px;
 	}
 
-	/* 融合 V08 左侧活页装订打孔与清晰红粉竖线 */
+	/* 左侧活页装订打孔与柔和虚线边栏线（与柔毛纸边和谐共生） */
 	.mj-post-holes {
 		position: absolute;
 		top: 22px;
 		bottom: 22px;
-		left: 10px;
+		left: 11px;
 		display: flex;
 		flex-direction: column;
 		justify-content: space-between;
@@ -1183,36 +1048,36 @@ function goPage(p: number, shouldScroll = true) {
 
 	.mj-post-holes i {
 		display: block;
-		width: 12px;
-		height: 12px;
+		width: 11px;
+		height: 11px;
 		border-radius: 999px;
 		background: var(--v01-hole-fill, var(--mj-bg));
-		border: 1.6px solid color-mix(in srgb, var(--v01-hole-ring, var(--mj-border-strong)) 94%, var(--mj-ink-3));
-		box-shadow: inset 0 1.5px 3px rgba(64, 42, 32, 0.22);
+		border: 1.25px solid color-mix(in srgb, var(--v01-hole-ring, var(--mj-border-strong)) 88%, transparent);
+		box-shadow: inset 0 1px 2px rgba(64, 42, 32, 0.14);
 	}
 
 	.mj-post-margin-line {
 		position: absolute;
-		top: 7px;
-		bottom: 7px;
-		left: 31px;
-		width: 1.5px;
-		background: color-mix(in srgb, var(--mj-pink) 42%, transparent);
+		top: 10px;
+		bottom: 10px;
+		left: 30px;
+		width: 1px;
+		background: var(--v01-margin-line);
 		pointer-events: none;
 		z-index: 3;
 	}
 
-	/* 融合 V08 文章卡片右上角彩色回形针 */
+	/* 文章卡片右上角扁平彩色回形针（克制露头高度，与上卡留足留白） */
 	.mj-post-paperclip {
 		position: absolute;
-		top: -12px;
-		right: 26px;
+		top: -10px;
+		right: 24px;
 		z-index: 7;
 		display: inline-flex;
 		pointer-events: none;
 		color: var(--mj-accent);
-		transform: rotate(6deg);
-		filter: drop-shadow(0 2px 3px rgba(64, 42, 32, 0.16));
+		transform: rotate(5deg);
+		filter: drop-shadow(0 2px 3px rgba(64, 42, 32, 0.14));
 	}
 
 	.mj-post-paperclip.tone-1 {
@@ -1249,21 +1114,29 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-post-cat {
-		padding: 0.1rem 0.54rem;
-		border-radius: 999px;
-		border: 1px dashed var(--mj-sky);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe-sky);
+		padding: 0.12rem 0.52rem;
+		border-radius: 5px;
+		border: none;
+		background-color: var(--mj-sky-soft);
 		color: var(--mj-sky-ink);
 		font-size: 0.71rem;
 		font-weight: 700;
+		box-shadow: none;
 		cursor: pointer;
-		transition: transform 0.2s var(--v01-spring), border-style 0.16s ease;
+		transition:
+			transform 0.22s var(--v01-ease),
+			background-color 0.18s ease;
 	}
 
-	.mj-post-cat:hover {
-		border-style: dotted;
-		transform: scale(1.05);
+	.mj-post-cat:hover,
+	.mj-post-cat:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-sky) 26%, var(--mj-sky-soft));
+		transform: scale(1.025);
+		box-shadow: none;
+	}
+
+	.mj-post-cat:active {
+		transform: scale(0.97);
 	}
 
 	.mj-meta-sep {
@@ -1397,7 +1270,7 @@ function goPage(p: number, shouldScroll = true) {
 		opacity: 1;
 	}
 
-	/* 糖纸蕾丝相片框（列表态严格锁定统一高度） */
+	/* 哑光手账相片框（干净实线白框，列表态锁定统一高度） */
 	.mj-post-cover {
 		position: relative;
 		z-index: 2;
@@ -1408,10 +1281,8 @@ function goPage(p: number, shouldScroll = true) {
 		padding: 5px;
 		border-radius: 10px;
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
-		border: 1.5px dashed var(--v01-lace-inner);
-		box-shadow: 0 4px 10px -5px rgba(72, 48, 36, 0.18);
+		border: 1px solid var(--mj-border);
+		box-shadow: 0 4px 10px -5px rgba(72, 48, 36, 0.16);
 		overflow: hidden;
 		flex-shrink: 0;
 	}
@@ -1451,14 +1322,14 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-reset-filter-btn {
-		padding: 0.46rem 1.05rem;
-		border-radius: 999px;
+		padding: 0.44rem 0.96rem;
+		border-radius: 8px;
 		color: var(--mj-accent-ink);
 		font-size: 0.82rem;
 		font-weight: 700;
 	}
 
-	/* 底部翻页条：双层蕾丝虚线圆圈 + 当前页草莓虚线光环（零实心填底！） */
+	/* 底部翻页条：清爽圆角方形翻页键（去胶囊、无虚线）+ 右侧虚线圆角矩形归档键 */
 	.mj-pagination {
 		display: flex;
 		flex-wrap: wrap;
@@ -1467,13 +1338,13 @@ function goPage(p: number, shouldScroll = true) {
 		gap: 0.75rem;
 		margin-top: 1.45rem;
 		padding-top: 0.92rem;
-		border-top: 1.5px dashed var(--v01-lace-outer);
+		border-top: 1px solid var(--mj-border);
 	}
 
 	.mj-page-pills {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.48rem;
+		gap: 0.4rem;
 	}
 
 	.mj-page-btn {
@@ -1481,46 +1352,45 @@ function goPage(p: number, shouldScroll = true) {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 2.34rem;
-		height: 2.34rem;
+		width: 2.26rem;
+		height: 2.26rem;
 		padding: 0;
 		border-radius: 999px;
-		border: 1.5px dashed var(--v01-lace-outer);
+		border: 1px solid var(--mj-border);
 		background-color: var(--mj-paper);
 		color: var(--mj-ink-2);
 		font-family: var(--mj-font-mono);
-		font-size: 0.86rem;
+		font-size: 0.85rem;
 		font-weight: 700;
+		box-shadow: none;
 		cursor: pointer;
 		transition:
-			transform 0.24s var(--v01-spring),
+			transform 0.2s var(--v01-ease),
 			border-color 0.18s ease,
-			border-style 0.18s ease,
 			background-color 0.18s ease,
-			color 0.16s ease,
-			box-shadow 0.2s ease;
+			color 0.18s ease;
 	}
 
-	.mj-page-btn:hover:not(:disabled) {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-color: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-accent-soft));
-		background-image: var(--v01-candy-stripe);
+	.mj-page-btn:hover:not(:disabled),
+	.mj-page-btn:focus-visible:not(:disabled) {
+		border-color: color-mix(in srgb, var(--mj-accent) 42%, transparent);
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
 		transform: scale(1.04);
-		box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
+		box-shadow: none;
 	}
 
-	/* 当前页：清透草莓点线边框 + 柔和糖纸斜纹底（零彩色外阴影、零厚重实心块） */
+	.mj-page-btn:active:not(:disabled) {
+		transform: scale(0.96);
+	}
+
+	/* 当前页：纯净马卡龙柔彩圆角方底 + 强调色数字，零虚线零阴影 */
 	.mj-page-btn.is-current {
-		border-style: dotted;
-		border-width: 1.8px;
-		border-color: var(--mj-accent);
-		background-color: color-mix(in srgb, var(--mj-paper) 92%, var(--mj-accent-soft));
-		background-image: var(--v01-candy-stripe);
+		border-color: color-mix(in srgb, var(--mj-accent) 36%, transparent);
+		background-color: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 		font-weight: 800;
-		box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
+		box-shadow: none;
 	}
 
 	.mj-page-btn:disabled {
@@ -1530,8 +1400,8 @@ function goPage(p: number, shouldScroll = true) {
 
 	.mj-archive-link {
 		gap: 0.34rem;
-		padding: 0.46rem 0.98rem;
-		border-radius: 999px;
+		padding: 0.44rem 0.92rem;
+		border-radius: 8px;
 		color: var(--mj-ink-2);
 		font-size: 0.8rem;
 		font-weight: 700;

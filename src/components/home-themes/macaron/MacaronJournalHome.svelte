@@ -55,8 +55,6 @@ onMount(() => {
 			avatar={data.profile.avatar}
 			ownerName={data.profile.name}
 			socialLinks={data.profile.links}
-			sfxEnabled={shell.sfxEnabled}
-			onToggleSfx={shell.toggleSfx}
 			onCopyToast={shell.showToast}
 			onScrollToDesk={shell.scrollToDesk}
 		/>

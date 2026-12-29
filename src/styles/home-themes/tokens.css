@@ -20,10 +20,17 @@
 	--mj-ink-2: #62544f;
 	--mj-ink-3: #786963;
 
-	/* 纸张边线与自然叠纸暖影 */
+	/* 纸张边线、统一手账虚线缝边与自然叠纸暖影 */
 	--mj-border: #e5d8c8;
 	--mj-border-strong: #d5c3ae;
 	--mj-stitch: rgba(196, 173, 148, 0.72);
+	--mj-stitch-card: color-mix(in srgb, var(--mj-border-strong) 80%, var(--mj-accent) 20%);
+	--mj-stitch-soft: color-mix(in srgb, var(--mj-border-strong) 62%, transparent);
+	--mj-stitch-accent: color-mix(in srgb, var(--mj-accent) 56%, var(--mj-border-strong));
+	--mj-stitch-mint: color-mix(in srgb, var(--mj-mint) 56%, var(--mj-border-strong));
+	--mj-stitch-sky: color-mix(in srgb, var(--mj-sky) 56%, var(--mj-border-strong));
+	--mj-stitch-lemon: color-mix(in srgb, var(--mj-lemon) 68%, var(--mj-border-strong));
+	--mj-stitch-lavender: color-mix(in srgb, var(--mj-lavender) 56%, var(--mj-border-strong));
 	--mj-shadow-sm:
 		0 2px 5px rgba(84, 58, 42, 0.06),
 		0 1px 2px rgba(84, 58, 42, 0.04);
@@ -98,9 +105,9 @@
 	--mj-radius: 14px;
 	--mj-radius-sm: 10px;
 	--mj-radius-handdrawn: 255px 15px 225px 15px / 15px 225px 15px 255px;
-	--mj-ease-paper: cubic-bezier(0.22, 1, 0.36, 1);
-	--mj-ease-card: cubic-bezier(0.22, 1, 0.36, 1);
-	--mj-dur-card: 0.44s;
+	--mj-ease-paper: cubic-bezier(0.25, 0.1, 0.25, 1);
+	--mj-ease-card: cubic-bezier(0.25, 0.1, 0.25, 1);
+	--mj-dur-card: 0.2s;
 	--mj-tape-stripes: repeating-linear-gradient(
 		45deg,
 		rgba(255, 255, 255, 0.28) 0 2px,
@@ -177,6 +184,13 @@ html.dark {
 	--mj-border: #3a3145;
 	--mj-border-strong: #4e435d;
 	--mj-stitch: rgba(198, 174, 186, 0.25);
+	--mj-stitch-card: rgba(212, 188, 200, 0.26);
+	--mj-stitch-soft: rgba(202, 180, 194, 0.18);
+	--mj-stitch-accent: color-mix(in srgb, var(--mj-accent) 44%, #4e435d);
+	--mj-stitch-mint: color-mix(in srgb, var(--mj-mint) 42%, #4e435d);
+	--mj-stitch-sky: color-mix(in srgb, var(--mj-sky) 42%, #4e435d);
+	--mj-stitch-lemon: color-mix(in srgb, var(--mj-lemon) 44%, #4e435d);
+	--mj-stitch-lavender: color-mix(in srgb, var(--mj-lavender) 42%, #4e435d);
 	--mj-shadow-sm: 0 2px 8px rgba(6, 3, 10, 0.32);
 	--mj-shadow-card:
 		0 4px 12px rgba(6, 3, 10, 0.34),

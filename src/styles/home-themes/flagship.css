@@ -1,15 +1,18 @@
 /* ==========================================================================
-   Variant v01 — 「糖纸活页 · 杂货铺旗舰融合」(Flagship Macaron Zakka Journal)
-   以 V01 蕾丝糖纸手账为基准，有机融合 V08 活页打孔/回形针/导航栏/木签筒
-   与 V07 可切换花房标本名片，留白克制、线条精致、零彩色脏阴影。
+   Variant v01 — 「柔毛糖纸 · 杂货铺统一手账」(Unified Stitched Macaron Journal)
+   以「柔毛手工棉纸 × 统一手缝虚线 × 杂货铺立体小物」为核心工艺语法，
+   兼容全部 5 套马卡龙强调色与暗色台灯模式，零僵尸变量、零彩色脏阴影。
    ========================================================================== */
 
 html[data-macaron-variant="v01"],
 [data-macaron-variant="v01"] {
-	--v01-lace-outer: rgba(212, 118, 146, 0.52);
-	--v01-lace-inner: rgba(206, 152, 166, 0.36);
+	/* 统一手缝虚线色板（自动跟随当前马卡龙主强调色，克制温润不发刺） */
+	--v01-lace-outer: var(--mj-stitch-accent);
+	--v01-lace-inner: var(--mj-stitch-soft);
 	--v01-lace-cocoa: rgba(140, 102, 86, 0.3);
-	--v01-stitch-fine: rgba(206, 148, 162, 0.42);
+	--v01-stitch-fine: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border-strong));
+
+	/* 扁平哑光手绘小物专用色板（花朵、蝴蝶结、台历线圈、木签筒、小按铃） */
 	--v01-blossom-petal: #f7b7ca;
 	--v01-blossom-stroke: #c75b7c;
 	--v01-blossom-center: #f4d268;
@@ -25,19 +28,16 @@ html[data-macaron-variant="v01"],
 	--v01-coil-pink: #df7b97;
 	--v01-coil-mint: #63b496;
 	--v01-vermilion: #d2555a;
-	--v01-vinyl-disc: #3a3036;
 
-	/* V08 活页打孔、边栏红线、折角与木质签筒融合色板 */
-	--v01-margin-line: rgba(223, 123, 151, 0.28);
-	--v01-hole-fill: #f6efe4;
-	--v01-hole-ring: #ccb8a0;
-	--v01-dogear-bg: #f3e6d6;
-	--v01-dogear-line: #cdb79f;
+	/* 活页纸孔、柔和边栏线与木质签筒色板 */
+	--v01-margin-line: color-mix(in srgb, var(--mj-accent) 38%, transparent);
+	--v01-hole-fill: var(--mj-bg);
+	--v01-hole-ring: #cdb9a2;
 	--v01-wood-cup: #eedcc2;
 	--v01-wood-cup-deep: #e1c7a4;
 	--v01-wood-stroke: #b59168;
 
-	/* V07 花房标本展板色板（供左侧站长名片一键切换使用） */
+	/* 花房标本展板色板（供左侧站长名片一键切换使用） */
 	--v01-herb-brass: #b48a46;
 	--v01-herb-sage: #5ca184;
 	--v01-herb-sage-soft: #e3f2ea;
@@ -49,95 +49,48 @@ html[data-macaron-variant="v01"],
 	--v01-tape-sage-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Crect width='14' height='14' fill='%23e1f1e8' fill-opacity='0.88'/%3E%3Cpath d='M-2 12L12 -2M2 16L16 2' stroke='%235ca184' stroke-opacity='0.34' stroke-width='2.4'/%3E%3C/svg%3E");
 	--v01-tape-petal-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Crect width='14' height='14' fill='%23fcebf0' fill-opacity='0.9'/%3E%3Cpath d='M-2 12L12 -2M2 16L16 2' stroke='%23df829f' stroke-opacity='0.34' stroke-width='2.4'/%3E%3C/svg%3E");
 
-	/* 仅保留极轻微棉纸微纤维呼吸感（1.8%），正文区与按钮彻底零花底 */
+	/* 极轻微棉纸纤维呼吸感（1.8%），干净耐看不脏底 */
 	--v01-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.018'/%3E%3C/svg%3E");
-	--v01-sugar-dots: none;
-	--v01-sugar-dots-dense: none;
-	--v01-sugar-dots-lemon: none;
-	--v01-sugar-dots-mint: none;
-	--v01-sugar-dots-sky: none;
 
-	/* 仅用于站长头像顶板等非正文装饰区的极淡粉彩格纹 */
+	/* 仅用于站长头像顶板等局部装饰区的极淡粉彩格纹 */
 	--v01-gingham-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Crect x='0' y='0' width='8' height='16' fill='%23f5c4d3' fill-opacity='0.14'/%3E%3Crect x='0' y='0' width='16' height='8' fill='%23f5c4d3' fill-opacity='0.14'/%3E%3C/svg%3E");
 
-	/* 按钮/菜单悬停：极清透淡彩斜纹微洗（克制呼吸，绝不花哨、绝无彩色光晕） */
-	--v01-candy-stripe: repeating-linear-gradient(
-		-45deg,
-		color-mix(in srgb, var(--mj-accent) 7%, transparent) 0 3px,
-		transparent 3px 9px
-	);
-	--v01-candy-stripe-mint: repeating-linear-gradient(
-		-45deg,
-		color-mix(in srgb, var(--mj-mint) 8%, transparent) 0 3px,
-		transparent 3px 9px
-	);
-	--v01-candy-stripe-lemon: repeating-linear-gradient(
-		-45deg,
-		color-mix(in srgb, var(--mj-lemon) 10%, transparent) 0 3px,
-		transparent 3px 9px
-	);
-	--v01-candy-stripe-sky: repeating-linear-gradient(
-		-45deg,
-		color-mix(in srgb, var(--mj-sky) 8%, transparent) 0 3px,
-		transparent 3px 9px
-	);
-	--v01-candy-stripe-lavender: repeating-linear-gradient(
-		-45deg,
-		color-mix(in srgb, var(--mj-lavender) 8%, transparent) 0 3px,
-		transparent 3px 9px
-	);
+	/* 精简克制的扇贝糖纸花边（仅作少量下拉面板顶饰点睛） */
+	--v01-lace-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 10 L0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6 L22 10 Z' fill='%23fffdf8'/%3E%3Cpath d='M0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6' fill='none' stroke='%23d893a7' stroke-opacity='0.52' stroke-width='1.15'/%3E%3C/svg%3E");
 
-	/* 导航与下拉悬停细斜排线（源自 V08，轻透不糊实色） */
-	--v01-hatch-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%23df7b97' stroke-opacity='0.08' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%2363b496' stroke-opacity='0.085' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%236eaadc' stroke-opacity='0.085' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%23d4a32c' stroke-opacity='0.095' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%23a690dc' stroke-opacity='0.085' stroke-width='1.1'/%3E%3C/svg%3E");
-
-	/* 精简克制的扇贝糖纸花边（去掉内部杂点，仅作少量点睛） */
-	--v01-lace-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 10 L0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6 L22 10 Z' fill='%23fffdf8'/%3E%3Cpath d='M0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6' fill='none' stroke='%23df7b97' stroke-opacity='0.48' stroke-width='1.15'/%3E%3C/svg%3E");
-	--v01-lace-scallop-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 0 L0 4 A5.5 5.5 0 0 0 11 4 A5.5 5.5 0 0 0 22 4 L22 0 Z' fill='%23fffdf8'/%3E%3Cpath d='M0 4 A5.5 5.5 0 0 0 11 4 A5.5 5.5 0 0 0 22 4' fill='none' stroke='%23df7b97' stroke-opacity='0.46' stroke-width='1.15'/%3E%3C/svg%3E");
-
-	/* 纤细轻柔的手绘细波浪下划线（细、浅、低振幅，配合 clip-path 从左至右书写显现） */
+	/* 纤细轻柔的手绘细波浪下划线（仅用于项目/文章主标题悬停书写） */
 	--v01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23df7b97' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%235cad8f' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%2363a2d6' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23cf9b2a' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%239b83d6' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-accent: var(--v01-wave-pink);
-	--v01-spring: cubic-bezier(0.16, 1, 0.3, 1);
+	--v01-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+	--v01-spring: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
 html[data-macaron-variant="v01"][data-macaron-accent="mint"] {
 	--v01-wave-accent: var(--v01-wave-mint);
-	--v01-hatch-accent: var(--v01-hatch-mint);
-	--v01-lace-outer: rgba(99, 180, 150, 0.54);
 }
 
 html[data-macaron-variant="v01"][data-macaron-accent="sky"] {
 	--v01-wave-accent: var(--v01-wave-sky);
-	--v01-hatch-accent: var(--v01-hatch-sky);
-	--v01-lace-outer: rgba(110, 170, 220, 0.54);
 }
 
 html[data-macaron-variant="v01"][data-macaron-accent="lavender"] {
 	--v01-wave-accent: var(--v01-wave-lavender);
-	--v01-hatch-accent: var(--v01-hatch-lavender);
-	--v01-lace-outer: rgba(166, 144, 220, 0.54);
 }
 
 html[data-macaron-variant="v01"][data-macaron-accent="lemon"] {
 	--v01-wave-accent: var(--v01-wave-lemon);
-	--v01-hatch-accent: var(--v01-hatch-lemon);
-	--v01-lace-outer: rgba(212, 162, 52, 0.58);
 }
 
 html.dark[data-macaron-variant="v01"],
 html.dark [data-macaron-variant="v01"] {
-	--v01-lace-outer: rgba(241, 156, 180, 0.42);
-	--v01-lace-inner: rgba(235, 206, 218, 0.24);
+	--v01-lace-outer: var(--mj-stitch-accent);
+	--v01-lace-inner: var(--mj-stitch-soft);
 	--v01-lace-cocoa: rgba(232, 206, 218, 0.16);
-	--v01-stitch-fine: rgba(241, 156, 180, 0.26);
+	--v01-stitch-fine: rgba(235, 206, 218, 0.22);
 	--v01-blossom-petal: #5d3647;
 	--v01-blossom-stroke: #f19cb4;
 	--v01-blossom-center: #f2d277;
@@ -153,13 +106,10 @@ html.dark [data-macaron-variant="v01"] {
 	--v01-coil-pink: #f19cb4;
 	--v01-coil-mint: #85d4b6;
 	--v01-vermilion: #f18394;
-	--v01-vinyl-disc: #17121c;
 
-	--v01-margin-line: rgba(241, 156, 180, 0.2);
+	--v01-margin-line: color-mix(in srgb, var(--mj-accent) 26%, transparent);
 	--v01-hole-fill: #1a1620;
-	--v01-hole-ring: #615376;
-	--v01-dogear-bg: #352d40;
-	--v01-dogear-line: #5b4e6e;
+	--v01-hole-ring: #5a4d6d;
 	--v01-wood-cup: #392e29;
 	--v01-wood-cup-deep: #2e2420;
 	--v01-wood-stroke: #6e594e;
@@ -174,24 +124,8 @@ html.dark [data-macaron-variant="v01"] {
 	--v01-herb-border: rgba(217, 181, 116, 0.34);
 
 	--v01-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.015'/%3E%3C/svg%3E");
-	--v01-sugar-dots: none;
-	--v01-sugar-dots-dense: none;
-	--v01-sugar-dots-lemon: none;
-	--v01-sugar-dots-mint: none;
-	--v01-sugar-dots-sky: none;
-	--v01-gingham-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Crect x='0' y='0' width='8' height='16' fill='%23f19cb4' fill-opacity='0.1'/%3E%3Crect x='0' y='0' width='16' height='8' fill='%23f19cb4' fill-opacity='0.1'/%3E%3C/svg%3E");
-	--v01-candy-stripe: repeating-linear-gradient(
-		-45deg,
-		color-mix(in srgb, var(--mj-accent) 9%, transparent) 0 3px,
-		transparent 3px 9px
-	);
-	--v01-hatch-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%23f19cb4' stroke-opacity='0.1' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%2385d4b6' stroke-opacity='0.1' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%2390c6f0' stroke-opacity='0.1' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%23f2d277' stroke-opacity='0.1' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-hatch-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M-1 11L11 -1M-1 1L1 -1M9 11L11 9' stroke='%23c2b0f2' stroke-opacity='0.1' stroke-width='1.1'/%3E%3C/svg%3E");
-	--v01-lace-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 10 L0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6 L22 10 Z' fill='%23241f2b'/%3E%3Cpath d='M0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6' fill='none' stroke='%23f19cb4' stroke-opacity='0.48' stroke-width='1.15'/%3E%3C/svg%3E");
-	--v01-lace-scallop-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 0 L0 4 A5.5 5.5 0 0 0 11 4 A5.5 5.5 0 0 0 22 4 L22 0 Z' fill='%23241f2b'/%3E%3Cpath d='M0 4 A5.5 5.5 0 0 0 11 4 A5.5 5.5 0 0 0 22 4' fill='none' stroke='%23f19cb4' stroke-opacity='0.44' stroke-width='1.15'/%3E%3C/svg%3E");
+	--v01-gingham-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Crect x='0' y='0' width='8' height='16' fill='%23f19cb4' fill-opacity='0.09'/%3E%3Crect x='0' y='0' width='16' height='8' fill='%23f19cb4' fill-opacity='0.09'/%3E%3C/svg%3E");
+	--v01-lace-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 10 L0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6 L22 10 Z' fill='%23241f2b'/%3E%3Cpath d='M0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6' fill='none' stroke='%23d4bcc8' stroke-opacity='0.34' stroke-width='1.15'/%3E%3C/svg%3E");
 	--v01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23f19cb4' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%2385d4b6' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%2390c6f0' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -199,7 +133,7 @@ html.dark [data-macaron-variant="v01"] {
 	--v01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23c2b0f2' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
-/* 干净的燕麦奶油 20×20 纯点阵底纸 + 极轻纸纤维 */
+/* 干净的燕麦奶油 20×20 纯点阵底纸 + 极轻棉纸微纤维 */
 html[data-home-theme="macaron-journal"][data-home-theme-active="true"][data-macaron-variant="v01"]
 	body {
 	background-image:
@@ -217,7 +151,7 @@ html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"][data
 		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.05' fill='%23ebceda' fill-opacity='0.12'/%3E%3C/svg%3E") !important;
 }
 
-/* 卡片纸面回归纯净温润象牙白 + 极轻棉纸纤维 */
+/* 柔毛手工纸页与通用手账卡片共享温润棉纸微纤维 */
 [data-macaron-variant="v01"] .mj-journal-sheet::before {
 	background-color: var(--mj-sheet-bg, var(--mj-paper));
 	background-image: var(--v01-paper-grain);
@@ -228,15 +162,16 @@ html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"][data
 	background-color: var(--mj-paper);
 	background-image: var(--v01-paper-grain);
 	background-size: 180px 180px;
+	border: 1px solid var(--mj-border);
 }
 
-/* 章节虚线分割（精简为单条干净虚线，告别繁复双线） */
+/* 章节虚线分割（克制纤细的水平分割线） */
 [data-macaron-variant="v01"] .mj-divider-line {
 	height: 1px;
 	margin-bottom: 0.36rem;
-	border-top: 1.5px dashed var(--v01-lace-outer);
+	border-top: 1px dashed var(--mj-border-strong);
 	border-bottom: none;
-	opacity: 0.72;
+	opacity: 0.55;
 }
 
 [data-macaron-variant="v01"] .mj-divider-tag {
@@ -251,7 +186,7 @@ html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"][data
 	background-image: none;
 	border-bottom: none;
 	opacity: 0.92;
-	transition: height 0.24s var(--v01-spring), opacity 0.2s ease;
+	transition: height 0.24s var(--v01-ease), opacity 0.2s ease;
 }
 
 [data-macaron-variant="v01"] .mj-divider-tag.tone-mint::after {
@@ -275,39 +210,120 @@ html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"][data
 	opacity: 1;
 }
 
-/* 精简干净的糖纸虚线按钮原语：悬停保持虚线/点线质感 + 淡彩斜纹 + 极克制中性纸影（绝不切实线、彻底去除彩色光晕阴影！） */
+/* ==========================================================================
+   全站统一圆角矩形按钮底座（彻底去胶囊、零阴影、统一微缩手感）
+   - .v01-lace-btn：手账招牌虚线圆角矩形按钮（Hero、导航工具键、公告/小票/幸运签/项目/归档）
+   - .mj-soft-btn：全站切换键、翻页键与次级工具的清爽圆角矩形无虚线标准
+   ========================================================================== */
 :where([data-macaron-variant="v01"]) :where(.v01-lace-btn) {
+	--btn-accent: var(--mj-accent);
+	--btn-ink: var(--mj-accent-ink);
+	--btn-soft: var(--mj-accent-soft);
 	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	border-radius: 8px;
 	background-color: var(--mj-paper);
-	background-image: var(--v01-paper-grain);
-	background-size: 180px 180px;
-	border: 1.5px dashed var(--v01-lace-outer);
-	color: var(--mj-ink);
+	background-image: none;
+	border: 1.5px dashed var(--mj-stitch-card);
+	color: var(--mj-ink-2);
+	box-shadow: none;
+	text-decoration: none;
 	cursor: pointer;
 	transition:
-		transform 0.24s var(--v01-spring),
-		border-color 0.18s ease,
-		border-style 0.18s ease,
-		background-color 0.18s ease,
-		color 0.18s ease,
-		box-shadow 0.2s ease;
+		transform 0.18s var(--v01-ease),
+		border-color 0.16s ease,
+		background-color 0.16s ease,
+		color 0.16s ease;
 }
 
-:where([data-macaron-variant="v01"]) :where(.v01-lace-btn:hover:not(:disabled)),
-:where([data-macaron-variant="v01"]) :where(.v01-lace-btn.is-open) {
-	border-style: dotted;
-	border-color: var(--mj-accent);
-	background-color: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-accent-soft));
-	background-image: var(--v01-candy-stripe);
-	background-size: auto;
-	color: var(--mj-accent-ink);
-	transform: scale(1.03);
-	box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
+:where([data-macaron-variant="v01"])
+	:where(
+		.v01-lace-btn:hover:not(:disabled),
+		.v01-lace-btn:focus-visible:not(:disabled),
+		.v01-lace-btn.is-open,
+		.v01-lace-btn.is-active,
+		.v01-lace-btn.is-playing
+	) {
+	border-style: dashed;
+	border-color: var(--btn-accent);
+	background-color: color-mix(in srgb, var(--btn-soft) 68%, var(--mj-paper));
+	background-image: none;
+	color: var(--btn-ink);
+	box-shadow: none;
+}
+
+:where([data-macaron-variant="v01"]) :where(.v01-lace-btn:hover:not(:disabled)) {
+	transform: scale(1.025);
 }
 
 :where([data-macaron-variant="v01"]) :where(.v01-lace-btn:active:not(:disabled)) {
 	transform: scale(0.97);
+	box-shadow: none;
+}
+
+:where([data-macaron-variant="v01"]) :where(.v01-lace-btn:disabled) {
+	opacity: 0.36;
+	cursor: not-allowed;
+	transform: none;
+}
+
+/* 清爽无虚线圆角矩形柔彩按钮标准（切换键、翻页键、导航项、次级按钮通用；零位移防抖动） */
+:where([data-macaron-variant="v01"]) :where(.mj-soft-btn) {
+	--btn-accent: var(--mj-accent);
+	--btn-ink: var(--mj-accent-ink);
+	--btn-soft: var(--mj-accent-soft);
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8px;
+	background-color: var(--mj-paper);
+	border: 1px solid var(--mj-border);
+	color: var(--mj-ink-2);
+	box-shadow: none;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		transform 0.18s var(--v01-ease),
+		border-color 0.16s ease,
+		background-color 0.16s ease,
+		color 0.16s ease;
+}
+
+:where([data-macaron-variant="v01"]) :where(.mj-soft-btn.is-ghost) {
+	background-color: transparent;
+	border-color: transparent;
+}
+
+:where([data-macaron-variant="v01"])
+	:where(
+		.mj-soft-btn:hover:not(:disabled),
+		.mj-soft-btn:focus-visible:not(:disabled),
+		.mj-soft-btn.is-open,
+		.mj-soft-btn.is-active,
+		.mj-soft-btn.is-current,
+		.mj-soft-btn.is-selected,
+		.mj-soft-btn.is-playing
+	) {
+	border-color: color-mix(in srgb, var(--btn-accent) 42%, transparent);
+	background-color: color-mix(in srgb, var(--btn-soft) 78%, var(--mj-paper));
+	color: var(--btn-ink);
+	box-shadow: none;
+}
+
+:where([data-macaron-variant="v01"]) :where(.mj-soft-btn:hover:not(:disabled)) {
+	transform: scale(1.025);
+}
+
+:where([data-macaron-variant="v01"]) :where(.mj-soft-btn:active:not(:disabled)) {
+	transform: scale(0.97);
+	box-shadow: none;
+}
+
+:where([data-macaron-variant="v01"]) :where(.mj-soft-btn:disabled) {
+	opacity: 0.36;
+	cursor: not-allowed;
+	transform: none;
 }

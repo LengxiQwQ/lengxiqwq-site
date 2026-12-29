@@ -1251,15 +1251,15 @@ export const CURATED_STAMP_BY_ID = new Map<string, CuratedHeroStampItem>(
 const TICKET_STAMPS = CURATED_HERO_STAMPS.filter((s) => s.group === "ticket");
 const SEAL_STAMPS = CURATED_HERO_STAMPS.filter((s) => s.group === "seal");
 
-/** 左右两侧对称的纪念章锚点（旗舰版单章默认在右中，双拼时左中+右中） */
+/** 纪念章安全锚点（优先落在壁纸左侧樱花留白区，避让右侧壁纸人物主体） */
 export const CURATED_STAMP_ANCHORS: ReadonlyArray<{
 	x: number;
 	y: number;
 	rot: number;
 	z: number;
 }> = [
-	{ x: 9.8, y: 50.5, rot: -6, z: 15 },
-	{ x: 89.2, y: 51, rot: 7, z: 16 },
+	{ x: 22.5, y: 24, rot: -8, z: 16 },
+	{ x: 22.5, y: 24, rot: -8, z: 16 },
 ];
 
 const VARIANT_DEFAULT_STAMPS: Record<string, HeroStampVariant[]> = {
@@ -1315,7 +1315,7 @@ export const CURATED_BY_ID = new Map<string, CuratedStickerItem>(
 );
 
 /**
- * 首屏舒朗不杂乱的 6 枚精选角色锚点（避让中央扉页与壁纸人物面部，配 1 枚「冷汐的杂货铺 · 到此一游」圆形邮戳）
+ * 首屏舒朗不杂乱的 6 枚精选角色锚点（避让中央扉页与右侧壁纸人物面部/衣身，配左侧「冷汐的杂货铺」圆形邮戳）
  */
 export const CURATED_HERO_ANCHORS: ReadonlyArray<{
 	x: number;
@@ -1324,12 +1324,12 @@ export const CURATED_HERO_ANCHORS: ReadonlyArray<{
 	rot: number;
 	z: number;
 }> = [
-	{ x: 10, y: 26, w: 104, rot: -5, z: 18 },
-	{ x: 11, y: 74, w: 98, rot: 4, z: 19 },
-	{ x: 22, y: 83, w: 86, rot: -4, z: 17 },
-	{ x: 89.5, y: 27, w: 102, rot: 5, z: 20 },
-	{ x: 89, y: 74, w: 98, rot: -4, z: 21 },
-	{ x: 76.5, y: 83, w: 86, rot: 4, z: 17 },
+	{ x: 9.5, y: 24, w: 102, rot: -5, z: 18 },
+	{ x: 9.2, y: 53, w: 96, rot: 4, z: 19 },
+	{ x: 11.2, y: 80, w: 94, rot: -4, z: 17 },
+	{ x: 23.5, y: 82, w: 86, rot: 5, z: 17 },
+	{ x: 91.5, y: 24, w: 100, rot: 5, z: 20 },
+	{ x: 91.2, y: 70, w: 96, rot: -4, z: 21 },
 ];
 
 /** 6 位互不重复的代表角色用于首屏 SSR 初始呈现（平泽唯、波奇、花子君、智乃、博士、抱书少女） */

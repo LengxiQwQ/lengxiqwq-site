@@ -351,7 +351,7 @@ $effect(() => {
 						<MacaronIcon name="close" size={14} />
 					</button>
 				{/if}
-				<button type="button" class="v01-lace-btn mj-esc-btn" onclick={onClose}>ESC</button>
+				<button type="button" class="mj-soft-btn mj-esc-btn" onclick={onClose}>ESC</button>
 			</div>
 
 			<div class="mj-search-body">
@@ -440,21 +440,21 @@ $effect(() => {
 		display: flex;
 		flex-direction: column;
 		border-radius: 0 0 18px 18px;
-		border: 1.5px dashed var(--v01-lace-outer);
+		border: 1px solid var(--mj-border-strong);
 		border-top: none;
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots), var(--v01-paper-grain);
-		background-size: 16px 16px, 180px 180px;
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		box-shadow: var(--mj-shadow-float);
 		overflow: visible;
-		animation: mjModalIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+		animation: mjModalIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
 	.mj-search-scallop {
 		position: absolute;
 		top: -10px;
-		left: -1.5px;
-		right: -1.5px;
+		left: -1px;
+		right: -1px;
 		height: 11px;
 		background-image: var(--v01-lace-scallop-top);
 		background-repeat: repeat-x;
@@ -478,10 +478,8 @@ $effect(() => {
 		align-items: center;
 		gap: 0.6rem;
 		padding: 0.85rem 0.98rem;
-		border-bottom: 1.5px dashed var(--v01-lace-inner);
+		border-bottom: 1px solid var(--mj-border);
 		background-color: var(--mj-paper-warm);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
 		border-radius: 5px 5px 0 0;
 		transition: border-bottom-color 0.18s ease;
 	}
@@ -555,15 +553,32 @@ $effect(() => {
 		width: 1.65rem;
 		height: 1.65rem;
 		border-radius: 999px;
-		border: 1px dashed var(--v01-lace-outer);
-		background: var(--mj-paper);
+		border: none;
+		background: transparent;
 		color: var(--mj-ink-2);
+		box-shadow: none;
 		cursor: pointer;
+		transition:
+			background-color 0.18s ease,
+			color 0.18s ease,
+			transform 0.2s var(--v01-ease);
+	}
+
+	.mj-clear-btn:hover,
+	.mj-clear-btn:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		color: var(--mj-accent-ink);
+		transform: scale(1.04);
+		box-shadow: none;
+	}
+
+	.mj-clear-btn:active {
+		transform: scale(0.96);
 	}
 
 	.mj-esc-btn {
-		padding: 0.22rem 0.56rem;
-		border-radius: 999px;
+		padding: 0.22rem 0.52rem;
+		border-radius: 6px;
 		font-family: var(--mj-font-mono);
 		font-size: 0.69rem;
 		font-weight: 700;
@@ -627,47 +642,20 @@ $effect(() => {
 	.mj-search-item {
 		position: relative;
 		display: block;
-		padding: 0.72rem 0.85rem 0.78rem;
+		padding: 0.72rem 0.85rem;
 		border-radius: 12px;
-		border: 1.5px dashed transparent;
+		border: none;
 		background: transparent;
 		text-decoration: none;
 		color: var(--mj-ink);
-		transition:
-			border-color 0.16s ease,
-			border-style 0.16s ease,
-			transform 0.2s var(--v01-spring);
-	}
-
-	.mj-search-item::after {
-		content: "";
-		position: absolute;
-		left: 0.85rem;
-		right: 0.85rem;
-		bottom: 5px;
-		height: 0;
-		border-bottom: 1.5px dotted color-mix(in srgb, var(--mj-accent) 68%, transparent);
-		transform: scaleX(0);
-		transform-origin: left center;
-		opacity: 0;
-		transition:
-			transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
-			opacity 0.18s ease;
+		box-shadow: none;
+		transition: background-color 0.18s ease;
 	}
 
 	.mj-search-item.is-active,
 	.mj-search-item:hover {
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
-		border-style: dotted;
-		border-color: var(--mj-accent);
-	}
-
-	.mj-search-item.is-active::after,
-	.mj-search-item:hover::after {
-		transform: scaleX(1);
-		opacity: 0.9;
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 65%, var(--mj-paper));
+		box-shadow: none;
 	}
 
 	.mj-search-item-top {
@@ -679,19 +667,18 @@ $effect(() => {
 
 	.mj-kind-pill {
 		flex-shrink: 0;
-		padding: 0.1rem 0.48rem;
-		border-radius: 999px;
-		border: 1px dashed var(--mj-sky);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe-sky);
+		padding: 0.1rem 0.44rem;
+		border-radius: 5px;
+		border: 1px solid color-mix(in srgb, var(--mj-sky) 45%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-sky-soft) 68%, var(--mj-paper));
 		color: var(--mj-sky-ink);
 		font-size: 0.7rem;
 		font-weight: 700;
 	}
 
 	.mj-kind-pill.is-proj {
-		border-color: var(--mj-mint);
-		background-image: var(--v01-candy-stripe-mint);
+		border-color: color-mix(in srgb, var(--mj-mint) 45%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-mint-soft) 68%, var(--mj-paper));
 		color: var(--mj-mint-ink);
 	}
 

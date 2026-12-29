@@ -246,15 +246,15 @@ onMount(() => {
 		height: 0.68rem;
 	}
 
-	/* v01 双层蕾丝虚线糖纸切换按钮 */
+	/* 圆角矩形虚线主题切换键（与右侧 5 枚圆角方形工具键统一） */
 	.mj-v01-switcher-btn {
 		gap: 0.44rem;
-		height: 2.26rem;
-		padding: 0 0.84rem;
-		border-radius: 999px;
+		height: 2.2rem;
+		padding: 0 0.76rem;
+		border-radius: 9px;
 		font-size: 0.8rem;
 		font-weight: 700;
-		box-shadow: 0 3px 10px -4px rgba(96, 54, 68, 0.14);
+		box-shadow: none;
 	}
 
 	.switcher-dots {
@@ -322,18 +322,18 @@ onMount(() => {
 		height: 22px;
 		margin: 0;
 		background-color: var(--mj-paper);
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
-		border-left: 1.5px dashed var(--v01-lace-outer);
-		border-right: 1.5px dashed var(--v01-lace-outer);
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
+		border-left: 1px solid var(--mj-border-strong);
+		border-right: 1px solid var(--mj-border-strong);
 		z-index: 2;
 	}
 
 	.switcher-scallop-edge {
 		position: absolute;
 		top: -10px;
-		left: -1.5px;
-		right: -1.5px;
+		left: -1px;
+		right: -1px;
 		height: 11px;
 		background-image: var(--v01-lace-scallop-top);
 		background-repeat: repeat-x;
@@ -351,20 +351,11 @@ onMount(() => {
 		position: relative;
 		padding: 0.42rem 0.66rem 0.68rem;
 		border-radius: 0 0 14px 14px;
-		border: 1.5px dashed var(--v01-lace-outer);
-		border-top: 1px dotted var(--v01-lace-inner);
+		border: 1px solid var(--mj-border-strong);
+		border-top: 1px solid var(--mj-border);
 		background-color: var(--mj-paper, #fffdf8);
-		background-image: var(--v01-sugar-dots), var(--v01-paper-grain);
-		background-size: 16px 16px, 180px 180px;
-	}
-
-	.switcher-body::before {
-		content: "";
-		position: absolute;
-		inset: 4px;
-		border-radius: 0 0 10px 10px;
-		border: 1px dotted var(--v01-lace-inner);
-		pointer-events: none;
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 	}
 
 	.is-classic .switcher-lace-crown {
@@ -419,7 +410,7 @@ onMount(() => {
 		align-items: center;
 		justify-content: space-between;
 		padding: 0.28rem 0.34rem 0.48rem;
-		border-bottom: 1.5px dashed var(--v01-lace-inner);
+		border-bottom: 1px solid var(--mj-border);
 		margin-bottom: 0.48rem;
 	}
 
@@ -449,59 +440,30 @@ onMount(() => {
 		position: relative;
 		width: 100%;
 		text-align: left;
-		padding: 0.6rem 2rem 0.66rem 0.72rem;
+		padding: 0.6rem 2rem 0.64rem 0.72rem;
 		border-radius: 10px;
-		border: 1.5px dashed transparent;
+		border: 1px solid transparent;
 		background-color: color-mix(in srgb, var(--mj-paper-warm) 55%, var(--mj-paper));
-		background-image: var(--v01-sugar-dots-dense);
-		background-size: 10px 10px;
 		color: inherit;
+		box-shadow: none;
 		cursor: pointer;
 		transition:
 			border-color 0.18s ease,
-			border-style 0.18s ease,
-			transform 0.22s var(--v01-spring);
+			background-color 0.18s ease,
+			transform 0.22s var(--v01-ease);
 	}
 
-	/* 悬停细点状蕾丝下划线（平滑克制，不泛滥波浪） */
-	.switcher-option::after {
-		content: "";
-		position: absolute;
-		left: 0.72rem;
-		right: 0.72rem;
-		bottom: 5px;
-		height: 0;
-		border-bottom: 1.5px dotted color-mix(in srgb, var(--mj-accent) 68%, transparent);
-		transform: scaleX(0);
-		transform-origin: left center;
-		opacity: 0;
-		pointer-events: none;
-		transition:
-			transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
-			opacity 0.18s ease;
-	}
-
-	.switcher-option:hover {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
-		transform: scale(1.015);
-	}
-
-	.switcher-option:hover::after,
-	.switcher-option.is-selected::after {
-		transform: scaleX(1);
-		opacity: 0.92;
+	.switcher-option:hover,
+	.switcher-option:focus-visible {
+		border-color: color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		box-shadow: none;
 	}
 
 	.switcher-option.is-selected {
-		border-style: dashed;
-		border-color: var(--mj-accent);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
+		border-color: color-mix(in srgb, var(--mj-accent) 45%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		box-shadow: none;
 	}
 
 	.option-top {
@@ -533,11 +495,10 @@ onMount(() => {
 	.option-badge {
 		font-size: 0.64rem;
 		font-weight: 700;
-		padding: 0.06rem 0.38rem;
-		border-radius: 999px;
-		border: 1px dashed var(--mj-accent, #df7b97);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe);
+		padding: 0.06rem 0.36rem;
+		border-radius: 5px;
+		border: 1px solid color-mix(in srgb, var(--mj-accent) 45%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 65%, var(--mj-paper));
 		color: var(--mj-accent-ink, #a94060);
 		line-height: 1.3;
 	}
@@ -577,7 +538,7 @@ onMount(() => {
 		z-index: 1;
 		margin-top: 0.52rem;
 		padding-top: 0.46rem;
-		border-top: 1px dashed var(--v01-lace-inner);
+		border-top: 1px solid var(--mj-border);
 		font-size: 0.69rem;
 		color: var(--mj-ink-3);
 		text-align: center;

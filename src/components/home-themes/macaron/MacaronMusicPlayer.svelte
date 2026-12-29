@@ -225,7 +225,7 @@ onMount(() => {
 	<section class="mj-music-card" aria-label="音乐播放器">
 		<span class="mj-tape mj-tape-mint mj-music-tape" aria-hidden="true"></span>
 
-		<!-- 顶栏：蕾丝薄荷糖霜音乐盒标头 + 手绘音符蝶结饰纹 + 歌词抽屉开关 -->
+		<!-- 顶栏：薄荷手缝音乐盒标头 + 迷你蝶结 + 歌词抽屉开关 -->
 		<div class="mj-music-head">
 			<div class="mj-cassette-head-title">
 				<svg class="mj-music-bow" viewBox="0 0 22 14" width="18" height="12" aria-hidden="true">
@@ -233,12 +233,11 @@ onMount(() => {
 					<path d="M11 7 C15 2.5, 20 3, 19 7 C20 11, 15 11.5, 11 7 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" stroke-linejoin="round" />
 					<circle cx="11" cy="7" r="2" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.1" />
 				</svg>
-				<span class="mj-music-heading">糖纸音乐盒</span>
-				<span class="mj-cassette-side-tag">SIDE A</span>
+				<span class="mj-music-heading">杂货铺音乐盒</span>
 			</div>
 			<button
 				type="button"
-				class="v01-lace-btn mj-lrc-toggle"
+				class="mj-soft-btn is-ghost mj-lrc-toggle"
 				class:is-open={lyricsOpen}
 				aria-label={lyricsOpen ? "收起歌词" : "展开歌词"}
 				aria-expanded={lyricsOpen}
@@ -287,10 +286,9 @@ onMount(() => {
 					class:is-spinning={musicState.isPlaying}
 					width="54"
 					height="54"
-					loading="lazy"
+					loading="eager"
 					decoding="async"
 				/>
-				<span class="mj-vinyl-hole" aria-hidden="true"></span>
 			</div>
 
 			<span class="mj-tape-reel" class:is-spinning={musicState.isPlaying} aria-hidden="true">
@@ -417,7 +415,7 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="v01-lace-btn mj-play-fab"
+				class="mj-soft-btn mj-play-fab"
 				class:is-playing={musicState.isPlaying}
 				aria-label={musicState.isPlaying ? "暂停" : "播放"}
 				onclick={handlePlayClick}
@@ -530,7 +528,7 @@ onMount(() => {
 {/if}
 
 <style>
-	/* 清爽奶油音乐盒（非粉色主题卡：去掉强行双层虚线花边，回归干净文具盒边框） */
+	/* 清爽哑光杂货铺音乐盒（外框干净实线，虚线留给歌词键与播放键） */
 	.mj-music-card {
 		position: relative;
 		padding: 1.04rem 0.94rem 0.92rem;
@@ -562,7 +560,7 @@ onMount(() => {
 		justify-content: space-between;
 		margin-bottom: 0.62rem;
 		padding-bottom: 0.44rem;
-		border-bottom: 1px solid color-mix(in srgb, var(--mj-border) 82%, transparent);
+		border-bottom: 1px solid var(--mj-border);
 	}
 
 	.mj-cassette-head-title {
@@ -574,19 +572,6 @@ onMount(() => {
 	.mj-music-bow {
 		display: block;
 		flex-shrink: 0;
-	}
-
-	.mj-cassette-side-tag {
-		padding: 0.06rem 0.36rem;
-		border-radius: 999px;
-		border: 1px dashed var(--mj-mint);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe-mint);
-		color: var(--mj-mint-ink);
-		font-family: var(--mj-font-mono);
-		font-size: 0.56rem;
-		font-weight: 800;
-		letter-spacing: 0.05em;
 	}
 
 	.mj-music-heading {
@@ -603,14 +588,14 @@ onMount(() => {
 		color: var(--mj-ink-3);
 	}
 
-	/* 干净奶油磁带贴纸条 */
+	/* 奶油横线曲目标签条 */
 	.mj-cassette-label {
 		position: relative;
 		z-index: 1;
 		padding: 0.42rem 0.6rem 0.38rem;
 		margin-bottom: 0.58rem;
 		border-radius: 9px;
-		border: 1px solid color-mix(in srgb, var(--mj-border) 88%, transparent);
+		border: 1px solid var(--mj-border);
 		background-color: color-mix(in srgb, var(--mj-paper-warm) 55%, var(--mj-paper));
 		background-image: repeating-linear-gradient(
 			to bottom,
@@ -660,9 +645,9 @@ onMount(() => {
 		padding: 0.48rem 0.72rem;
 		margin-bottom: 0.56rem;
 		border-radius: 12px;
-		border: 1px solid color-mix(in srgb, var(--mj-mint) 36%, var(--mj-border));
+		border: 1px solid color-mix(in srgb, var(--mj-mint) 34%, var(--mj-border));
 		background-color: color-mix(in srgb, var(--mj-mint-tint) 58%, var(--mj-paper));
-		box-shadow: inset 0 2px 5px rgba(72, 48, 36, 0.05);
+		box-shadow: inset 0 2px 5px rgba(72, 48, 36, 0.04);
 	}
 
 	.mj-tape-reel {
@@ -691,7 +676,7 @@ onMount(() => {
 		border-radius: 999px;
 		padding: 3px;
 		background: var(--mj-paper);
-		border: 2px dotted var(--mj-accent);
+		border: 1.5px solid var(--mj-border-strong);
 		box-shadow: 0 0 0 2px var(--mj-paper), var(--mj-shadow-sm);
 		flex-shrink: 0;
 		overflow: hidden;
@@ -703,26 +688,12 @@ onMount(() => {
 		border-radius: 999px;
 		object-fit: cover;
 		display: block;
-		border: 1px solid color-mix(in srgb, var(--mj-border-strong) 70%, transparent);
 		animation: mjVinylSpin 12s linear infinite;
 		animation-play-state: paused;
 	}
 
 	.mj-vinyl-cover.is-spinning {
 		animation-play-state: running;
-	}
-
-	.mj-vinyl-hole {
-		position: absolute;
-		top: 50%;
-		left: 50%;
-		transform: translate(-50%, -50%);
-		width: 10px;
-		height: 10px;
-		border-radius: 999px;
-		background: var(--mj-paper);
-		border: 1.5px dotted var(--mj-accent);
-		pointer-events: none;
 	}
 
 	@keyframes mjVinylSpin {
@@ -778,7 +749,7 @@ onMount(() => {
 		height: 5px;
 		border-radius: 999px;
 		background: var(--mj-paper-inset);
-		border: 1px dashed var(--v01-lace-inner);
+		border: 1px solid var(--mj-border);
 		cursor: pointer;
 		touch-action: none;
 	}
@@ -835,7 +806,7 @@ onMount(() => {
 		transform: translate(-50%, -50%) scale(1);
 	}
 
-	/* 五键蕾丝虚线琴键条 */
+	/* 五键控制条（清爽圆角矩形底槽与按键，非胶囊） */
 	.mj-controls-row {
 		position: relative;
 		z-index: 1;
@@ -843,8 +814,8 @@ onMount(() => {
 		grid-template-columns: 1fr 1fr 1.35fr 1fr 1fr;
 		gap: 0.3rem;
 		padding: 0.24rem;
-		border-radius: 999px;
-		border: 1px dashed var(--v01-lace-inner);
+		border-radius: 10px;
+		border: 1px solid var(--mj-border);
 		background-color: color-mix(in srgb, var(--mj-paper-warm) 55%, var(--mj-paper));
 		user-select: none;
 	}
@@ -853,45 +824,48 @@ onMount(() => {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		height: 2.08rem;
-		border-radius: 999px;
-		border: 1px dashed transparent;
+		height: 2.04rem;
+		border-radius: 7px;
+		border: none;
 		background: transparent;
 		color: var(--mj-ink-3);
+		box-shadow: none;
 		cursor: pointer;
 		transition:
-			border-color 0.15s ease,
-			border-style 0.15s ease,
-			color 0.15s ease,
-			transform 0.22s var(--v01-spring);
+			background-color 0.18s ease,
+			color 0.18s ease,
+			transform 0.22s var(--v01-ease);
 	}
 
 	.mj-ctrl-btn.is-skip { color: var(--mj-ink-2); }
 
 	.mj-ctrl-btn:hover,
-	.mj-ctrl-btn.is-active {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
+	.mj-ctrl-btn:focus-visible {
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.06);
+		transform: scale(1.04);
+		box-shadow: none;
 	}
 
-	.mj-ctrl-btn:active { transform: scale(0.95); }
+	.mj-ctrl-btn.is-active {
+		background-color: var(--mj-accent-soft);
+		color: var(--mj-accent-ink);
+		box-shadow: none;
+	}
+
+	.mj-ctrl-btn:active { transform: scale(0.96); }
 
 	.mj-play-fab {
-		height: 2.08rem;
-		border-radius: 999px;
+		height: 2.04rem;
+		border-radius: 8px;
+		border-color: transparent;
+		background-color: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 	}
 
-	.mj-play-fab.is-playing {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-image: var(--v01-candy-stripe);
-		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.08);
+	.mj-play-fab:hover:not(:disabled) {
+		background-color: color-mix(in srgb, var(--mj-accent) 26%, var(--mj-accent-soft));
+		border-color: transparent;
 	}
 
 	/* 手风琴抽屉 */
@@ -919,15 +893,15 @@ onMount(() => {
 		border-top: 1px dotted var(--v01-lace-inner);
 	}
 
-	/* 纯净透明无底色无边框滚动歌词区 */
+	/* 纯净透明无底色无边框滚动歌词区（收紧高度防左栏吸顶超出视口） */
 	.mj-lrc-viewport {
-		height: 196px;
+		height: 148px;
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 0.48rem;
-		padding: 4.75rem 0.35rem;
+		gap: 0.44rem;
+		padding: 3.4rem 0.35rem;
 		text-align: center;
 		position: relative;
 		scroll-behavior: smooth;
@@ -979,7 +953,6 @@ onMount(() => {
 		color: var(--mj-accent-ink);
 		font-size: 0.9rem;
 		font-weight: 700;
-		transform: scale(1.03);
 	}
 
 	.mj-lrc-trans {
@@ -992,7 +965,7 @@ onMount(() => {
 
 	/* 播放列表抽屉 */
 	.mj-playlist-viewport {
-		max-height: 212px;
+		max-height: 168px;
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
@@ -1007,24 +980,19 @@ onMount(() => {
 		width: 100%;
 		padding: 0.36rem 0.48rem;
 		border-radius: 10px;
-		border: 1px dashed transparent;
+		border: none;
 		background: transparent;
 		text-align: left;
+		box-shadow: none;
 		cursor: pointer;
-		transition: border-color 0.15s ease;
+		transition: background-color 0.18s ease;
 	}
 
-	.mj-pl-item:hover {
-		border-color: var(--v01-lace-inner);
-		background-image: var(--v01-candy-stripe);
-	}
-
+	.mj-pl-item:hover,
+	.mj-pl-item:focus-visible,
 	.mj-pl-item.is-current {
-		border-style: dotted;
-		border-color: var(--mj-accent);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
-		background-size: auto, 10px 10px;
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		box-shadow: none;
 	}
 
 	.mj-pl-cover-wrap {
@@ -1033,7 +1001,7 @@ onMount(() => {
 		height: 34px;
 		border-radius: 8px;
 		overflow: hidden;
-		border: 1px dashed var(--v01-lace-inner);
+		border: 1px solid var(--mj-border);
 		flex-shrink: 0;
 		background: var(--mj-paper-inset);
 	}
