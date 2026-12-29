@@ -1,4 +1,5 @@
 import { getCollection, render } from "astro:content";
+import path from "node:path";
 import {
 	announcementConfig,
 	backgroundWallpaper,
@@ -32,6 +33,7 @@ import {
 	getProjectStatusMeta,
 	resolveProjectImage,
 } from "@/utils/projects-utils";
+import { ensureLocalThumbnail } from "@/utils/thumb-utils";
 import { getPostUrlBySlug, removeFileExtension, url } from "@/utils/url-utils";
 import type {
 	MacaronActivityEntry,
@@ -195,10 +197,18 @@ async function computeMacaronShellData(): Promise<MacaronShellData> {
 
 			const covers = getRandomPostCardCovers(entry.data.image, entry.id);
 			const rawCover = covers[0] ?? "";
-			const resolvedCover = rawCover
-				? /^https?:\/\//.test(rawCover)
-					? rawCover
-					: url(rawCover)
+			const optimizedCover = rawCover
+				? await ensureLocalThumbnail(rawCover, {
+						prefix: "post",
+						width: 720,
+						height: 450,
+						quality: 84,
+					})
+				: "";
+			const resolvedCover = optimizedCover
+				? /^https?:\/\//.test(optimizedCover)
+					? optimizedCover
+					: url(optimizedCover)
 				: "";
 
 			return {
@@ -225,9 +235,36 @@ async function computeMacaronShellData(): Promise<MacaronShellData> {
 	const projects: MacaronProject[] = await Promise.all(
 		allProjects.map(async (entry) => {
 			const slug = removeFileExtension(entry.id);
-			const image = entry.data.image
-				? await resolveProjectImage(entry.data.image, entry.filePath)
-				: "";
+			let image = "";
+			if (entry.data.image) {
+				const rawImg = entry.data.image;
+				if (/^(?:https?:)?\/\//i.test(rawImg) || rawImg.startsWith("data:")) {
+					image = rawImg;
+				} else if (rawImg.startsWith("/")) {
+					const thumb = await ensureLocalThumbnail(rawImg, {
+						prefix: "project",
+						width: 880,
+						height: 495,
+						quality: 86,
+					});
+					image = url(thumb);
+				} else if (entry.filePath) {
+					const absImg = path.resolve(
+						path.dirname(path.resolve(process.cwd(), entry.filePath)),
+						rawImg,
+					);
+					const thumb = await ensureLocalThumbnail(
+						rawImg,
+						{ prefix: "project", width: 880, height: 495, quality: 86 },
+						absImg,
+					);
+					image = thumb.startsWith("/")
+						? url(thumb)
+						: await resolveProjectImage(rawImg, entry.filePath);
+				} else {
+					image = await resolveProjectImage(rawImg, entry.filePath);
+				}
+			}
 			const statusMeta = entry.data.status
 				? getProjectStatusMeta(entry.data.status)
 				: null;
@@ -239,10 +276,39 @@ async function computeMacaronShellData(): Promise<MacaronShellData> {
 					typeof cached?.stars === "number" ? cached.stars : undefined;
 				const starsText =
 					typeof buildStars === "number" ? formatCount(buildStars) : "—";
+				const lowerIcon = (l.icon || "").toLowerCase();
+				const lowerVal = (l.value || "").toLowerCase();
+				const isBilibili =
+					lowerIcon.includes("bilibili") || lowerVal.includes("bilibili.com");
+				const isYoutube =
+					lowerIcon.includes("youtube") ||
+					lowerVal.includes("youtube.com") ||
+					lowerVal.includes("youtu.be");
+				const isVideo =
+					isBilibili ||
+					isYoutube ||
+					lowerIcon.includes("video") ||
+					lowerIcon.includes("play") ||
+					l.label.includes("视频");
+				const kind = repo
+					? ("github" as const)
+					: isVideo
+						? ("video" as const)
+						: ("site" as const);
+				const icon = repo
+					? ("github" as const)
+					: isBilibili
+						? ("bilibili" as const)
+						: isYoutube
+							? ("youtube" as const)
+							: isVideo
+								? ("film" as const)
+								: ("external" as const);
 				return {
 					label: l.label,
 					url: l.value,
-					kind: repo ? ("github" as const) : ("site" as const),
+					kind,
+					icon,
 					githubRepo: repo || undefined,
 					buildStars,
 					starsText: repo ? starsText : undefined,
@@ -320,21 +386,31 @@ async function computeMacaronShellData(): Promise<MacaronShellData> {
 		? defaultAvatarPath
 		: url(defaultAvatarPath);
 
-	const albums = (galleryConfig.albums || []).slice(0, 3).map((a) => {
-		const rawCover = a.cover || "";
-		return {
-			id: a.id,
-			name: a.name,
-			location: a.location || "",
-			date: a.date || "",
-			cover: rawCover
-				? /^https?:\/\//.test(rawCover)
-					? rawCover
-					: url(rawCover)
-				: "",
-			url: url(`/gallery/${a.id}/`),
-		};
-	});
+	const albums = await Promise.all(
+		(galleryConfig.albums || []).slice(0, 3).map(async (a) => {
+			const rawCover = a.cover || "";
+			const optimizedCover = rawCover
+				? await ensureLocalThumbnail(rawCover, {
+						prefix: "album",
+						width: 240,
+						height: 240,
+						quality: 86,
+					})
+				: "";
+			return {
+				id: a.id,
+				name: a.name,
+				location: a.location || "",
+				date: a.date || "",
+				cover: optimizedCover
+					? /^https?:\/\//.test(optimizedCover)
+						? optimizedCover
+						: url(optimizedCover)
+					: "",
+				url: url(`/gallery/${a.id}/`),
+			};
+		}),
+	);
 
 	const playlist = (musicPlayerConfig.local?.playlist || []).map((song) => ({
 		name: song.name,
@@ -371,6 +447,7 @@ async function computeMacaronShellData(): Promise<MacaronShellData> {
 		key: item.key,
 		external: item.external,
 		disabled: item.disabled,
+		disabledLabel: item.disabledLabel,
 	}));
 
 	const logoValue = siteConfig.navbar.logo?.value || defaultAvatarPath;

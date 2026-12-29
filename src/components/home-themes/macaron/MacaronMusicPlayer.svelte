@@ -222,305 +222,303 @@ onMount(() => {
 </script>
 
 {#if currentTrack}
-	<section class="mj-music-card" aria-label="音乐播放器">
-		<span class="mj-tape mj-tape-mint mj-music-tape" aria-hidden="true"></span>
-
-		<!-- 顶栏：薄荷手缝音乐盒标头 + 迷你蝶结 + 歌词抽屉开关 -->
-		<div class="mj-music-head">
-			<div class="mj-cassette-head-title">
-				<svg class="mj-music-bow" viewBox="0 0 22 14" width="18" height="12" aria-hidden="true">
-					<path d="M11 7 C7 2.5, 2 3, 3 7 C2 11, 7 11.5, 11 7 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" stroke-linejoin="round" />
-					<path d="M11 7 C15 2.5, 20 3, 19 7 C20 11, 15 11.5, 11 7 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" stroke-linejoin="round" />
-					<circle cx="11" cy="7" r="2" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.1" />
-				</svg>
-				<span class="mj-music-heading">杂货铺音乐盒</span>
-			</div>
+	<section class="mj-music-card" aria-label="杂货铺音乐盒">
+		<!-- 顶部极简标题栏（无多余蝴蝶结） + 清爽圆角矩形歌词开关 -->
+		<div class="mj-music-lid">
+			<span class="mj-music-heading">杂货铺音乐盒</span>
 			<button
 				type="button"
-				class="mj-soft-btn is-ghost mj-lrc-toggle"
+				class="mj-lrc-toggle"
 				class:is-open={lyricsOpen}
 				aria-label={lyricsOpen ? "收起歌词" : "展开歌词"}
 				aria-expanded={lyricsOpen}
 				onclick={toggleLyricsDrawer}
 			>
-				<MacaronIcon name={lyricsOpen ? "lyrics" : "lyrics-off"} size={16} />
+				<MacaronIcon name={lyricsOpen ? "lyrics" : "lyrics-off"} size={13} />
+				<span>歌词</span>
 			</button>
 		</div>
 
-		<!-- 糖纸横线曲目标签区 -->
-		<div class="mj-cassette-label">
-			<div class="mj-music-title" title={currentTrack.name}>
-				{musicState.error || currentTrack.name}
-			</div>
-			<div class="mj-music-artist-row">
-				<span class="mj-music-artist" title={currentTrack.artist}>
-					{currentTrack.artist}
-				</span>
-				<span class="mj-time-readout mj-tabular" aria-live="polite">
-					{#if musicState.duration > 0 || isDraggingProgress}
-						<span>{displayCurrentTime}</span>
-						<span class="mj-time-slash">/</span>
-						<span>{musicState.durationStr}</span>
-					{:else}
-						<span>{trackCounter}</span>
-					{/if}
-				</span>
-			</div>
-		</div>
+		<div class="mj-music-inner">
+			<!-- 奶油迷你黑胶唱机舞台：无外圈虚线、大封面细黑胶环、细黑胶色圆孔 + 精准落针唱臂 -->
+			<div class="mj-stage-vinyl">
+				<div class="mj-vinyl-unit">
+					<div class="mj-vinyl-platter">
+						<div class="mj-vinyl-grooves" class:is-spinning={musicState.isPlaying}>
+							<div class="mj-vinyl-center-art">
+								<img
+									src={currentTrack.cover}
+									alt={`${currentTrack.name} - ${currentTrack.artist}`}
+									width="46"
+									height="46"
+									loading="eager"
+									decoding="async"
+								/>
+							</div>
+							<span class="mj-vinyl-spindle" aria-hidden="true"></span>
+						</div>
+					</div>
 
-		<!-- 蕾丝音乐盒唱片窗：双蕾丝小转轮 + 居中旋转唱片 -->
-		<div class="mj-cassette-window">
-			<span class="mj-tape-reel" class:is-spinning={musicState.isPlaying} aria-hidden="true">
-				<svg viewBox="0 0 32 32" width="30" height="30">
-					<circle cx="16" cy="16" r="13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5" />
-					<circle cx="16" cy="16" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5" />
-					<path d="M16 8.5v3.2M16 20.3v3.2M8.5 16h3.2M20.3 16h3.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-				</svg>
-			</span>
+					<!-- 唱臂轴心坐落于转盘右上角，暂停停靠盘缘外，播放精准压在细黑胶环上 -->
+					<svg
+						class="mj-vinyl-arm"
+						class:is-playing={musicState.isPlaying}
+						viewBox="0 0 38 62"
+						width="34"
+						height="56"
+						aria-hidden="true"
+					>
+						<circle cx="27" cy="9" r="5" fill="var(--mj-paper)" stroke="var(--mj-border-strong)" stroke-width="1.35" />
+						<circle cx="27" cy="9" r="2" fill="var(--mj-ink-3)" />
+						<path d="M27 13.5 L23.5 39.5 L12.5 50.5" fill="none" stroke="var(--mj-ink-2)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+						<rect x="8.5" y="48.2" width="7.6" height="4.4" rx="1.4" transform="rotate(-44 12.2 50.4)" fill="var(--mj-accent)" stroke="var(--mj-accent-ink)" stroke-width="0.9" />
+					</svg>
+				</div>
 
-			<div class="mj-vinyl-ring">
-				<img
-					src={currentTrack.cover}
-					alt={`${currentTrack.name} - ${currentTrack.artist}`}
-					class="mj-vinyl-cover"
-					class:is-spinning={musicState.isPlaying}
-					width="54"
-					height="54"
-					loading="eager"
-					decoding="async"
-				/>
-			</div>
-
-			<span class="mj-tape-reel" class:is-spinning={musicState.isPlaying} aria-hidden="true">
-				<svg viewBox="0 0 32 32" width="30" height="30">
-					<circle cx="16" cy="16" r="13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5" />
-					<circle cx="16" cy="16" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5" />
-					<path d="M16 8.5v3.2M16 20.3v3.2M8.5 16h3.2M20.3 16h3.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-				</svg>
-			</span>
-		</div>
-
-		<!-- 进度条与音量行 -->
-		<div class="mj-cassette-meters">
-			<div class="mj-progress-row">
-				<div
-					bind:this={progressEl}
-					class="mj-slider mj-progress-slider"
-					class:is-dragging={isDraggingProgress}
-					role="slider"
-					tabindex="0"
-					aria-label="播放进度"
-					aria-valuemin={0}
-					aria-valuemax={100}
-					aria-valuenow={Math.round(displayProgress)}
-					onpointerdown={onProgressPointerDown}
-					onpointermove={onProgressPointerMove}
-					onpointerup={onProgressPointerUp}
-					onpointercancel={onProgressPointerUp}
-					onkeydown={(e) => {
-						if (e.key === "ArrowRight") {
-							e.preventDefault();
-							onSeekMusic(displayProgress + 5);
-						} else if (e.key === "ArrowLeft") {
-							e.preventDefault();
-							onSeekMusic(displayProgress - 5);
-						} else if (e.key === "Home") {
-							e.preventDefault();
-							onSeekMusic(0);
-						} else if (e.key === "End") {
-							e.preventDefault();
-							onSeekMusic(100);
-						}
-					}}
-				>
-					<div class="mj-slider-fill" style={`width:${displayProgress}%`}></div>
-					<div class="mj-slider-thumb" style={`left:${displayProgress}%`}></div>
+				<div class="mj-track-plate">
+					<div class="mj-music-title" title={currentTrack.name}>
+						{musicState.error || currentTrack.name}
+					</div>
+					<div class="mj-music-artist" title={currentTrack.artist}>
+						{currentTrack.artist}
+					</div>
+					<div class="mj-time-readout mj-tabular" aria-live="polite">
+						{#if musicState.duration > 0 || isDraggingProgress}
+							<span>{displayCurrentTime}</span>
+							<span class="mj-time-slash">/</span>
+							<span>{musicState.durationStr}</span>
+						{:else}
+							<span>{trackCounter}</span>
+						{/if}
+					</div>
 				</div>
 			</div>
 
-			<div class="mj-vol-group">
+			<!-- 进度条与音量行 -->
+			<div class="mj-cassette-meters">
+				<div class="mj-progress-row">
+					<div
+						bind:this={progressEl}
+						class="mj-slider mj-progress-slider"
+						class:is-dragging={isDraggingProgress}
+						role="slider"
+						tabindex="0"
+						aria-label="播放进度"
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={Math.round(displayProgress)}
+						onpointerdown={onProgressPointerDown}
+						onpointermove={onProgressPointerMove}
+						onpointerup={onProgressPointerUp}
+						onpointercancel={onProgressPointerUp}
+						onkeydown={(e) => {
+							if (e.key === "ArrowRight") {
+								e.preventDefault();
+								onSeekMusic(displayProgress + 5);
+							} else if (e.key === "ArrowLeft") {
+								e.preventDefault();
+								onSeekMusic(displayProgress - 5);
+							} else if (e.key === "Home") {
+								e.preventDefault();
+								onSeekMusic(0);
+							} else if (e.key === "End") {
+								e.preventDefault();
+								onSeekMusic(100);
+							}
+						}}
+					>
+						<div class="mj-slider-fill" style={`width:${displayProgress}%`}></div>
+						<div class="mj-slider-thumb" style={`left:${displayProgress}%`}></div>
+					</div>
+				</div>
+
+				<div class="mj-vol-group">
+					<button
+						type="button"
+						class="mj-vol-btn"
+						aria-label={musicState.isMuted || volumePct === 0 ? "取消静音" : "静音"}
+						onclick={onToggleMute}
+					>
+						<MacaronIcon
+							name={musicState.isMuted || volumePct === 0 ? "volume-off" : "volume"}
+							size={14}
+						/>
+					</button>
+					<div
+						bind:this={volEl}
+						class="mj-slider mj-vol-slider"
+						class:is-dragging={isDraggingVolume}
+						role="slider"
+						tabindex="0"
+						aria-label="音量调节"
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={volumePct}
+						onpointerdown={onVolumePointerDown}
+						onpointermove={onVolumePointerMove}
+						onpointerup={onVolumePointerUp}
+						onpointercancel={onVolumePointerUp}
+						onkeydown={(e) => {
+							if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+								e.preventDefault();
+								onSetVolume(musicState.volume + 0.08);
+							} else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+								e.preventDefault();
+								onSetVolume(musicState.volume - 0.08);
+							} else if (e.key === "Home") {
+								e.preventDefault();
+								onSetVolume(0);
+							} else if (e.key === "End") {
+								e.preventDefault();
+								onSetVolume(1);
+							}
+						}}
+					>
+						<div class="mj-slider-fill" style={`width:${volumePct}%`}></div>
+						<div class="mj-slider-thumb" style={`left:${volumePct}%`}></div>
+					</div>
+				</div>
+			</div>
+
+			<!-- 舒展无外框的经典三段控制栏：[模式]   [上一首] (圆形播放键) [下一首]   [歌单] -->
+			<div class="mj-controls-row">
 				<button
 					type="button"
-					class="mj-vol-btn"
-					aria-label={musicState.isMuted || volumePct === 0 ? "取消静音" : "静音"}
-					onclick={onToggleMute}
-				>
-					<MacaronIcon
-						name={musicState.isMuted || volumePct === 0 ? "volume-off" : "volume"}
-						size={14}
-					/>
-				</button>
-				<div
-					bind:this={volEl}
-					class="mj-slider mj-vol-slider"
-					class:is-dragging={isDraggingVolume}
-					role="slider"
-					tabindex="0"
-					aria-label="音量调节"
-					aria-valuemin={0}
-					aria-valuemax={100}
-					aria-valuenow={volumePct}
-					onpointerdown={onVolumePointerDown}
-					onpointermove={onVolumePointerMove}
-					onpointerup={onVolumePointerUp}
-					onpointercancel={onVolumePointerUp}
-					onkeydown={(e) => {
-						if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-							e.preventDefault();
-							onSetVolume(musicState.volume + 0.08);
-						} else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-							e.preventDefault();
-							onSetVolume(musicState.volume - 0.08);
-						} else if (e.key === "Home") {
-							e.preventDefault();
-							onSetVolume(0);
-						} else if (e.key === "End") {
-							e.preventDefault();
-							onSetVolume(1);
-						}
+					class="mj-ctrl-btn is-aux"
+					class:is-active={musicState.playMode !== 0}
+					aria-label={`播放模式：${playModeLabel}`}
+					onclick={() => {
+						playZakkaSfx("paper");
+						onCycleMode();
 					}}
 				>
-					<div class="mj-slider-fill" style={`width:${volumePct}%`}></div>
-					<div class="mj-slider-thumb" style={`left:${volumePct}%`}></div>
+					<MacaronIcon name={playModeIcon} size={15} />
+				</button>
+
+				<div class="mj-transport-core">
+					<button
+						type="button"
+						class="mj-ctrl-btn is-skip"
+						aria-label="上一首"
+						onclick={() => {
+							playZakkaSfx("paper");
+							onPrevTrack();
+						}}
+					>
+						<MacaronIcon name="prev" size={16} />
+					</button>
+
+					<button
+						type="button"
+						class="mj-play-fab"
+						class:is-playing={musicState.isPlaying}
+						aria-label={musicState.isPlaying ? "暂停" : "播放"}
+						onclick={handlePlayClick}
+					>
+						<MacaronIcon name={musicState.isPlaying ? "pause" : "play"} size={16} />
+					</button>
+
+					<button
+						type="button"
+						class="mj-ctrl-btn is-skip"
+						aria-label="下一首"
+						onclick={() => {
+							playZakkaSfx("paper");
+							onNextTrack();
+						}}
+					>
+						<MacaronIcon name="next" size={16} />
+					</button>
+				</div>
+
+				<button
+					type="button"
+					class="mj-ctrl-btn is-aux"
+					class:is-active={playlistOpen}
+					aria-label={playlistOpen ? "收起播放列表" : "展开播放列表"}
+					aria-expanded={playlistOpen}
+					onclick={togglePlaylistDrawer}
+				>
+					<MacaronIcon name="list-music" size={15} />
+				</button>
+			</div>
+
+			<!-- 透明无底色双语滚动歌词抽屉 -->
+			<div class="mj-drawer-accordion" class:is-open={lyricsOpen}>
+				<div class="mj-drawer-inner">
+					<div class="mj-drawer-divider"></div>
+					<div
+						bind:this={lrcScrollEl}
+						class="mj-lrc-viewport"
+						role="listbox"
+						tabindex="-1"
+						aria-label="滚动歌词"
+						onwheel={handleLyricsUserScroll}
+						ontouchmove={handleLyricsUserScroll}
+					>
+						{#if musicState.lyricsStatus === "loading"}
+							<div class="mj-lrc-placeholder">歌词加载中...</div>
+						{:else if musicState.lyricsStatus === "failed"}
+							<div class="mj-lrc-placeholder">歌词加载失败</div>
+						{:else if musicState.lyrics.length === 0}
+							<div class="mj-lrc-placeholder">暂无歌词</div>
+						{:else}
+							{#each musicState.lyrics as line, i (`${line.time}-${i}`)}
+								{@const parts = splitBilingualLine(line.text)}
+								<button
+									type="button"
+									class="mj-lrc-line"
+									class:is-active={i === musicState.currentLrcIndex}
+									data-lrc-index={i}
+									role="option"
+									aria-selected={i === musicState.currentLrcIndex}
+									onclick={() => onSeekToTime(line.time)}
+								>
+									<span class="mj-lrc-orig">{parts.orig}</span>
+									{#if parts.trans}
+										<span class="mj-lrc-trans">{parts.trans}</span>
+									{/if}
+								</button>
+							{/each}
+						{/if}
+					</div>
 				</div>
 			</div>
-		</div>
 
-		<!-- 五键双层蕾丝虚线按键条 -->
-		<div class="mj-controls-row">
-			<button
-				type="button"
-				class="mj-ctrl-btn"
-				class:is-active={musicState.playMode !== 0}
-				aria-label={`播放模式：${playModeLabel}`}
-				onclick={() => {
-					playZakkaSfx("paper");
-					onCycleMode();
-				}}
-			>
-				<MacaronIcon name={playModeIcon} size={15} />
-			</button>
-
-			<button
-				type="button"
-				class="mj-ctrl-btn is-skip"
-				aria-label="上一首"
-				onclick={() => {
-					playZakkaSfx("paper");
-					onPrevTrack();
-				}}
-			>
-				<MacaronIcon name="prev" size={17} />
-			</button>
-
-			<button
-				type="button"
-				class="mj-soft-btn mj-play-fab"
-				class:is-playing={musicState.isPlaying}
-				aria-label={musicState.isPlaying ? "暂停" : "播放"}
-				onclick={handlePlayClick}
-			>
-				<MacaronIcon name={musicState.isPlaying ? "pause" : "play"} size={18} />
-			</button>
-
-			<button
-				type="button"
-				class="mj-ctrl-btn is-skip"
-				aria-label="下一首"
-				onclick={() => {
-					playZakkaSfx("paper");
-					onNextTrack();
-				}}
-			>
-				<MacaronIcon name="next" size={17} />
-			</button>
-
-			<button
-				type="button"
-				class="mj-ctrl-btn"
-				class:is-active={playlistOpen}
-				aria-label={playlistOpen ? "收起播放列表" : "展开播放列表"}
-				aria-expanded={playlistOpen}
-				onclick={togglePlaylistDrawer}
-			>
-				<MacaronIcon name="list-music" size={16} />
-			</button>
-		</div>
-
-		<!-- 透明无底色双语滚动歌词抽屉 -->
-		<div class="mj-drawer-accordion" class:is-open={lyricsOpen}>
-			<div class="mj-drawer-inner">
-				<div class="mj-drawer-divider"></div>
-				<div
-					bind:this={lrcScrollEl}
-					class="mj-lrc-viewport"
-					role="listbox"
-					aria-label="滚动歌词"
-					onwheel={handleLyricsUserScroll}
-					ontouchmove={handleLyricsUserScroll}
-				>
-					{#if musicState.lyricsStatus === "loading"}
-						<div class="mj-lrc-placeholder">歌词加载中...</div>
-					{:else if musicState.lyricsStatus === "failed"}
-						<div class="mj-lrc-placeholder">歌词加载失败</div>
-					{:else if musicState.lyrics.length === 0}
-						<div class="mj-lrc-placeholder">暂无歌词</div>
-					{:else}
-						{#each musicState.lyrics as line, i (`${line.time}-${i}`)}
-							{@const parts = splitBilingualLine(line.text)}
+			<!-- 播放列表手风琴抽屉 -->
+			<div class="mj-drawer-accordion" class:is-open={playlistOpen}>
+				<div class="mj-drawer-inner">
+					<div class="mj-drawer-divider"></div>
+					<div class="mj-playlist-viewport" role="listbox" tabindex="-1" aria-label="播放列表">
+						{#each musicState.playlist as song, i (song.url)}
+							{@const isCurrent = i === musicState.currentIndex}
 							<button
 								type="button"
-								class="mj-lrc-line"
-								class:is-active={i === musicState.currentLrcIndex}
-								data-lrc-index={i}
+								class="mj-pl-item"
+								class:is-current={isCurrent}
 								role="option"
-								aria-selected={i === musicState.currentLrcIndex}
-								onclick={() => onSeekToTime(line.time)}
+								aria-selected={isCurrent}
+								onclick={() => onSelectTrack(i)}
 							>
-								<span class="mj-lrc-orig">{parts.orig}</span>
-								{#if parts.trans}
-									<span class="mj-lrc-trans">{parts.trans}</span>
-								{/if}
+								<div class="mj-pl-cover-wrap">
+									<img src={song.cover} alt={song.name} width="34" height="34" loading="lazy" decoding="async" />
+									{#if isCurrent}
+										<div class="mj-pl-overlay" aria-hidden="true">
+											{#if musicState.isPlaying}
+												<span class="mj-pl-eq"><i></i><i></i><i></i></span>
+											{:else}
+												<MacaronIcon name="play" size={13} />
+											{/if}
+										</div>
+									{/if}
+								</div>
+								<div class="mj-pl-meta">
+									<div class="mj-pl-title">{song.name}</div>
+									<div class="mj-pl-artist">{song.artist}</div>
+								</div>
 							</button>
 						{/each}
-					{/if}
-				</div>
-			</div>
-		</div>
-
-		<!-- 播放列表手风琴抽屉 -->
-		<div class="mj-drawer-accordion" class:is-open={playlistOpen}>
-			<div class="mj-drawer-inner">
-				<div class="mj-drawer-divider"></div>
-				<div class="mj-playlist-viewport" role="listbox" aria-label="播放列表">
-					{#each musicState.playlist as song, i (song.url)}
-						{@const isCurrent = i === musicState.currentIndex}
-						<button
-							type="button"
-							class="mj-pl-item"
-							class:is-current={isCurrent}
-							role="option"
-							aria-selected={isCurrent}
-							onclick={() => onSelectTrack(i)}
-						>
-							<div class="mj-pl-cover-wrap">
-								<img src={song.cover} alt={song.name} width="34" height="34" loading="lazy" decoding="async" />
-								{#if isCurrent}
-									<div class="mj-pl-overlay" aria-hidden="true">
-										{#if musicState.isPlaying}
-											<span class="mj-pl-eq"><i></i><i></i><i></i></span>
-										{:else}
-											<MacaronIcon name="play" size={13} />
-										{/if}
-									</div>
-								{/if}
-							</div>
-							<div class="mj-pl-meta">
-								<div class="mj-pl-title">{song.name}</div>
-								<div class="mj-pl-artist">{song.artist}</div>
-							</div>
-						</button>
-					{/each}
+					</div>
 				</div>
 			</div>
 		</div>
@@ -528,105 +526,213 @@ onMount(() => {
 {/if}
 
 <style>
-	/* 清爽哑光杂货铺音乐盒（外框干净实线，虚线留给歌词键与播放键） */
+	/* 温润象牙白 × 马卡龙迷你黑胶唱机外壳 */
 	.mj-music-card {
+		--mj-vinyl-dark: #382f35;
+		--mj-vinyl-groove: #473c43;
 		position: relative;
-		padding: 1.04rem 0.94rem 0.92rem;
-		border-radius: 14px;
+		border-radius: 15px;
 		border: 1px solid var(--mj-border);
 		background-color: var(--mj-paper);
 		background-image: var(--v01-paper-grain);
 		background-size: 180px 180px;
 		box-shadow: var(--mj-shadow-paper);
+		overflow: hidden;
+	}
+
+	:global(html.dark) .mj-music-card {
+		--mj-vinyl-dark: #211c23;
+		--mj-vinyl-groove: #2f2832;
 	}
 
 	.mj-music-card:hover {
-		border-color: color-mix(in srgb, var(--mj-mint) 55%, var(--mj-border-strong));
+		border-color: color-mix(in srgb, var(--mj-accent) 46%, var(--mj-border-strong));
 	}
 
-	.mj-music-tape {
-		top: -10px;
-		left: 50%;
-		transform: translateX(-50%);
-		width: 66px;
-		height: 17px;
-	}
-
-	.mj-music-head {
+	.mj-music-lid {
 		position: relative;
-		z-index: 1;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-bottom: 0.62rem;
-		padding-bottom: 0.44rem;
-		border-bottom: 1px solid var(--mj-border);
-	}
-
-	.mj-cassette-head-title {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.38rem;
-	}
-
-	.mj-music-bow {
-		display: block;
-		flex-shrink: 0;
+		padding: 0.54rem 0.84rem 0.5rem;
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 70%, var(--mj-paper));
+		border-bottom: 1px dashed var(--mj-border);
 	}
 
 	.mj-music-heading {
 		font-family: var(--mj-font-display);
-		font-size: 0.88rem;
+		font-size: 0.86rem;
 		font-weight: 700;
 		color: var(--mj-ink);
 	}
 
+	/* 清爽圆角矩形歌词开关（呼应台历切页样式，干净易认） */
 	.mj-lrc-toggle {
-		width: 1.92rem;
-		height: 1.92rem;
-		border-radius: 999px;
-		color: var(--mj-ink-3);
+		display: inline-flex;
+		align-items: center;
+		gap: 0.24rem;
+		height: 1.56rem;
+		padding: 0 0.5rem;
+		border-radius: 7px;
+		border: 1px solid var(--mj-border);
+		background: var(--mj-paper);
+		color: var(--mj-ink-2);
+		font-family: var(--mj-font-body);
+		font-size: 0.69rem;
+		font-weight: 600;
+		line-height: 1;
+		cursor: pointer;
+		transition:
+			border-color 0.16s ease,
+			background-color 0.16s ease,
+			color 0.16s ease,
+			transform 0.18s var(--v01-ease);
 	}
 
-	/* 奶油横线曲目标签条 */
-	.mj-cassette-label {
+	.mj-lrc-toggle:hover {
+		border-color: color-mix(in srgb, var(--mj-accent) 48%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 64%, var(--mj-paper));
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-lrc-toggle.is-open {
+		border: 1px dashed color-mix(in srgb, var(--mj-accent) 62%, var(--mj-border-strong));
+		background-color: var(--mj-accent-soft);
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-lrc-toggle:active {
+		transform: scale(0.95);
+	}
+
+	.mj-music-inner {
+		padding: 0.72rem 0.84rem 0.76rem;
+	}
+
+	/* 奶油迷你黑胶唱机舞台 */
+	.mj-stage-vinyl {
 		position: relative;
-		z-index: 1;
-		padding: 0.42rem 0.6rem 0.38rem;
-		margin-bottom: 0.58rem;
-		border-radius: 9px;
-		border: 1px solid var(--mj-border);
-		background-color: color-mix(in srgb, var(--mj-paper-warm) 55%, var(--mj-paper));
-		background-image: repeating-linear-gradient(
-			to bottom,
-			transparent 0,
-			transparent 19px,
-			var(--mj-grid-line) 19px,
-			var(--mj-grid-line) 20px
+		display: flex;
+		align-items: center;
+		gap: 0.54rem;
+		padding: 0.54rem 0.64rem 0.54rem 0.52rem;
+		margin-bottom: 0.62rem;
+		border-radius: 12px;
+		border: 1px solid color-mix(in srgb, var(--mj-mint) 30%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-mint-tint) 56%, var(--mj-paper));
+	}
+
+	.mj-vinyl-unit {
+		position: relative;
+		width: 84px;
+		height: 70px;
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+	}
+
+	/* 干净简约唱盘托槽（去掉冗余外圈虚线） */
+	.mj-vinyl-platter {
+		width: 68px;
+		height: 68px;
+		border-radius: 999px;
+		padding: 2px;
+		background: var(--mj-paper);
+		border: 1px solid color-mix(in srgb, var(--mj-border-strong) 72%, transparent);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	/* 放大专辑封面（46px）并收窄外围黑胶纹路环，视觉更饱满通透 */
+	.mj-vinyl-grooves {
+		position: relative;
+		width: 64px;
+		height: 64px;
+		border-radius: 999px;
+		background: repeating-radial-gradient(
+			circle at center,
+			var(--mj-vinyl-dark) 0 1.8px,
+			var(--mj-vinyl-groove) 1.8px 3.6px
 		);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		box-shadow: 0 2px 6px rgba(56, 36, 30, 0.18);
+		animation: mjSpinSlow 9.5s linear infinite;
+		animation-play-state: paused;
+	}
+
+	.mj-vinyl-grooves.is-spinning {
+		animation-play-state: running;
+	}
+
+	.mj-vinyl-center-art {
+		width: 46px;
+		height: 46px;
+		border-radius: 999px;
+		overflow: hidden;
+		border: 1px solid rgba(255, 253, 248, 0.55);
+	}
+
+	.mj-vinyl-center-art img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		display: block;
+	}
+
+	/* 精致细黑胶色轴心小孔（彻底去除粉色圆环） */
+	.mj-vinyl-spindle {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		width: 7px;
+		height: 7px;
+		border-radius: 999px;
+		background: var(--mj-paper);
+		border: 1.25px solid var(--mj-vinyl-dark);
+		transform: translate(-50%, -50%);
+		pointer-events: none;
+	}
+
+	.mj-vinyl-arm {
+		position: absolute;
+		top: 1px;
+		left: 51px;
+		z-index: 4;
+		transform-origin: 27px 9px;
+		transform: rotate(-18deg);
+		transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+		pointer-events: none;
+	}
+
+	.mj-vinyl-arm.is-playing {
+		transform: rotate(11deg);
+	}
+
+	.mj-track-plate {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
 	}
 
 	.mj-music-title {
 		font-family: var(--mj-font-display);
-		font-size: 0.9rem;
+		font-size: 0.85rem;
 		font-weight: 700;
 		color: var(--mj-ink);
-		line-height: 20px;
+		line-height: 1.32;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 
-	.mj-music-artist-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.45rem;
-		line-height: 20px;
-	}
-
 	.mj-music-artist {
-		font-size: 0.72rem;
+		font-size: 0.7rem;
 		font-weight: 500;
 		color: var(--mj-ink-3);
 		white-space: nowrap;
@@ -634,92 +740,38 @@ onMount(() => {
 		text-overflow: ellipsis;
 	}
 
-	/* 清爽卡带转轮观察窗 */
-	.mj-cassette-window {
-		position: relative;
-		z-index: 1;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.45rem;
-		padding: 0.48rem 0.72rem;
-		margin-bottom: 0.56rem;
-		border-radius: 12px;
-		border: 1px solid color-mix(in srgb, var(--mj-mint) 34%, var(--mj-border));
-		background-color: color-mix(in srgb, var(--mj-mint-tint) 58%, var(--mj-paper));
-		box-shadow: inset 0 2px 5px rgba(72, 48, 36, 0.04);
-	}
-
-	.mj-tape-reel {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 32px;
-		height: 32px;
-		color: var(--mj-mint-ink);
-		opacity: 0.72;
-		flex-shrink: 0;
-		animation: mjVinylSpin 4.2s linear infinite;
-		animation-play-state: paused;
-	}
-
-	.mj-tape-reel.is-spinning {
-		color: var(--mj-accent-ink);
-		opacity: 1;
-		animation-play-state: running;
-	}
-
-	.mj-vinyl-ring {
-		position: relative;
-		width: 56px;
-		height: 56px;
-		border-radius: 999px;
-		padding: 3px;
-		background: var(--mj-paper);
-		border: 1.5px solid var(--mj-border-strong);
-		box-shadow: 0 0 0 2px var(--mj-paper), var(--mj-shadow-sm);
-		flex-shrink: 0;
-		overflow: hidden;
-	}
-
-	.mj-vinyl-cover {
-		width: 100%;
-		height: 100%;
-		border-radius: 999px;
-		object-fit: cover;
-		display: block;
-		animation: mjVinylSpin 12s linear infinite;
-		animation-play-state: paused;
-	}
-
-	.mj-vinyl-cover.is-spinning {
-		animation-play-state: running;
-	}
-
-	@keyframes mjVinylSpin {
-		from { transform: rotate(0deg); }
-		to { transform: rotate(360deg); }
-	}
-
 	.mj-time-readout {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.16rem;
+		gap: 0.14rem;
+		margin-top: 0.08rem;
 		font-family: var(--mj-font-mono);
-		font-size: 0.65rem;
-		color: var(--mj-ink-3);
+		font-size: 0.64rem;
+		font-weight: 600;
+		color: var(--mj-mint-ink);
 		flex-shrink: 0;
 	}
 
 	.mj-time-slash { opacity: 0.5; }
 
+	@keyframes mjSpinSlow {
+		from { transform: rotate(0deg); }
+		to { transform: rotate(360deg); }
+	}
+
+	@keyframes mjEqBar {
+		0%, 100% { height: 30%; }
+		50% { height: 95%; }
+	}
+
+	/* 进度条与音量行 */
 	.mj-cassette-meters {
 		position: relative;
 		z-index: 1;
 		display: flex;
 		align-items: center;
 		gap: 0.55rem;
-		margin-bottom: 0.56rem;
+		margin-bottom: 0.52rem;
 	}
 
 	.mj-vol-group {
@@ -806,66 +858,89 @@ onMount(() => {
 		transform: translate(-50%, -50%) scale(1);
 	}
 
-	/* 五键控制条（清爽圆角矩形底槽与按键，非胶囊） */
+	/* 舒展无外框的经典三段控制栏：去冗杂底盒、居中标准圆形播放键 */
 	.mj-controls-row {
 		position: relative;
 		z-index: 1;
-		display: grid;
-		grid-template-columns: 1fr 1fr 1.35fr 1fr 1fr;
-		gap: 0.3rem;
-		padding: 0.24rem;
-		border-radius: 10px;
-		border: 1px solid var(--mj-border);
-		background-color: color-mix(in srgb, var(--mj-paper-warm) 55%, var(--mj-paper));
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.08rem 0.12rem 0;
 		user-select: none;
+	}
+
+	.mj-transport-core {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.48rem;
 	}
 
 	.mj-ctrl-btn {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		height: 2.04rem;
-		border-radius: 7px;
+		width: 1.88rem;
+		height: 1.88rem;
+		border-radius: 8px;
 		border: none;
 		background: transparent;
 		color: var(--mj-ink-3);
 		box-shadow: none;
 		cursor: pointer;
 		transition:
-			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.22s var(--v01-ease);
+			background-color 0.16s ease,
+			color 0.16s ease,
+			transform 0.18s var(--v01-ease);
 	}
 
-	.mj-ctrl-btn.is-skip { color: var(--mj-ink-2); }
+	.mj-ctrl-btn.is-skip {
+		width: 1.96rem;
+		height: 1.96rem;
+		color: var(--mj-ink-2);
+	}
 
 	.mj-ctrl-btn:hover,
 	.mj-ctrl-btn:focus-visible {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.04);
-		box-shadow: none;
 	}
 
 	.mj-ctrl-btn.is-active {
-		background-color: var(--mj-accent-soft);
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 82%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		box-shadow: none;
 	}
 
-	.mj-ctrl-btn:active { transform: scale(0.96); }
+	.mj-ctrl-btn:active { transform: scale(0.92); }
 
+	/* 标准圆形播放键：常态细虚线、悬停切换为清晰点线(dotted) */
 	.mj-play-fab {
-		height: 2.04rem;
-		border-radius: 8px;
-		border-color: transparent;
-		background-color: var(--mj-accent-soft);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 2.3rem;
+		height: 2.3rem;
+		border-radius: 999px;
+		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 58%, var(--mj-border-strong));
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 76%, var(--mj-paper));
 		color: var(--mj-accent-ink);
+		cursor: pointer;
+		transition:
+			background-color 0.18s ease,
+			border-color 0.18s ease,
+			transform 0.18s var(--v01-ease);
 	}
 
-	.mj-play-fab:hover:not(:disabled) {
-		background-color: color-mix(in srgb, var(--mj-accent) 26%, var(--mj-accent-soft));
-		border-color: transparent;
+	.mj-play-fab:hover:not(:disabled),
+	.mj-play-fab:focus-visible:not(:disabled) {
+		border-style: dotted;
+		border-width: 2px;
+		border-color: var(--mj-accent);
+		background-color: var(--mj-accent-soft);
+		transform: scale(1.04);
+	}
+
+	.mj-play-fab:active {
+		transform: scale(0.94);
 	}
 
 	/* 手风琴抽屉 */
@@ -893,7 +968,7 @@ onMount(() => {
 		border-top: 1px dotted var(--v01-lace-inner);
 	}
 
-	/* 纯净透明无底色无边框滚动歌词区（收紧高度防左栏吸顶超出视口） */
+	/* 纯净透明无底色无边框滚动歌词区 */
 	.mj-lrc-viewport {
 		height: 148px;
 		overflow-y: auto;

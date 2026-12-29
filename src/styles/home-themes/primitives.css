@@ -337,7 +337,10 @@ html.dark .mj-tape {
 }
 
 .mj-btn-dashed.is-square:hover:not(:disabled),
+.mj-btn-dashed.is-square:focus-visible:not(:disabled),
 .mj-btn-dashed.is-square.is-open {
+	border-style: dotted;
+	border-width: 2px;
 	transform: scale(1.04);
 }
 

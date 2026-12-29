@@ -37,7 +37,7 @@ html[data-macaron-variant="v01"],
 	--v01-wood-cup-deep: #e1c7a4;
 	--v01-wood-stroke: #b59168;
 
-	/* 花房标本展板色板（供左侧站长名片一键切换使用） */
+	/* 花房标本展板色板（供左侧站长名片三态切换使用） */
 	--v01-herb-brass: #b48a46;
 	--v01-herb-sage: #5ca184;
 	--v01-herb-sage-soft: #e3f2ea;
@@ -49,6 +49,33 @@ html[data-macaron-variant="v01"],
 	--v01-tape-sage-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Crect width='14' height='14' fill='%23e1f1e8' fill-opacity='0.88'/%3E%3Cpath d='M-2 12L12 -2M2 16L16 2' stroke='%235ca184' stroke-opacity='0.34' stroke-width='2.4'/%3E%3C/svg%3E");
 	--v01-tape-petal-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Crect width='14' height='14' fill='%23fcebf0' fill-opacity='0.9'/%3E%3Cpath d='M-2 12L12 -2M2 16L16 2' stroke='%23df829f' stroke-opacity='0.34' stroke-width='2.4'/%3E%3C/svg%3E");
 
+	/* 法式烘焙挂板色板（融合 V07，供左侧站长名片三态切换默认态使用） */
+	--v01-bake-butter: #e6b95e;
+	--v01-bake-butter-soft: #fff2cc;
+	--v01-bake-butter-ink: #82590e;
+	--v01-bake-berry: #d98276;
+	--v01-bake-berry-soft: #fdebe8;
+	--v01-bake-berry-ink: #9d4239;
+	--v01-bake-caramel: #b9824f;
+	--v01-bake-wood: #d7ab76;
+	--v01-bake-wood-deep: #b8844c;
+	--v01-bake-wood-stroke: #7a5230;
+	--v01-bake-twine-a: #d98276;
+	--v01-bake-twine-b: #fff9ef;
+	--v01-bake-gingham: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' fill='%23fff8ea'/%3E%3Crect x='0' y='0' width='10' height='20' fill='%23f2cfa0' fill-opacity='0.24'/%3E%3Crect x='0' y='0' width='20' height='10' fill='%23f2cfa0' fill-opacity='0.24'/%3E%3Crect x='0' y='0' width='10' height='10' fill='%23e8b09c' fill-opacity='0.14'/%3E%3C/svg%3E");
+
+	/* 疏朗柔和的 18×18px 单线手账细格纹（仅用于评论布条与纸品轻底纹，干净克制不抢眼） */
+	--v01-linen-weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M0 17.5h18M17.5 0v18' stroke='%239b7e62' stroke-opacity='0.055' stroke-width='0.75'/%3E%3C/svg%3E");
+	--v01-patch-pink: #fce8ee;
+	--v01-patch-mint: #e4f4ec;
+	--v01-patch-lemon: #fdf2cb;
+	--v01-patch-sky: #e6f2fb;
+	--v01-dango-pink: #f3adbf;
+	--v01-dango-cream: #fff7e2;
+	--v01-dango-matcha: #9bc9a3;
+	--v01-dango-stroke: #8c6a4c;
+	--v01-dango-guide: #c8ab8e;
+
 	/* 极轻微棉纸纤维呼吸感（1.8%），干净耐看不脏底 */
 	--v01-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.018'/%3E%3C/svg%3E");
 
@@ -58,30 +85,34 @@ html[data-macaron-variant="v01"],
 	/* 精简克制的扇贝糖纸花边（仅作少量下拉面板顶饰点睛） */
 	--v01-lace-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 10 L0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6 L22 10 Z' fill='%23fffdf8'/%3E%3Cpath d='M0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6' fill='none' stroke='%23d893a7' stroke-opacity='0.52' stroke-width='1.15'/%3E%3C/svg%3E");
 
-	/* 纤细轻柔的手绘细波浪下划线（仅用于项目/文章主标题悬停书写） */
-	--v01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23df7b97' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%235cad8f' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%2363a2d6' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23cf9b2a' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%239b83d6' stroke-opacity='0.68' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
+	/* 融合 V10 手工刺绣平针+十字绣下划线（随 5 套马卡龙主强调色自动切换，用于项目与文章主标题悬停） */
+	--v01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%23df7b97' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%235aa68a' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%2363a2d6' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%23c8972b' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%239982d3' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
 	--v01-wave-accent: var(--v01-wave-pink);
 	--v01-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
 	--v01-spring: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="mint"] {
+html[data-macaron-variant="v01"][data-macaron-accent="mint"],
+html[data-macaron-accent="mint"] [data-macaron-variant="v01"] {
 	--v01-wave-accent: var(--v01-wave-mint);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="sky"] {
+html[data-macaron-variant="v01"][data-macaron-accent="sky"],
+html[data-macaron-accent="sky"] [data-macaron-variant="v01"] {
 	--v01-wave-accent: var(--v01-wave-sky);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="lavender"] {
+html[data-macaron-variant="v01"][data-macaron-accent="lavender"],
+html[data-macaron-accent="lavender"] [data-macaron-variant="v01"] {
 	--v01-wave-accent: var(--v01-wave-lavender);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="lemon"] {
+html[data-macaron-variant="v01"][data-macaron-accent="lemon"],
+html[data-macaron-accent="lemon"] [data-macaron-variant="v01"] {
 	--v01-wave-accent: var(--v01-wave-lemon);
 }
 
@@ -123,14 +154,39 @@ html.dark [data-macaron-variant="v01"] {
 	--v01-herb-linen: #292233;
 	--v01-herb-border: rgba(217, 181, 116, 0.34);
 
+	--v01-bake-butter: #f0c975;
+	--v01-bake-butter-soft: rgba(240, 201, 117, 0.16);
+	--v01-bake-butter-ink: #f7dc9c;
+	--v01-bake-berry: #ef9c91;
+	--v01-bake-berry-soft: rgba(239, 156, 145, 0.16);
+	--v01-bake-berry-ink: #f8beb6;
+	--v01-bake-caramel: #d9a573;
+	--v01-bake-wood: #8c6540;
+	--v01-bake-wood-deep: #6b4b2d;
+	--v01-bake-wood-stroke: #dfb68c;
+	--v01-bake-twine-a: #ef9c91;
+	--v01-bake-twine-b: #3f3337;
+	--v01-bake-gingham: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' fill='%232b2329'/%3E%3Crect x='0' y='0' width='10' height='20' fill='%23e6b95e' fill-opacity='0.09'/%3E%3Crect x='0' y='0' width='20' height='10' fill='%23e6b95e' fill-opacity='0.09'/%3E%3Crect x='0' y='0' width='10' height='10' fill='%23ef9c91' fill-opacity='0.08'/%3E%3C/svg%3E");
+
+	--v01-linen-weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Cpath d='M0 17.5h18M17.5 0v18' stroke='%23e8d4df' stroke-opacity='0.048' stroke-width='0.75'/%3E%3C/svg%3E");
+	--v01-patch-pink: rgba(241, 156, 180, 0.14);
+	--v01-patch-mint: rgba(133, 212, 182, 0.14);
+	--v01-patch-lemon: rgba(242, 210, 119, 0.14);
+	--v01-patch-sky: rgba(144, 198, 240, 0.14);
+	--v01-dango-pink: #c97b93;
+	--v01-dango-cream: #d8cbb4;
+	--v01-dango-matcha: #73ab8f;
+	--v01-dango-stroke: #cbb5a8;
+	--v01-dango-guide: rgba(212, 188, 200, 0.36);
+
 	--v01-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.015'/%3E%3C/svg%3E");
 	--v01-gingham-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Crect x='0' y='0' width='8' height='16' fill='%23f19cb4' fill-opacity='0.09'/%3E%3Crect x='0' y='0' width='16' height='8' fill='%23f19cb4' fill-opacity='0.09'/%3E%3C/svg%3E");
 	--v01-lace-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'%3E%3Cpath d='M0 10 L0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6 L22 10 Z' fill='%23241f2b'/%3E%3Cpath d='M0 6 A5.5 5.5 0 0 1 11 6 A5.5 5.5 0 0 1 22 6' fill='none' stroke='%23d4bcc8' stroke-opacity='0.34' stroke-width='1.15'/%3E%3C/svg%3E");
-	--v01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23f19cb4' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%2385d4b6' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%2390c6f0' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23f2d277' stroke-opacity='0.76' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
-	--v01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='5' viewBox='0 0 18 5'%3E%3Cpath d='M0 2.7 Q4.5 1.1 9 2.7 T18 2.7' fill='none' stroke='%23c2b0f2' stroke-opacity='0.72' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%23f19cb4' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%2385d4b6' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%2390c6f0' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%23f2d277' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--v01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M1 3h5M9 1.5l3 3M12 1.5l-3 3M15 3h2' fill='none' stroke='%23c2b0f2' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 /* 干净的燕麦奶油 20×20 纯点阵底纸 + 极轻棉纸微纤维 */

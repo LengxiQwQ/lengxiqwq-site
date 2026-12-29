@@ -53,24 +53,24 @@ let {
 	onSelectTrack,
 }: Props = $props();
 
-// 站长名片展板外观切换（"lace" 草莓格纹挂牌 ⇄ "herbarium" 绿色花房标本展板）
-const PROFILE_BOARD_STORAGE_KEY = "lengxi-profile-board-style";
-let boardStyle = $state<"lace" | "herbarium">("lace");
-
-function toggleProfileBoardStyle() {
-	boardStyle = boardStyle === "lace" ? "herbarium" : "lace";
-	playZakkaSfx("paper");
-	try {
-		localStorage.setItem(PROFILE_BOARD_STORAGE_KEY, boardStyle);
-	} catch {}
-}
-
-// 彩蛋：连点站长头像 5 次触发小笼包撒花彩蛋
+// 彩蛋：连点站长头像 5 次触发小笼包撒花彩蛋；滑过头像时完整播放自然余韵摇摆，不因移出而中途急停
 let avatarClicks = $state(0);
 let avatarSecretActive = $state(false);
 let avatarBurstKey = $state(0);
+let avatarSwinging = $state(false);
 let avatarClickResetTimer: ReturnType<typeof setTimeout> | null = null;
 let avatarSecretTimer: ReturnType<typeof setTimeout> | null = null;
+
+function triggerAvatarSwing() {
+	if (avatarSwinging) return;
+	if (
+		typeof window !== "undefined" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches
+	) {
+		return;
+	}
+	avatarSwinging = true;
+}
 
 // 社交图标悬停气泡（支持 Email / QQ 的 200ms 宽限期与独立复制/直发选择）
 let openSocialPopover = $state<string | null>(null);
@@ -282,12 +282,6 @@ function handlePrimarySocialClick(e: MouseEvent, link: MacaronProfileLink) {
 }
 
 onMount(() => {
-	try {
-		const savedBoard = localStorage.getItem(PROFILE_BOARD_STORAGE_KEY);
-		if (savedBoard === "herbarium" || savedBoard === "lace") {
-			boardStyle = savedBoard;
-		}
-	} catch {}
 	const onVisibilityChange = () => {
 		if (document.hidden) {
 			clearPopoverHideTimer();
@@ -318,67 +312,38 @@ onMount(() => {
 <aside class="mj-left-rail" aria-label="站长名片、音乐与更新日历">
 	<!-- 顶部随页面滚走区：站长草莓格纹蕾丝名片 + 常驻小站公告 -->
 	<div class="mj-left-top">
-		<!-- 1. 站长名片展板（支持一键切换：草莓糖纸挂牌 ⇄ 绿色花房标本展板） -->
+		<!-- 1. 站长名片展板（减法精简版：奶油格纹底板 + 对角双和纸胶带 + 原木衣夹摇摆拍立得） -->
 		<section
 			class="mj-shop-badge"
-			class:is-herbarium={boardStyle === "herbarium"}
 			class:has-secret={avatarSecretActive || openSocialPopover !== null}
 			aria-label="站长名片"
 		>
 			<div class="mj-board-header">
-				<!-- 展板样式切换按钮（糖纸 ⇄ 花房标本） -->
-				<button
-					type="button"
-					class="mj-board-style-toggle"
-					aria-label={boardStyle === "lace" ? "切换到花房标本展板样式" : "切换回草莓糖纸展板样式"}
-					title={boardStyle === "lace" ? "切到花房标本展板" : "切回草莓糖纸展板"}
-					onclick={toggleProfileBoardStyle}
+				<!-- 左上莓粉斜纹 + 右下薄荷斜纹两条手账和纸胶带贴纸 -->
+				<span class="mj-board-washi is-left" aria-hidden="true"></span>
+				<span class="mj-board-washi is-right" aria-hidden="true"></span>
+
+				<!-- 扁平手绘原木衣夹（居中夹住头像挂绳支点，顶角留白透气） -->
+				<span class="mj-bake-clothespin" aria-hidden="true">
+					<svg viewBox="0 0 22 30" width="17" height="23" fill="none">
+						<rect x="6" y="1.5" width="10" height="25" rx="3" fill="var(--v01-bake-wood)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.45" />
+						<line x1="11" y1="3" x2="11" y2="25" stroke="var(--v01-bake-wood-deep)" stroke-width="1.15" />
+						<rect x="4.5" y="11" width="13" height="4.2" rx="1.6" fill="var(--v01-bake-butter-soft)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.2" />
+						<circle cx="11" cy="21" r="1.4" fill="var(--v01-bake-berry)" />
+					</svg>
+				</span>
+
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div
+					class="mj-avatar-pendulum"
+					class:is-swinging={avatarSwinging}
+					onmouseenter={triggerAvatarSwing}
+					onanimationend={(e) => {
+						if (e.target === e.currentTarget) {
+							avatarSwinging = false;
+						}
+					}}
 				>
-					{#if boardStyle === "lace"}
-						<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-							<path d="M3 13C5.5 8.5 8.5 5.5 13 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-							<path d="M7.5 8.5C5 7.5 4.2 5.2 5.2 3.2c2.2 1 3 3.2 2.3 5.3Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.15" />
-						</svg>
-						<span>花房</span>
-					{:else}
-						<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-							<path d="M8 8C5.5 4.5 2 5 2.6 8c-.6 3 2.9 3.5 5.4 0Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.15" />
-							<path d="M8 8c2.5-3.5 6-3 5.4 0 .6 3-2.9 3.5-5.4 0Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.15" />
-						</svg>
-						<span>糖纸</span>
-					{/if}
-				</button>
-
-				{#if boardStyle === "herbarium"}
-					<span class="mj-herb-corner-tape is-left" aria-hidden="true"></span>
-					<span class="mj-herb-corner-tape is-right" aria-hidden="true"></span>
-					<span class="mj-board-nail" aria-hidden="true"></span>
-
-					<!-- 花房压花展板左右下角清雅手绘压花枝叶装饰 -->
-					<svg class="mj-board-botanical is-l" viewBox="0 0 36 32" width="42" height="36" fill="none" aria-hidden="true">
-						<path d="M5 27C10 19 16 14 27 8" stroke="var(--v01-herb-sage)" stroke-width="1.35" stroke-linecap="round" opacity="0.82" />
-						<path d="M14 19c-5-2-7-6-5-10 4 2 6 6 5 10Z" fill="var(--v01-herb-sage-soft)" stroke="var(--v01-herb-sage)" stroke-width="1.05" />
-						<circle cx="25" cy="9" r="2.5" fill="var(--v01-herb-petal-soft)" stroke="var(--v01-herb-petal)" stroke-width="1.05" />
-					</svg>
-					<svg class="mj-board-botanical is-r" viewBox="0 0 36 32" width="42" height="36" fill="none" aria-hidden="true">
-						<path d="M31 27C26 19 20 14 9 8" stroke="var(--v01-herb-sage)" stroke-width="1.35" stroke-linecap="round" opacity="0.82" />
-						<path d="M22 19c5-2 7-6 5-10-4 2-6 6-5 10Z" fill="var(--v01-herb-sage-soft)" stroke="var(--v01-herb-sage)" stroke-width="1.05" />
-						<circle cx="11" cy="9" r="2.5" fill="var(--v01-herb-petal-soft)" stroke="var(--v01-herb-petal)" stroke-width="1.05" />
-					</svg>
-				{:else}
-					<span class="mj-tape mj-tape-lemon mj-cork-corner-tape is-left" aria-hidden="true"></span>
-
-					<!-- 扁平手绘蝴蝶结丝带扣（精准扣在头像挂绳顶点与摆动轴心上） -->
-					<span class="mj-bow-clasp" aria-hidden="true">
-						<svg viewBox="0 0 36 20" width="32" height="18">
-							<path d="M18 10 C12 3.5, 4 4.5, 5.5 10 C4 15.5, 12 16.5, 18 10 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.5" stroke-linejoin="round" />
-							<path d="M18 10 C24 3.5, 32 4.5, 30.5 10 C32 15.5, 24 16.5, 18 10 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.5" stroke-linejoin="round" />
-							<circle cx="18" cy="10" r="3" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.4" />
-						</svg>
-					</span>
-				{/if}
-
-				<div class="mj-avatar-pendulum">
 					<svg
 						class="mj-avatar-strings"
 						viewBox="0 0 120 30"
@@ -389,18 +354,9 @@ onMount(() => {
 							class="mj-rope-line"
 							fill="none"
 						/>
-						{#if boardStyle === "lace"}
-							<path
-								d="M 60 2 L 22 28 M 60 2 L 98 28"
-								class="mj-rope-twist"
-								fill="none"
-							/>
-						{/if}
 					</svg>
 
 					<div class="mj-polaroid-avatar-wrap">
-						<span class="mj-photo-eyelet is-left" aria-hidden="true"></span>
-						<span class="mj-photo-eyelet is-right" aria-hidden="true"></span>
 						<button
 							type="button"
 							class="mj-polaroid-photo-btn"
@@ -411,9 +367,6 @@ onMount(() => {
 							<img src={profile.avatar} alt={profile.name} width="96" height="96" loading="lazy" decoding="async" />
 						</button>
 						<span class="mj-polaroid-sign" aria-hidden="true">
-							{#if boardStyle === "herbarium"}
-								<i class="mj-sign-leaf"></i>
-							{/if}
 							<span>LengxiQwQ</span>
 						</span>
 
@@ -464,6 +417,7 @@ onMount(() => {
 						{@const alignClass = isFirst ? "align-left" : isLast ? "align-right" : "align-center"}
 						<div
 							class="mj-social-item"
+							role="group"
 							class:is-open={hasPopover && openSocialPopover === link.name}
 							onmouseenter={hasPopover ? () => openPopoverFor(link.name) : undefined}
 							onmouseleave={hasPopover ? () => scheduleClosePopover(link.name) : undefined}
@@ -557,39 +511,53 @@ onMount(() => {
 			</div>
 		</section>
 
-		<!-- 2. 常驻小站公告便利贴（奶油柠檬横线纸 + 顶部和纸胶带，不可关闭） -->
+		<!-- 2. 常驻小站公告便利贴（真实 45° 裁切纸页折角 + 柔和奶油纸面 + 顶部和纸胶带，不可关闭） -->
 		<section class="mj-postit-note" aria-label="站点公告">
 			<span class="mj-tape mj-tape-pink mj-postit-tape" aria-hidden="true"></span>
 
-			<div class="mj-postit-head">
-				<span class="mj-postit-title">小站公告</span>
-				<!-- 手绘迷你草莓花角饰 -->
-				<svg class="mj-postit-blossom" viewBox="0 0 28 24" width="24" height="20" aria-hidden="true">
-					<path d="M5 17 C7 12, 12 11, 14 13 C11 16, 8 18, 5 17 Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.2" stroke-linejoin="round" />
-					<g transform="translate(18 11)">
-						<circle cx="0" cy="-4.6" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="4.3" cy="-1.4" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="2.7" cy="3.7" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="-2.7" cy="3.7" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="-4.3" cy="-1.4" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="0" cy="0" r="2.2" fill="var(--v01-blossom-center)" stroke="var(--v01-blossom-stroke)" stroke-width="1.05" />
-					</g>
+			<div class="mj-postit-paper">
+				<div class="mj-postit-head">
+					<span class="mj-postit-title">小站公告</span>
+					<!-- 手绘迷你草莓花角饰 -->
+					<svg class="mj-postit-blossom" viewBox="0 0 28 24" width="24" height="20" aria-hidden="true">
+						<path d="M5 17 C7 12, 12 11, 14 13 C11 16, 8 18, 5 17 Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.2" stroke-linejoin="round" />
+						<g transform="translate(18 11)">
+							<circle cx="0" cy="-4.6" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+							<circle cx="4.3" cy="-1.4" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+							<circle cx="2.7" cy="3.7" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+							<circle cx="-2.7" cy="3.7" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+							<circle cx="-4.3" cy="-1.4" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+							<circle cx="0" cy="0" r="2.2" fill="var(--v01-blossom-center)" stroke="var(--v01-blossom-stroke)" stroke-width="1.05" />
+						</g>
+					</svg>
+				</div>
+
+				<p class="mj-postit-body">{announcement.content}</p>
+
+				{#if announcement.link?.enable}
+					<a
+						href={announcement.link.url}
+						class="v01-lace-btn mj-postit-cta"
+						onclick={() => playZakkaSfx("chime")}
+					>
+						<MacaronIcon name="tea" size={14} />
+						<span>{announcement.link.text}</span>
+						<MacaronIcon name="arrow-right" size={14} />
+					</a>
+				{/if}
+
+				<!-- 真实纸页右下角翻折角（与 clip-path 45° 切口严丝合缝） -->
+				<svg class="mj-postit-dogear" viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">
+					<path d="M1 22 L1 5 Q1 1 5 1 L22 1 L1 22 Z" fill="rgba(72, 52, 34, 0.08)" transform="translate(-1.5 -1)" />
+					<path
+						d="M1 21.5 L1 5.5 Q1 1.5 5 1.5 L21.5 1.5 Z"
+						fill="var(--mj-postit-fold-fill)"
+						stroke="var(--mj-postit-fold-stroke)"
+						stroke-width="1.15"
+						stroke-linejoin="round"
+					/>
 				</svg>
 			</div>
-
-			<p class="mj-postit-body">{announcement.content}</p>
-
-			{#if announcement.link?.enable}
-				<a
-					href={announcement.link.url}
-					class="v01-lace-btn mj-postit-cta"
-					onclick={() => playZakkaSfx("chime")}
-				>
-					<MacaronIcon name="tea" size={14} />
-					<span>{announcement.link.text}</span>
-					<MacaronIcon name="arrow-right" size={14} />
-				</a>
-			{/if}
 		</section>
 	</div>
 
@@ -610,12 +578,26 @@ onMount(() => {
 
 		<!-- 4. 双色粉彩线圈糖纸小台历（糖纸波点页 + 今日手绘小花标记） -->
 		<section class="mj-desk-calendar" aria-label="站点更新日历">
-			<!-- 顶部 6 枚粉彩双色装订环（草莓粉 & 薄荷绿交替） -->
+			<!-- 顶部 6 枚精准居中 SVG 双色装订环（草莓粉 & 薄荷绿交替，零亚像素错位） -->
 			<div class="mj-cal-coils" aria-hidden="true">
 				{#each [0, 1, 2, 3, 4, 5] as ring (ring)}
 					<span class="mj-cal-coil" class:is-mint={ring % 2 === 1}>
-						<i class="mj-coil-wire"></i>
-						<i class="mj-coil-hole"></i>
+						<svg viewBox="0 0 16 26" width="16" height="26" fill="none">
+							<circle cx="8" cy="19" r="3.4" fill="var(--mj-bg)" stroke="var(--mj-border-strong)" stroke-width="1.4" />
+							<path
+								d="M5.4 17.5V6.2a2.6 2.6 0 0 1 5.2 0v11.3"
+								stroke="currentColor"
+								stroke-width="2.1"
+								stroke-linecap="round"
+							/>
+							<path
+								d="M6.8 5.2a1.4 1.4 0 0 1 2.4 0"
+								stroke="var(--mj-paper)"
+								stroke-width="1"
+								stroke-linecap="round"
+								opacity="0.72"
+							/>
+						</svg>
 					</span>
 				{/each}
 			</div>
@@ -764,8 +746,8 @@ onMount(() => {
 	}
 
 	.mj-left-sticky {
-		position: sticky;
-		top: calc(var(--mj-nav-h) + 1.15rem);
+		position: static;
+		top: auto;
 		display: flex;
 		flex-direction: column;
 		gap: 1.55rem;
@@ -781,15 +763,15 @@ onMount(() => {
 		}
 	}
 
-	/* 1. 站长草莓格纹手账名片（干净纸边，虚线留给社交按钮与店长章） */
+	/* 1. 站长法式烘焙 × 花房双花融合名片 */
 	.mj-shop-badge {
 		position: relative;
 		z-index: 2;
 		background-color: var(--mj-paper);
 		background-image: var(--v01-paper-grain);
 		background-size: 180px 180px;
-		border: 1px solid var(--mj-border);
-		border-radius: 14px;
+		border: 1px solid color-mix(in srgb, var(--v01-bake-caramel) 36%, var(--mj-border));
+		border-radius: 15px;
 		box-shadow: var(--mj-shadow-paper);
 		text-align: center;
 		transition:
@@ -804,224 +786,62 @@ onMount(() => {
 	}
 
 	.mj-shop-badge:hover {
-		border-color: var(--mj-border-strong);
+		border-color: color-mix(in srgb, var(--v01-bake-caramel) 62%, var(--mj-border-strong));
 		box-shadow: var(--mj-shadow-hover);
 	}
 
-	/* 站长名片一键切换：绿色花房标本展板样式 */
-	.mj-shop-badge.is-herbarium {
-		border-color: var(--v01-herb-border);
+	.mj-board-header {
+		position: relative;
+		padding: 13px 0 0;
+		border-radius: 14px 14px 0 0;
+		margin-bottom: 60px;
+		height: 116px;
+		background-color: var(--mj-paper-warm);
+		background-image: var(--v01-bake-gingham);
+		background-size: 20px 20px;
+		border-bottom: 1.5px dashed color-mix(in srgb, var(--v01-bake-caramel) 46%, var(--mj-border));
 	}
 
-	.mj-shop-badge.is-herbarium:hover {
-		border-color: var(--v01-herb-sage);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-board-header {
-		background-color: var(--v01-herb-linen);
-		background-image: var(--v01-paper-grain);
-		border-bottom-color: var(--v01-herb-border);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-rope-line {
-		stroke: var(--v01-herb-brass);
-		stroke-width: 1.65;
-		stroke-dasharray: 2.5 1.2;
-	}
-
-	.mj-shop-badge.is-herbarium .mj-polaroid-avatar-wrap {
-		border: 1.5px solid var(--v01-herb-border);
-		border-radius: 6px;
-		box-shadow:
-			inset 0 0 0 2.5px var(--mj-paper),
-			inset 0 0 0 3.5px color-mix(in srgb, var(--v01-herb-sage) 36%, transparent),
-			0 6px 14px -8px rgba(72, 62, 42, 0.22);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-polaroid-photo-btn {
-		border: 1px solid color-mix(in srgb, var(--v01-herb-sage) 44%, transparent);
-		border-radius: 4px;
-	}
-
-	.mj-shop-badge.is-herbarium .mj-photo-eyelet {
-		border-color: var(--v01-herb-brass);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-bio-ribbon {
-		background-color: color-mix(in srgb, var(--v01-herb-sage-soft) 72%, var(--mj-paper));
-		border-color: color-mix(in srgb, var(--v01-herb-sage) 44%, transparent);
-		color: var(--v01-herb-sage-ink);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-bio-dot {
-		width: 5px;
-		height: 5px;
-		border-radius: 75% 12% 75% 12%;
-		background: var(--v01-herb-sage);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-badge-intro {
-		border-bottom-color: color-mix(in srgb, var(--v01-herb-brass) 45%, var(--mj-border));
-	}
-
-	.mj-shop-badge.is-herbarium .mj-social-btn {
-		border-color: color-mix(in srgb, var(--v01-herb-brass) 56%, var(--mj-border-strong));
-	}
-
-	.mj-shop-badge.is-herbarium .mj-social-btn:hover {
-		border-color: var(--soc-color);
-	}
-
-	.mj-sign-leaf {
-		display: inline-block;
-		width: 5px;
-		height: 5px;
-		margin-right: 3px;
-		vertical-align: middle;
-		border-radius: 75% 12% 75% 12%;
-		background: var(--v01-herb-sage);
-	}
-
-	/* 右上角迷你展板切换按钮（花房 ⇄ 糖纸，清爽圆角矩形、零阴影） */
-	.mj-board-style-toggle {
+	.mj-bake-clothespin {
 		position: absolute;
-		top: 7px;
-		right: 8px;
-		z-index: 20;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.22rem;
-		padding: 0.16rem 0.46rem;
-		border-radius: 7px;
-		border: 1px solid var(--mj-border-strong);
-		background: color-mix(in srgb, var(--mj-paper) 92%, transparent);
-		color: var(--mj-ink-2);
-		font-size: 0.65rem;
-		font-weight: 700;
-		line-height: 1.2;
-		box-shadow: none;
-		cursor: pointer;
-		transition:
-			border-color 0.18s ease,
-			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.18s var(--v01-ease);
+		top: 2px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 18;
+		pointer-events: none;
+		filter: drop-shadow(0 2px 3px rgba(72, 46, 26, 0.16));
 	}
 
-	.mj-board-style-toggle:hover,
-	.mj-board-style-toggle:focus-visible {
-		border-color: var(--v01-herb-sage);
-		background: var(--v01-herb-sage-soft);
-		color: var(--v01-herb-sage-ink);
-		transform: scale(1.03);
-		box-shadow: none;
-	}
-
-	.mj-board-style-toggle:active {
-		transform: scale(0.97);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-board-style-toggle {
-		border-color: var(--v01-herb-border);
-		color: var(--v01-herb-sage-ink);
-	}
-
-	.mj-shop-badge.is-herbarium .mj-board-style-toggle:hover,
-	.mj-shop-badge.is-herbarium .mj-board-style-toggle:focus-visible {
-		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
-		color: var(--mj-accent-ink);
-	}
-
-	.mj-herb-corner-tape {
+	.mj-board-washi {
 		position: absolute;
-		width: 40px;
-		height: 12px;
+		width: 38px;
+		height: 11px;
 		border-radius: 2px;
-		opacity: 0.9;
+		opacity: 0.86;
 		pointer-events: none;
 		z-index: 4;
 	}
 
-	.mj-herb-corner-tape.is-left {
-		top: 8px;
+	.mj-board-washi.is-left {
+		top: 9px;
 		left: 8px;
 		transform: rotate(-22deg);
-		background-image: var(--v01-tape-sage-svg);
-		background-size: 14px 14px;
+		background: repeating-linear-gradient(
+			-45deg,
+			color-mix(in srgb, var(--v01-bake-berry) 54%, transparent) 0 4px,
+			color-mix(in srgb, var(--mj-paper) 88%, transparent) 4px 8px
+		);
 	}
 
-	.mj-herb-corner-tape.is-right {
-		bottom: 8px;
-		right: 10px;
-		transform: rotate(-16deg);
-		background-image: var(--v01-tape-petal-svg);
-		background-size: 14px 14px;
-	}
-
-	/* 花房黄铜圆钉：圆心位于 header + 14px，与挂绳顶点精准重合 */
-	.mj-board-nail {
-		position: absolute;
-		top: 7px;
-		left: 50%;
-		transform: translateX(-50%);
-		width: 14px;
-		height: 14px;
-		border-radius: 999px;
-		background: var(--v01-herb-linen);
-		border: 3px solid var(--v01-herb-brass);
-		box-shadow: 0 1px 3px rgba(64, 42, 30, 0.22);
-		z-index: 16;
-		pointer-events: none;
-	}
-
-	.mj-board-botanical {
-		position: absolute;
-		bottom: 4px;
-		pointer-events: none;
-		z-index: 2;
-	}
-
-	.mj-board-botanical.is-l { left: 6px; }
-	.mj-board-botanical.is-r { right: 6px; }
-
-	/* 上半部草莓马卡龙细格纹小钉板（padding-top: 12px 使挂绳顶点恰好落于 header + 14px，与蝴蝶结/铜钉圆心严丝合缝） */
-	.mj-board-header {
-		position: relative;
-		padding: 12px 0 0;
-		border-radius: 13px 13px 0 0;
-		margin-bottom: 58px;
-		height: 112px;
-		background-color: color-mix(in srgb, var(--mj-pink-tint) 75%, var(--mj-paper));
-		background-image: var(--v01-gingham-pink);
-		background-size: 16px 16px;
-		border-bottom: 1px solid var(--mj-border);
-		transition: background-color 0.22s ease, border-color 0.22s ease;
-	}
-
-	.mj-cork-corner-tape {
-		width: 42px;
-		height: 13px;
-		opacity: 0.88;
-	}
-
-	.mj-cork-corner-tape.is-left {
-		top: 8px;
-		left: 8px;
-		transform: rotate(-22deg);
-	}
-
-	/* 手绘扁平蝴蝶结丝带扣：圆心位于 header + 14px，正好压住挂绳顶点与旋转支点 */
-	.mj-bow-clasp {
-		position: absolute;
-		top: 5px;
-		left: 50%;
-		transform: translateX(-50%);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		z-index: 16;
-		pointer-events: none;
+	.mj-board-washi.is-right {
+		top: 9px;
+		right: 8px;
+		transform: rotate(22deg);
+		background: repeating-linear-gradient(
+			45deg,
+			color-mix(in srgb, var(--mj-mint) 50%, transparent) 0 4px,
+			color-mix(in srgb, var(--mj-paper) 88%, transparent) 4px 8px
+		);
 	}
 
 	.mj-avatar-pendulum {
@@ -1030,19 +850,20 @@ onMount(() => {
 		width: 120px;
 		margin: 0 auto;
 		transform-origin: 50% 2px;
-		will-change: transform;
 	}
 
-	.mj-avatar-pendulum:hover {
-		animation: mjAvatarSwing 1.05s cubic-bezier(0.25, 0.46, 0.45, 0.94) 1;
+	.mj-avatar-pendulum.is-swinging {
+		will-change: transform;
+		animation: mjAvatarSwing 1.45s cubic-bezier(0.25, 0.46, 0.45, 0.94) 1;
 	}
 
 	@keyframes mjAvatarSwing {
 		0% { transform: rotate(0deg); }
-		20% { transform: rotate(4.2deg); }
-		42% { transform: rotate(-3.1deg); }
-		64% { transform: rotate(1.7deg); }
-		84% { transform: rotate(-0.7deg); }
+		16% { transform: rotate(5deg); }
+		36% { transform: rotate(-3.6deg); }
+		56% { transform: rotate(2.2deg); }
+		74% { transform: rotate(-1.1deg); }
+		88% { transform: rotate(0.45deg); }
 		100% { transform: rotate(0deg); }
 	}
 
@@ -1058,15 +879,8 @@ onMount(() => {
 	}
 
 	.mj-rope-line {
-		stroke: var(--v01-ribbon-stroke);
-		stroke-width: 1.8;
-		stroke-linecap: round;
-	}
-
-	.mj-rope-twist {
-		stroke: var(--mj-paper);
-		stroke-width: 1;
-		stroke-dasharray: 2.5 3.5;
+		stroke: color-mix(in srgb, var(--v01-bake-caramel) 78%, var(--mj-border-strong));
+		stroke-width: 1.5;
 		stroke-linecap: round;
 	}
 
@@ -1081,37 +895,20 @@ onMount(() => {
 		z-index: 12;
 		width: 112px;
 		margin: 0 auto;
-		padding: 9px 7px 6px;
+		padding: 8px 7px 6px;
 		background-color: var(--mj-paper);
-		border: 1px solid var(--mj-border-strong);
-		border-radius: 8px;
-		box-shadow:
-			0 2px 4px rgba(84, 48, 56, 0.1),
-			0 8px 16px -8px rgba(84, 48, 56, 0.2);
+		border: 1px solid color-mix(in srgb, var(--v01-bake-caramel) 42%, var(--mj-border));
+		border-radius: 9px;
+		box-shadow: 0 5px 14px -6px rgba(84, 52, 34, 0.18);
 	}
-
-	.mj-photo-eyelet {
-		position: absolute;
-		top: 2.5px;
-		width: 5px;
-		height: 5px;
-		border-radius: 999px;
-		background: var(--mj-bg);
-		border: 1.4px solid var(--v01-ribbon-stroke);
-		z-index: 15;
-		pointer-events: none;
-	}
-
-	.mj-photo-eyelet.is-left { left: 15px; }
-	.mj-photo-eyelet.is-right { right: 15px; }
 
 	.mj-polaroid-photo-btn {
 		display: block;
 		width: 96px;
 		height: 96px;
 		padding: 0;
-		border: none;
-		border-radius: 5px;
+		border: 1px solid var(--mj-border);
+		border-radius: 7px;
 		overflow: hidden;
 		cursor: pointer;
 		background: var(--mj-paper-inset);
@@ -1145,7 +942,7 @@ onMount(() => {
 		font-size: 0.6rem;
 		font-weight: 600;
 		letter-spacing: 0.04em;
-		color: var(--mj-ink-3);
+		color: var(--v01-bake-caramel);
 		line-height: 1.25;
 		user-select: none;
 	}
@@ -1214,9 +1011,9 @@ onMount(() => {
 		padding: 0.24rem 0.72rem;
 		margin-bottom: 0.65rem;
 		border-radius: 7px;
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 56%, var(--mj-paper));
-		border: 1px solid color-mix(in srgb, var(--mj-accent) 28%, var(--mj-border));
-		color: var(--mj-accent-ink);
+		background-color: color-mix(in srgb, var(--v01-bake-berry-soft) 72%, var(--mj-paper));
+		border: 1px dashed color-mix(in srgb, var(--v01-bake-berry) 46%, var(--mj-border));
+		color: var(--v01-bake-berry-ink);
 		font-family: var(--mj-font-body);
 		font-size: 0.74rem;
 		font-weight: 600;
@@ -1224,18 +1021,18 @@ onMount(() => {
 	}
 
 	.mj-bio-dot {
-		width: 4px;
-		height: 4px;
+		width: 4.5px;
+		height: 4.5px;
 		border-radius: 999px;
-		background: var(--mj-accent);
-		opacity: 0.78;
+		background: var(--v01-bake-butter);
+		opacity: 0.85;
 		flex-shrink: 0;
 	}
 
 	.mj-badge-intro {
 		margin: 0 0 0.85rem;
 		padding-bottom: 0.78rem;
-		border-bottom: 1px solid var(--mj-border);
+		border-bottom: 1px dashed var(--mj-border);
 		font-size: 0.8rem;
 		line-height: 1.66;
 		color: var(--mj-ink-2);
@@ -1352,6 +1149,8 @@ onMount(() => {
 	.mj-social-btn:focus-visible,
 	.mj-social-item.is-open .mj-social-btn {
 		transform: scale(1.04);
+		border-style: dotted;
+		border-width: 2px;
 		border-color: var(--soc-color);
 		background-color: color-mix(in srgb, var(--soc-soft) 68%, var(--mj-paper));
 		color: var(--soc-ink);
@@ -1508,43 +1307,56 @@ onMount(() => {
 	.mj-sp-arrow.align-right { right: 20px; }
 	.mj-sp-arrow.align-center { left: 50%; transform: translateX(-50%) rotate(45deg); }
 
-	/* 2. 常驻小站公告便利贴（干净暖柠檬纸边与折角，底部按钮保留虚线） */
+	/* 2. 常驻小站公告便利贴（真实 45° 裁切纸页折角 + 温润奶油纸面，柔和平衡左右视觉重心） */
 	.mj-postit-note {
+		--mj-postit-fold-fill: color-mix(in srgb, var(--mj-lemon-soft) 64%, var(--mj-paper-warm));
+		--mj-postit-fold-stroke: color-mix(in srgb, var(--mj-lemon) 42%, var(--mj-border-strong));
 		position: relative;
-		padding: 1.32rem 1.15rem 1.15rem;
-		border-radius: 6px 6px 20px 6px;
-		border: 1px solid color-mix(in srgb, var(--mj-lemon) 46%, var(--mj-border));
-		background-color: var(--mj-lemon-note);
-		background-image: var(--v01-paper-grain);
-		background-size: 180px 180px;
-		box-shadow: var(--mj-shadow-paper);
+		filter: drop-shadow(0 3px 8px rgba(84, 58, 42, 0.08));
 	}
 
-	.mj-postit-note::after {
-		content: "";
+	:global(html.dark) .mj-postit-note {
+		--mj-postit-fold-fill: color-mix(in srgb, var(--mj-lemon) 18%, var(--mj-paper));
+		--mj-postit-fold-stroke: color-mix(in srgb, var(--mj-lemon) 34%, var(--mj-border-strong));
+		filter: drop-shadow(0 5px 12px rgba(4, 2, 8, 0.44));
+	}
+
+	.mj-postit-paper {
+		position: relative;
+		padding: 1.28rem 1.15rem 1.3rem;
+		border-radius: 10px 10px 0 10px;
+		border: 1px solid color-mix(in srgb, var(--mj-lemon) 32%, var(--mj-border));
+		background-color: color-mix(in srgb, var(--mj-lemon-note) 30%, var(--mj-paper));
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
+		clip-path: polygon(0 0, 100% 0, 100% calc(100% - 21px), calc(100% - 21px) 100%, 0 100%);
+		transition: border-color 0.2s ease;
+	}
+
+	:global(html.dark) .mj-postit-paper {
+		background-color: color-mix(in srgb, var(--mj-lemon) 6%, var(--mj-paper));
+		border-color: color-mix(in srgb, var(--mj-lemon) 24%, var(--mj-border));
+	}
+
+	.mj-postit-note:hover .mj-postit-paper {
+		border-color: color-mix(in srgb, var(--mj-lemon) 52%, var(--mj-border-strong));
+	}
+
+	.mj-postit-dogear {
 		position: absolute;
 		right: 0;
 		bottom: 0;
-		width: 18px;
-		height: 18px;
-		border-top-left-radius: 5px;
-		background: color-mix(in srgb, var(--mj-lemon) 34%, var(--mj-lemon-note));
-		border-top: 1px solid color-mix(in srgb, var(--mj-lemon) 54%, var(--mj-border));
-		border-left: 1px solid color-mix(in srgb, var(--mj-lemon) 54%, var(--mj-border));
-		clip-path: polygon(0 0, 100% 0, 0 100%);
+		display: block;
 		pointer-events: none;
-	}
-
-	.mj-postit-note:hover {
-		border-color: color-mix(in srgb, var(--mj-lemon) 68%, var(--mj-border-strong));
+		z-index: 4;
 	}
 
 	.mj-postit-tape {
-		top: -10px;
+		top: -9px;
 		left: 50%;
 		transform: translateX(-50%);
-		width: 70px;
-		height: 18px;
+		width: 68px;
+		height: 17px;
 	}
 
 	.mj-postit-head {
@@ -1557,34 +1369,51 @@ onMount(() => {
 	}
 
 	.mj-postit-title {
+		position: relative;
+		display: inline-block;
+		padding: 0 0.28rem 0.08rem;
 		font-family: var(--mj-font-display);
-		font-size: 0.94rem;
+		font-size: 0.92rem;
 		font-weight: 700;
-		color: var(--mj-lemon-ink);
+		color: var(--mj-ink);
 		letter-spacing: 0.03em;
+		z-index: 1;
+	}
+
+	.mj-postit-title::after {
+		content: "";
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0.06rem;
+		height: 0.38rem;
+		border-radius: 3px;
+		background: color-mix(in srgb, var(--mj-lemon) 28%, transparent);
+		z-index: -1;
 	}
 
 	.mj-postit-blossom {
 		display: block;
 		flex-shrink: 0;
+		opacity: 0.88;
 	}
 
-	/* 严格 1:1 行高横线对齐，严禁偏移 */
+	/* 严格 1:1 行高横线对齐，温润浅线不抢眼 */
 	.mj-postit-body {
 		--note-lh: 26px;
 		position: relative;
 		z-index: 1;
 		margin: 0 0 0.85rem;
-		font-size: 0.825rem;
+		font-size: 0.82rem;
 		line-height: var(--note-lh);
-		color: var(--mj-ink);
+		color: var(--mj-ink-2);
 		white-space: pre-line;
 		background-image: repeating-linear-gradient(
 			to bottom,
 			transparent 0,
 			transparent calc(var(--note-lh) - 1px),
-			var(--mj-lemon-line) calc(var(--note-lh) - 1px),
-			var(--mj-lemon-line) var(--note-lh)
+			color-mix(in srgb, var(--mj-lemon) 18%, var(--mj-grid-line)) calc(var(--note-lh) - 1px),
+			color-mix(in srgb, var(--mj-lemon) 18%, var(--mj-grid-line)) var(--note-lh)
 		);
 		background-position: 0 0;
 	}
@@ -1618,57 +1447,41 @@ onMount(() => {
 		border-color: var(--mj-border-strong);
 	}
 
-	/* 顶部 6 枚草莓粉/薄荷绿粉彩双色线圈 */
+	/* 顶部 6 枚精准居中 SVG 双色装订环（孔位稳落于台历眉条顶部，严丝合缝零错位） */
 	.mj-cal-coils {
 		position: absolute;
-		top: -10px;
-		left: 16px;
-		right: 16px;
+		top: -11px;
+		left: 18px;
+		right: 18px;
 		display: flex;
 		justify-content: space-between;
+		align-items: flex-start;
 		pointer-events: none;
 		z-index: 6;
 	}
 
 	.mj-cal-coil {
-		position: relative;
-		display: flex;
-		flex-direction: column;
+		display: inline-flex;
 		align-items: center;
-		width: 12px;
+		justify-content: center;
+		width: 16px;
+		height: 26px;
+		color: var(--v01-coil-pink);
 	}
 
-	.mj-coil-wire {
+	.mj-cal-coil.is-mint {
+		color: var(--v01-coil-mint);
+	}
+
+	.mj-cal-coil svg {
 		display: block;
-		width: 7.5px;
-		height: 15px;
-		border-radius: 999px;
-		border: 2px solid var(--v01-coil-pink);
-		background: transparent;
-		position: relative;
-		z-index: 2;
-	}
-
-	.mj-cal-coil.is-mint .mj-coil-wire {
-		border-color: var(--v01-coil-mint);
-	}
-
-	.mj-coil-hole {
-		display: block;
-		width: 7px;
-		height: 7px;
-		margin-top: -4px;
-		border-radius: 999px;
-		background: var(--mj-bg);
-		border: 1.5px solid var(--v01-lace-outer);
-		z-index: 1;
 	}
 
 	.mj-cal-topbar {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0.74rem 0.9rem 0.54rem;
+		padding: 1.02rem 0.9rem 0.56rem;
 		border-radius: 13px 13px 0 0;
 		background-color: color-mix(in srgb, var(--mj-paper-warm) 82%, var(--mj-paper));
 		border-bottom: 1px solid var(--mj-border);

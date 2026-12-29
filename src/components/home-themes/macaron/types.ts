@@ -112,6 +112,7 @@ export interface MacaronSiteSwitcherItem {
 	key?: string;
 	external?: boolean;
 	disabled?: boolean;
+	disabledLabel?: string;
 }
 
 export interface MacaronProfileLink {
@@ -167,7 +168,8 @@ export interface MacaronTag {
 export interface MacaronProjectLink {
 	label: string;
 	url: string;
-	kind: "github" | "site";
+	kind: "github" | "site" | "video";
+	icon?: MacaronIconName;
 	githubRepo?: string;
 	buildStars?: number;
 	starsText?: string;

@@ -1,6 +1,7 @@
 import type { HomeThemeComponent } from "./contract";
+import { MACARON_VARIANT_CATALOG } from "./macaron-variants/catalog";
 
-export type HomeThemeId = "macaron-journal" | "classic-firefly";
+export type HomeThemeId = "macaron-journal" | "macaron-v01" | "classic-firefly";
 
 export interface HomeThemeOption {
 	id: HomeThemeId;
@@ -19,23 +20,38 @@ export const DEFAULT_HOME_THEME: HomeThemeId = "macaron-journal";
 export const HOME_THEME_STORAGE_KEY = "lengxi-home-theme";
 export const HOME_THEME_CHANGE_EVENT = "lengxi:home-theme-change";
 
+const VARIANT_LOADERS: Record<
+	Exclude<HomeThemeId, "macaron-journal" | "classic-firefly">,
+	() => Promise<{ default: HomeThemeComponent }>
+> = {
+	"macaron-v01": () => import("./macaron-variants/v01/index.svelte"),
+};
+
 /**
  * 可扩展的主页主题注册表
- * 未来新增第 3、4、5 套主题只需 2 步：
- * 1. 在 src/components/home-themes/<theme-name>/ 下实现接受 `{ data: HomePageData }` 的入口组件；
- * 2. 在此处登记元信息与 `loader: () => import("./<theme-name>/index.svelte")`（无需修改 [...page].astro 或 Layout.astro）。
+ * 当前保留旗舰手账基线、草莓蕾丝糖纸手账（按需拆包懒加载）与原版流萤三套主题。
  */
 export const HOME_THEMES: readonly HomeThemeOption[] = [
 	{
 		id: "macaron-journal",
 		name: "马卡龙手账杂货铺",
-		shortName: "杂货铺",
-		description: "全屏大壁纸橱窗、底部吸顶柜台导航与热敏小票/便签手账桌",
+		shortName: "手账",
+		description: "燕麦点阵手账纸、手工毛边卡片、复古黑胶唱机与桌沿探头店员",
 		swatches: ["#F6EFE4", "#DF7B97", "#63B496", "#E7C055"],
-		badge: "新",
+		badge: "默认",
 		mode: "custom-svelte",
 		loader: () => import("./macaron/MacaronJournalHome.svelte"),
 	},
+	...MACARON_VARIANT_CATALOG.map((item) => ({
+		id: item.id,
+		name: item.name,
+		shortName: item.shortName,
+		description: item.description,
+		swatches: item.swatches,
+		badge: item.num,
+		mode: "custom-svelte" as const,
+		loader: VARIANT_LOADERS[item.id],
+	})),
 	{
 		id: "classic-firefly",
 		name: "原版流萤",

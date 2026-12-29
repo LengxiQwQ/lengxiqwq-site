@@ -164,18 +164,9 @@ onMount(() => {
 			role="menu"
 			aria-label="选择主题风格"
 		>
-			<!-- 扇贝花边糖纸封口冠 + 手绘蝴蝶结浆果饰花 -->
-			<div class="switcher-lace-crown" aria-hidden="true">
-				<span class="switcher-scallop-edge"></span>
-				<svg class="switcher-bow-svg" viewBox="0 0 64 18" width="58" height="16">
-					<path d="M4 9h17M43 9h17" stroke="var(--v01-ribbon-stroke)" stroke-width="1.2" stroke-dasharray="2.5 2.5" stroke-linecap="round" />
-					<path d="M32 9 C27 4, 21 4.5, 22 9 C21 13.5, 27 14, 32 9 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.35" stroke-linejoin="round" />
-					<path d="M32 9 C37 4, 43 4.5, 42 9 C43 13.5, 37 14, 32 9 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.35" stroke-linejoin="round" />
-					<circle cx="32" cy="9" r="2.6" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.3" />
-					<circle cx="15" cy="9" r="1.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="0.9" />
-					<circle cx="49" cy="9" r="1.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="0.9" />
-				</svg>
-			</div>
+			{#if variant !== "classic"}
+				<span class="mj-tape mj-tape-sky switcher-washi" aria-hidden="true"></span>
+			{/if}
 
 			<div class="switcher-body">
 				<div class="switcher-header">
@@ -246,15 +237,39 @@ onMount(() => {
 		height: 0.68rem;
 	}
 
-	/* 圆角矩形虚线主题切换键（与右侧 5 枚圆角方形工具键统一） */
+	/* 圆角矩形虚线主题切换键（兼容基线与全部 10 套工坊变体，不依赖 --v01-* 全局变量） */
 	.mj-v01-switcher-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		gap: 0.44rem;
 		height: 2.2rem;
 		padding: 0 0.76rem;
 		border-radius: 9px;
+		border: 1.5px dashed var(--mj-stitch-card, var(--mj-border-strong, #d5c3ae));
+		background-color: var(--mj-paper, #fffdf8);
+		color: var(--mj-ink-2, #62544f);
 		font-size: 0.8rem;
 		font-weight: 700;
 		box-shadow: none;
+		cursor: pointer;
+		transition:
+			transform 0.18s var(--v01-ease, cubic-bezier(0.25, 0.1, 0.25, 1)),
+			border-color 0.16s ease,
+			background-color 0.16s ease,
+			color 0.16s ease;
+	}
+
+	.mj-v01-switcher-btn:hover:not(:disabled),
+	.mj-v01-switcher-btn:focus-visible:not(:disabled),
+	.mj-v01-switcher-btn.is-open {
+		border-color: var(--mj-accent, #df7b97);
+		background-color: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 70%, var(--mj-paper, #fffdf8));
+		color: var(--mj-accent-ink, #a94060);
+	}
+
+	.mj-v01-switcher-btn:hover:not(:disabled) {
+		transform: scale(1.025);
 	}
 
 	.switcher-dots {
@@ -288,78 +303,59 @@ onMount(() => {
 		width: 0.9rem;
 		height: 0.9rem;
 		opacity: 0.72;
-		transition: transform 0.22s var(--v01-spring);
+		transition: transform 0.22s var(--v01-spring, cubic-bezier(0.25, 0.1, 0.25, 1));
 	}
 
 	.switcher-chevron.open {
 		transform: rotate(180deg);
 	}
 
-	/* 扇贝蕾丝糖纸折叠菜单（绝非普通圆角白盒！） */
+	/* 和纸胶带缝线手账主题面板（与导航其余下拉菜单同源，告别平庸纯色覆盖） */
 	.switcher-popover {
 		position: absolute;
-		top: calc(100% + 0.68rem);
+		top: calc(100% + 0.72rem);
 		right: 0;
-		width: 18.4rem;
-		padding-top: 9px;
+		width: 18.8rem;
+		padding-top: 6px;
 		background: transparent;
 		color: var(--mj-ink, #382e2b);
-		filter: drop-shadow(0 12px 26px rgba(68, 38, 48, 0.2));
+		filter: drop-shadow(0 12px 24px rgba(68, 42, 38, 0.16));
 		overflow: visible;
 		transform-origin: top right;
-		animation: switcherPop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+		animation: switcherPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
 	:global(html.dark) .switcher-popover {
-		filter: drop-shadow(0 14px 32px rgba(6, 2, 12, 0.62));
+		filter: drop-shadow(0 14px 30px rgba(6, 2, 12, 0.58));
 	}
 
-	.switcher-lace-crown {
-		position: relative;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 22px;
-		margin: 0;
-		background-color: var(--mj-paper);
-		background-image: var(--v01-paper-grain);
-		background-size: 180px 180px;
-		border-left: 1px solid var(--mj-border-strong);
-		border-right: 1px solid var(--mj-border-strong);
-		z-index: 2;
-	}
-
-	.switcher-scallop-edge {
-		position: absolute;
-		top: -10px;
-		left: -1px;
-		right: -1px;
-		height: 11px;
-		background-image: var(--v01-lace-scallop-top);
-		background-repeat: repeat-x;
-		background-size: 20px 11px;
-		pointer-events: none;
-	}
-
-	.switcher-bow-svg {
-		position: relative;
-		z-index: 2;
-		display: block;
+	.switcher-washi {
+		top: -2px;
+		left: 50%;
+		transform: translateX(-50%) rotate(-1.5deg);
+		width: 58px;
+		height: 14px;
+		z-index: 4;
 	}
 
 	.switcher-body {
 		position: relative;
-		padding: 0.42rem 0.66rem 0.68rem;
-		border-radius: 0 0 14px 14px;
-		border: 1px solid var(--mj-border-strong);
-		border-top: 1px solid var(--mj-border);
+		padding: 0.68rem 0.76rem 0.72rem;
+		border-radius: 13px;
+		border: 1px solid var(--mj-border-strong, #d5c3ae);
 		background-color: var(--mj-paper, #fffdf8);
-		background-image: var(--v01-paper-grain);
-		background-size: 180px 180px;
+		background-image: var(--v01-linen-weave, none);
+		background-size: 18px 18px;
 	}
 
-	.is-classic .switcher-lace-crown {
-		display: none;
+	.switcher-body::before {
+		content: "";
+		position: absolute;
+		inset: 5px;
+		border-radius: 9px;
+		border: 1px dashed color-mix(in srgb, var(--mj-accent, #df7b97) 26%, var(--mj-border-strong, #d5c3ae));
+		pointer-events: none;
+		z-index: 0;
 	}
 
 	.is-classic .switcher-popover {
@@ -434,35 +430,59 @@ onMount(() => {
 		display: flex;
 		flex-direction: column;
 		gap: 0.38rem;
+		max-height: min(56vh, 380px);
+		overflow-y: auto;
+		padding-right: 2px;
 	}
 
 	.switcher-option {
 		position: relative;
 		width: 100%;
 		text-align: left;
-		padding: 0.6rem 2rem 0.64rem 0.72rem;
-		border-radius: 10px;
-		border: 1px solid transparent;
-		background-color: color-mix(in srgb, var(--mj-paper-warm) 55%, var(--mj-paper));
+		padding: 0.56rem 2rem 0.6rem 0.82rem;
+		border-radius: 9px;
+		border: 1px dashed transparent;
+		background-color: transparent;
 		color: inherit;
 		box-shadow: none;
 		cursor: pointer;
 		transition:
 			border-color 0.18s ease,
 			background-color 0.18s ease,
-			transform 0.22s var(--v01-ease);
+			transform 0.22s var(--v01-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+	}
+
+	.switcher-option::before {
+		content: "";
+		position: absolute;
+		left: 3px;
+		top: 50%;
+		width: 3px;
+		height: 54%;
+		border-radius: 999px;
+		background: var(--mj-accent, #df7b97);
+		transform: translateY(-50%) scaleY(0);
+		opacity: 0;
+		transition: transform 0.22s cubic-bezier(0.34, 1.48, 0.64, 1), opacity 0.16s ease;
 	}
 
 	.switcher-option:hover,
 	.switcher-option:focus-visible {
-		border-color: color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border));
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		border-color: color-mix(in srgb, var(--mj-accent, #df7b97) 44%, var(--mj-border, #e5d8c8));
+		background-color: color-mix(in srgb, var(--mj-paper-warm, #faf3e8) 46%, transparent);
 		box-shadow: none;
 	}
 
+	.switcher-option:hover::before,
+	.switcher-option:focus-visible::before,
+	.switcher-option.is-selected::before {
+		transform: translateY(-50%) scaleY(1);
+		opacity: 1;
+	}
+
 	.switcher-option.is-selected {
-		border-color: color-mix(in srgb, var(--mj-accent) 45%, var(--mj-border));
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		border-color: color-mix(in srgb, var(--mj-accent, #df7b97) 58%, var(--mj-border-strong, #d5c3ae));
+		background-color: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 28%, transparent);
 		box-shadow: none;
 	}
 
@@ -501,6 +521,8 @@ onMount(() => {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 65%, var(--mj-paper));
 		color: var(--mj-accent-ink, #a94060);
 		line-height: 1.3;
+		white-space: nowrap;
+		flex-shrink: 0;
 	}
 
 	.option-swatches {

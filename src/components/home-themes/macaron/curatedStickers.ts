@@ -12,7 +12,7 @@ export interface CuratedStickerItem {
 }
 
 /**
- * 站长亲手筛选的最终精选贴纸库（共 82 枚，归属 34 个独立角色/小物组）
+ * 站长亲手筛选的精选贴纸库（共 56 枚，归属 30 个独立角色/小物组）
  * 另配 Hero 必留的「冷汐的杂货铺 · 到此一游」圆形朱红邮戳。
  */
 export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
@@ -38,18 +38,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"放学后最重要的事当然是先吃一块草莓蛋糕配热茶啦！",
 			"左侧的音乐播放器装了好多宝藏日系歌，点一下就能听 ♪",
-		],
-	},
-	{
-		id: "curated-03-yui",
-		characterKey: "yui",
-		label: "平泽唯 · 吉太",
-		anime: "轻音少女",
-		category: "music",
-		src: "/assets/decor/curated/平泽唯_吉太演奏_v10.webp",
-		lines: [
-			"今天也要和吉太一起开开心心地弹吉他~",
-			"试试把鼠标放到文章标题上，波浪线会温柔地滑过去停住哦！",
 		],
 	},
 	{
@@ -149,18 +137,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-12-bocchi",
-		characterKey: "bocchi",
-		label: "后藤一里 · 芒果箱",
-		anime: "孤独摇滚！",
-		category: "music",
-		src: "/assets/decor/curated/后藤一里_芒果纸箱_v10.webp",
-		lines: [
-			"只要钻进纸箱，就能安心把整本手账从头逛到尾！",
-			"欢迎常来冷汐的杂货铺听歌看文章~",
-		],
-	},
-	{
 		id: "curated-13-nijika",
 		characterKey: "nijika",
 		label: "伊地知虹夏 · 元气比耶",
@@ -218,18 +194,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"独处时听着低音贝斯翻独立博客，正是最高级的享受。",
 			"点导航栏小风铃可以打开柔和的杂货铺文具音效。",
-		],
-	},
-	{
-		id: "curated-18-kita",
-		characterKey: "kita",
-		label: "喜多郁代 · 元气招手",
-		anime: "孤独摇滚！",
-		category: "music",
-		src: "/assets/decor/curated/喜多郁代_元气招手_v01.webp",
-		lines: [
-			"喜多光环全开！欢迎点击下面圆圆形的社交小吊牌联系站长~",
-			"把贴纸拖到壁纸任何你喜欢的位置都会自动记住哦！",
 		],
 	},
 	{
@@ -293,18 +257,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-24-nene",
-		characterKey: "nene",
-		label: "八寻宁宁 · 坐抱萝卜",
-		anime: "地缚少年花子君",
-		category: "daily",
-		src: "/assets/decor/curated/八寻宁宁_坐抱萝卜_v06.webp",
-		lines: [
-			"坐在樱花树下慢慢看博客，感觉整个人都被治愈啦~",
-			"右下角可以点「换一批」随时换不同角色出场，而且不会撞脸哦！",
-		],
-	},
-	{
 		id: "curated-25-nene",
 		characterKey: "nene",
 		label: "八寻宁宁 · 蹭萝卜",
@@ -314,18 +266,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"软绵绵的午后时光，配着清清爽爽的奶油手账纸最舒服了！",
 			"右边旅途相册里藏着站长拍的风景照，待会记得看看~",
-		],
-	},
-	{
-		id: "curated-26-nene",
-		characterKey: "nene",
-		label: "八寻宁宁 · 微笑",
-		anime: "地缚少年花子君",
-		category: "daily",
-		src: "/assets/decor/curated/八寻宁宁_微笑抱萝卜_v10.webp",
-		lines: [
-			"欢迎光临冷汐的杂货铺！今天也要开心呀~",
-			"点击左上角店招可以随时切换 4 款不同的看板娘 Logo 哦！",
 		],
 	},
 	{
@@ -353,54 +293,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-29-mahiro",
-		characterKey: "mahiro",
-		label: "绪山真寻 · 宽松卫衣",
-		anime: "别当欧尼酱了！",
-		category: "moe",
-		src: "/assets/decor/curated/绪山真寻_宽松卫衣_v08.webp",
-		lines: [
-			"被发现缩在宽松卫衣里宅家看手账啦！",
-			"点底部「手感」按钮还可以自己调整卡片悬停缩放和阴影哦。",
-		],
-	},
-	{
-		id: "curated-30-mahiro",
-		characterKey: "mahiro",
-		label: "绪山真寻 · 奶油针织",
-		anime: "别当欧尼酱了！",
-		category: "moe",
-		src: "/assets/decor/curated/绪山真寻_奶油针织衫_v10.webp",
-		lines: [
-			"穿着暖呼呼的奶油针织衫逛杂货铺，幸福感拉满~",
-			"右上角还能切换五种马卡龙点缀色和暗夜暖灯模式哦！",
-		],
-	},
-	{
-		id: "curated-31-chino",
-		characterKey: "chino",
-		label: "香风智乃 · 提比头顶",
-		anime: "请问您今天要来点兔子吗？",
-		category: "moe",
-		src: "/assets/decor/curated/香风智乃_提比头顶_v01.webp",
-		lines: [
-			"提比在头顶睡得很安稳……为您泡好了热红茶，请慢用。",
-			"往下翻翻就能看见精选项目展柜和文章随笔啦。",
-		],
-	},
-	{
-		id: "curated-32-chino",
-		characterKey: "chino",
-		label: "香风智乃 · 兔屋制服",
-		anime: "请问您今天要来点兔子吗？",
-		category: "moe",
-		src: "/assets/decor/curated/香风智乃_兔屋制服_v02.webp",
-		lines: [
-			"今天也为您准备了安静的午后茶座，请随意翻阅笔记。",
-			"下面的音乐播放器装了温柔的日系歌单，按播放键试试吧 ♪",
-		],
-	},
-	{
 		id: "curated-33-chino",
 		characterKey: "chino",
 		label: "香风智乃 · 明信片",
@@ -422,30 +314,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"穿上鹅黄色小雨衣和提比出门散步，连雨天也温柔起来了。",
 			"贴纸位置会自动存进浏览器，下次来还是你摆好的样子。",
-		],
-	},
-	{
-		id: "curated-35-chino",
-		characterKey: "chino",
-		label: "香风智乃 · 托腮",
-		anime: "请问您今天要来点兔子吗？",
-		category: "moe",
-		src: "/assets/decor/curated/香风智乃_托腮提比_v06.webp",
-		lines: [
-			"托着腮帮子听杂货铺的背景音乐，提比都要睡着啦……",
-			"按 Ctrl+K 可以快速翻找想看的任何一篇文章。",
-		],
-	},
-	{
-		id: "curated-36-chino",
-		characterKey: "chino",
-		label: "香风智乃 · 观星",
-		anime: "请问您今天要来点兔子吗？",
-		category: "moe",
-		src: "/assets/decor/curated/香风智乃_望远镜观星_v09.webp",
-		lines: [
-			"拿着小望远镜看看今晚杂货铺里又收藏了哪些闪亮灵感。",
-			"右侧热敏小票会实时统计今日来访的小伙伴人数哦。",
 		],
 	},
 	{
@@ -497,18 +365,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-41-hakase",
-		characterKey: "hakase",
-		label: "博士 · 趴地画鲨鱼",
-		anime: "日常",
-		category: "daily",
-		src: "/assets/decor/curated/博士_趴地画鲨鱼_v06.webp",
-		lines: [
-			"画了一只超帅的蓝鲨鱼！名乃快看！站长快看！",
-			"听说连续点左侧站长头像 5 次有隐藏小笼包彩蛋哦！",
-		],
-	},
-	{
 		id: "curated-42-hakase",
 		characterKey: "hakase",
 		label: "博士 · 瑞士卷",
@@ -557,18 +413,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-46-nagisa",
-		characterKey: "nagisa",
-		label: "古河渚 · 贴脸团子",
-		anime: "CLANNAD",
-		category: "daily",
-		src: "/assets/decor/curated/古河渚_贴脸粉团子_v06.webp",
-		lines: [
-			"把圆滚滚的粉团子贴在脸颊旁，感觉今天也会有好事发生！",
-			"去留言板留下一句温暖的话语吧~",
-		],
-	},
-	{
 		id: "curated-47-nagisa",
 		characterKey: "nagisa",
 		label: "古河渚 · 星星抱枕",
@@ -578,18 +422,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"捧着暖呼呼的小星星，祝你在这里度过一段温柔时光。",
 			"暗夜模式下整本手账就像在暖光台灯下翻阅一样护眼哦。",
-		],
-	},
-	{
-		id: "curated-48-nagisa",
-		characterKey: "nagisa",
-		label: "古河渚 · 团子",
-		anime: "CLANNAD",
-		category: "daily",
-		src: "/assets/decor/curated/古河渚_微笑团子_v10.webp",
-		lines: [
-			"樱花坡道与手账本真的好相配呀，欢迎常来逛逛~",
-			"点右下角小圆点还能换不同的高清二次元壁纸哦。",
 		],
 	},
 	{
@@ -605,18 +437,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-50-dango",
-		characterKey: "dango",
-		label: "团子大家族 · 叠叠乐",
-		anime: "CLANNAD",
-		category: "daily",
-		src: "/assets/decor/curated/团子大家族_邮差叠叠_v03.webp",
-		lines: [
-			"叠成三层小团子来给杂货铺送信啦~",
-			"无论怎么随机换一批，团子们都会安安稳稳陪着你！",
-		],
-	},
-	{
 		id: "curated-51-rikka",
 		characterKey: "rikka",
 		label: "小鸟游六花 · 邪王真眼",
@@ -629,42 +449,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-52-rikka",
-		characterKey: "rikka",
-		label: "小鸟游六花 · 施法",
-		anime: "中二病也要谈恋爱",
-		category: "daily",
-		src: "/assets/decor/curated/小鸟游六花_张手施法_v06.webp",
-		lines: [
-			"不可视境界线就在这本手账的下一页，快往下翻开看看！",
-			"连点站长头像 5 次会解除隐藏封印哦（大概）。",
-		],
-	},
-	{
-		id: "curated-53-rikka",
-		characterKey: "rikka",
-		label: "小鸟游六花 · 漆黑之伞",
-		anime: "中二病也要谈恋爱",
-		category: "daily",
-		src: "/assets/decor/curated/小鸟游六花_撑伞中二_v09.webp",
-		lines: [
-			"手持永恒之枪（折叠伞），守护冷汐的杂货铺不被 Bug 入侵！",
-			"点导航栏小风铃可以开启结界轻音效哦。",
-		],
-	},
-	{
-		id: "curated-54-rikka",
-		characterKey: "rikka",
-		label: "小鸟游六花 · 跃起指天",
-		anime: "中二病也要谈恋爱",
-		category: "daily",
-		src: "/assets/decor/curated/小鸟游六花_单脚指天_v10.webp",
-		lines: [
-			"漆黑烈焰使的盟友们，一起去互联茶室点歌吧！",
-			"右侧今日幸运签可以占卜今天的命运运势哦！",
-		],
-	},
-	{
 		id: "curated-55-madoka",
 		characterKey: "madoka",
 		label: "鹿目圆 · 温柔微笑",
@@ -674,18 +458,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"欢迎推开冷汐杂货铺的木门，今天也祝你遇见温柔小确幸~",
 			"每一篇文章都认真整理得清清爽爽，慢慢读不用着急。",
-		],
-	},
-	{
-		id: "curated-56-madoka",
-		characterKey: "madoka",
-		label: "鹿目圆 · 坐姿抱膝",
-		anime: "魔法少女小圆",
-		category: "moe",
-		src: "/assets/decor/curated/鹿目圆_坐姿抱膝_v06.webp",
-		lines: [
-			"坐在樱花飘落的窗边静静翻手账，心里暖暖的。",
-			"如果你喜欢这里，欢迎去留言板留下一句问候呀！",
 		],
 	},
 	{
@@ -713,30 +485,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-59-platelet",
-		characterKey: "platelet",
-		label: "血小板 · 挥旗小跑",
-		anime: "工作细胞",
-		category: "moe",
-		src: "/assets/decor/curated/血小板_挥旗小跑_v06.webp",
-		lines: [
-			"哒哒哒跑过来迎接你！今天杂货铺也元气营业中~",
-			"下面项目展柜的 GitHub Star 是实时更新的哦！",
-		],
-	},
-	{
-		id: "curated-60-platelet",
-		characterKey: "platelet",
-		label: "血小板 · 引导小旗",
-		anime: "工作细胞",
-		category: "moe",
-		src: "/assets/decor/curated/血小板_引导小旗_v08.webp",
-		lines: [
-			"大家排好队不要挤，点「换一批」绝不会撞出两个我哦！",
-			"逛累了可以在左边音乐播放器放一首轻快的歌 ♪",
-		],
-	},
-	{
 		id: "curated-61-platelet",
 		characterKey: "platelet",
 		label: "血小板 · 站岗",
@@ -749,18 +497,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-62-platelet",
-		characterKey: "platelet",
-		label: "血小板 · 元气奔跑",
-		anime: "工作细胞",
-		category: "moe",
-		src: "/assets/decor/curated/血小板_元气奔跑_v10.webp",
-		lines: [
-			"努力工作中！帮你把每一枚贴纸都擦得亮晶晶的！",
-			"有空常来冷汐的杂货铺逛逛呀~",
-		],
-	},
-	{
 		id: "curated-63-umaru",
 		characterKey: "umaru",
 		label: "土间埋 · 趴地掌机",
@@ -770,18 +506,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"披上仓鼠斗篷趴在地上打掌机，顺便逛冷汐的杂货铺！",
 			"生活就是要这么舒舒服服地宅在喜欢的小天地里呀~",
-		],
-	},
-	{
-		id: "curated-64-umaru",
-		characterKey: "umaru",
-		label: "土间埋 · 翘脚手柄",
-		anime: "干物妹！小埋",
-		category: "moe",
-		src: "/assets/decor/curated/土间埋_翘脚打手柄_v06.webp",
-		lines: [
-			"手柄、薯片、可乐、还有好读的手账博客，齐活啦！",
-			"把鼠标停在项目标题上看看，波浪线滑得超顺滑哦~",
 		],
 	},
 	{
@@ -845,18 +569,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		],
 	},
 	{
-		id: "curated-70-azusa-slime",
-		characterKey: "azusa-slime",
-		label: "梓 · 抱双史莱姆",
-		anime: "打了300年史莱姆",
-		category: "moe",
-		src: "/assets/decor/curated/梓_抱双史莱姆_v06.webp",
-		lines: [
-			"慢悠悠地度过午后，怀里两只软萌史莱姆也超喜欢这里~",
-			"不用赶时间，像喝下午茶一样慢慢逛完这本手账吧！",
-		],
-	},
-	{
 		id: "curated-71-takagi",
 		characterKey: "takagi",
 		label: "高木同学 · 俏皮眨眼",
@@ -914,18 +626,6 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 		lines: [
 			"喵内——！快来看呀，冷汐的杂货铺超级可爱！",
 			"今天也要元气满满地把喜欢的内容装进收藏夹！",
-		],
-	},
-	{
-		id: "curated-76-witch",
-		characterKey: "witch",
-		label: "抱书少女",
-		anime: "冷汐杂货铺收藏",
-		category: "moe",
-		src: "/assets/decor/curated/抱书少女_经典版.webp",
-		lines: [
-			"把每一次折腾仔细装订成耐看的手账本，谢谢你一直保留着我~",
-			"右侧还藏着一筒今日幸运签，待会记得抽一签！",
 		],
 	},
 	{
@@ -988,37 +688,21 @@ export const CURATED_STICKERS: readonly CuratedStickerItem[] = [
 			"精选项目区摆着站长亲手做的桌面与音乐小工具哦。",
 		],
 	},
-	{
-		id: "curated-82-cat-headphones",
-		characterKey: "cat-headphones",
-		label: "耳机午睡猫",
-		anime: "杂货铺小物",
-		category: "zakka",
-		src: "/assets/decor/curated/杂货小物_耳机午睡猫_v06.webp",
-		lines: [
-			"戴上大耳机蜷在奶油手账桌边打盹，世界瞬间安静下来喵~",
-			"逛到底部按一下桌沿小铃铛，大家都会探头跟你说再见哦！",
-		],
-	},
 ] as const;
 
 export const CURATED_EMPTY_STICKER =
 	"/assets/decor/curated/后藤一里_纸箱波奇_v06.webp";
 export const CURATED_SEARCH_EMPTY_STICKER =
-	"/assets/decor/curated/博士_趴地画鲨鱼_v06.webp";
+	"/assets/decor/curated/博士_抱鲨鱼玩偶_v10.webp";
 
-export const CURATED_STICKER_STORAGE_KEY = "lengxi-hero-stickers-curated-v8";
+export const CURATED_STICKER_STORAGE_KEY = "lengxi-hero-stickers-curated-v9";
 
 export type HeroStampGroup = "ticket" | "seal";
 
 export type HeroStampVariant =
 	| "airmail-slip"
-	| "livehouse-stub"
 	| "herbarium-tag"
-	| "washi-date"
 	| "shop-postal"
-	| "teahouse-oval"
-	| "kyoto-hanko"
 	| "exlibris-crest"
 	| "school-punch";
 
@@ -1040,58 +724,28 @@ export interface ShopPostalPhrase {
 }
 
 /**
- * 经典圆形朱红邮戳「冷汐的杂货铺」动态文案池（每次刷新页面 / 换一批都会随机切换不同组合，不重复上一条）
+ * 经典圆形朱红邮戳「冷汐的杂货铺」精简文案池（4 条清爽自然变体）
  */
 export const SHOP_POSTAL_PHRASES: readonly ShopPostalPhrase[] = [
 	{
 		topText: "冷汐的杂货铺",
 		bottomText: "到此一游",
-		line: "咚！盖上一枚「冷汐的杂货铺 · 到此一游」圆形朱红邮戳~",
-	},
-	{
-		topText: "冷汐文具铺",
-		bottomText: "手账留念",
-		line: "咔哒！今天的逛店足迹已经妥善盖进手账本啦~",
+		line: "欢迎来冷汐的杂货铺到此一游，慢慢翻翻手账吧~",
 	},
 	{
 		topText: "冷汐的杂货铺",
 		bottomText: "今日营业",
-		line: "暖光小铺今日元气营业中，随便坐下来翻翻文章吧~",
-	},
-	{
-		topText: "冷汐小茶室",
-		bottomText: "午后茶歇",
-		line: "泡好一壶热红茶配小蛋糕，去茶室点首歌歇一会儿吧 ♪",
+		line: "杂货铺今日正常营业中，随便坐下来看看文章吧~",
 	},
 	{
 		topText: "冷汐的杂货铺",
 		bottomText: "晴日来访",
-		line: "晴风拂过手账页，欢迎今天来杂货铺串门的小伙伴~",
+		line: "晴风拂过手账页，欢迎今天来串门的小伙伴~",
 	},
 	{
-		topText: "冷汐杂货铺",
+		topText: "冷汐的杂货铺",
 		bottomText: "慢逛一会",
-		line: "不赶时间，像逛日系文具杂货铺一样慢慢翻阅吧~",
-	},
-	{
-		topText: "冷汐的杂货铺",
-		bottomText: "灵感签收",
-		line: "叮咚！今日份技术灵感与好心情已盖章签收！",
-	},
-	{
-		topText: "冷汐手账本",
-		bottomText: "欢迎串门",
-		line: "感谢常来串门！滚下去还能在热敏小票上亲自盖访客红章哦~",
-	},
-	{
-		topText: "冷汐的杂货铺",
-		bottomText: "放学打卡",
-		line: "叮！放学后逛独立博客打卡成功，今天也要开开心心~",
-	},
-	{
-		topText: "冷汐的杂货铺",
-		bottomText: "已盖红章",
-		line: "朱泥落印！这一页手账已经为你盖上专属纪念红章啦~",
+		line: "不赶时间，像逛街角小杂货铺一样慢慢翻阅吧~",
 	},
 ] as const;
 
@@ -1126,7 +780,7 @@ export function pickFreshShopPostalPhrase(
 }
 
 /**
- * 9 款手账票根 / 纪念章组合池（已移除「冷汐邮局」樱花邮票；4 款矩形票根/便签 + 5 款圆/椭圆/方形印章）
+ * 5 款精选手账邮戳 / 票根组合池（2 款票签 + 3 款纪念印章，精简去冗）
  */
 export const CURATED_HERO_STAMPS: readonly CuratedHeroStampItem[] = [
 	{
@@ -1138,21 +792,8 @@ export const CURATED_HERO_STAMPS: readonly CuratedHeroStampItem[] = [
 		codeText: "PAR AVION",
 		width: 96,
 		lines: [
-			"蓝红双色航空便回执已贴妥，今日邮路晴朗无阻~",
-			"往下滚还能在右侧热敏小票上亲自盖章留念哦！",
-		],
-	},
-	{
-		id: "livehouse-stub",
-		group: "ticket",
-		label: "下北泽卡带票根",
-		topText: "SIDE A · 042",
-		bottomText: "下北泽茶室",
-		codeText: "LIVE",
-		width: 96,
-		lines: [
-			"检票入场！左侧卡带播放器装了好多宝藏日系曲目 ♪",
-			"也可以直接推门去互联茶室和大家一起点歌聊天！",
+			"蓝红双色航空便回执，今日邮路晴朗无阻~",
+			"拖动任意票根或贴纸，都能按你的喜好自由排版哦！",
 		],
 	},
 	{
@@ -1165,68 +806,31 @@ export const CURATED_HERO_STAMPS: readonly CuratedHeroStampItem[] = [
 		width: 94,
 		lines: [
 			"采集一株晴日小花夹进手账页，慢慢翻阅每一篇笔记吧~",
-			"拖动任意纪念章和贴纸都可以按你的喜好自由排版哦！",
-		],
-	},
-	{
-		id: "washi-date",
-		group: "ticket",
-		label: "和纸胶带日期签",
-		topText: "手账留念",
-		bottomText: "今日营业中~",
-		codeText: "ZAKKA",
-		width: 96,
-		lines: [
-			"撕下一小段马卡龙和纸胶带，记下今天来访的日期~",
-			"打开右下角「贴纸袋」还能在「印章票根」里自由挑款叠贴！",
+			"拖动任意票根和贴纸都可以按你的喜好自由排版哦！",
 		],
 	},
 	{
 		id: "shop-postal",
 		group: "seal",
-		label: "冷汐的杂货铺 · 纪念红章",
+		label: "冷汐的杂货铺 · 到此一游",
 		topText: "冷汐的杂货铺",
 		bottomText: "到此一游",
 		width: 84,
 		lines: [
-			"咚！盖上一枚「冷汐的杂货铺」圆形朱红邮戳，每次刷新文案都会变哦~",
-			"滚下去还能在右侧热敏小票上亲自盖访客红章哦！",
-		],
-	},
-	{
-		id: "teahouse-oval",
-		group: "seal",
-		label: "甜品茶室椭圆印",
-		topText: "TEA ROOM",
-		bottomText: "草莓红茶 · 营业",
-		width: 96,
-		lines: [
-			"午后茶室新鲜出炉草莓蛋糕与热红茶，慢慢看文章吧~",
-			"右侧还有一筒今日幸运签，待会记得抽一签看看运势！",
-		],
-	},
-	{
-		id: "kyoto-hanko",
-		group: "seal",
-		label: "京都和纸朱红方印",
-		topText: "冷汐杂货",
-		bottomText: "和纸留念",
-		width: 74,
-		lines: [
-			"朱泥落印！温润和纸手账本已为您盖好京都町家印记~",
-			"点导航栏小风铃可以切换柔和的杂货铺盖章轻音效哦。",
+			"欢迎来冷汐的杂货铺到此一游，慢慢翻翻手账吧~",
+			"往下面逛逛，还能在右侧热敏小票上点一下互动留念哦！",
 		],
 	},
 	{
 		id: "exlibris-crest",
 		group: "seal",
-		label: "星月童话藏书票",
+		label: "星月藏书票",
 		topText: "EX LIBRIS",
-		bottomText: "冷汐藏书",
+		bottomText: "晴日手账",
 		width: 86,
 		lines: [
-			"星月藏书票已盖印，把每一次折腾仔细装订成耐看的手账本~",
-			"按 Ctrl+K 可以立刻全站瞬移搜索想看的文章与项目。",
+			"夹一枚星月藏书票在扉页，把每次折腾好好收进手账本~",
+			"按 Ctrl+K 可以随时全站搜索想看的文章与项目。",
 		],
 	},
 	{
@@ -1238,8 +842,8 @@ export const CURATED_HERO_STAMPS: readonly CuratedHeroStampItem[] = [
 		codeText: "PASS",
 		width: 92,
 		lines: [
-			"叮！今日份放学后逛杂货铺打卡成功~",
-			"祝你今天写代码顺顺利利、心情像草莓汽水一样冒泡！",
+			"放学后逛博客打卡成功，祝今天写代码顺顺利利~",
+			"累了可以去左侧听听音乐盒，或去互联茶室歇一会儿 ♪",
 		],
 	},
 ] as const;
@@ -1264,14 +868,14 @@ export const CURATED_STAMP_ANCHORS: ReadonlyArray<{
 
 const VARIANT_DEFAULT_STAMPS: Record<string, HeroStampVariant[]> = {
 	v01: ["shop-postal"],
-	v02: ["washi-date", "teahouse-oval"],
+	v02: ["airmail-slip", "shop-postal"],
 	v03: ["airmail-slip", "shop-postal"],
-	v04: ["washi-date", "exlibris-crest"],
-	v05: ["washi-date", "school-punch"],
-	v06: ["livehouse-stub", "shop-postal"],
-	v07: ["herbarium-tag", "kyoto-hanko"],
+	v04: ["herbarium-tag", "exlibris-crest"],
+	v05: ["herbarium-tag", "school-punch"],
+	v06: ["airmail-slip", "shop-postal"],
+	v07: ["herbarium-tag", "shop-postal"],
 	v08: ["airmail-slip", "school-punch"],
-	v09: ["herbarium-tag", "kyoto-hanko"],
+	v09: ["herbarium-tag", "exlibris-crest"],
 	v10: ["herbarium-tag", "exlibris-crest"],
 };
 
@@ -1332,8 +936,8 @@ export const CURATED_HERO_ANCHORS: ReadonlyArray<{
 	{ x: 91.2, y: 70, w: 96, rot: -4, z: 21 },
 ];
 
-/** 6 位互不重复的代表角色用于首屏 SSR 初始呈现（平泽唯、波奇、花子君、智乃、博士、抱书少女） */
-export const CURATED_DEFAULT_INDICES = [0, 6, 20, 30, 40, 75] as const;
+/** 6 位互不重复的代表角色用于首屏 SSR 初始呈现（平泽唯、波奇、花子君、智乃、博士、土间埋） */
+export const CURATED_DEFAULT_INDICES = [0, 5, 17, 23, 29, 40] as const;
 
 function shuffleCopy<T>(arr: readonly T[]): T[] {
 	const copy = [...arr];

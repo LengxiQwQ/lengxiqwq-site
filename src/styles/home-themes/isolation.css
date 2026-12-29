@@ -56,12 +56,12 @@ html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
 }
 
 /* 接管全页基底：GPU 友好 20×20 点阵手账纸单层 SVG 瓦片（无横竖网格线，无 fixed 滚屏重绘） */
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"] {
+html[data-home-theme^="macaron-"][data-home-theme-active="true"] {
 	background-color: var(--mj-bg) !important;
 	background-image: none !important;
 }
 
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"] body {
+html[data-home-theme^="macaron-"][data-home-theme-active="true"] body {
 	background-color: var(--mj-bg) !important;
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.15' fill='%23ad9073' fill-opacity='0.34'/%3E%3C/svg%3E") !important;
 	background-size: 20px 20px !important;
@@ -73,7 +73,7 @@ html[data-home-theme="macaron-journal"][data-home-theme-active="true"] body {
 }
 
 /* 暗色模式：深可可点阵手账纸单层瓦片 */
-html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"] body {
+html.dark[data-home-theme^="macaron-"][data-home-theme-active="true"] body {
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.1' fill='%23ebceda' fill-opacity='0.14'/%3E%3C/svg%3E") !important;
 }
 
@@ -111,27 +111,27 @@ html.is-theme-switching::view-transition-new(root) {
 }
 
 /* 浏览器原生表面融入杂货铺手账世界（仅在手账主题激活时接管） */
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::selection {
+html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::selection {
 	background: var(--mj-accent-soft);
 	color: var(--mj-accent-ink);
 }
 
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar {
+html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar {
 	width: 9px;
 	height: 9px;
 }
 
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar-track {
+html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar-track {
 	background: var(--mj-bg);
 }
 
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb {
+html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb {
 	background: var(--mj-border-strong);
 	border-radius: 999px;
 	border: 2px solid var(--mj-bg);
 }
 
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb:hover {
+html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb:hover {
 	background: var(--mj-accent);
 }
 

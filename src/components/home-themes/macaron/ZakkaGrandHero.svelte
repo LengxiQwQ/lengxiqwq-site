@@ -55,7 +55,7 @@ const HERO_QUICK_LINKS = [
 	{ label: "留言板", href: "/guestbook/", tone: "lavender" },
 ] as const;
 
-const DOILY_TONES = ["pink", "lemon", "mint", "sky", "lavender"] as const;
+const DOILY_TONES = ["pink", "mint", "lemon", "sky", "lavender"] as const;
 
 async function handleHeroSocialClick(e: MouseEvent, link: MacaronProfileLink) {
 	const handled = await handleQuickCopySocialClick(e, link, onCopyToast);
@@ -219,7 +219,7 @@ const HERO_ANCHORS = CURATED_HERO_ANCHORS ?? [
 	{ x: 76.5, y: 83, w: 86, rot: 4, z: 17 },
 ];
 
-const DEFAULT_INDICES = CURATED_DEFAULT_INDICES ?? [0, 6, 20, 30, 40, 75];
+const DEFAULT_INDICES = CURATED_DEFAULT_INDICES ?? [0, 5, 17, 23, 29, 40];
 
 function createDefaultHeroStickers(
 	entries: readonly CuratedStickerItem[] = DEFAULT_INDICES.map(
@@ -938,42 +938,17 @@ onMount(() => {
 				<!-- 顶部单条居中淡粉和纸胶带 -->
 				<span class="mj-tape mj-tape-pink mj-sheet-top-tape" aria-hidden="true"></span>
 
-				<!-- 扉页四周精致扁平小花与枝叶角饰 -->
-				<svg class="mj-sheet-blossom is-tl" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
-					<path d="M5 20 C7 14, 12 13, 14 15 C10 17, 8 21, 5 20 Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linejoin="round" />
-					<g transform="translate(15 12)">
-						<circle cx="0" cy="-5.2" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
-						<circle cx="5" cy="-1.6" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
-						<circle cx="3.1" cy="4.2" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
-						<circle cx="-3.1" cy="4.2" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
-						<circle cx="-5" cy="-1.6" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
-						<circle cx="0" cy="0" r="2.7" fill="var(--v01-blossom-center)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-					</g>
-				</svg>
-
-				<svg class="mj-sheet-blossom is-tr" viewBox="0 0 26 24" width="22" height="20" fill="none" aria-hidden="true">
-					<path d="M4 18C9 12 14 9 21 6" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linecap="round" opacity="0.72" />
-					<path d="M12 13c-3.6-1.4-5-4.2-3.5-7 2.9 1.4 4.3 4.2 3.5 7Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.05" />
-					<circle cx="20" cy="6.5" r="2.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.05" />
-				</svg>
-
-				<svg class="mj-sheet-blossom is-bl" viewBox="0 0 26 24" width="22" height="20" fill="none" aria-hidden="true">
-					<path d="M22 6C17 12 12 15 5 18" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linecap="round" opacity="0.72" />
-					<path d="M14 11c3.6 1.4 5 4.2 3.5 7-2.9-1.4-4.3-4.2-3.5-7Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.05" />
-					<circle cx="6" cy="17.5" r="2.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.05" />
-				</svg>
-
-				<svg class="mj-sheet-blossom is-br" viewBox="0 0 28 28" width="22" height="22" aria-hidden="true">
-					<path d="M23 9 C20 14, 16 15, 14 13 C18 11, 20 8, 23 9 Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linejoin="round" />
-					<g transform="translate(13 15)">
-						<circle cx="0" cy="-4.6" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="4.4" cy="-1.4" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="2.7" cy="3.8" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="-2.7" cy="3.8" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="-4.4" cy="-1.4" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
-						<circle cx="0" cy="0" r="2.3" fill="var(--v01-blossom-center)" stroke="var(--v01-blossom-stroke)" stroke-width="1.1" />
-					</g>
-				</svg>
+				<!-- 融合 V10：内框平针虚线框 + 四角粉彩小三角拼布与十字绣 -->
+				<div class="mj-folio-inner-seam" aria-hidden="true">
+					<span class="mj-corner-patch is-tl"></span>
+					<span class="mj-corner-patch is-tr"></span>
+					<span class="mj-corner-patch is-bl"></span>
+					<span class="mj-corner-patch is-br"></span>
+					<span class="mj-corner-x is-tl">×</span>
+					<span class="mj-corner-x is-tr">×</span>
+					<span class="mj-corner-x is-bl">×</span>
+					<span class="mj-corner-x is-br">×</span>
+				</div>
 
 				<div class="mj-sheet-avatar">
 					<img src={avatar} alt={ownerName} width="66" height="66" decoding="async" />
@@ -1016,12 +991,18 @@ onMount(() => {
 					<span class="mj-caret" aria-hidden="true"></span>
 				</p>
 
-				<!-- V02 清爽矩形手账布签快捷入口 -->
-				<nav class="mj-sheet-links" aria-label="快捷入口">
-					{#each HERO_QUICK_LINKS as item (item.href)}
+				<!-- 融合 V03：硫酸纸索引快捷导航面板（无多余色点、居中对称排布 + 叶脉微隔断） -->
+				<nav class="mj-vellum-tabs" aria-label="快捷入口">
+					{#each HERO_QUICK_LINKS as item, idx (item.href)}
+						{#if idx > 0}
+							<svg class="mj-vein-divider" viewBox="0 0 10 18" width="9" height="16" fill="none" aria-hidden="true">
+								<path d="M5 2v14" stroke="var(--mj-border-strong)" stroke-width="1.1" stroke-linecap="round" opacity="0.72" />
+								<path d="M5 7L8 5M5 11L2 9" stroke="var(--mj-mint)" stroke-width="1" stroke-linecap="round" opacity="0.65" />
+							</svg>
+						{/if}
 						<a
 							href={item.href}
-							class={`mj-sheet-link tone-${item.tone}`}
+							class={`mj-vellum-tab tone-${item.tone}`}
 							onclick={() => playZakkaSfx("paper")}
 						>
 							<span>{item.label}</span>
@@ -1048,7 +1029,6 @@ onMount(() => {
 						>
 							<span class="mj-doily-cord" aria-hidden="true"></span>
 							<span class="mj-doily-medallion">
-								<span class="mj-doily-eyelet" aria-hidden="true"></span>
 								<span class="mj-doily-ico"><MacaronIcon name={iconName} size={16} /></span>
 							</span>
 							<span class="mj-doily-label" aria-hidden="true">{link.name}</span>
@@ -1389,7 +1369,7 @@ onMount(() => {
 		position: relative;
 		z-index: 4;
 		width: 100%;
-		padding: 1.72rem 2.15rem 1.42rem;
+		padding: 1.88rem 2.15rem 1.72rem;
 		border-radius: 8px;
 		background: transparent;
 		border: none;
@@ -1423,24 +1403,71 @@ onMount(() => {
 	}
 
 	.mj-sheet-top-tape {
-		top: -11px;
+		top: -8px;
 		left: 50%;
 		transform: translateX(-50%) rotate(-1.2deg);
 		width: 82px;
 		height: 20px;
 	}
 
-	.mj-sheet-blossom {
+	/* 融合 V10：扉页内圈平针虚线框 + 四角粉彩三角拼布与十字绣 */
+	.mj-folio-inner-seam {
 		position: absolute;
-		z-index: 2;
+		inset: 10px;
+		border-radius: 6px;
+		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 36%, var(--mj-border-strong));
 		pointer-events: none;
-		opacity: 0.88;
+		overflow: hidden;
+		z-index: 1;
 	}
 
-	.mj-sheet-blossom.is-tl { top: 16px; left: 17px; }
-	.mj-sheet-blossom.is-tr { top: 16px; right: 17px; }
-	.mj-sheet-blossom.is-bl { bottom: 15px; left: 17px; }
-	.mj-sheet-blossom.is-br { bottom: 15px; right: 17px; }
+	.mj-corner-patch {
+		position: absolute;
+		width: 30px;
+		height: 30px;
+		opacity: 0.78;
+	}
+
+	.mj-corner-patch.is-tl {
+		top: 0;
+		left: 0;
+		background-color: var(--v01-patch-pink);
+		clip-path: polygon(0 0, 100% 0, 0 100%);
+	}
+
+	.mj-corner-patch.is-tr {
+		top: 0;
+		right: 0;
+		background-color: var(--v01-patch-mint);
+		clip-path: polygon(0 0, 100% 0, 100% 100%);
+	}
+
+	.mj-corner-patch.is-bl {
+		bottom: 0;
+		left: 0;
+		background-color: var(--v01-patch-lemon);
+		clip-path: polygon(0 0, 0 100%, 100% 100%);
+	}
+
+	.mj-corner-patch.is-br {
+		bottom: 0;
+		right: 0;
+		background-color: var(--v01-patch-sky);
+		clip-path: polygon(100% 0, 0 100%, 100% 100%);
+	}
+
+	.mj-corner-x {
+		position: absolute;
+		font-family: var(--mj-font-mono);
+		font-size: 0.62rem;
+		font-weight: 800;
+		line-height: 1;
+	}
+
+	.mj-corner-x.is-tl { top: 4px; left: 6px; color: var(--mj-pink-ink); }
+	.mj-corner-x.is-tr { top: 4px; right: 6px; color: var(--mj-mint-ink); }
+	.mj-corner-x.is-bl { bottom: 4px; left: 6px; color: var(--mj-lemon-ink); }
+	.mj-corner-x.is-br { bottom: 4px; right: 6px; color: var(--mj-sky-ink); }
 
 	/* 清爽圆形头像框 */
 	.mj-sheet-avatar {
@@ -1533,87 +1560,128 @@ onMount(() => {
 		50%, 100% { opacity: 0; }
 	}
 
-	/* 扉页底部快捷入口：五色手账圆角矩形虚线布签（非胶囊、零阴影，与下方 5 枚虚线吊牌形成呼应） */
-	.mj-sheet-links {
+	/* Hero 内嵌快捷导航条（纯净无网格素雅柔纸条，清爽居中对称） */
+	.mj-vellum-tabs {
 		position: relative;
-		z-index: 1;
-		display: flex;
+		z-index: 2;
+		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: center;
-		gap: 0.42rem 0.48rem;
-		padding-top: 0.8rem;
-		border-top: 1px solid var(--mj-border);
+		gap: 0.16rem;
+		max-width: 100%;
+		margin: 0 auto;
+		padding: 0.34rem 0.64rem;
+		border-radius: 10px;
+		border: 1px solid color-mix(in srgb, var(--mj-border-strong) 62%, transparent);
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 56%, var(--mj-paper));
+		box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mj-paper) 78%, transparent);
 	}
 
-	.mj-sheet-link {
-		--btn-accent: var(--mj-pink);
-		--btn-ink: var(--mj-pink-ink);
-		--btn-soft: var(--mj-pink-soft);
+	.mj-vein-divider {
+		flex-shrink: 0;
+		opacity: 0.85;
+	}
+
+	.mj-vellum-tab {
+		--tab-tint: var(--mj-pink-soft);
+		--tab-ink: var(--mj-pink-ink);
+		--tab-dot: var(--mj-pink);
 		position: relative;
-		z-index: 1;
 		display: inline-flex;
 		align-items: center;
-		padding: 0.26rem 0.74rem;
+		justify-content: center;
+		padding: 0.32rem 0.78rem;
 		border-radius: 7px;
-		border: 1.5px dashed color-mix(in srgb, var(--btn-accent) 48%, var(--mj-border-strong));
-		background-color: var(--mj-paper);
 		color: var(--mj-ink-2);
-		font-size: 0.8rem;
-		font-weight: 600;
-		letter-spacing: 0.03em;
+		font-family: var(--mj-font-display);
+		font-size: 0.84rem;
+		font-weight: 700;
+		line-height: 1.25;
+		text-align: center;
 		text-decoration: none;
-		box-shadow: none;
 		transition:
-			transform 0.22s var(--v01-ease),
-			border-color 0.18s ease,
-			background-color 0.18s ease,
-			color 0.18s ease;
+			background-color 0.2s ease,
+			color 0.2s ease;
 	}
 
-	.mj-sheet-link.tone-mint {
-		--btn-accent: var(--mj-mint);
-		--btn-ink: var(--mj-mint-ink);
-		--btn-soft: var(--mj-mint-soft);
+	.mj-vellum-tab.tone-mint {
+		--tab-tint: var(--mj-mint-soft);
+		--tab-ink: var(--mj-mint-ink);
+		--tab-dot: var(--mj-mint);
 	}
 
-	.mj-sheet-link.tone-lemon {
-		--btn-accent: var(--mj-lemon);
-		--btn-ink: var(--mj-lemon-ink);
-		--btn-soft: var(--mj-lemon-soft);
+	.mj-vellum-tab.tone-lemon {
+		--tab-tint: var(--mj-lemon-soft);
+		--tab-ink: var(--mj-lemon-ink);
+		--tab-dot: #d4a228;
 	}
 
-	.mj-sheet-link.tone-sky {
-		--btn-accent: var(--mj-sky);
-		--btn-ink: var(--mj-sky-ink);
-		--btn-soft: var(--mj-sky-soft);
+	:global(html.dark) .mj-vellum-tab.tone-lemon {
+		--tab-dot: var(--mj-lemon);
 	}
 
-	.mj-sheet-link.tone-lavender {
-		--btn-accent: var(--mj-lavender);
-		--btn-ink: var(--mj-lavender-ink);
-		--btn-soft: var(--mj-lavender-soft);
+	.mj-vellum-tab.tone-sky {
+		--tab-tint: var(--mj-sky-soft);
+		--tab-ink: var(--mj-sky-ink);
+		--tab-dot: var(--mj-sky);
 	}
 
-	.mj-sheet-link:hover,
-	.mj-sheet-link:focus-visible {
-		border-color: var(--btn-accent);
-		background-color: color-mix(in srgb, var(--btn-soft) 68%, var(--mj-paper));
-		color: var(--btn-ink);
-		transform: scale(1.025);
-		box-shadow: none;
+	.mj-vellum-tab.tone-lavender {
+		--tab-tint: var(--mj-lavender-soft);
+		--tab-ink: var(--mj-lavender-ink);
+		--tab-dot: var(--mj-lavender);
 	}
 
-	.mj-sheet-link:active {
+	.mj-vellum-tab::after {
+		content: "";
+		position: absolute;
+		left: 0.62rem;
+		right: 0.62rem;
+		bottom: 3px;
+		height: 0;
+		border-bottom: 1.5px dashed var(--tab-dot);
+		transform: scaleX(0);
+		transform-origin: center;
+		transition: transform 0.22s var(--v01-ease);
+	}
+
+	.mj-vellum-tab:hover,
+	.mj-vellum-tab:focus-visible {
+		background-color: var(--tab-tint);
+		color: var(--tab-ink);
+	}
+
+	.mj-vellum-tab:hover::after,
+	.mj-vellum-tab:focus-visible::after {
+		transform: scaleX(1);
+	}
+
+	.mj-vellum-tab:active {
 		transform: scale(0.97);
 	}
 
-	/* 底部保留标志性悬垂 5 枚圆形虚线社交吊牌（统一零悬停彩色阴影、保持虚线质感） */
+	@media (max-width: 480px) {
+		.mj-vein-divider {
+			display: none;
+		}
+		.mj-vellum-tabs {
+			gap: 0.22rem;
+			padding: 0.3rem 0.42rem;
+		}
+		.mj-vellum-tab {
+			padding: 0.24rem 0.52rem;
+			font-size: 0.78rem;
+		}
+	}
+
+	/* 底部保留标志性悬垂 5 枚圆形虚线社交吊牌（锁定容器高度 76px，悬停走纯 GPU transform 绝不牵动整个 Hero 扉页上下跳动！） */
 	.mj-doily-tags {
 		display: flex;
 		align-items: flex-start;
 		justify-content: center;
 		gap: 0.78rem;
+		height: 76px;
 		margin-top: -6px;
 		position: relative;
 		z-index: 3;
@@ -1689,7 +1757,8 @@ onMount(() => {
 		width: 2px;
 		height: var(--cord-len, 18px);
 		border-left: 2px dotted var(--tag-border);
-		transition: height 0.24s var(--v01-ease);
+		transform-origin: top center;
+		transition: transform 0.24s var(--v01-ease);
 	}
 
 	.mj-doily-medallion {
@@ -1718,26 +1787,12 @@ onMount(() => {
 		pointer-events: none;
 	}
 
-	.mj-doily-eyelet {
-		position: absolute;
-		top: 3px;
-		left: 50%;
-		transform: translateX(-50%);
-		width: 4.5px;
-		height: 4.5px;
-		border-radius: 999px;
-		background: var(--mj-bg);
-		border: 1.2px solid var(--tag-border);
-		z-index: 2;
-	}
-
 	.mj-doily-ico {
 		position: relative;
 		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		margin-top: 2px;
 	}
 
 	.mj-doily-label {
@@ -1769,13 +1824,20 @@ onMount(() => {
 
 	.mj-doily-tag:hover .mj-doily-cord,
 	.mj-doily-tag:focus-visible .mj-doily-cord {
-		height: calc(var(--cord-len, 18px) + 4px);
+		transform: scaleY(1.16);
 	}
 
 	.mj-doily-tag:hover .mj-doily-medallion,
 	.mj-doily-tag:focus-visible .mj-doily-medallion {
+		border-style: dotted;
 		background-color: color-mix(in srgb, var(--tag-soft) 68%, var(--mj-paper));
+		transform: translateY(3px);
 		box-shadow: none;
+	}
+
+	.mj-doily-tag:hover .mj-doily-medallion::before,
+	.mj-doily-tag:focus-visible .mj-doily-medallion::before {
+		border-style: dotted;
 	}
 
 	.mj-doily-tag:hover .mj-doily-label,
@@ -1979,30 +2041,32 @@ onMount(() => {
 	.mj-wp-dots {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.32rem;
+		gap: 0.42rem;
 		position: relative;
 		z-index: 1;
 	}
 
 	.mj-wp-dot {
-		width: 14px;
-		height: 14px;
+		width: 12px;
+		height: 12px;
 		border-radius: 999px;
-		border: 2px solid var(--mj-paper);
+		border: none;
 		background: var(--dot);
-		box-shadow: 0 0 0 1px rgba(56, 46, 43, 0.22);
+		box-shadow: inset 0 0 0 1px rgba(56, 46, 43, 0.18);
 		cursor: pointer;
 		padding: 0;
-		transition: transform 0.2s var(--v01-spring), box-shadow 0.16s ease;
+		transition: transform 0.18s var(--v01-ease), box-shadow 0.16s ease;
 	}
 
 	.mj-wp-dot:hover {
-		transform: scale(1.2);
+		transform: scale(1.12);
 	}
 
 	.mj-wp-dot.is-active {
-		transform: scale(1.22);
-		box-shadow: 0 0 0 2px var(--mj-accent);
+		transform: scale(1.04);
+		box-shadow:
+			0 0 0 1.5px var(--mj-paper),
+			0 0 0 2.8px var(--dot);
 	}
 
 	.mj-dock-sep {
@@ -2255,10 +2319,17 @@ onMount(() => {
 			max-height: 760px;
 		}
 		.mj-frosted-sheet {
-			padding: 1.5rem 1.25rem 1.35rem;
+			padding: 1.55rem 1.25rem 1.45rem;
 		}
-		.mj-sheet-blossom {
-			display: none;
+		.mj-folio-inner-seam {
+			inset: 7px;
+		}
+		.mj-corner-patch {
+			width: 22px;
+			height: 22px;
+		}
+		.mj-corner-x {
+			font-size: 0.54rem;
 		}
 		.mj-sheet-avatar {
 			width: 58px;
@@ -2268,9 +2339,9 @@ onMount(() => {
 			font-size: 0.84rem;
 			margin-bottom: 0.92rem;
 		}
-		.mj-sheet-link {
-			padding: 0.22rem 0.56rem;
-			font-size: 0.76rem;
+		.mj-vellum-tab {
+			padding: 0.24rem 0.54rem;
+			font-size: 0.78rem;
 		}
 		.mj-doily-tags {
 			gap: 0.5rem;

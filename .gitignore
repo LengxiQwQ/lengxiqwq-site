@@ -4,6 +4,9 @@ dist/
 # generated vndb covers
 public/vndb-covers/
 
+# generated homepage retina thumbnails
+public/_thumbs/
+
 # generated types
 .astro/
 

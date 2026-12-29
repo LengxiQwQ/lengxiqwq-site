@@ -8,7 +8,7 @@ import type {
 	MacaronNavItem,
 	MacaronSiteSwitcherItem,
 } from "./types";
-import { BRAND_LOGO_STORAGE_KEY, BRAND_LOGOS } from "./variantAssets";
+import { BRAND_LOGO_LOCKUP } from "./variantAssets";
 import { playZakkaSfx } from "./zakkaSfx";
 
 interface Props {
@@ -59,7 +59,6 @@ const ACCENT_PRESETS: Array<{
 	{ key: "lemon", label: "奶油柠檬", color: "#E7C055" },
 ];
 
-let activeLogoId = $state<string>(BRAND_LOGOS[0].id);
 let openDropdown = $state<string | null>(null);
 let siteMenuOpen = $state(false);
 let paletteOpen = $state(false);
@@ -73,18 +72,6 @@ let headerEl: HTMLElement | null = $state(null);
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let lastHoverOpenedName: string | null = null;
 let lastHoverOpenedAt = 0;
-
-const activeBrandLogo = $derived(
-	BRAND_LOGOS.find((item) => item.id === activeLogoId) ?? BRAND_LOGOS[0],
-);
-
-function selectBrandLogo(id: string) {
-	activeLogoId = id;
-	playZakkaSfx("sticker");
-	try {
-		localStorage.setItem(BRAND_LOGO_STORAGE_KEY, id);
-	} catch {}
-}
 
 function isNavUrlActive(linkUrl: string, external?: boolean): boolean {
 	if (external || !linkUrl || linkUrl === "#") return false;
@@ -200,13 +187,6 @@ $effect(() => {
 });
 
 onMount(() => {
-	try {
-		const savedLogo = localStorage.getItem(BRAND_LOGO_STORAGE_KEY);
-		if (savedLogo && BRAND_LOGOS.some((l) => l.id === savedLogo)) {
-			activeLogoId = savedLogo;
-		}
-	} catch {}
-
 	let observer: IntersectionObserver | null = null;
 	if (sentinelEl && typeof IntersectionObserver !== "undefined") {
 		observer = new IntersectionObserver(
@@ -278,7 +258,7 @@ onMount(() => {
 	bind:this={headerEl}
 >
 	<nav class="mj-navbar" aria-label="主导航">
-		<!-- 左侧：2.5D 融合吉祥物招牌 + 扇贝蕾丝糖纸折叠品牌面板 -->
+		<!-- 左侧：一体化芳文社萌系看板娘 ×「冷汐的杂货铺」融合横标 + 杂货铺分店菜单 -->
 		<div class="mj-brand-box">
 			<button
 				type="button"
@@ -286,114 +266,64 @@ onMount(() => {
 				class:is-open={siteMenuOpen}
 				aria-haspopup="menu"
 				aria-expanded={siteMenuOpen}
-				aria-label={`${siteTitle}（切换招牌徽章或访问分店）`}
+				aria-label={`${siteTitle}（查看杂货铺分店）`}
 				onclick={toggleSiteMenu}
 			>
-				<span class="mj-brand-mascot-wrap">
-					<img
-						src={activeBrandLogo.src}
-						alt={activeBrandLogo.label}
-						class="mj-brand-mascot"
-						width="46"
-						height="46"
-						decoding="async"
-					/>
-				</span>
-				<span class="mj-brand-wordmark">
-					<span class="mj-brand-title">{siteTitle}</span>
-				</span>
+				<img
+					src={BRAND_LOGO_LOCKUP.src}
+					alt={siteTitle}
+					class="mj-brand-lockup-img"
+					width="132"
+					height="54"
+					decoding="async"
+				/>
 				<span class="mj-brand-caret" class:open={siteMenuOpen}>
 					<MacaronIcon name="chevron-down" size={13} />
 				</span>
 			</button>
 
-			{#if siteMenuOpen}
+			{#if siteMenuOpen && siteSwitcher.length > 0}
 				<div
 					class="mj-menu-panel mj-site-panel"
 					class:is-up={menuPlacement === "up"}
 					role="menu"
 				>
-					<div class="mj-lace-scallop-cap" aria-hidden="true">
-						<span class="mj-scallop-crest"></span>
-						<svg class="mj-cap-bow" viewBox="0 0 72 18" width="66" height="16">
-							<path d="M4 9h20M48 9h20" stroke="var(--v01-ribbon-stroke)" stroke-width="1.2" stroke-dasharray="2.5 2.5" stroke-linecap="round" />
-							<path d="M36 9 C31 4, 25 4.5, 26 9 C25 13.5, 31 14, 36 9 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.35" stroke-linejoin="round" />
-							<path d="M36 9 C41 4, 47 4.5, 46 9 C47 13.5, 41 14, 36 9 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.35" stroke-linejoin="round" />
-							<circle cx="36" cy="9" r="2.6" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" />
-							<circle cx="18" cy="9" r="1.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="0.9" />
-							<circle cx="54" cy="9" r="1.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="0.9" />
-						</svg>
-					</div>
-
+					<span class="mj-tape mj-tape-pink mj-panel-washi" aria-hidden="true"></span>
 					<div class="mj-candy-body">
 						<div class="mj-menu-section">
 							<div class="mj-menu-head">
-								<span>小店招牌徽章</span>
-								<span class="mj-head-hint">{activeBrandLogo.label}</span>
+								<span>杂货铺分店</span>
 							</div>
-							<div class="mj-logo-picker" role="group" aria-label="切换导航栏品牌徽章">
-								{#each BRAND_LOGOS as logo (logo.id)}
-									{@const selected = logo.id === activeBrandLogo.id}
-									<button
-										type="button"
-										class="mj-logo-option"
-										class:is-selected={selected}
-										aria-pressed={selected}
-										onclick={() => selectBrandLogo(logo.id)}
-									>
-										<img
-											src={logo.src}
-											alt={logo.label}
-											width="44"
-											height="44"
-											loading="lazy"
-											decoding="async"
-										/>
-										<span class="mj-logo-opt-name">{logo.label}</span>
-										{#if selected}
-											<span class="mj-logo-opt-check" aria-hidden="true">
-												<MacaronIcon name="check" size={11} />
+							<div class="mj-menu-list">
+								{#each siteSwitcher as item (item.title)}
+									{#if item.disabled}
+										<div class="mj-menu-item is-disabled" role="menuitem" aria-disabled="true">
+											<span class="mj-menu-label"><span>{item.title}</span></span>
+											<span class="mj-menu-tag">{item.disabledLabel ?? "筹备中"}</span>
+										</div>
+									{:else}
+										<a
+											href={item.url}
+											target={item.external ? "_blank" : undefined}
+											rel={item.external ? "noopener noreferrer" : undefined}
+											class="mj-menu-item"
+											class:is-current={!item.external && item.url === "/"}
+											role="menuitem"
+											onclick={closeAllMenus}
+										>
+											<span class="mj-menu-label">
+												<span class="mj-menu-text">{item.title}</span>
 											</span>
-										{/if}
-									</button>
+											{#if !item.external && item.url === "/"}
+												<span class="mj-menu-current-chip">当前</span>
+											{:else if item.external}
+												<span class="mj-menu-ext"><MacaronIcon name="external" size={13} /></span>
+											{/if}
+										</a>
+									{/if}
 								{/each}
 							</div>
 						</div>
-
-						{#if siteSwitcher.length > 0}
-							<div class="mj-menu-section is-branches">
-								<div class="mj-menu-head">
-									<span>杂货铺分店</span>
-								</div>
-								<div class="mj-menu-list">
-									{#each siteSwitcher as item (item.title)}
-										{#if item.disabled}
-											<div class="mj-menu-item is-disabled" role="menuitem" aria-disabled="true">
-												<span>{item.title}</span>
-												<span class="mj-menu-tag">筹备中</span>
-											</div>
-										{:else}
-											<a
-												href={item.url}
-												target={item.external ? "_blank" : undefined}
-												rel={item.external ? "noopener noreferrer" : undefined}
-												class="mj-menu-item"
-												class:is-current={!item.external && item.url === "/"}
-												role="menuitem"
-												onclick={closeAllMenus}
-											>
-												<span>{item.title}</span>
-												{#if !item.external && item.url === "/"}
-													<span class="mj-menu-check"><MacaronIcon name="check" size={14} /></span>
-												{:else if item.external}
-													<span class="mj-menu-ext"><MacaronIcon name="external" size={13} /></span>
-												{/if}
-											</a>
-										{/if}
-									{/each}
-								</div>
-							</div>
-						{/if}
 					</div>
 				</div>
 			{/if}
@@ -432,28 +362,17 @@ onMount(() => {
 								class:is-up={menuPlacement === "up"}
 								role="menu"
 							>
-								<!-- 扇贝花边糖纸折页顶饰 + 手绘蝴蝶结浆果花 -->
-								<div class="mj-lace-scallop-cap" aria-hidden="true">
-									<span class="mj-scallop-crest"></span>
-									<svg class="mj-cap-bow" viewBox="0 0 64 18" width="58" height="16">
-										<path d="M4 9h17M43 9h17" stroke="var(--v01-ribbon-stroke)" stroke-width="1.2" stroke-dasharray="2.5 2.5" stroke-linecap="round" />
-										<path d="M32 9 C27 4.2, 21.5 4.8, 22.5 9 C21.5 13.2, 27 13.8, 32 9 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.35" stroke-linejoin="round" />
-										<path d="M32 9 C37 4.2, 42.5 4.8, 41.5 9 C42.5 13.2, 37 13.8, 32 9 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.35" stroke-linejoin="round" />
-										<circle cx="32" cy="9" r="2.5" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" />
-										<circle cx="15" cy="9" r="1.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="0.9" />
-										<circle cx="49" cy="9" r="1.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="0.9" />
-									</svg>
-								</div>
-
+								<span class="mj-tape mj-tape-mint mj-panel-washi" aria-hidden="true"></span>
 								<div class="mj-candy-body is-compact">
 									<div class="mj-menu-list is-dropdown">
 										{#each link.children as child (child.name)}
+											{@const current = isNavUrlActive(child.url, child.external)}
 											<a
 												href={child.url}
 												target={child.external ? "_blank" : undefined}
 												rel={child.external ? "noopener noreferrer" : undefined}
 												class="mj-menu-item"
-												class:is-current={isNavUrlActive(child.url, child.external)}
+												class:is-current={current}
 												role="menuitem"
 												onclick={closeAllMenus}
 											>
@@ -461,9 +380,11 @@ onMount(() => {
 													{#if child.icon}
 														<span class="mj-menu-ico"><MacaronIcon name={child.icon} size={15} /></span>
 													{/if}
-													<span>{child.name}</span>
+													<span class="mj-menu-text">{child.name}</span>
 												</span>
-												{#if child.external}
+												{#if current}
+													<span class="mj-menu-current-dot" aria-hidden="true"></span>
+												{:else if child.external}
 													<span class="mj-menu-ext"><MacaronIcon name="external" size={13} /></span>
 												{/if}
 											</a>
@@ -494,11 +415,11 @@ onMount(() => {
 			{/each}
 		</div>
 
-		<!-- 右侧圆角方形虚线小工具键组（手账文具小方章，非胶囊） -->
+		<!-- 右侧圆形虚线小工具键组（悬停切点线 + 图标专属微动效；点击轻按压下沉手感） -->
 		<div class="mj-tools">
 			<button
 				type="button"
-				class="v01-lace-btn mj-tool-btn mj-search-icon-btn"
+				class="mj-tool-btn mj-search-icon-btn"
 				aria-label="搜索全站文章与项目（Ctrl K）"
 				onclick={() => {
 					playZakkaSfx("paper");
@@ -510,17 +431,20 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="v01-lace-btn mj-tool-btn mj-music-btn"
+				class="mj-tool-btn mj-music-btn"
 				class:is-playing={isPlayingMusic}
 				aria-label={isPlayingMusic ? "暂停背景音乐" : "播放背景音乐"}
 				onclick={onToggleMusic}
 			>
 				<MacaronIcon name="music" size={16} />
+				{#if isPlayingMusic}
+					<span class="mj-tool-state-dot" aria-hidden="true"></span>
+				{/if}
 			</button>
 
 			<button
 				type="button"
-				class="v01-lace-btn mj-tool-btn mj-sfx-btn"
+				class="mj-tool-btn mj-sfx-btn"
 				class:is-playing={sfxEnabled}
 				aria-label={sfxEnabled ? "关闭杂货铺轻音效" : "开启杂货铺风铃与盖章轻音效"}
 				onclick={onToggleSfx}
@@ -530,7 +454,7 @@ onMount(() => {
 
 			<button
 				type="button"
-				class="v01-lace-btn mj-tool-btn mj-theme-mode-btn"
+				class="mj-tool-btn mj-theme-mode-btn"
 				aria-label={isDark ? "切换到奶油亮色手账" : "切换到台灯暗夜手账"}
 				onclick={() => {
 					playZakkaSfx("paper");
@@ -543,7 +467,7 @@ onMount(() => {
 			<div class="mj-palette-wrap">
 				<button
 					type="button"
-					class="v01-lace-btn mj-tool-btn mj-palette-btn"
+					class="mj-tool-btn mj-palette-btn"
 					class:is-open={paletteOpen}
 					aria-label="调整马卡龙强调色"
 					aria-haspopup="menu"
@@ -559,14 +483,7 @@ onMount(() => {
 						class:is-up={menuPlacement === "up"}
 						role="menu"
 					>
-						<div class="mj-lace-scallop-cap" aria-hidden="true">
-							<span class="mj-scallop-crest"></span>
-							<svg class="mj-cap-bow" viewBox="0 0 64 18" width="56" height="16">
-								<path d="M5 9h16M43 9h16" stroke="var(--v01-ribbon-stroke)" stroke-width="1.2" stroke-dasharray="2.5 2.5" stroke-linecap="round" />
-								<circle cx="32" cy="9" r="3.6" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
-								<circle cx="32" cy="9" r="1.4" fill="var(--v01-blossom-center)" />
-							</svg>
-						</div>
+						<span class="mj-tape mj-tape-lemon mj-panel-washi" aria-hidden="true"></span>
 						<div class="mj-candy-body">
 							<div class="mj-menu-section">
 								<div class="mj-menu-head">
@@ -578,6 +495,7 @@ onMount(() => {
 											type="button"
 											class="mj-palette-chip"
 											class:is-selected={activeAccent === item.key}
+											style={`--chip-color:${item.color}`}
 											onclick={() => {
 												playZakkaSfx("sticker");
 												onChangeAccent(item.key);
@@ -585,7 +503,7 @@ onMount(() => {
 											}}
 										>
 											<span class="mj-swatch" style={`background:${item.color}`}></span>
-											<span>{item.label}</span>
+											<span class="mj-palette-name">{item.label}</span>
 											{#if activeAccent === item.key}
 												<span class="mj-palette-check"><MacaronIcon name="check" size={13} /></span>
 											{/if}
@@ -699,24 +617,6 @@ onMount(() => {
 					{/if}
 				{/each}
 
-				<!-- 移动端品牌徽章快切 -->
-				<div class="mj-drawer-prefs">
-					<div class="mj-drawer-group-title">招牌徽章</div>
-					<div class="mj-drawer-logo-row">
-						{#each BRAND_LOGOS as logo (logo.id)}
-							<button
-								type="button"
-								class="mj-drawer-logo-btn"
-								class:is-selected={logo.id === activeBrandLogo.id}
-								aria-label={`切换品牌徽章：${logo.label}`}
-								onclick={() => selectBrandLogo(logo.id)}
-							>
-								<img src={logo.src} alt={logo.label} width="36" height="36" loading="lazy" decoding="async" />
-							</button>
-						{/each}
-					</div>
-				</div>
-
 				<!-- 移动端配色与轻音效切换 -->
 				<div class="mj-drawer-prefs">
 					<div class="mj-drawer-group-title">主题配色与音效</div>
@@ -792,7 +692,7 @@ onMount(() => {
 		gap: 0.75rem;
 	}
 
-	/* 左侧 2.5D 融合吉祥物招牌 */
+	/* 左侧：一体化萌系看板娘 ×「冷汐的杂货铺」融合招牌 */
 	.mj-brand-box {
 		position: relative;
 		display: flex;
@@ -803,9 +703,9 @@ onMount(() => {
 		position: relative;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.5rem;
-		height: 2.65rem;
-		padding: 0 0.72rem 0 0.26rem;
+		gap: 0.28rem;
+		height: 3.35rem;
+		padding: 0 0.48rem 0 0.14rem;
 		border-radius: 10px;
 		border: none;
 		background: transparent;
@@ -815,65 +715,44 @@ onMount(() => {
 		transition:
 			background-color 0.18s ease,
 			color 0.18s ease,
-			transform 0.22s var(--v01-ease);
+			transform 0.2s var(--v01-ease);
 	}
 
 	.mj-brand-lockup:hover,
 	.mj-brand-lockup:focus-visible,
 	.mj-brand-lockup.is-open {
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 56%, transparent);
 		color: var(--mj-accent-ink);
 		box-shadow: none;
 	}
 
 	.mj-brand-lockup:active {
-		transform: scale(0.98);
+		transform: translateY(1px) scale(0.97);
 	}
 
-	.mj-brand-mascot-wrap {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 2.85rem;
-		height: 2.85rem;
-		margin: -0.35rem 0;
-		flex-shrink: 0;
-	}
-
-	.mj-brand-mascot {
-		width: 48px;
-		height: 48px;
+	.mj-brand-lockup-img {
+		--brand-y: -6px;
+		display: block;
+		height: 53px;
+		width: auto;
+		max-width: 164px;
 		object-fit: contain;
-		filter: drop-shadow(0 3px 4px rgba(64, 42, 32, 0.16));
-		transition: transform 0.26s var(--v01-spring);
+		transform: translateY(var(--brand-y));
+		filter: drop-shadow(0 2px 4px rgba(64, 42, 32, 0.14));
+		user-select: none;
+		-webkit-user-drag: none;
+		transition: transform 0.24s cubic-bezier(0.22, 1.35, 0.36, 1);
 	}
 
-	.mj-brand-lockup:hover .mj-brand-mascot,
-	.mj-brand-lockup.is-open .mj-brand-mascot {
-		transform: rotate(-4deg) scale(1.07);
-	}
-
-	.mj-brand-wordmark {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		line-height: 1.1;
-		gap: 0.14rem;
-	}
-
-	.mj-brand-title {
-		font-family: var(--mj-font-display);
-		font-size: 1.02rem;
-		font-weight: 800;
-		letter-spacing: 0.03em;
-		white-space: nowrap;
+	.mj-brand-lockup:hover .mj-brand-lockup-img,
+	.mj-brand-lockup.is-open .mj-brand-lockup-img {
+		transform: translateY(var(--brand-y)) scale(1.035);
 	}
 
 	.mj-brand-caret {
 		display: inline-flex;
 		color: var(--mj-ink-3);
-		margin-left: 0.05rem;
+		margin-left: 0.02rem;
 		transition: transform 0.2s ease, color 0.16s ease;
 	}
 
@@ -999,25 +878,25 @@ onMount(() => {
 	}
 
 	/* =====================================================================
-	   核心亮点：扇贝蕾丝糖纸折叠下拉菜单（.mj-menu-panel）
-	   顶部真实扇贝蕾丝冠边 + 手绘蝴蝶结饰花 + 可见草莓糖霜波点底纸 +
-	   虚线缝边分隔 + 悬停波浪蕾丝底线与透亮糖果斜纹（绝非厚重纯色条！）
+	   手账和纸胶带缝线便签下拉菜单（.mj-menu-panel）
+	   告别呆板纯色覆盖：亚麻细网格纸面 + 内嵌平针虚线框 + 顶贴和纸胶带；
+	   条目悬停/选中改用左侧书签条 + 底部刺绣虚线滑出 + 轻柔墨色变化
 	   ===================================================================== */
 	.mj-menu-panel {
 		position: absolute;
-		top: calc(100% + 0.68rem);
+		top: calc(100% + 0.72rem);
 		left: 0;
-		min-width: 12.2rem;
-		padding-top: 9px;
+		min-width: 12.6rem;
+		padding-top: 6px;
 		background: transparent;
-		filter: drop-shadow(0 12px 26px rgba(68, 38, 48, 0.2));
+		filter: drop-shadow(0 12px 24px rgba(68, 42, 38, 0.16));
 		z-index: 80;
 		overflow: visible;
-		animation: mjDropDown 0.14s var(--v01-ease) both;
+		animation: mjDropDown 0.15s var(--v01-ease) both;
 	}
 
 	:global(html.dark) .mj-menu-panel {
-		filter: drop-shadow(0 14px 32px rgba(6, 2, 12, 0.62));
+		filter: drop-shadow(0 14px 30px rgba(6, 2, 12, 0.58));
 	}
 
 	/* 隐形悬停桥梁，防滑向下拉菜单途中闪关 */
@@ -1032,8 +911,8 @@ onMount(() => {
 
 	.mj-menu-panel.is-up {
 		top: auto;
-		bottom: calc(100% + 0.68rem);
-		animation: mjDropUp 0.2s var(--v01-ease);
+		bottom: calc(100% + 0.72rem);
+		animation: mjDropUp 0.18s var(--v01-ease);
 	}
 
 	.mj-menu-panel.is-up::before {
@@ -1041,63 +920,44 @@ onMount(() => {
 		bottom: -0.95rem;
 	}
 
-	.mj-lace-scallop-cap {
-		position: relative;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 22px;
-		margin: 0;
-		background-color: var(--mj-paper);
-		background-image: var(--v01-paper-grain);
-		background-size: 180px 180px;
-		border-left: 1px solid var(--mj-border-strong);
-		border-right: 1px solid var(--mj-border-strong);
-		z-index: 2;
-	}
-
-	.mj-scallop-crest {
-		position: absolute;
-		top: -10px;
-		left: -1px;
-		right: -1px;
-		height: 11px;
-		background-image: var(--v01-lace-scallop-top);
-		background-repeat: repeat-x;
-		background-size: 20px 11px;
-		pointer-events: none;
-	}
-
-	.mj-cap-bow {
-		position: relative;
-		z-index: 2;
-		display: block;
+	.mj-panel-washi {
+		top: -2px;
+		left: 50%;
+		transform: translateX(-50%) rotate(-1.5deg);
+		width: 56px;
+		height: 14px;
+		z-index: 4;
 	}
 
 	.mj-candy-body {
 		position: relative;
-		border-radius: 0 0 14px 14px;
+		border-radius: 13px;
 		border: 1px solid var(--mj-border-strong);
-		border-top: 1px solid var(--mj-border);
 		background-color: var(--mj-paper);
-		background-image: var(--v01-paper-grain);
-		background-size: 180px 180px;
+		background-image: var(--v01-linen-weave);
+		background-size: 18px 18px;
+		padding-top: 0.25rem;
 	}
 
+	/* 内嵌平针虚线手账框（与 Hero 四角虚线框、评论锁边布条一脉相承） */
+	.mj-candy-body::before {
+		content: "";
+		position: absolute;
+		inset: 5px;
+		border-radius: 9px;
+		border: 1px dashed color-mix(in srgb, var(--mj-accent) 26%, var(--mj-border-strong));
+		pointer-events: none;
+		z-index: 0;
+	}
 
 	.mj-site-panel {
-		width: 18rem;
+		width: 13.8rem;
 	}
 
 	.mj-menu-section {
 		position: relative;
 		z-index: 1;
-		padding: 0.56rem 0.68rem 0.66rem;
-	}
-
-	.mj-menu-section.is-branches {
-		border-top: 1px solid var(--mj-border);
-		padding-top: 0.52rem;
+		padding: 0.56rem 0.74rem 0.68rem;
 	}
 
 	.mj-nav-dropdown {
@@ -1141,110 +1001,53 @@ onMount(() => {
 		color: var(--mj-accent-ink);
 	}
 
-	.mj-head-hint {
-		font-family: var(--mj-font-body);
-		font-size: 0.66rem;
-		font-weight: 600;
-		color: var(--mj-ink-3);
-	}
-
-	/* 4 枚招牌徽章 2x2 切换格 */
-	.mj-logo-picker {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0.4rem;
-	}
-
-	.mj-logo-option {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.24rem;
-		padding: 0.46rem 0.36rem 0.42rem;
-		border-radius: 10px;
-		border: 1px solid var(--mj-border);
-		background-color: var(--mj-paper);
-		color: var(--mj-ink-2);
-		box-shadow: none;
-		cursor: pointer;
-		transition:
-			border-color 0.18s ease,
-			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.22s var(--v01-ease);
-	}
-
-	.mj-logo-option:hover,
-	.mj-logo-option:focus-visible,
-	.mj-logo-option.is-selected {
-		border-color: color-mix(in srgb, var(--mj-accent) 45%, var(--mj-border));
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
-		color: var(--mj-accent-ink);
-		box-shadow: none;
-	}
-
-	.mj-logo-option:hover {
-		transform: scale(1.025);
-	}
-
-	.mj-logo-option:active {
-		transform: scale(0.97);
-	}
-
-	.mj-logo-option img {
-		width: 44px;
-		height: 44px;
-		object-fit: contain;
-		filter: drop-shadow(0 2px 3px rgba(64, 42, 32, 0.14));
-	}
-
-	.mj-logo-opt-name {
-		font-size: 0.69rem;
-		font-weight: 700;
-		white-space: nowrap;
-	}
-
-	.mj-logo-opt-check {
-		position: absolute;
-		top: 5px;
-		right: 6px;
-		color: var(--mj-accent-ink);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-	}
-
 	.mj-menu-list {
 		position: relative;
 		z-index: 1;
 		display: flex;
 		flex-direction: column;
-		gap: 0.22rem;
+		gap: 0.18rem;
 	}
 
 	.mj-menu-list.is-dropdown {
-		padding: 0.48rem 0.56rem 0.56rem;
+		padding: 0.56rem 0.66rem 0.62rem;
 	}
 
-	/* 菜单条目：清爽无虚线柔彩填充高亮 */
+	/* 菜单条目：告别普通纯色块覆盖！左侧书签丝带标 + 底部刺绣绣线 + 柔雅墨色推进 */
 	.mj-menu-item {
 		position: relative;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.65rem;
-		padding: 0.46rem 0.64rem;
-		border-radius: 9px;
-		border: none;
+		padding: 0.44rem 0.62rem 0.48rem 0.78rem;
+		border-radius: 7px;
+		border: 1px dashed transparent;
+		background: transparent;
 		color: var(--mj-ink);
 		font-size: 0.84rem;
 		font-weight: 600;
 		text-decoration: none;
 		box-shadow: none;
 		transition:
+			border-color 0.18s ease,
 			background-color 0.18s ease,
 			color 0.18s ease;
+	}
+
+	/* 左侧细书签条 */
+	.mj-menu-item::before {
+		content: "";
+		position: absolute;
+		left: 3px;
+		top: 50%;
+		width: 3px;
+		height: 54%;
+		border-radius: 999px;
+		background: var(--mj-accent);
+		transform: translateY(-50%) scaleY(0);
+		opacity: 0;
+		transition: transform 0.22s cubic-bezier(0.34, 1.48, 0.64, 1), opacity 0.16s ease;
 	}
 
 	.mj-menu-label {
@@ -1252,6 +1055,29 @@ onMount(() => {
 		align-items: center;
 		gap: 0.48rem;
 		min-width: 0;
+		transition: transform 0.2s var(--v01-ease);
+	}
+
+	.mj-menu-text {
+		position: relative;
+		padding-bottom: 4px;
+	}
+
+	/* 文本下方纤细刺绣平针+十字绣线 */
+	.mj-menu-text::after {
+		content: "";
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 5px;
+		background-image: var(--v01-wave-accent);
+		background-repeat: repeat-x;
+		background-size: 15px 5px;
+		clip-path: inset(0 100% 0 0);
+		opacity: 0.88;
+		pointer-events: none;
+		transition: clip-path 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
 	.mj-menu-ico {
@@ -1263,17 +1089,57 @@ onMount(() => {
 		transition: color 0.16s ease;
 	}
 
-	.mj-menu-item:hover .mj-menu-ico,
+	.mj-menu-item:hover:not(.is-disabled),
+	.mj-menu-item:focus-visible:not(.is-disabled) {
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-menu-item:hover:not(.is-disabled)::before,
+	.mj-menu-item:focus-visible:not(.is-disabled)::before,
+	.mj-menu-item.is-current::before {
+		transform: translateY(-50%) scaleY(1);
+		opacity: 1;
+	}
+
+	.mj-menu-item:hover:not(.is-disabled) .mj-menu-label,
+	.mj-menu-item:focus-visible:not(.is-disabled) .mj-menu-label {
+		transform: translateX(3px);
+	}
+
+	.mj-menu-item:hover:not(.is-disabled) .mj-menu-text::after,
+	.mj-menu-item:focus-visible:not(.is-disabled) .mj-menu-text::after {
+		clip-path: inset(0 0% 0 0);
+	}
+
+	.mj-menu-item:hover:not(.is-disabled) .mj-menu-ico,
 	.mj-menu-item.is-current .mj-menu-ico {
 		color: var(--mj-accent-ink);
 	}
 
-	.mj-menu-item:hover,
-	.mj-menu-item:focus-visible,
+	/* 选中态：虚线细边框 + 极浅纸色洗光 + 右侧小印记（绝非整块纯色糊底） */
 	.mj-menu-item.is-current {
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+		border-color: color-mix(in srgb, var(--mj-accent) 46%, var(--mj-border-strong));
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 28%, transparent);
 		color: var(--mj-accent-ink);
-		box-shadow: none;
+		font-weight: 700;
+	}
+
+	.mj-menu-current-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 75% 15% 75% 15%;
+		background: var(--mj-accent);
+		flex-shrink: 0;
+	}
+
+	.mj-menu-current-chip {
+		padding: 0.04rem 0.36rem;
+		border-radius: 5px;
+		border: 1px dashed color-mix(in srgb, var(--mj-accent) 52%, var(--mj-border));
+		font-size: 0.64rem;
+		font-weight: 700;
+		color: var(--mj-accent-ink);
+		flex-shrink: 0;
 	}
 
 	.mj-menu-item.is-disabled {
@@ -1285,18 +1151,23 @@ onMount(() => {
 		font-size: 0.67rem;
 		padding: 0.06rem 0.38rem;
 		border-radius: 5px;
-		border: 1px solid var(--mj-border);
+		border: 1px dashed var(--mj-border-strong);
 		background: var(--mj-paper-warm);
 		color: var(--mj-ink-3);
 	}
 
-	.mj-menu-ext,
-	.mj-menu-check {
+	.mj-menu-ext {
 		display: inline-flex;
-		opacity: 0.8;
+		opacity: 0.72;
+		transition: opacity 0.16s ease, transform 0.18s var(--v01-ease);
 	}
 
-	/* 右侧圆形虚线小工具键（保留正圆形态，零模糊零阴影） */
+	.mj-menu-item:hover .mj-menu-ext {
+		opacity: 1;
+		transform: translate(1px, -1px);
+	}
+
+	/* 右侧圆形虚线小工具键：鼠标悬停完全静止，仅点击时触发清脆单次弹跳反馈 */
 	.mj-tools {
 		display: flex;
 		align-items: center;
@@ -1304,11 +1175,27 @@ onMount(() => {
 	}
 
 	.mj-tool-btn {
+		--btn-accent: var(--mj-accent);
+		--btn-ink: var(--mj-accent-ink);
+		--btn-soft: var(--mj-accent-soft);
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		width: 2.24rem;
 		height: 2.24rem;
 		padding: 0;
 		border-radius: 999px;
+		border: 1.5px dashed var(--mj-stitch-card);
+		background-color: var(--mj-paper);
 		color: var(--mj-ink-2);
+		box-shadow: none;
+		cursor: pointer;
+		transition:
+			transform 0.14s var(--v01-ease),
+			border-color 0.18s ease,
+			background-color 0.18s ease,
+			color 0.18s ease;
 	}
 
 	.mj-search-icon-btn {
@@ -1344,25 +1231,97 @@ onMount(() => {
 	.mj-tool-btn :global(svg) {
 		position: relative;
 		z-index: 1;
+		transition: transform 0.24s cubic-bezier(0.22, 1.35, 0.36, 1);
 	}
 
-	.mj-sfx-btn:hover :global(svg) {
-		animation: mjBellRing 0.55s ease;
+	/* 悬停时圆环变清晰点线 + 柔彩提亮，激活态（播放中/开启音效/已展开）保留柔和静态提示 */
+	.mj-tool-btn:hover,
+	.mj-tool-btn:focus-visible {
+		border-style: dotted;
+		border-width: 2px;
+		border-color: var(--btn-accent);
+		background-color: color-mix(in srgb, var(--btn-soft) 66%, var(--mj-paper));
+		color: var(--btn-ink);
+		transform: scale(1.05);
 	}
 
-	.mj-tool-btn.is-playing {
-		--btn-accent: var(--mj-mint);
-		--btn-ink: var(--mj-mint-ink);
-		--btn-soft: var(--mj-mint-soft);
+	.mj-tool-btn.is-playing,
+	.mj-tool-btn.is-open {
+		border-color: var(--btn-accent);
+		background-color: color-mix(in srgb, var(--btn-soft) 56%, var(--mj-paper));
+		color: var(--btn-ink);
 	}
 
-	.mj-music-btn.is-playing :global(svg) {
-		animation: mjNoteSway 1.9s ease-in-out infinite;
+	/* 点击瞬间利落的按压下沉手感 */
+	.mj-tool-btn:active {
+		transform: translateY(1.5px) scale(0.92);
+		transition-duration: 0.08s;
 	}
 
-	@keyframes mjNoteSway {
-		0%, 100% { transform: rotate(-6deg) scale(1); }
-		50% { transform: rotate(7deg) scale(1.06); }
+	/* 5 枚按钮各自的悬停微动画（单次灵动触发，音乐播放态绝不无限晃动） */
+	.mj-search-icon-btn:hover :global(svg),
+	.mj-search-icon-btn:focus-visible :global(svg) {
+		animation: mjNavSearchPeek 0.44s cubic-bezier(0.22, 1.4, 0.36, 1);
+	}
+
+	.mj-music-btn:hover :global(svg),
+	.mj-music-btn:focus-visible :global(svg) {
+		animation: mjNavNoteHop 0.48s cubic-bezier(0.22, 1.4, 0.36, 1);
+	}
+
+	.mj-sfx-btn:hover :global(svg),
+	.mj-sfx-btn:focus-visible :global(svg) {
+		transform-origin: 50% 18%;
+		animation: mjNavBellSwing 0.52s ease;
+	}
+
+	.mj-theme-mode-btn:hover :global(svg),
+	.mj-theme-mode-btn:focus-visible :global(svg) {
+		transform: rotate(24deg) scale(1.1);
+	}
+
+	.mj-palette-btn:hover :global(svg),
+	.mj-palette-btn:focus-visible :global(svg) {
+		animation: mjNavPaletteTilt 0.46s cubic-bezier(0.22, 1.4, 0.36, 1);
+	}
+
+	@keyframes mjNavSearchPeek {
+		0% { transform: scale(1) rotate(0deg); }
+		45% { transform: scale(1.14) rotate(-14deg); }
+		100% { transform: scale(1.06) rotate(-6deg); }
+	}
+
+	@keyframes mjNavNoteHop {
+		0% { transform: translateY(0) rotate(0deg); }
+		32% { transform: translateY(-2.5px) rotate(-12deg) scale(1.1); }
+		66% { transform: translateY(0.5px) rotate(8deg) scale(1.04); }
+		100% { transform: translateY(0) rotate(0deg); }
+	}
+
+	@keyframes mjNavBellSwing {
+		0% { transform: rotate(0deg); }
+		22% { transform: rotate(15deg); }
+		46% { transform: rotate(-13deg); }
+		70% { transform: rotate(7deg); }
+		100% { transform: rotate(0deg); }
+	}
+
+	@keyframes mjNavPaletteTilt {
+		0% { transform: rotate(0deg) scale(1); }
+		45% { transform: rotate(-16deg) scale(1.12); }
+		100% { transform: rotate(-8deg) scale(1.06); }
+	}
+
+	/* 音乐播放中仅以右下角一枚安静薄荷小圆点提示，零持续晃动 */
+	.mj-tool-state-dot {
+		position: absolute;
+		right: 4px;
+		bottom: 4px;
+		width: 5px;
+		height: 5px;
+		border-radius: 999px;
+		background: var(--mj-mint);
+		pointer-events: none;
 	}
 
 	.mj-palette-wrap {
@@ -1372,23 +1331,24 @@ onMount(() => {
 	.mj-palette-panel {
 		left: auto;
 		right: 0;
-		width: 14rem;
+		width: 14.2rem;
 	}
 
 	.mj-palette-grid {
 		display: grid;
 		grid-template-columns: 1fr;
-		gap: 0.28rem;
+		gap: 0.22rem;
 	}
 
+	/* 配色条同样采用左侧色标 + 虚线描边，彻底去掉平庸纯色覆盖 */
 	.mj-palette-chip {
 		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 0.55rem;
-		padding: 0.44rem 0.58rem;
-		border-radius: 9px;
-		border: none;
+		padding: 0.42rem 0.6rem 0.42rem 0.72rem;
+		border-radius: 8px;
+		border: 1px dashed transparent;
 		background: transparent;
 		color: var(--mj-ink);
 		font-size: 0.82rem;
@@ -1396,16 +1356,51 @@ onMount(() => {
 		box-shadow: none;
 		cursor: pointer;
 		transition:
+			border-color 0.18s ease,
 			background-color 0.18s ease,
 			color 0.18s ease;
 	}
 
+	.mj-palette-chip::before {
+		content: "";
+		position: absolute;
+		left: 3px;
+		top: 50%;
+		width: 3px;
+		height: 52%;
+		border-radius: 999px;
+		background: var(--chip-color, var(--mj-accent));
+		transform: translateY(-50%) scaleY(0);
+		opacity: 0;
+		transition: transform 0.22s cubic-bezier(0.34, 1.48, 0.64, 1), opacity 0.16s ease;
+	}
+
+	.mj-palette-name {
+		transition: transform 0.18s var(--v01-ease);
+	}
+
 	.mj-palette-chip:hover,
-	.mj-palette-chip:focus-visible,
+	.mj-palette-chip:focus-visible {
+		border-color: color-mix(in srgb, var(--chip-color, var(--mj-accent)) 45%, var(--mj-border));
+		color: var(--mj-ink);
+	}
+
+	.mj-palette-chip:hover::before,
+	.mj-palette-chip:focus-visible::before,
+	.mj-palette-chip.is-selected::before {
+		transform: translateY(-50%) scaleY(1);
+		opacity: 1;
+	}
+
+	.mj-palette-chip:hover .mj-palette-name {
+		transform: translateX(2px);
+	}
+
 	.mj-palette-chip.is-selected {
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
-		color: var(--mj-accent-ink);
-		box-shadow: none;
+		border-color: color-mix(in srgb, var(--chip-color, var(--mj-accent)) 62%, var(--mj-border-strong));
+		background-color: color-mix(in srgb, var(--chip-color, var(--mj-accent)) 12%, transparent);
+		color: var(--mj-ink);
+		font-weight: 700;
 	}
 
 	.mj-palette-check {
@@ -1572,36 +1567,6 @@ onMount(() => {
 		border-top: 1px solid var(--mj-border);
 	}
 
-	.mj-drawer-logo-row {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 0.42rem;
-	}
-
-	.mj-drawer-logo-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		padding: 0.3rem;
-		border-radius: 10px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper);
-		cursor: pointer;
-		transition: border-color 0.18s ease, background-color 0.18s ease;
-	}
-
-	.mj-drawer-logo-btn:hover,
-	.mj-drawer-logo-btn.is-selected {
-		border-color: color-mix(in srgb, var(--mj-accent) 48%, var(--mj-border));
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
-	}
-
-	.mj-drawer-logo-btn img {
-		width: 34px;
-		height: 34px;
-		object-fit: contain;
-	}
-
 	.mj-drawer-accent-row {
 		display: flex;
 		align-items: center;
@@ -1690,16 +1655,13 @@ onMount(() => {
 			width: 2.02rem;
 			height: 2.02rem;
 		}
-		.mj-brand-mascot-wrap {
-			width: 2.3rem;
-			height: 2.3rem;
+		.mj-brand-lockup {
+			height: 2.75rem;
 		}
-		.mj-brand-mascot {
-			width: 38px;
-			height: 38px;
-		}
-		.mj-brand-title {
-			font-size: 0.88rem;
+		.mj-brand-lockup-img {
+			--brand-y: -4.5px;
+			height: 44px;
+			max-width: 132px;
 		}
 	}
 </style>

@@ -1,8 +1,12 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import MacaronIcon from "./MacaronIcon.svelte";
+import MacaronFooterSignature from "./MacaronFooterSignature.svelte";
 import type { MacaronFriendItem } from "./types";
-import { FOOTER_MASCOTS, type FooterMascotItem } from "./variantAssets";
+import {
+	FOOTER_MASCOTS,
+	type FooterMascotItem,
+	pickRandomFooterMascots,
+} from "./variantAssets";
 import { playZakkaSfx } from "./zakkaSfx";
 
 interface Props {
@@ -12,24 +16,41 @@ interface Props {
 
 let { siteTitle, friends: _friends }: Props = $props();
 
+const FOOTER_SLOT_COUNT = 6;
+
+// 客户端挂载时立即从 25 位不重复角色池中随机抽 6 位上岗，避免 SSR 固定名单闪现
+let displayedMascots = $state<FooterMascotItem[]>([]);
 let activeMascotId = $state<string | null>(null);
 let activeGreeting = $state("");
-let waveAll = $state(false);
+let summonedAll = $state(false);
+let bellSpeakCursor = $state(-1);
 let bellRinging = $state(false);
 let peekingRowEl: HTMLDivElement | null = $state(null);
-let bubbleTimer: ReturnType<typeof setTimeout> | null = null;
-let waveTimer: ReturnType<typeof setTimeout> | null = null;
 let bellTimer: ReturnType<typeof setTimeout> | null = null;
 
 function dismissBubble() {
-	if (bubbleTimer) {
-		clearTimeout(bubbleTimer);
-		bubbleTimer = null;
-	}
 	activeMascotId = null;
 }
 
+function rerollMascots() {
+	displayedMascots = pickRandomFooterMascots(FOOTER_SLOT_COUNT);
+	summonedAll = false;
+	activeMascotId = null;
+	activeGreeting = "";
+	bellSpeakCursor = -1;
+}
+
 onMount(() => {
+	rerollMascots();
+	let lastRoute = window.location.pathname + window.location.search;
+
+	const handleRouteChange = () => {
+		const nextRoute = window.location.pathname + window.location.search;
+		if (nextRoute === lastRoute) return;
+		lastRoute = nextRoute;
+		rerollMascots();
+	};
+
 	const onDocPointerDown = (e: PointerEvent) => {
 		if (!activeMascotId) return;
 		const target = e.target as Node | null;
@@ -41,13 +62,26 @@ onMount(() => {
 			dismissBubble();
 		}
 	};
+
+	type SwupLike = {
+		hooks?: {
+			on?: (event: string, fn: () => void) => void;
+			off?: (event: string, fn: () => void) => void;
+		};
+	};
+	const swup = (window as Window & { swup?: SwupLike }).swup;
+	swup?.hooks?.on?.("page:view", handleRouteChange);
+	document.addEventListener("astro:page-load", handleRouteChange);
+	window.addEventListener("popstate", handleRouteChange);
 	document.addEventListener("pointerdown", onDocPointerDown);
 	document.addEventListener("keydown", onDocKeyDown);
+
 	return () => {
+		swup?.hooks?.off?.("page:view", handleRouteChange);
+		document.removeEventListener("astro:page-load", handleRouteChange);
+		window.removeEventListener("popstate", handleRouteChange);
 		document.removeEventListener("pointerdown", onDocPointerDown);
 		document.removeEventListener("keydown", onDocKeyDown);
-		if (bubbleTimer) clearTimeout(bubbleTimer);
-		if (waveTimer) clearTimeout(waveTimer);
 		if (bellTimer) clearTimeout(bellTimer);
 	};
 });
@@ -60,38 +94,51 @@ function pickTimeGreeting(mascot: FooterMascotItem): string {
 	return mascot.night;
 }
 
-function handleMascotClick(mascot: FooterMascotItem) {
-	if (bubbleTimer) clearTimeout(bubbleTimer);
+function handleMascotClick(mascot: FooterMascotItem, idx: number) {
+	if (activeMascotId === mascot.id) {
+		activeMascotId = null;
+		playZakkaSfx("paper");
+		return;
+	}
+	bellSpeakCursor = idx;
 	activeMascotId = mascot.id;
 	activeGreeting = pickTimeGreeting(mascot);
 	playZakkaSfx("sticker");
-	bubbleTimer = setTimeout(() => {
-		activeMascotId = null;
-	}, 4200);
 }
 
-// 唱片店录音室黄铜小按铃：按一下响起清脆铃声，6 位探头店员依次致意
+// 杂货铺桌沿小按铃：首次按铃全员从页脚背后跃起，把小手搭在卡片顶边上常驻露面；继续按铃挨个轮流发言！
 function pressCounterBell() {
-	if (waveTimer) clearTimeout(waveTimer);
-	if (bubbleTimer) clearTimeout(bubbleTimer);
-	if (bellTimer) clearTimeout(bellTimer);
+	const activeList =
+		displayedMascots.length > 0
+			? displayedMascots
+			: FOOTER_MASCOTS.slice(0, FOOTER_SLOT_COUNT);
+	if (activeList.length === 0) return;
 
+	if (bellTimer) clearTimeout(bellTimer);
 	bellRinging = true;
-	waveAll = true;
 	playZakkaSfx("chime");
-	const hostMascot = FOOTER_MASCOTS[1] ?? FOOTER_MASCOTS[0];
-	activeMascotId = hostMascot.id;
-	activeGreeting = "叮~ 谢谢逛完冷汐的杂货铺，下次再来喝茶翻手账呀 OωO";
+
+	const isCompact =
+		typeof window !== "undefined" &&
+		window.matchMedia("(max-width: 680px)").matches;
+	const visibleCount = isCompact
+		? Math.min(4, activeList.length)
+		: activeList.length;
+
+	if (!summonedAll) {
+		summonedAll = true;
+		bellSpeakCursor = 0;
+	} else {
+		bellSpeakCursor = (bellSpeakCursor + 1) % visibleCount;
+	}
+
+	const speaker = activeList[bellSpeakCursor] ?? activeList[0];
+	activeMascotId = speaker.id;
+	activeGreeting = pickTimeGreeting(speaker);
 
 	bellTimer = setTimeout(() => {
 		bellRinging = false;
 	}, 520);
-	waveTimer = setTimeout(() => {
-		waveAll = false;
-	}, 1450);
-	bubbleTimer = setTimeout(() => {
-		activeMascotId = null;
-	}, 3800);
 }
 
 const footerLinks = [
@@ -108,16 +155,21 @@ const currentYear = new Date().getFullYear();
 </script>
 
 <footer class="mj-footer-zone">
-	<!-- 趴在杂货铺手账封底上边缘的 6 位探头小店员 + 桌沿马卡龙按铃 -->
+	<!-- 常态躲在封底卡片【背后】(z-index: 2 < 8)；呼叫或点选后跃出跨过卡片顶边，将横线与卡片上沿精准对齐、小手搭在前缘(z-index: 10 > 8) -->
 	<div
 		bind:this={peekingRowEl}
 		class="mj-peeking-row"
-		class:is-waving={waveAll}
-		aria-label="桌边探头小店员"
+		class:is-summoned={summonedAll}
+		aria-label="躲在页脚背后的 6 位探头小店员"
 	>
-		{#each FOOTER_MASCOTS as mascot, idx (mascot.id)}
-			<div class="mj-peek-slot" style={`--wave-delay:${idx * 85}ms`}>
-				{#if activeMascotId === mascot.id}
+		{#each displayedMascots as mascot, idx (mascot.id)}
+			{@const isSpeaking = activeMascotId === mascot.id}
+			{@const isPopped = summonedAll || isSpeaking}
+			<div
+				class="mj-peek-slot"
+				style={`--wave-delay:${idx * 68}ms; --peek-edge-drop:${mascot.edgeOffsetPct}%`}
+			>
+				{#if isSpeaking}
 					<div class="mj-peek-bubble" role="status">
 						<span class="mj-peek-speaker">
 							{mascot.name}
@@ -129,25 +181,34 @@ const currentYear = new Date().getFullYear();
 				<button
 					type="button"
 					class="mj-peek-btn"
-					class:is-talking={activeMascotId === mascot.id}
-					aria-label={`和${mascot.name}打招呼`}
-					onclick={() => handleMascotClick(mascot)}
+					class:is-popped={isPopped}
+					class:is-speaking={isSpeaking}
+					aria-expanded={isPopped}
+					aria-label={`点击让躲在页脚后的${mascot.name}探头打招呼`}
+					onclick={() => handleMascotClick(mascot, idx)}
 				>
-					<img src={mascot.src} alt={mascot.name} width="84" height="76" loading="lazy" decoding="async" />
+					<img
+						src={mascot.src}
+						alt={mascot.name}
+						width="104"
+						height="96"
+						loading="lazy"
+						decoding="async"
+					/>
 				</button>
 			</div>
 		{/each}
 
-		<!-- 扁平哑光马卡龙杂货铺柜台小按铃 -->
+		<!-- 扁平哑光马卡龙杂货铺柜台小按铃（底座轻搭在封底卡片顶边之上） -->
 		<div class="mj-counter-bell-slot">
 			<button
 				type="button"
 				class="mj-counter-bell"
 				class:is-ringing={bellRinging}
-				aria-label="按一下杂货铺桌沿小按铃，和探头店员打招呼"
+				aria-label={summonedAll ? "再按一下小按铃，让下一位店员发言" : "一键呼叫躲在页脚后的全部店员"}
 				onclick={pressCounterBell}
 			>
-				<span class="mj-bell-tip" aria-hidden="true">叮~</span>
+				<span class="mj-bell-tip" aria-hidden="true">{summonedAll ? "下一位~" : "呼叫店员"}</span>
 				<svg class="mj-bell-svg" viewBox="0 0 48 38" width="46" height="36" aria-hidden="true">
 					<g class="mj-bell-waves">
 						<path d="M8.5 11.5c-2.2 2.2-2.6 4.8-2 7.2M5.2 9.2c-2.6 2.8-3 6.2-2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
@@ -196,6 +257,9 @@ const currentYear = new Date().getFullYear();
 			</nav>
 		</div>
 
+		<!-- 滚到底部自动起笔的 LengxiQwQ 100 款动态手写签名展台 -->
+		<MacaronFooterSignature />
+
 		<!-- 底部左右对称版权与致谢信息 -->
 		<div class="mj-footer-bottom">
 			<div class="mj-colophon-group">
@@ -233,68 +297,140 @@ const currentYear = new Date().getFullYear();
 <style>
 	.mj-footer-zone {
 		max-width: 1460px;
-		margin: 2.5rem auto 0;
+		margin: 4.2rem auto 0;
 		padding: 0 1rem 2.4rem;
+		position: relative;
+		z-index: 20;
+		isolation: isolate;
 	}
 
+	/*
+	 * 底部基准线 y = 0 严格齐平 .mj-footer-card 顶边：
+	 * - 未呼出时角色按钮 z-index: 2 藏于卡片(z-index: 8)之后，向下缩进露出头顶/发饰；
+	 * - 呼出后先在卡片后方跃起越过顶边，在最高点切至 z-index: 10 并轻落回 --peek-edge-drop，
+	 *   使贴纸底部的桌沿横线与卡片上沿 1:1 对齐，小手与道具自然搭在卡片前缘之上！
+	 */
 	.mj-peeking-row {
 		display: flex;
 		align-items: flex-end;
 		justify-content: center;
-		gap: clamp(0.45rem, 2.1vw, 2rem);
+		gap: clamp(0.45rem, 2vw, 1.85rem);
+		min-height: clamp(78px, 7.6vw, 102px);
 		padding: 0 1rem;
-		margin-bottom: -14px;
+		margin-bottom: 0;
 		position: relative;
-		z-index: 8;
+		z-index: auto;
 	}
 
 	.mj-peek-slot {
 		position: relative;
+		z-index: auto;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 	}
 
 	.mj-peek-btn {
+		position: relative;
+		z-index: 2;
 		border: none;
 		background: transparent;
 		padding: 0;
 		cursor: pointer;
-		transform: translateY(4px);
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+		/* 常态缩藏在封底卡片背后，仅露头顶/耳朵/帽檐邀请互动 */
+		transform: translateY(46%);
+		transition: transform 0.3s cubic-bezier(0.22, 1.24, 0.36, 1);
 	}
 
-	.mj-peek-btn:hover,
-	.mj-peek-btn.is-talking {
-		transform: translateY(-10px) rotate(-2deg);
+	.mj-peek-btn:not(.is-popped):hover,
+	.mj-peek-btn:not(.is-popped):focus-visible {
+		transform: translateY(28%);
 	}
 
-	.mj-peeking-row.is-waving .mj-peek-btn {
-		animation: mjMascotWave 0.68s cubic-bezier(0.22, 1, 0.36, 1) var(--wave-delay, 0ms);
+	/* 呼出或单点后：从卡片后方跃出、越过顶边切换至前层(z-index:10)，让贴纸横线对齐卡片顶边、小手搭在前缘 */
+	.mj-peek-btn.is-popped {
+		z-index: 10;
+		transform: translateY(var(--peek-edge-drop, 6%));
+		animation: mjMascotClimbOut 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
 	}
 
-	@keyframes mjMascotWave {
-		0%, 100% { transform: translateY(4px) rotate(0deg); }
-		42% { transform: translateY(-15px) rotate(-4deg) scale(1.04); }
-		72% { transform: translateY(-5px) rotate(2deg); }
+	.mj-peeking-row.is-summoned .mj-peek-btn.is-popped {
+		animation-delay: var(--wave-delay, 0ms);
 	}
 
+	.mj-peek-btn.is-speaking {
+		z-index: 11;
+	}
+
+	@keyframes mjMascotClimbOut {
+		0% {
+			transform: translateY(46%) scale(0.97);
+			z-index: 2;
+		}
+		48% {
+			transform: translateY(-10px) scale(1.03);
+			z-index: 2;
+		}
+		50% {
+			transform: translateY(-10px) scale(1.03);
+			z-index: 10;
+		}
+		78% {
+			transform: translateY(calc(var(--peek-edge-drop, 6%) + 2px)) scale(1.01, 0.985);
+			z-index: 10;
+		}
+		100% {
+			transform: translateY(var(--peek-edge-drop, 6%)) scale(1);
+			z-index: 10;
+		}
+	}
+
+	/*
+	 * 统一各角色头部与道具的视觉体量（避免横幅款过矮、竖幅款过高），
+	 * 发言态与悬停微抬放在 img 层，与按钮层的攀爬 keyframes 彻底解耦零冲突
+	 */
 	.mj-peek-btn img {
 		display: block;
-		width: clamp(64px, 6.4vw, 86px);
-		height: auto;
+		height: clamp(76px, 7.4vw, 98px);
+		width: auto;
+		max-width: clamp(92px, 8.8vw, 118px);
+		object-fit: contain;
 		filter: var(--mj-sticker-shadow);
 		user-select: none;
 		-webkit-user-drag: none;
+		transform-origin: center bottom;
+		transition: transform 0.24s cubic-bezier(0.22, 1.3, 0.36, 1);
 	}
 
-	/* 扁平哑光马卡龙杂货铺桌沿小按铃 */
+	.mj-peek-btn.is-popped:hover img,
+	.mj-peek-btn.is-popped:focus-visible img {
+		transform: translateY(-3px) scale(1.025);
+	}
+
+	.mj-peek-btn.is-speaking img {
+		transform: translateY(-6px) rotate(-1.5deg) scale(1.045);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mj-peek-btn.is-popped {
+			animation: none;
+			transform: translateY(var(--peek-edge-drop, 6%));
+			z-index: 10;
+		}
+		.mj-peek-btn,
+		.mj-peek-btn img {
+			transition: none;
+		}
+	}
+
+	/* 扁平哑光马卡龙杂货铺桌沿小按铃（置于封底卡片前缘之上，与店员小手齐平落座） */
 	.mj-counter-bell-slot {
 		position: relative;
+		z-index: 12;
 		display: flex;
 		align-items: flex-end;
 		margin-left: 0.25rem;
-		margin-bottom: 10px;
+		margin-bottom: -6px;
 	}
 
 	.mj-counter-bell {
@@ -380,13 +516,13 @@ const currentYear = new Date().getFullYear();
 
 	.mj-peek-bubble {
 		position: absolute;
-		bottom: calc(100% + 10px);
+		bottom: calc(100% + 16px);
 		left: 50%;
 		transform: translateX(-50%);
 		width: max-content;
 		max-width: min(16rem, calc(100vw - 2rem));
-		padding: 0.56rem 0.82rem;
-		border-radius: 10px;
+		padding: 0.56rem 0.84rem;
+		border-radius: 11px;
 		border: 1px solid var(--mj-border-strong);
 		background-color: var(--mj-paper);
 		color: var(--mj-ink);
@@ -396,7 +532,7 @@ const currentYear = new Date().getFullYear();
 		display: flex;
 		flex-direction: column;
 		gap: 0.18rem;
-		z-index: 25;
+		z-index: 30;
 		animation: mjBubblePop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
@@ -406,7 +542,7 @@ const currentYear = new Date().getFullYear();
 		animation-name: mjBubblePopEdge;
 	}
 
-	.mj-peek-slot:first-child .mj-peek-bubble::after { left: 34px; }
+	.mj-peek-slot:first-child .mj-peek-bubble::after { left: 50px; }
 
 	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble {
 		left: auto;
@@ -415,7 +551,7 @@ const currentYear = new Date().getFullYear();
 		animation-name: mjBubblePopEdge;
 	}
 
-	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble::after { left: auto; right: 26px; }
+	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble::after { left: auto; right: 50px; }
 
 	@keyframes mjBubblePopEdge {
 		from { opacity: 0; transform: translateY(6px) scale(0.94); }
@@ -427,8 +563,8 @@ const currentYear = new Date().getFullYear();
 		position: absolute;
 		top: 100%;
 		left: 50%;
-		width: 10px;
-		height: 10px;
+		width: 8px;
+		height: 8px;
 		background: var(--mj-paper);
 		border-right: 1px solid var(--mj-border-strong);
 		border-bottom: 1px solid var(--mj-border-strong);
@@ -451,10 +587,10 @@ const currentYear = new Date().getFullYear();
 		to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 	}
 
-	/* 清爽哑光杂货铺手账封底卡片（外框干净实线，虚线留给导航按钮与红印章） */
+	/* 清爽哑光杂货铺手账封底卡片（不透明层 z-index: 8 稳稳遮挡后方缩藏的角色，呼出后店员跃至 z-index: 10 把小手搭在顶边上） */
 	.mj-footer-card {
 		position: relative;
-		z-index: 5;
+		z-index: 8;
 		padding: 1.38rem 1.8rem 1.3rem;
 		border-radius: 14px;
 		border: 1px solid var(--mj-border);
@@ -598,9 +734,17 @@ const currentYear = new Date().getFullYear();
 	.mj-love-heart:hover { transform: scale(1.24); }
 
 	@media (max-width: 680px) {
-		.mj-footer-zone { padding: 0 0.65rem 6.2rem; }
+		.mj-footer-zone { padding: 0 0.65rem 2.6rem; }
 		.mj-footer-bottom { padding-right: 0; }
-		.mj-peeking-row { gap: 0.2rem; margin-bottom: -10px; }
+		.mj-peeking-row {
+			gap: 0.22rem;
+			min-height: 70px;
+			margin-bottom: 0;
+		}
+		.mj-peek-btn img {
+			height: 68px;
+			max-width: 82px;
+		}
 		.mj-peek-slot { position: static; }
 		.mj-peek-slot:first-child .mj-peek-bubble,
 		.mj-peek-slot:nth-of-type(6) .mj-peek-bubble,
@@ -614,10 +758,8 @@ const currentYear = new Date().getFullYear();
 		.mj-peek-bubble::after { display: none; }
 		.mj-peek-slot:nth-child(5),
 		.mj-peek-slot:nth-child(6) { display: none; }
-		.mj-counter-bell-slot { margin-bottom: 6px; }
+		.mj-counter-bell-slot { margin-bottom: -3px; }
 		.mj-bell-svg { width: 38px; height: 30px; }
 		.mj-footer-card { padding: 1.05rem 1.05rem 1.2rem; }
-		.mj-liner-rpm,
-		.mj-footer-notch { display: none; }
 	}
 </style>

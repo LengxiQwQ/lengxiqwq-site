@@ -20,7 +20,9 @@ let {
 }: Props = $props();
 
 const meta = $derived(
-	CURATED_STAMP_BY_ID.get(stampId) ?? CURATED_HERO_STAMPS[4],
+	CURATED_STAMP_BY_ID.get(stampId) ??
+		CURATED_STAMP_BY_ID.get("shop-postal") ??
+		CURATED_HERO_STAMPS[0],
 );
 const kind = $derived<HeroStampVariant>(meta.id);
 const displayTop = $derived(topText || meta.topText);
@@ -28,7 +30,7 @@ const displayBottom = $derived(bottomText || meta.bottomText);
 </script>
 
 {#if kind === "airmail-slip"}
-	<!-- 2. 航空便蓝红条纹信笺回执 -->
+	<!-- 1. 航空便蓝红条纹信笺回执 -->
 	<div class="hz-airmail" aria-hidden="true">
 		<span class="hz-air-band"></span>
 		<span class="hz-air-title">{meta.topText}</span>
@@ -36,18 +38,8 @@ const displayBottom = $derived(bottomText || meta.bottomText);
 		<span class="hz-air-sub">{meta.bottomText}</span>
 		<span class="hz-air-band"></span>
 	</div>
-{:else if kind === "livehouse-stub"}
-	<!-- 3. 下北泽卡带 Livehouse 票根 -->
-	<div class="hz-stub" aria-hidden="true">
-		<span class="hz-stub-head">
-			<span class="hz-stub-tag">{meta.codeText}</span>
-			<span class="hz-stub-no mj-tabular">{meta.topText}</span>
-		</span>
-		<span class="hz-stub-body">{meta.bottomText}</span>
-		<span class="hz-stub-foot mj-tabular">{todayStamp}</span>
-	</div>
 {:else if kind === "herbarium-tag"}
-	<!-- 4. 花房压花植物标本签 -->
+	<!-- 2. 花房压花植物标本签 -->
 	<div class="hz-herbarium" aria-hidden="true">
 		<span class="hz-herb-head">
 			<span>{meta.topText}</span>
@@ -63,31 +55,8 @@ const displayBottom = $derived(bottomText || meta.bottomText);
 		</span>
 		<span class="hz-herb-bot">{meta.bottomText}</span>
 	</div>
-{:else if kind === "washi-date"}
-	<!-- 5. 马卡龙和纸胶带日期签 -->
-	<div class="hz-washi" aria-hidden="true">
-		<span class="hz-washi-strip"></span>
-		<span class="hz-washi-top">{meta.topText}</span>
-		<span class="hz-washi-date mj-tabular">{todayStamp}</span>
-		<span class="hz-washi-bot">{meta.bottomText}</span>
-	</div>
-{:else if kind === "teahouse-oval"}
-	<!-- 6. 甜品茶室椭圆印章 -->
-	<div class="hz-oval" aria-hidden="true">
-		<span class="hz-oval-top">{meta.topText}</span>
-		<span class="hz-oval-mid">{meta.bottomText}</span>
-		<span class="hz-oval-date mj-tabular">{todayStamp}</span>
-	</div>
-{:else if kind === "kyoto-hanko"}
-	<!-- 7. 京都朱红和纸方印 -->
-	<div class="hz-hanko" aria-hidden="true">
-		<span class="hz-hanko-inner">
-			<span class="hz-hanko-col">{meta.topText}</span>
-			<span class="hz-hanko-col is-sub">{meta.bottomText}</span>
-		</span>
-	</div>
 {:else if kind === "exlibris-crest"}
-	<!-- 8. 童话古籍星月藏书票 -->
+	<!-- 3. 星月藏书票（无个人名字，纯净手账风） -->
 	<div class="hz-exlibris" aria-hidden="true">
 		<span class="hz-ex-top">{meta.topText}</span>
 		<svg class="hz-ex-ico" viewBox="0 0 28 18" width="26" height="16" fill="none">
@@ -171,53 +140,7 @@ const displayBottom = $derived(bottomText || meta.bottomText);
 		letter-spacing: 0.06em;
 	}
 
-	/* 3. 下北泽卡带票根 */
-	.hz-stub {
-		width: 96px;
-		padding: 6px 8px;
-		border-radius: 5px;
-		background: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-lemon-soft));
-		border: 1.5px dashed color-mix(in srgb, var(--mj-ink-3) 55%, var(--mj-accent));
-		box-shadow: 0 5px 14px -5px rgba(72, 52, 40, 0.2);
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-		text-align: center;
-	}
-
-	.hz-stub-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding-bottom: 3px;
-		border-bottom: 1px dashed var(--mj-border-strong);
-		font-family: var(--mj-font-mono);
-		font-size: 0.52rem;
-		font-weight: 700;
-		color: var(--mj-accent-ink);
-	}
-
-	.hz-stub-tag {
-		padding: 0 3px;
-		border-radius: 2px;
-		background: var(--mj-accent-soft);
-	}
-
-	.hz-stub-body {
-		font-family: var(--mj-font-display);
-		font-size: 0.68rem;
-		font-weight: 700;
-		color: var(--mj-ink);
-		letter-spacing: 0.04em;
-	}
-
-	.hz-stub-foot {
-		font-family: var(--mj-font-mono);
-		font-size: 0.52rem;
-		color: var(--mj-ink-3);
-	}
-
-	/* 4. 花房压花标本签 */
+	/* 2. 花房压花标本签 */
 	.hz-herbarium {
 		width: 94px;
 		padding: 6px 7px;
@@ -260,141 +183,7 @@ const displayBottom = $derived(bottomText || meta.bottomText);
 		letter-spacing: 0.05em;
 	}
 
-	/* 5. 和纸胶带日期签 */
-	.hz-washi {
-		position: relative;
-		width: 96px;
-		padding: 10px 8px 6px;
-		border-radius: 4px;
-		background: var(--mj-paper);
-		border: 1.25px dashed var(--mj-border-strong);
-		box-shadow: 0 5px 14px -5px rgba(84, 58, 42, 0.18);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 2px;
-		text-align: center;
-	}
-
-	.hz-washi-strip {
-		position: absolute;
-		top: -6px;
-		left: 50%;
-		transform: translateX(-50%) rotate(-2deg);
-		width: 44px;
-		height: 11px;
-		border-radius: 2px;
-		background: repeating-linear-gradient(
-			-45deg,
-			color-mix(in srgb, var(--mj-pink) 62%, transparent) 0 4px,
-			color-mix(in srgb, var(--mj-lemon-soft) 92%, transparent) 4px 8px
-		);
-		opacity: 0.92;
-	}
-
-	.hz-washi-top {
-		font-family: var(--mj-font-display);
-		font-size: 0.62rem;
-		font-weight: 700;
-		color: var(--mj-accent-ink);
-	}
-
-	.hz-washi-date {
-		font-family: var(--mj-font-mono);
-		font-size: 0.54rem;
-		color: var(--mj-ink-3);
-		padding: 1px 4px;
-		border-top: 1px dotted var(--mj-border-strong);
-		border-bottom: 1px dotted var(--mj-border-strong);
-	}
-
-	.hz-washi-bot {
-		font-size: 0.58rem;
-		font-weight: 600;
-		color: var(--mj-ink-2);
-	}
-
-	/* 6. 甜品茶室椭圆印章 */
-	.hz-oval {
-		width: 96px;
-		padding: 8px 10px;
-		border-radius: 999px;
-		background: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-pink-soft));
-		border: 2px solid color-mix(in srgb, var(--mj-pink) 76%, var(--mj-seal));
-		box-shadow:
-			inset 0 0 0 2.5px var(--mj-paper),
-			inset 0 0 0 3.5px color-mix(in srgb, var(--mj-pink) 46%, transparent),
-			0 5px 14px -5px rgba(130, 62, 74, 0.22);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 1.5px;
-		color: var(--mj-pink-ink);
-		text-align: center;
-	}
-
-	.hz-oval-top {
-		font-family: var(--mj-font-mono);
-		font-size: 0.5rem;
-		font-weight: 800;
-		letter-spacing: 0.12em;
-	}
-
-	.hz-oval-mid {
-		font-family: var(--mj-font-display);
-		font-size: 0.62rem;
-		font-weight: 700;
-		color: var(--mj-ink);
-	}
-
-	.hz-oval-date {
-		font-family: var(--mj-font-mono);
-		font-size: 0.5rem;
-		opacity: 0.85;
-	}
-
-	/* 7. 京都和纸朱红方印 */
-	.hz-hanko {
-		width: 72px;
-		height: 72px;
-		padding: 5px;
-		border-radius: 6px;
-		background: color-mix(in srgb, var(--mj-paper) 95%, transparent);
-		border: 2.2px solid color-mix(in srgb, var(--mj-seal) 84%, transparent);
-		box-shadow: 0 5px 14px -5px rgba(154, 48, 38, 0.22);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.hz-hanko-inner {
-		width: 100%;
-		height: 100%;
-		border-radius: 3px;
-		border: 1px solid color-mix(in srgb, var(--mj-seal) 55%, transparent);
-		display: flex;
-		flex-direction: row-reverse;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		color: var(--mj-seal-ink);
-	}
-
-	.hz-hanko-col {
-		writing-mode: vertical-rl;
-		font-family: var(--mj-font-display);
-		font-size: 0.66rem;
-		font-weight: 800;
-		letter-spacing: 0.08em;
-		line-height: 1;
-	}
-
-	.hz-hanko-col.is-sub {
-		font-size: 0.58rem;
-		opacity: 0.84;
-	}
-
-	/* 8. 童话古籍星月藏书票 */
+	/* 3. 星月藏书票 */
 	.hz-exlibris {
 		width: 86px;
 		padding: 7px 6px;

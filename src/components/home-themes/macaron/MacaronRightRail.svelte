@@ -53,12 +53,15 @@ const ZAKKA_GIFTS = [
 	"手冲伯爵热茶 ×1",
 ];
 
+const SEAL_ANGLES = [-9, -5, -13, -7, -11] as const;
 let giftIndex = $state(0);
 let todayVisitors = $state<number | null>(null);
 let todayPageviews = $state<number | null>(null);
 let visitorsLoading = $state(true);
-let stampAnimKey = $state(0);
-let hasManualStamp = $state(false);
+let stampRippleKey = $state(0);
+let stampPressing = $state(false);
+let stampAngleIdx = $state(0);
+let stampTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 2. 杂货铺每日幸运签袋（Omikuji）
 interface OmikujiEntry {
@@ -130,8 +133,8 @@ let comments = $state<RecentCommentEntry[]>([]);
 let commentsLoading = $state(true);
 let commentsError = $state(false);
 
-// 4. 友情链接随机抽选 8 位
-const FRIEND_SHOWCASE_LIMIT = 8;
+// 4. 友情链接随机抽选 6 位（双列邻里名牌墙，完整展示头像、站名与简介）
+const FRIEND_SHOWCASE_LIMIT = 6;
 let shuffledFriends = $state<MacaronFriendItem[] | null>(null);
 const visibleFriends = $derived(
 	shuffledFriends ?? friends.slice(0, FRIEND_SHOWCASE_LIMIT),
@@ -149,6 +152,14 @@ function pickRandomFriends(pool: MacaronFriendItem[]): MacaronFriendItem[] {
 function shuffleFriends() {
 	playZakkaSfx("paper");
 	shuffledFriends = pickRandomFriends(friends);
+}
+
+function visitRandomFriend() {
+	if (friends.length === 0) return;
+	const chosen = friends[Math.floor(Math.random() * friends.length)];
+	playZakkaSfx("chime");
+	onToast(`出发串门啦 → 正在前往「${chosen.title}」的小站~`);
+	window.open(chosen.siteurl, "_blank", "noopener,noreferrer");
 }
 
 const todayKey = (() => {
@@ -177,17 +188,26 @@ const formattedTotalWords = $derived.by(() => {
 });
 
 function handleReceiptStamp() {
-	hasManualStamp = true;
-	stampAnimKey = Date.now();
+	stampAngleIdx = (stampAngleIdx + 1) % SEAL_ANGLES.length;
+	stampRippleKey += 1;
+	stampPressing = false;
+	if (stampTimer) clearTimeout(stampTimer);
+	requestAnimationFrame(() => {
+		stampPressing = true;
+		stampTimer = setTimeout(() => {
+			stampPressing = false;
+			stampTimer = null;
+		}, 380);
+	});
 	playZakkaSfx("stamp");
 	if (todayVisitors !== null) {
 		const pvTip =
 			todayPageviews !== null ? `（共 ${todayPageviews} 次浏览）` : "";
 		onToast(
-			`咚！今日已有 ${todayVisitors} 位小伙伴逛过杂货铺${pvTip}，欢迎常来坐坐 OωO`,
+			`今日已有 ${todayVisitors} 位小伙伴逛过杂货铺${pvTip}，欢迎常来坐坐 OωO`,
 		);
 	} else {
-		onToast("咚！欢迎来逛冷汐的杂货铺 OωO");
+		onToast("欢迎来逛冷汐的杂货铺 OωO");
 	}
 }
 
@@ -328,19 +348,26 @@ onMount(() => {
 	return () => {
 		disposed = true;
 		if (omikujiTimer) clearTimeout(omikujiTimer);
+		if (stampTimer) clearTimeout(stampTimer);
 	};
 });
 </script>
 
-<aside class="mj-right-rail" aria-label="杂货铺收银台单据与便签墙">
-	<!-- 1. 草莓糖纸细点热敏小发票（扇贝蕾丝店头饰花 + 微点棉纸纹理 + 朱红访客章） -->
+<aside class="mj-right-rail" aria-label="杂货铺收银台单据、动态、幸运签与评论墙">
+	<!-- 1. 热敏小发票（融合 V05 三色小糖球店头标志 + 微点棉纸纹理 + 朱红访客章） -->
 	<section class="mj-thermal-receipt" aria-label="杂货铺站点统计小票">
 		<div class="mj-receipt-top">
-			<svg class="mj-receipt-flourish" viewBox="0 0 140 14" width="126" height="12" aria-hidden="true">
-				<path d="M4 7 Q14 2, 24 7 T44 7 T64 7" fill="none" stroke="var(--v01-ribbon-stroke)" stroke-width="1.2" stroke-dasharray="2 1.8" stroke-linecap="round" />
-				<path d="M76 7 Q86 2, 96 7 T116 7 T136 7" fill="none" stroke="var(--v01-ribbon-stroke)" stroke-width="1.2" stroke-dasharray="2 1.8" stroke-linecap="round" />
-				<circle cx="70" cy="7" r="3.2" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.1" />
-				<circle cx="70" cy="7" r="1.2" fill="var(--v01-blossom-center)" />
+			<svg class="mj-receipt-dango" viewBox="0 0 136 18" width="128" height="17" aria-hidden="true">
+				<line x1="6" y1="9" x2="40" y2="9" stroke="var(--v01-dango-guide)" stroke-width="1.15" stroke-dasharray="2.5 2.2" stroke-linecap="round" />
+				<line x1="96" y1="9" x2="130" y2="9" stroke="var(--v01-dango-guide)" stroke-width="1.15" stroke-dasharray="2.5 2.2" stroke-linecap="round" />
+				<!-- 水平竹签 + 间距拉开的三色小团子 -->
+				<line x1="44" y1="9" x2="92" y2="9" stroke="var(--v01-dango-stroke)" stroke-width="1.35" stroke-linecap="round" />
+				<circle cx="54" cy="9" r="3.7" fill="var(--v01-dango-pink)" stroke="var(--v01-dango-stroke)" stroke-width="1" />
+				<circle cx="68" cy="9" r="3.7" fill="var(--v01-dango-cream)" stroke="var(--v01-dango-stroke)" stroke-width="1" />
+				<circle cx="82" cy="9" r="3.7" fill="var(--v01-dango-matcha)" stroke="var(--v01-dango-stroke)" stroke-width="1" />
+				<circle cx="52.8" cy="7.9" r="0.85" fill="#fffdf8" opacity="0.72" />
+				<circle cx="66.8" cy="7.9" r="0.85" fill="#fffdf8" opacity="0.78" />
+				<circle cx="80.8" cy="7.9" r="0.85" fill="#fffdf8" opacity="0.72" />
 			</svg>
 			<div class="mj-receipt-shop">冷汐的杂货铺</div>
 			<div class="mj-receipt-sub mj-tabular">甜点手账盘点 · {todayKey}</div>
@@ -433,49 +460,91 @@ onMount(() => {
 			<button
 				type="button"
 				class="mj-stamp-pad is-stamped"
+				style={`--seal-rot:${SEAL_ANGLES[stampAngleIdx]}deg`}
 				aria-label={todayVisitors !== null ? `今日访客 ${todayVisitors} 人，点击重新盖章` : "杂货铺今日访客印章，点击盖章"}
 				onclick={handleReceiptStamp}
 			>
-				{#key stampAnimKey}
-					<span class="mj-inked-seal" class:is-fresh-thud={hasManualStamp}>
-						<span class="mj-seal-label">今日访客</span>
-						<strong class="mj-seal-num mj-tabular">
-							{#if visitorsLoading}
-								···
-							{:else if todayVisitors !== null}
-								{todayVisitors}<small>人</small>
-							{:else}
-								欢迎来逛
-							{/if}
-						</strong>
-					</span>
-					{#if hasManualStamp}
-						<span class="mj-seal-burst" aria-hidden="true">
-							{#each [
-								{ bx: "-26px", by: "-20px", c: "#DF7B97" },
-								{ bx: "26px", by: "-22px", c: "#E7C055" },
-								{ bx: "-22px", by: "20px", c: "#63B496" },
-								{ bx: "24px", by: "18px", c: "#6EAADC" },
-							] as p}
-								<i style={`--bx:${p.bx}; --by:${p.by}; background:${p.c};`}></i>
-							{/each}
-						</span>
-					{/if}
-				{/key}
+				{#if stampRippleKey > 0}
+					{#key stampRippleKey}
+						<span class="mj-ink-ripple" aria-hidden="true"></span>
+					{/key}
+				{/if}
+				<span class="mj-inked-seal" class:is-pressing={stampPressing}>
+					<span class="mj-seal-label">今日访客</span>
+					<strong class="mj-seal-num mj-tabular">
+						{#if visitorsLoading}
+							···
+						{:else if todayVisitors !== null}
+							{todayVisitors}<small>人</small>
+						{:else}
+							欢迎来逛
+						{/if}
+					</strong>
+				</span>
 			</button>
 		</div>
 	</section>
 
-	<!-- 2. 杂货铺手缝蝴蝶结幸运签卡（丝带蝴蝶结 + 木质抽签筒 + 虚线手账签纸） -->
+	<!-- 2. 海盐横线动态便签本（真实 45° 裁切折纸角 + 1:1 横线对齐、条目间无虚线分隔） -->
+	<section class="mj-memopad" aria-label="最新动态">
+		<div class="mj-memopad-paper">
+			<div class="mj-memopad-spine">
+				<span>最新动态</span>
+				<a href="/dynamic/">全部 →</a>
+			</div>
+			<div class="mj-memopad-perf" aria-hidden="true"></div>
+
+			<div class="mj-memopad-pages">
+				{#if dynamics.length === 0}
+					<p class="mj-muted-empty">最近很安静，还没写新便签~</p>
+				{:else}
+					{#each dynamics as item (item.id)}
+						<a href={item.url} class="mj-memo-entry">
+							<div class="mj-memo-meta">
+								<time class="mj-tabular">{item.published}</time>
+								{#if item.pinned}
+									<span class="mj-memo-pin">置顶</span>
+								{:else if item.location}
+									<span class="mj-memo-loc">{item.location}</span>
+								{/if}
+							</div>
+							<p class="mj-memo-text">{item.text}</p>
+						</a>
+					{/each}
+				{/if}
+			</div>
+
+			<!-- 真实纸页右下角翻折角（与 clip-path 45° 切口严丝合缝） -->
+			<svg class="mj-memo-dogear" viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">
+				<path d="M1 22 L1 5 Q1 1 5 1 L22 1 L1 22 Z" fill="rgba(56, 46, 43, 0.08)" transform="translate(-1.5 -1)" />
+				<path
+					d="M1 21.5 L1 5.5 Q1 1.5 5 1.5 L21.5 1.5 Z"
+					fill="var(--mj-memo-fold-fill)"
+					stroke="var(--mj-memo-fold-stroke)"
+					stroke-width="1.15"
+					stroke-linejoin="round"
+				/>
+			</svg>
+		</div>
+	</section>
+
+	<!-- 3. 杂货铺手缝蝴蝶结幸运签卡（丝带蝴蝶结 + 木质抽签筒 + 虚线手账签纸） -->
 	<section class="mj-omikuji-box" aria-label="杂货铺每日幸运签">
-		<!-- 居中系带丝带蝴蝶结 SVG -->
+		<!-- 居中柔褶手绘缎带蝴蝶结（带自然弧度飘带与小折痕） -->
 		<div class="mj-omi-ribbon-knot" aria-hidden="true">
-			<svg viewBox="0 0 88 22" width="84" height="20">
-				<path d="M4 11h26M58 11h26" stroke="var(--v01-ribbon-stroke)" stroke-width="1.35" stroke-dasharray="2.5 2.5" stroke-linecap="round" />
-				<path d="M44 11 C38 4, 29 5, 31 11 C29 17, 38 18, 44 11 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.4" stroke-linejoin="round" />
-				<path d="M44 11 C50 4, 59 5, 57 11 C59 17, 50 18, 44 11 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.4" stroke-linejoin="round" />
-				<path d="M42 13 L37 20 M46 13 L51 20" stroke="var(--v01-ribbon-stroke)" stroke-width="1.4" stroke-linecap="round" />
-				<circle cx="44" cy="11" r="2.8" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.3" />
+			<svg viewBox="0 0 116 24" width="112" height="22" fill="none">
+				<line x1="6" y1="10.5" x2="35" y2="10.5" stroke="var(--v01-ribbon-stroke)" stroke-width="1.1" stroke-dasharray="2.4 2.4" stroke-linecap="round" opacity="0.48" />
+				<line x1="81" y1="10.5" x2="110" y2="10.5" stroke="var(--v01-ribbon-stroke)" stroke-width="1.1" stroke-dasharray="2.4 2.4" stroke-linecap="round" opacity="0.48" />
+				<!-- 柔和弯曲燕尾飘带 -->
+				<path d="M55 12.2 C51.5 16.5, 47.5 19.5, 43.2 21.4 L47.2 20.6 L48.4 22.8 C51.5 20.2, 54.4 17.2, 56.8 13.4 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.15" stroke-linejoin="round" />
+				<path d="M61 12.2 C64.5 16.5, 68.5 19.5, 72.8 21.4 L68.8 20.6 L67.6 22.8 C64.5 20.2, 61.6 17.2, 59.2 13.4 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.15" stroke-linejoin="round" />
+				<!-- 饱满圆润左右缎带耳与细小折痕 -->
+				<path d="M55.6 9.8 C51 4.2, 42.5 3.6, 40.6 7.4 C39.2 10.3, 41.2 14.2, 46.2 14.4 C50.5 14.5, 53.6 12.8, 55.6 11.4 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" stroke-linejoin="round" />
+				<path d="M60.4 9.8 C65 4.2, 73.5 3.6, 75.4 7.4 C76.8 10.3, 74.8 14.2, 69.8 14.4 C65.5 14.5, 62.4 12.8, 60.4 11.4 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" stroke-linejoin="round" />
+				<path d="M53.2 10.4 C50.4 9.2, 47.2 9.4, 45.2 10.6" stroke="var(--v01-ribbon-stroke)" stroke-width="1.05" stroke-linecap="round" opacity="0.62" />
+				<path d="M62.8 10.4 C65.6 9.2, 68.8 9.4, 70.8 10.6" stroke="var(--v01-ribbon-stroke)" stroke-width="1.05" stroke-linecap="round" opacity="0.62" />
+				<!-- 柔软包裹缎带中心结 -->
+				<rect x="54.8" y="7.4" width="6.4" height="6.4" rx="2.6" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.25" />
 			</svg>
 		</div>
 
@@ -540,43 +609,7 @@ onMount(() => {
 		</div>
 	</section>
 
-	<!-- 3. 海盐横线动态便签本（1:1 横线对齐、条目间无虚线分隔） -->
-	<section class="mj-memopad" aria-label="最新动态">
-		<div class="mj-memopad-spine">
-			<span>最新动态</span>
-			<a href="/dynamic/">全部 →</a>
-		</div>
-		<div class="mj-memopad-perf" aria-hidden="true"></div>
-
-		<div class="mj-memopad-pages">
-			{#if dynamics.length === 0}
-				<p class="mj-muted-empty">最近很安静，还没写新便签~</p>
-			{:else}
-				{#each dynamics as item (item.id)}
-					<a href={item.url} class="mj-memo-entry">
-						<div class="mj-memo-meta">
-							<time class="mj-tabular">{item.published}</time>
-							{#if item.pinned}
-								<span class="mj-memo-pin">置顶</span>
-							{:else if item.location}
-								<span class="mj-memo-loc">{item.location}</span>
-							{/if}
-						</div>
-						<p class="mj-memo-text">{item.text}</p>
-					</a>
-				{/each}
-			{/if}
-		</div>
-
-		<!-- 右下角手工折纸小角标装饰 -->
-		<svg class="mj-memo-fold-corner" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-			<path d="M24 0 L0 24 L24 24 Z" fill="var(--mj-bg)" />
-			<path d="M24 0 L0 24 L0 6 Q0 0 6 0 Z" fill="var(--mj-sky-soft)" stroke="var(--mj-sky)" stroke-width="1.2" stroke-dasharray="2 1.5" />
-			<circle cx="8" cy="8" r="1.6" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="0.9" />
-		</svg>
-	</section>
-
-	<!-- 4. 淡彩手缝留言纸条墙（直贴燕麦点阵手账桌，告别多余外框套框） -->
+	<!-- 4. 锁边拼布网格留言布条（融合 V10 亚麻细网格 + 锁边虚线 + 四孔马卡龙小纽扣） -->
 	<section class="mj-cork-wall" aria-label="最新访客评论">
 		<div class="mj-rail-divider">
 			<h2 class="mj-divider-tag tone-lavender">最新评论</h2>
@@ -595,7 +628,7 @@ onMount(() => {
 			</div>
 		{:else if commentsError || comments.length === 0}
 			<div class="mj-note-slip tone-lemon">
-				<p class="mj-empty-note">留言夹还空着，去留言板贴第一张纸条吧~</p>
+				<p class="mj-empty-note">留言夹还空着，去留言板钉第一张小纸条吧~</p>
 			</div>
 		{:else}
 			<div class="mj-slips-stack">
@@ -604,6 +637,18 @@ onMount(() => {
 						href={getCommentHref(entry)}
 						class={`mj-note-slip tone-${SLIP_TONES[idx % SLIP_TONES.length]}`}
 					>
+						<!-- 右上角迷你四孔马卡龙小纽扣 -->
+						<span class="mj-swatch-pin-btn" aria-hidden="true">
+							<svg viewBox="0 0 16 16" width="14" height="14">
+								<circle cx="8" cy="8" r="6.4" fill="var(--swatch-btn)" stroke="var(--swatch-edge)" stroke-width="1.2" />
+								<circle cx="6.4" cy="6.4" r="0.85" fill="var(--swatch-hole)" />
+								<circle cx="9.6" cy="6.4" r="0.85" fill="var(--swatch-hole)" />
+								<circle cx="6.4" cy="9.6" r="0.85" fill="var(--swatch-hole)" />
+								<circle cx="9.6" cy="9.6" r="0.85" fill="var(--swatch-hole)" />
+								<path d="M6.4 6.4L9.6 9.6M9.6 6.4L6.4 9.6" stroke="var(--swatch-thread)" stroke-width="1" stroke-linecap="round" />
+							</svg>
+						</span>
+
 						<div class="mj-slip-top">
 							<img
 								src={entry.avatar || getDiceBearGlassAvatar(entry.nick || "guest")}
@@ -625,7 +670,7 @@ onMount(() => {
 		{/if}
 	</section>
 
-	<!-- 5. 杂货铺手缝友邻徽章板 -->
+	<!-- 5. 杂货铺邻里名牌墙（头像 + 站名 + 简介双列展示 + 友邻统计 + 随机串门） -->
 	{#if friends.length > 0}
 		<section class="mj-desk-pins" aria-label="友情链接">
 			<div class="mj-rail-divider">
@@ -643,31 +688,51 @@ onMount(() => {
 							<MacaronIcon name="refresh" size={12} />
 						</button>
 					{/if}
-					<a href="/friends/" class="mj-divider-more">全部友链 →</a>
+					<a href="/friends/" class="mj-divider-more">全部 →</a>
 				</div>
 			</div>
+
 			<div class="mj-badges-ribbon">
-				{#each visibleFriends as f (f.siteurl)}
-					<a
-						href={f.siteurl}
-						target="_blank"
-						rel="noopener noreferrer"
-						class="mj-tin-badge"
-						aria-label={`${f.title} - ${f.desc}`}
-						title={`${f.title}：${f.desc}`}
+				<div class="mj-friends-grid">
+					{#each visibleFriends as f, idx (f.siteurl)}
+						<a
+							href={f.siteurl}
+							target="_blank"
+							rel="noopener noreferrer"
+							class={`mj-friend-card tone-${SLIP_TONES[idx % SLIP_TONES.length]}`}
+							aria-label={`${f.title}${f.desc ? ` - ${f.desc}` : ""}`}
+						>
+							<span class="mj-friend-avatar">
+								<img
+									src={f.imgurl || getDiceBearGlassAvatar(f.title)}
+									alt={f.title}
+									width="30"
+									height="30"
+									loading="lazy"
+									decoding="async"
+									referrerpolicy="no-referrer"
+									onerror={(e) => handleAvatarFallback(e, f.title)}
+								/>
+							</span>
+							<span class="mj-friend-info">
+								<span class="mj-friend-name">{f.title}</span>
+								<span class="mj-friend-desc">{f.desc || "独立博客友邻"}</span>
+							</span>
+						</a>
+					{/each}
+				</div>
+
+				<div class="mj-friends-footer">
+					<span class="mj-friends-count mj-tabular">共 {friends.length} 位友邻</span>
+					<button
+						type="button"
+						class="v01-lace-btn mj-friend-wander"
+						onclick={visitRandomFriend}
 					>
-						<img
-							src={f.imgurl || getDiceBearGlassAvatar(f.title)}
-							alt={f.title}
-							width="38"
-							height="38"
-							loading="lazy"
-							decoding="async"
-							referrerpolicy="no-referrer"
-							onerror={(e) => handleAvatarFallback(e, f.title)}
-						/>
-					</a>
-				{/each}
+						<MacaronIcon name="sparkle" size={11} />
+						<span>随机串门</span>
+					</button>
+				</div>
 			</div>
 		</section>
 	{/if}
@@ -787,9 +852,9 @@ onMount(() => {
 		margin-bottom: 0.62rem;
 	}
 
-	.mj-receipt-flourish {
+	.mj-receipt-dango {
 		display: block;
-		margin-bottom: 0.22rem;
+		margin-bottom: 0.24rem;
 	}
 
 	.mj-receipt-shop {
@@ -960,6 +1025,8 @@ onMount(() => {
 	}
 
 	.mj-inked-seal {
+		position: relative;
+		z-index: 2;
 		width: 58px;
 		height: 58px;
 		border-radius: 999px;
@@ -974,19 +1041,66 @@ onMount(() => {
 		gap: 1px;
 		font-family: var(--mj-font-display);
 		line-height: 1.1;
-		transform: rotate(-9deg);
+		transform: rotate(var(--seal-rot, -9deg));
 		opacity: 0.94;
-		transition: transform 0.22s var(--v01-ease), opacity 0.16s ease, background-color 0.18s ease;
+		transition:
+			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+			opacity 0.16s ease,
+			background-color 0.18s ease,
+			border-style 0.16s ease;
 	}
 
 	.mj-stamp-pad:hover .mj-inked-seal {
 		opacity: 1;
+		border-style: dotted;
+		border-width: 2px;
 		background-color: color-mix(in srgb, var(--mj-pink-soft) 80%, var(--mj-paper));
-		transform: rotate(-6deg);
+		transform: rotate(calc(var(--seal-rot, -9deg) + 3deg)) scale(1.03);
 	}
 
-	.mj-inked-seal.is-fresh-thud {
-		animation: mjStampThud 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+	.mj-stamp-pad:active .mj-inked-seal {
+		transform: rotate(var(--seal-rot, -9deg)) scale(0.92);
+	}
+
+	.mj-inked-seal.is-pressing {
+		animation: mjReceiptInkPress 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	@keyframes mjReceiptInkPress {
+		0% {
+			transform: rotate(var(--seal-rot, -9deg)) scale(0.88);
+			opacity: 0.72;
+		}
+		52% {
+			transform: rotate(var(--seal-rot, -9deg)) scale(1.05);
+			opacity: 1;
+		}
+		100% {
+			transform: rotate(var(--seal-rot, -9deg)) scale(1);
+			opacity: 0.96;
+		}
+	}
+
+	/* 柔和朱红印泥波纹扩散，替换原先突兀的彩色圆点炸开 */
+	.mj-ink-ripple {
+		position: absolute;
+		inset: 3px;
+		border-radius: 999px;
+		border: 1.5px solid color-mix(in srgb, var(--mj-seal) 68%, transparent);
+		pointer-events: none;
+		z-index: 1;
+		animation: mjInkRippleOut 0.48s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+	}
+
+	@keyframes mjInkRippleOut {
+		0% {
+			transform: scale(0.92);
+			opacity: 0.56;
+		}
+		100% {
+			transform: scale(1.3);
+			opacity: 0;
+		}
 	}
 
 	.mj-seal-label {
@@ -1007,20 +1121,6 @@ onMount(() => {
 		font-size: 0.56rem;
 		font-weight: 700;
 		margin-left: 1px;
-	}
-
-	.mj-seal-burst {
-		position: absolute;
-		inset: 50% auto auto 50%;
-		pointer-events: none;
-	}
-
-	.mj-seal-burst i {
-		position: absolute;
-		width: 6px;
-		height: 6px;
-		border-radius: 999px;
-		animation: mjSparkleBurst 0.54s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
 	/* 2. 杂货铺蝴蝶结幸运签卡（外框干净实线，摇一签按钮与签等章保留虚线） */
@@ -1206,20 +1306,33 @@ onMount(() => {
 		white-space: nowrap;
 	}
 
-	/* 3. 海盐横线动态便签本（干净晴空实线纸边 + 顶部撕页孔 + 1:1 横线对齐） */
+	/* 1. 海盐横线动态便签本（外层投影随真实 45° 裁切折角走，彻底透出后方点阵桌底） */
 	.mj-memopad {
+		--mj-memo-fold-fill: color-mix(in srgb, var(--mj-sky-soft) 72%, var(--mj-paper));
+		--mj-memo-fold-stroke: color-mix(in srgb, var(--mj-sky) 56%, var(--mj-border-strong));
 		position: relative;
-		border-radius: 14px 14px 4px 14px;
+		filter: drop-shadow(0 3px 8px rgba(84, 58, 42, 0.08));
+	}
+
+	:global(html.dark) .mj-memopad {
+		--mj-memo-fold-fill: color-mix(in srgb, var(--mj-sky) 22%, var(--mj-paper));
+		filter: drop-shadow(0 5px 12px rgba(4, 2, 8, 0.44));
+	}
+
+	.mj-memopad-paper {
+		position: relative;
+		border-radius: 14px 14px 0 14px;
 		border: 1px solid color-mix(in srgb, var(--mj-sky) 40%, var(--mj-border));
 		background-color: var(--mj-paper);
 		background-image: var(--v01-paper-grain);
 		background-size: 180px 180px;
-		box-shadow: var(--mj-shadow-paper);
+		clip-path: polygon(0 0, 100% 0, 100% calc(100% - 21px), calc(100% - 21px) 100%, 0 100%);
 		overflow: hidden;
+		transition: border-color 0.2s ease;
 	}
 
-	.mj-memopad:hover {
-		border-color: color-mix(in srgb, var(--mj-sky) 65%, var(--mj-border-strong));
+	.mj-memopad:hover .mj-memopad-paper {
+		border-color: color-mix(in srgb, var(--mj-sky) 64%, var(--mj-border-strong));
 	}
 
 	.mj-memopad-spine {
@@ -1227,7 +1340,7 @@ onMount(() => {
 		align-items: center;
 		justify-content: space-between;
 		padding: 0.56rem 0.9rem;
-		border-radius: 10.5px 10.5px 0 0;
+		border-radius: 12px 12px 0 0;
 		background-color: color-mix(in srgb, var(--mj-sky-soft) 72%, var(--mj-paper));
 		color: var(--mj-sky-ink);
 		font-family: var(--mj-font-display);
@@ -1253,7 +1366,7 @@ onMount(() => {
 	}
 
 	.mj-memopad-pages {
-		padding: 0.64rem 0.9rem 1.05rem;
+		padding: 0.64rem 0.9rem 1.25rem;
 		display: flex;
 		flex-direction: column;
 		gap: 0.68rem;
@@ -1315,12 +1428,13 @@ onMount(() => {
 		background-position: 0 0;
 	}
 
-	.mj-memo-fold-corner {
+	.mj-memo-dogear {
 		position: absolute;
 		right: 0;
 		bottom: 0;
 		display: block;
 		pointer-events: none;
+		z-index: 4;
 	}
 
 	/* 4. 淡彩手缝留言条墙（去框中框嵌套，4 张虚线纸条直接贴在点阵手账桌上） */
@@ -1356,50 +1470,107 @@ onMount(() => {
 	.mj-slips-stack {
 		display: flex;
 		flex-direction: column;
-		gap: 0.62rem;
+		gap: 0.68rem;
 	}
 
+	/* 融合 V10：锁边虚线 + 亚麻细网格 + 右上角四孔马卡龙小纽扣 */
 	.mj-note-slip {
-		--pin-color: var(--mj-pink);
+		--swatch-bg: var(--v01-patch-pink);
+		--swatch-edge: var(--mj-pink);
+		--swatch-btn: #f6cad7;
+		--swatch-ink: var(--mj-pink-ink);
+		--swatch-hole: var(--swatch-ink);
+		--swatch-thread: #fffdf8;
 		position: relative;
 		display: block;
-		padding: 0.68rem 0.8rem 0.6rem;
-		border-radius: 10px;
-		border: 1px solid color-mix(in srgb, var(--pin-color) 32%, var(--mj-border));
+		padding: 0.72rem 0.82rem 0.62rem;
+		border-radius: 9px;
+		border: 1.5px dashed color-mix(in srgb, var(--swatch-edge) 56%, var(--mj-border-strong));
+		background-color: color-mix(in srgb, var(--swatch-bg) 72%, var(--mj-paper));
+		background-image: var(--v01-linen-weave);
+		background-size: 18px 18px;
 		box-shadow: var(--mj-shadow-sm);
 		text-decoration: none;
 		color: var(--mj-ink);
 		transition:
-			transform 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-			box-shadow 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-			border-color 0.2s ease;
+			transform 0.24s var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+			box-shadow 0.24s var(--mj-ease-card, cubic-bezier(0.25, 0.1, 0.25, 1)),
+			border-color 0.2s ease,
+			background-color 0.2s ease;
+	}
+
+	.mj-note-slip.tone-pink {
+		--swatch-bg: var(--v01-patch-pink);
+		--swatch-edge: var(--mj-pink);
+		--swatch-btn: #f6cad7;
+		--swatch-ink: var(--mj-pink-ink);
+	}
+	.mj-note-slip.tone-mint {
+		--swatch-bg: var(--v01-patch-mint);
+		--swatch-edge: var(--mj-mint);
+		--swatch-btn: #b9e5d3;
+		--swatch-ink: var(--mj-mint-ink);
+	}
+	.mj-note-slip.tone-lemon {
+		--swatch-bg: var(--v01-patch-lemon);
+		--swatch-edge: var(--mj-lemon);
+		--swatch-btn: #f5de92;
+		--swatch-ink: var(--mj-lemon-ink);
+	}
+	.mj-note-slip.tone-sky {
+		--swatch-bg: var(--v01-patch-sky);
+		--swatch-edge: var(--mj-sky);
+		--swatch-btn: #bcdcf5;
+		--swatch-ink: var(--mj-sky-ink);
+	}
+
+	:global(html.dark) .mj-note-slip {
+		--swatch-hole: #18131e;
+		--swatch-thread: var(--swatch-ink);
+		background-color: color-mix(in srgb, var(--swatch-edge) 15%, var(--mj-paper));
+	}
+
+	:global(html.dark) .mj-note-slip:hover {
+		background-color: color-mix(in srgb, var(--swatch-edge) 23%, var(--mj-paper));
+	}
+
+	:global(html.dark) .mj-note-slip.tone-pink {
+		--swatch-btn: #4f2f3c;
+	}
+	:global(html.dark) .mj-note-slip.tone-mint {
+		--swatch-btn: #254037;
+	}
+	:global(html.dark) .mj-note-slip.tone-lemon {
+		--swatch-btn: #4a3d24;
+	}
+	:global(html.dark) .mj-note-slip.tone-sky {
+		--swatch-btn: #26394c;
 	}
 
 	.mj-note-slip:hover {
-		border-color: color-mix(in srgb, var(--pin-color) 62%, var(--mj-border-strong));
+		border-color: var(--swatch-edge);
+		background-color: var(--swatch-bg);
 		box-shadow: var(--mj-shadow-hover);
 		z-index: 4;
 	}
 
-	.mj-slip-top img:hover {
-		transform: scale(1.08);
+	.mj-swatch-pin-btn {
+		position: absolute;
+		top: -6px;
+		right: 10px;
+		z-index: 3;
+		display: inline-flex;
+		pointer-events: none;
+		filter: drop-shadow(0 1px 2px rgba(64, 42, 30, 0.16));
+		transition: transform 0.26s cubic-bezier(0.34, 1.46, 0.64, 1);
 	}
 
-	.mj-note-slip.tone-pink {
-		--pin-color: var(--mj-pink);
-		background-color: var(--mj-pink-tint);
+	.mj-note-slip:hover .mj-swatch-pin-btn {
+		transform: rotate(22deg) scale(1.1);
 	}
-	.mj-note-slip.tone-mint {
-		--pin-color: var(--mj-mint);
-		background-color: var(--mj-mint-tint);
-	}
-	.mj-note-slip.tone-lemon {
-		--pin-color: var(--mj-lemon);
-		background-color: var(--mj-lemon-note);
-	}
-	.mj-note-slip.tone-sky {
-		--pin-color: var(--mj-sky);
-		background-color: var(--mj-sky-tint);
+
+	.mj-slip-top img:hover {
+		transform: scale(1.08);
 	}
 
 	.mj-slip-top {
@@ -1409,6 +1580,7 @@ onMount(() => {
 		align-items: center;
 		gap: 0.42rem;
 		margin-bottom: 0.28rem;
+		padding-right: 12px;
 	}
 
 	.mj-slip-top img {
@@ -1434,10 +1606,11 @@ onMount(() => {
 		padding: 0.04rem 0.36rem;
 		border-radius: 5px;
 		background: var(--mj-paper);
-		border: 1px solid var(--mj-border);
+		border: 1px dashed var(--swatch-edge);
 		font-size: 0.62rem;
 		font-weight: 700;
-		color: var(--mj-ink-2);
+		color: var(--swatch-ink);
+		flex-shrink: 0;
 	}
 
 	.mj-slip-body {
@@ -1480,13 +1653,12 @@ onMount(() => {
 		padding: 0.5rem 0;
 	}
 
-	/* 5. 清爽哑光友邻徽章板（虚线仅留给换一批小按钮） */
+	/* 5. 杂货铺邻里名牌墙（双列头像+站名+简介 + 底部友邻统计与随机串门） */
 	.mj-badges-ribbon {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 0.6rem;
-		justify-items: center;
-		padding: 0.8rem 0.66rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.62rem;
+		padding: 0.72rem;
 		border-radius: 14px;
 		background-color: var(--mj-paper);
 		background-image: var(--v01-paper-grain);
@@ -1499,34 +1671,139 @@ onMount(() => {
 		border-color: var(--mj-border-strong);
 	}
 
-	.mj-tin-badge {
-		position: relative;
+	.mj-friends-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.44rem;
+	}
+
+	.mj-friend-card {
+		--fr-accent: var(--mj-pink);
+		--fr-soft: var(--mj-pink-soft);
+		--fr-ink: var(--mj-pink-ink);
+		display: flex;
+		align-items: center;
+		gap: 0.42rem;
+		min-width: 0;
+		padding: 0.38rem 0.42rem;
+		border-radius: 9px;
+		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 78%, transparent);
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 54%, var(--mj-paper));
+		color: var(--mj-ink);
+		text-decoration: none;
+		transition:
+			border-color 0.18s ease,
+			background-color 0.18s ease,
+			color 0.18s ease;
+	}
+
+	.mj-friend-card.tone-mint {
+		--fr-accent: var(--mj-mint);
+		--fr-soft: var(--mj-mint-soft);
+		--fr-ink: var(--mj-mint-ink);
+	}
+
+	.mj-friend-card.tone-lemon {
+		--fr-accent: var(--mj-lemon);
+		--fr-soft: var(--mj-lemon-soft);
+		--fr-ink: var(--mj-lemon-ink);
+	}
+
+	.mj-friend-card.tone-sky {
+		--fr-accent: var(--mj-sky);
+		--fr-soft: var(--mj-sky-soft);
+		--fr-ink: var(--mj-sky-ink);
+	}
+
+	.mj-friend-card:hover,
+	.mj-friend-card:focus-visible {
+		border-color: var(--fr-accent);
+		background-color: color-mix(in srgb, var(--fr-soft) 62%, var(--mj-paper));
+	}
+
+	.mj-friend-avatar {
 		display: block;
-		width: 44px;
-		height: 44px;
-		padding: 2.5px;
+		width: 30px;
+		height: 30px;
+		padding: 1.5px;
 		border-radius: 999px;
 		background: var(--mj-paper);
-		border: 1.25px solid var(--mj-border-strong);
-		box-shadow: var(--mj-shadow-sm);
-		transition:
-			transform 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
-			border-color 0.2s ease,
-			box-shadow 0.32s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
+		border: 1px solid color-mix(in srgb, var(--fr-accent) 44%, var(--mj-border-strong));
+		flex-shrink: 0;
+		overflow: hidden;
+		transition: border-color 0.18s ease;
 	}
 
-	.mj-tin-badge:hover {
-		border-color: var(--mj-accent);
-		box-shadow: 0 3px 10px -2px rgba(84, 58, 42, 0.12);
+	.mj-friend-card:hover .mj-friend-avatar {
+		border-color: var(--fr-accent);
 	}
 
-	.mj-tin-badge img {
+	.mj-friend-avatar img {
 		width: 100%;
 		height: 100%;
 		border-radius: 999px;
 		object-fit: cover;
 		display: block;
 		background: var(--mj-paper-inset);
+	}
+
+	.mj-friend-info {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		gap: 0.06rem;
+	}
+
+	.mj-friend-name {
+		font-size: 0.72rem;
+		font-weight: 700;
+		color: var(--mj-ink);
+		line-height: 1.25;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		transition: color 0.16s ease;
+	}
+
+	.mj-friend-card:hover .mj-friend-name {
+		color: var(--fr-ink);
+	}
+
+	.mj-friend-desc {
+		font-size: 0.61rem;
+		color: var(--mj-ink-3);
+		line-height: 1.25;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.mj-friends-footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.4rem;
+		padding-top: 0.54rem;
+		border-top: 1px dashed var(--mj-border);
+	}
+
+	.mj-friends-count {
+		font-family: var(--mj-font-mono);
+		font-size: 0.66rem;
+		font-weight: 600;
+		color: var(--mj-ink-3);
+	}
+
+	.mj-friend-wander {
+		--btn-accent: var(--mj-mint);
+		--btn-ink: var(--mj-mint-ink);
+		--btn-soft: var(--mj-mint-soft);
+		gap: 0.24rem;
+		padding: 0.22rem 0.58rem;
+		border-radius: 7px;
+		font-size: 0.69rem;
+		font-weight: 700;
+		color: var(--mj-mint-ink);
 	}
 
 	/* 6. 和纸胶带三联拍立得旅途相册 */

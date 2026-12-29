@@ -21,6 +21,7 @@ export type SiteSwitcherItem = {
 	key?: string;
 	external?: boolean;
 	disabled?: boolean;
+	disabledLabel?: string;
 };
 
 export type SiteSwitcherConfig = {

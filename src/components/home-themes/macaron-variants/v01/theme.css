@@ -1,0 +1,342 @@
+/* ==========================================================================
+   Atelier V01 — 「草莓蕾丝糖纸手账」(Strawberry Lace & Candy Paper)
+   严格隔离作用域：html[data-home-theme="macaron-v01"] / [data-macaron-variant="atelier-v01"]
+   全量兼容亮色/暗色 × 5 套马卡龙强调色，绝不污染基线或其他变体。
+   ========================================================================== */
+
+html[data-home-theme="macaron-v01"],
+html[data-macaron-variant="atelier-v01"],
+[data-macaron-variant="atelier-v01"] {
+	/* 草莓奶油棉纸基底与温润墨色 */
+	--av01-bg: #faf2f1;
+	--av01-paper: #fffdfb;
+	--av01-paper-blush: #fff6f7;
+	--av01-paper-cream: #fcf5ea;
+	--av01-paper-inset: #f4e8e6;
+
+	/* 蕾丝花边、糖纸缝线与丝带色板（默认随当前强调色柔和调和） */
+	--av01-lace-stroke: color-mix(in srgb, var(--mj-accent) 48%, #d7b8be);
+	--av01-lace-soft: color-mix(in srgb, var(--mj-accent) 20%, var(--av01-paper));
+	--av01-stitch: color-mix(in srgb, var(--mj-accent) 52%, #cfaeb5);
+	--av01-stitch-muted: color-mix(in srgb, var(--mj-border-strong) 76%, var(--mj-accent) 24%);
+	--av01-ribbon-fill: #fde5ec;
+	--av01-ribbon-stroke: #cf6786;
+	--av01-ribbon-deep: #b34968;
+	--av01-berry-seed: #e3829e;
+	--av01-cream-gold: #f4d67c;
+	--av01-cream-gold-stroke: #b98f32;
+	--av01-leaf-fill: #bfead7;
+	--av01-leaf-stroke: #469679;
+	--av01-brass: #d4a65a;
+	--av01-brass-stroke: #8c6427;
+	--av01-pouch-fill: #fdf2f4;
+	--av01-pouch-tint: #f8e4e9;
+
+	/* 柔光纸影与弹性节拍 */
+	--av01-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--av01-spring: cubic-bezier(0.34, 1.48, 0.64, 1);
+	--av01-shadow-card:
+		0 2px 6px rgba(108, 62, 74, 0.055),
+		0 10px 24px -12px rgba(108, 62, 74, 0.11);
+	--av01-shadow-hover:
+		0 6px 16px -4px rgba(108, 62, 74, 0.095),
+		0 18px 34px -12px rgba(108, 62, 74, 0.13);
+	--av01-shadow-float:
+		0 14px 36px -10px rgba(84, 46, 56, 0.2),
+		0 3px 10px rgba(84, 46, 56, 0.08);
+
+	/* 哑光棉纸纤维微纹理 */
+	--av01-cotton-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.018'/%3E%3C/svg%3E");
+
+	/* 草莓奶油双色细格纹（用于站长布面钉板与卡片局部点缀） */
+	--av01-gingham-strawberry: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Crect x='0' y='0' width='9' height='18' fill='%23f2b6c8' fill-opacity='0.18'/%3E%3Crect x='0' y='0' width='18' height='9' fill='%23f2b6c8' fill-opacity='0.18'/%3E%3C/svg%3E");
+
+	/* 扇贝蕾丝顶饰花边（SVG 平铺） */
+	--av01-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='11' viewBox='0 0 24 11'%3E%3Cpath d='M0 11 L0 6.5 A6 6 0 0 1 12 6.5 A6 6 0 0 1 24 6.5 L24 11 Z' fill='%23fffdfb'/%3E%3Cpath d='M0 6.5 A6 6 0 0 1 12 6.5 A6 6 0 0 1 24 6.5' fill='none' stroke='%23d98ba2' stroke-opacity='0.58' stroke-width='1.15'/%3E%3Ccircle cx='6' cy='6.8' r='1.15' fill='%23f7cdd9'/%3E%3Ccircle cx='18' cy='6.8' r='1.15' fill='%23f7cdd9'/%3E%3C/svg%3E");
+
+	/* 扇贝蕾丝底垂花边（用于布板底沿、八音盒顶檐、留言纸笺顶饰） */
+	--av01-scallop-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10' viewBox='0 0 20 10'%3E%3Cpath d='M0 0 L20 0 L20 3.5 A5 5 0 0 1 10 3.5 A5 5 0 0 1 0 3.5 Z' fill='%23fffdfb'/%3E%3Cpath d='M0 3.5 A5 5 0 0 0 10 3.5 A5 5 0 0 0 20 3.5' fill='none' stroke='%23d98ba2' stroke-opacity='0.52' stroke-width='1.1'/%3E%3Ccircle cx='5' cy='4' r='1' fill='%23f2b6c8'/%3E%3Ccircle cx='15' cy='4' r='1' fill='%23f2b6c8'/%3E%3C/svg%3E");
+
+	/* 糖纸半透明斜纹微光 */
+	--av01-candy-stripes: repeating-linear-gradient(
+		-45deg,
+		color-mix(in srgb, var(--mj-accent) 13%, transparent) 0 4px,
+		transparent 4px 10px
+	);
+
+	/* 5 色手绘丝带细波浪下划线 */
+	--av01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%23df7b97' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%235cad8f' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%2363a2d6' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%23cf9b2a' stroke-opacity='0.78' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%239b83d6' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-accent: var(--av01-wave-pink);
+}
+
+/* 5 套马卡龙强调色同步丝带与波浪线 */
+html[data-home-theme="macaron-v01"][data-macaron-accent="mint"],
+html[data-macaron-variant="atelier-v01"][data-macaron-accent="mint"] {
+	--av01-wave-accent: var(--av01-wave-mint);
+	--av01-ribbon-fill: #e3f5ed;
+	--av01-ribbon-stroke: #4c9c7f;
+	--av01-ribbon-deep: #297359;
+}
+
+html[data-home-theme="macaron-v01"][data-macaron-accent="sky"],
+html[data-macaron-variant="atelier-v01"][data-macaron-accent="sky"] {
+	--av01-wave-accent: var(--av01-wave-sky);
+	--av01-ribbon-fill: #e5f2fc;
+	--av01-ribbon-stroke: #5695ca;
+	--av01-ribbon-deep: #2b6796;
+}
+
+html[data-home-theme="macaron-v01"][data-macaron-accent="lavender"],
+html[data-macaron-variant="atelier-v01"][data-macaron-accent="lavender"] {
+	--av01-wave-accent: var(--av01-wave-lavender);
+	--av01-ribbon-fill: #efeafd;
+	--av01-ribbon-stroke: #8e77cc;
+	--av01-ribbon-deep: #5e489d;
+}
+
+html[data-home-theme="macaron-v01"][data-macaron-accent="lemon"],
+html[data-macaron-variant="atelier-v01"][data-macaron-accent="lemon"] {
+	--av01-wave-accent: var(--av01-wave-lemon);
+	--av01-ribbon-fill: #fff3c9;
+	--av01-ribbon-stroke: #cfa238;
+	--av01-ribbon-deep: #7d590c;
+}
+
+/* 暗色模式：台灯暖光下的草莓蕾丝糖纸手账 */
+html.dark[data-home-theme="macaron-v01"],
+html.dark[data-macaron-variant="atelier-v01"],
+html.dark [data-macaron-variant="atelier-v01"] {
+	--av01-bg: #1c1622;
+	--av01-paper: #26202e;
+	--av01-paper-blush: #2e2434;
+	--av01-paper-cream: #2d2633;
+	--av01-paper-inset: #1f1926;
+
+	--av01-lace-stroke: color-mix(in srgb, var(--mj-accent) 44%, #5c4c68);
+	--av01-lace-soft: color-mix(in srgb, var(--mj-accent) 16%, #26202e);
+	--av01-stitch: color-mix(in srgb, var(--mj-accent) 46%, #594b66);
+	--av01-stitch-muted: rgba(214, 188, 204, 0.24);
+	--av01-ribbon-fill: #3d2836;
+	--av01-ribbon-stroke: #f19cb4;
+	--av01-ribbon-deep: #f8b7ca;
+	--av01-berry-seed: #f3a1b9;
+	--av01-cream-gold: #f2d277;
+	--av01-cream-gold-stroke: #f5da8c;
+	--av01-leaf-fill: #27443a;
+	--av01-leaf-stroke: #85d4b6;
+	--av01-brass: #d9b574;
+	--av01-brass-stroke: #f0d297;
+	--av01-pouch-fill: #2d2332;
+	--av01-pouch-tint: #35293b;
+
+	--av01-shadow-card:
+		0 4px 12px rgba(6, 3, 12, 0.36),
+		0 14px 28px -12px rgba(6, 3, 12, 0.5);
+	--av01-shadow-hover:
+		0 8px 20px rgba(6, 3, 12, 0.44),
+		0 20px 38px -14px rgba(6, 3, 12, 0.54);
+	--av01-shadow-float: 0 18px 46px -8px rgba(4, 2, 10, 0.72);
+
+	--av01-gingham-strawberry: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Crect x='0' y='0' width='9' height='18' fill='%23f19cb4' fill-opacity='0.1'/%3E%3Crect x='0' y='0' width='18' height='9' fill='%23f19cb4' fill-opacity='0.1'/%3E%3C/svg%3E");
+
+	--av01-scallop-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='11' viewBox='0 0 24 11'%3E%3Cpath d='M0 11 L0 6.5 A6 6 0 0 1 12 6.5 A6 6 0 0 1 24 6.5 L24 11 Z' fill='%2326202e'/%3E%3Cpath d='M0 6.5 A6 6 0 0 1 12 6.5 A6 6 0 0 1 24 6.5' fill='none' stroke='%23e8b7c6' stroke-opacity='0.36' stroke-width='1.15'/%3E%3Ccircle cx='6' cy='6.8' r='1.1' fill='%23634756'/%3E%3Ccircle cx='18' cy='6.8' r='1.1' fill='%23634756'/%3E%3C/svg%3E");
+
+	--av01-scallop-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10' viewBox='0 0 20 10'%3E%3Cpath d='M0 0 L20 0 L20 3.5 A5 5 0 0 1 10 3.5 A5 5 0 0 1 0 3.5 Z' fill='%2326202e'/%3E%3Cpath d='M0 3.5 A5 5 0 0 0 10 3.5 A5 5 0 0 0 20 3.5' fill='none' stroke='%23e8b7c6' stroke-opacity='0.34' stroke-width='1.1'/%3E%3Ccircle cx='5' cy='4' r='1' fill='%23634756'/%3E%3Ccircle cx='15' cy='4' r='1' fill='%23634756'/%3E%3C/svg%3E");
+
+	--av01-wave-pink: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%23f19cb4' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%2385d4b6' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%2390c6f0' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%23f2d277' stroke-opacity='0.78' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+	--av01-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='6' viewBox='0 0 20 6'%3E%3Cpath d='M0 3.2 Q5 0.9 10 3.2 T20 3.2' fill='none' stroke='%23c2b0f2' stroke-opacity='0.76' stroke-width='1.35' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+html.dark[data-home-theme="macaron-v01"][data-macaron-accent="mint"],
+html.dark[data-macaron-variant="atelier-v01"][data-macaron-accent="mint"] {
+	--av01-ribbon-fill: #243b34;
+	--av01-ribbon-stroke: #85d4b6;
+	--av01-ribbon-deep: #a4e3cb;
+}
+
+html.dark[data-home-theme="macaron-v01"][data-macaron-accent="sky"],
+html.dark[data-macaron-variant="atelier-v01"][data-macaron-accent="sky"] {
+	--av01-ribbon-fill: #233344;
+	--av01-ribbon-stroke: #90c6f0;
+	--av01-ribbon-deep: #b3d9f7;
+}
+
+html.dark[data-home-theme="macaron-v01"][data-macaron-accent="lavender"],
+html.dark[data-macaron-variant="atelier-v01"][data-macaron-accent="lavender"] {
+	--av01-ribbon-fill: #2f2842;
+	--av01-ribbon-stroke: #c2b0f2;
+	--av01-ribbon-deep: #d9ccf8;
+}
+
+html.dark[data-home-theme="macaron-v01"][data-macaron-accent="lemon"],
+html.dark[data-macaron-variant="atelier-v01"][data-macaron-accent="lemon"] {
+	--av01-ribbon-fill: #38301e;
+	--av01-ribbon-stroke: #f2d277;
+	--av01-ribbon-deep: #f8e29f;
+}
+
+/* 草莓奶油棉纸 20×20 点阵手账底纸（无 fixed 滚屏卡顿） */
+html[data-home-theme="macaron-v01"][data-home-theme-active="true"] {
+	background-color: var(--av01-bg) !important;
+}
+
+html[data-home-theme="macaron-v01"][data-home-theme-active="true"] body {
+	background-color: var(--av01-bg) !important;
+	background-image:
+		var(--av01-cotton-grain),
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.15' fill='%23c48596' fill-opacity='0.26'/%3E%3C/svg%3E") !important;
+	background-size: 180px 180px, 20px 20px !important;
+	background-repeat: repeat, repeat !important;
+	background-attachment: scroll, scroll !important;
+}
+
+html.dark[data-home-theme="macaron-v01"][data-home-theme-active="true"] body {
+	background-color: var(--av01-bg) !important;
+	background-image:
+		var(--av01-cotton-grain),
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.05' fill='%23f2c4d4' fill-opacity='0.13'/%3E%3C/svg%3E") !important;
+}
+
+/* 手工棉纸与通用卡片纹理统一 */
+[data-macaron-variant="atelier-v01"] .mj-journal-sheet::before {
+	background-color: var(--mj-sheet-bg, var(--av01-paper));
+	background-image: var(--av01-cotton-grain);
+	background-size: 180px 180px;
+}
+
+[data-macaron-variant="atelier-v01"] .mj-card {
+	background-color: var(--av01-paper);
+	background-image: var(--av01-cotton-grain);
+	background-size: 180px 180px;
+	border: 1px solid var(--mj-border);
+	box-shadow: var(--av01-shadow-card);
+}
+
+/* 章节标头：蕾丝糖纸彩铅横带 + 细密草莓籽缝线 */
+[data-macaron-variant="atelier-v01"] .mj-divider-tag {
+	padding: 0 0.48rem 0.14rem;
+}
+
+[data-macaron-variant="atelier-v01"] .mj-divider-tag::after {
+	height: 0.44rem;
+	bottom: 0.06rem;
+	border-radius: 4px;
+	background-color: color-mix(in srgb, var(--mj-accent) 18%, transparent);
+	background-image: var(--av01-candy-stripes);
+}
+
+[data-macaron-variant="atelier-v01"] .mj-divider-tag.tone-mint::after {
+	background-color: color-mix(in srgb, var(--mj-mint) 20%, transparent);
+}
+
+[data-macaron-variant="atelier-v01"] .mj-divider-tag.tone-sky::after {
+	background-color: color-mix(in srgb, var(--mj-sky) 20%, transparent);
+}
+
+[data-macaron-variant="atelier-v01"] .mj-divider-tag.tone-lemon::after {
+	background-color: color-mix(in srgb, var(--mj-lemon) 24%, transparent);
+}
+
+[data-macaron-variant="atelier-v01"] .mj-divider-tag.tone-lavender::after {
+	background-color: color-mix(in srgb, var(--mj-lavender) 20%, transparent);
+}
+
+[data-macaron-variant="atelier-v01"] .mj-divider-line {
+	border-top: 1.5px dashed var(--av01-stitch-muted);
+	opacity: 0.78;
+}
+
+/* 公共工艺原语：蕾丝手缝按钮（柔彩哑光，绝不出现沉重深纯色块） */
+[data-macaron-variant="atelier-v01"] .av01-lace-btn {
+	--btn-accent: var(--mj-accent);
+	--btn-ink: var(--mj-accent-ink);
+	--btn-soft: var(--mj-accent-soft);
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 9px;
+	border: 1.5px dashed var(--av01-stitch);
+	background-color: var(--av01-paper);
+	color: var(--mj-ink-2);
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease,
+		box-shadow 0.2s ease,
+		transform 0.2s var(--av01-ease);
+}
+
+[data-macaron-variant="atelier-v01"] .av01-lace-btn:hover:not(:disabled),
+[data-macaron-variant="atelier-v01"] .av01-lace-btn:focus-visible:not(:disabled),
+[data-macaron-variant="atelier-v01"] .av01-lace-btn.is-open,
+[data-macaron-variant="atelier-v01"] .av01-lace-btn.is-active,
+[data-macaron-variant="atelier-v01"] .av01-lace-btn.is-playing {
+	border-color: var(--btn-accent);
+	background-color: color-mix(in srgb, var(--btn-soft) 78%, var(--av01-paper));
+	color: var(--btn-ink);
+	box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--btn-soft) 68%, transparent);
+}
+
+[data-macaron-variant="atelier-v01"] .av01-lace-btn:active:not(:disabled) {
+	transform: scale(0.96);
+}
+
+[data-macaron-variant="atelier-v01"] .av01-lace-btn:disabled {
+	opacity: 0.38;
+	cursor: not-allowed;
+}
+
+/* 公共工艺原语：柔彩无虚线棉纸次级按钮 */
+[data-macaron-variant="atelier-v01"] .av01-soft-btn {
+	--btn-accent: var(--mj-accent);
+	--btn-ink: var(--mj-accent-ink);
+	--btn-soft: var(--mj-accent-soft);
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8px;
+	border: 1px solid var(--mj-border);
+	background-color: var(--av01-paper);
+	color: var(--mj-ink-2);
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease,
+		transform 0.18s var(--av01-ease);
+}
+
+[data-macaron-variant="atelier-v01"] .av01-soft-btn.is-ghost {
+	background-color: transparent;
+	border-color: transparent;
+}
+
+[data-macaron-variant="atelier-v01"] .av01-soft-btn:hover:not(:disabled),
+[data-macaron-variant="atelier-v01"] .av01-soft-btn:focus-visible:not(:disabled),
+[data-macaron-variant="atelier-v01"] .av01-soft-btn.is-open,
+[data-macaron-variant="atelier-v01"] .av01-soft-btn.is-active {
+	border-color: color-mix(in srgb, var(--btn-accent) 46%, transparent);
+	background-color: color-mix(in srgb, var(--btn-soft) 78%, var(--av01-paper));
+	color: var(--btn-ink);
+}
+
+[data-macaron-variant="atelier-v01"] .av01-soft-btn:active:not(:disabled) {
+	transform: scale(0.96);
+}
+
+[data-macaron-variant="atelier-v01"] .av01-soft-btn:disabled {
+	opacity: 0.38;
+	cursor: not-allowed;
+}
