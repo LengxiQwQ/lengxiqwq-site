@@ -1,6 +1,24 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
+import {
+	CURATED_DEFAULT_INDICES,
+	CURATED_HERO_ANCHORS,
+	CURATED_HERO_STAMPS,
+	CURATED_STAMP_ANCHORS,
+	CURATED_STICKER_STORAGE_KEY,
+	CURATED_STICKERS,
+	CURATED_UNIQUE_CHARACTER_COUNT,
+	type CuratedHeroStampItem,
+	type CuratedStickerItem,
+	deduplicateSavedStickers,
+	getDefaultHeroStampsForVariant,
+	pickFreshShopPostalPhrase,
+	pickOneUniqueCharacter,
+	pickUniqueCharacterBatch,
+	resolveCharacterKey,
+} from "./curatedStickers";
+import HeroZakkaStamp from "./HeroZakkaStamp.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import {
 	handleQuickCopySocialClick,
@@ -35,14 +53,14 @@ let {
 }: Props = $props();
 
 const HERO_QUICK_LINKS = [
-	{ label: "茶室", href: "/chat/" },
-	{ label: "项目", href: "/projects/" },
-	{ label: "归档", href: "/archive/" },
-	{ label: "友链", href: "/friends/" },
-	{ label: "留言板", href: "/guestbook/" },
+	{ label: "茶室", href: "/chat/", tone: "pink" },
+	{ label: "项目", href: "/projects/", tone: "mint" },
+	{ label: "归档", href: "/archive/", tone: "lemon" },
+	{ label: "友链", href: "/friends/", tone: "sky" },
+	{ label: "留言板", href: "/guestbook/", tone: "lavender" },
 ] as const;
 
-const RIBBON_TONES = ["pink", "lemon", "mint", "sky", "lavender"] as const;
+const DOILY_TONES = ["pink", "lemon", "mint", "sky", "lavender"] as const;
 
 async function handleHeroSocialClick(e: MouseEvent, link: MacaronProfileLink) {
 	const handled = await handleQuickCopySocialClick(e, link, onCopyToast);
@@ -95,15 +113,28 @@ const HERO_WALLPAPERS: HeroWallpaper[] = [
 	},
 ];
 
-type StickerKind = "character" | "miku" | "note" | "stamp";
+type StickerKind = "character" | "stamp";
+type TrayCategory = "all" | CuratedStickerItem["category"] | "stamps";
+
+const TRAY_CATEGORIES: Array<{ key: TrayCategory; label: string }> = [
+	{ key: "all", label: "全部" },
+	{ key: "music", label: "轻音·乐队" },
+	{ key: "daily", label: "温柔日常" },
+	{ key: "moe", label: "软萌伙伴" },
+	{ key: "zakka", label: "杂货小物" },
+	{ key: "stamps", label: "印章票根" },
+];
 
 interface HeroSticker {
 	id: string;
+	poolId?: string;
+	characterKey?: string;
+	stampId?: string;
+	stampTopText?: string;
+	stampBottomText?: string;
 	label: string;
 	kind: StickerKind;
 	src?: string;
-	noteText?: string;
-	noteTape?: "pink" | "mint" | "sky" | "lavender";
 	x: number;
 	y: number;
 	w: number;
@@ -113,348 +144,116 @@ interface HeroSticker {
 	userAdded?: boolean;
 }
 
-interface CatalogEntry {
-	id: string;
-	label: string;
-	kind: "character" | "miku";
-	src: string;
-	lines: string[];
+function buildCharacterSticker(
+	entry: CuratedStickerItem,
+	anchor: { x: number; y: number; w: number; rot: number; z: number },
+	uidSuffix: string,
+): HeroSticker {
+	return {
+		id: `${entry.id}-${uidSuffix}`,
+		poolId: entry.id,
+		characterKey: entry.characterKey,
+		label: entry.label,
+		kind: "character",
+		src: entry.src,
+		x: anchor.x,
+		y: anchor.y,
+		w: anchor.w,
+		rot: anchor.rot,
+		z: anchor.z,
+		lines: [...entry.lines],
+	};
 }
 
-const STICKER_CATALOG: CatalogEntry[] = [
-	{
-		id: "cat-tenchou",
-		label: "店长欢迎",
-		kind: "character",
-		src: "/assets/decor/stickers/tenchou.webp",
-		lines: [
-			"欢迎来冷汐的杂货铺逛逛~",
-			"往下滚一点就能看到文章、项目和小票啦！",
-			"点右下角小圆点，还能换不同的大壁纸哦~",
-		],
-	},
-	{
-		id: "cat-soda",
-		label: "波子汽水",
-		kind: "character",
-		src: "/assets/decor/stickers/soda.webp",
-		lines: [
-			"刚冰好的波子汽水，噗嗤一声超解暑！",
-			"点导航栏小风铃可以打开手账盖章轻音效哦~",
-		],
-	},
-	{
-		id: "cat-coder",
-		label: "写码女孩",
-		kind: "character",
-		src: "/assets/decor/stickers/coder.webp",
-		lines: [
-			"Bug 修好啦（大概）",
-			"Live Photo Box 和 Playlist Out 都摆在下面货架上！",
-		],
-	},
-	{
-		id: "cat-music",
-		label: "听歌女孩",
-		kind: "character",
-		src: "/assets/decor/stickers/music.webp",
-		lines: [
-			"下面的复古卡带机装了 6 首日系宝藏曲目 ♪",
-			"也可以直接去茶室和大家一起点歌听！",
-		],
-	},
-	{
-		id: "cat-witch",
-		label: "抱书魔女",
-		kind: "character",
-		src: "/assets/decor/stickers/witch.webp",
-		lines: [
-			"把每一次折腾仔细装订成耐看的手账本。",
-			"右下角还藏着一筒今日幸运签，待会记得抽一签！",
-		],
-	},
-	{
-		id: "cat-xmas",
-		label: "冬夜礼盒",
-		kind: "character",
-		src: "/assets/decor/stickers/xmas.webp",
-		lines: [
-			"送你一份刚拆封的杂货铺小礼物！",
-			"小票右下角的红泥章点一下真的能盖章哦~",
-		],
-	},
-	{
-		id: "cat-miku-peace",
-		label: "花环比耶",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_花环比耶.webp",
-		lines: ["耶！把贴纸拖到壁纸的任何角落都行~", "今天也要开开心心的呀！"],
-	},
-	{
-		id: "cat-miku-pudding",
-		label: "吃布丁",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_吃布丁.webp",
-		lines: [
-			"焦糖布丁配下午茶，灵感值 +100%！",
-			"去试试连续点站长头像 5 次，有小惊喜！",
-		],
-	},
-	{
-		id: "cat-miku-heart",
-		label: "抱爱心",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_抱爱心.webp",
-		lines: [
-			"收到一颗热乎乎的草莓爱心！",
-			"欢迎去留言板往杂货铺墙上贴张便利贴~",
-		],
-	},
-	{
-		id: "cat-miku-cat",
-		label: "猫猫招手",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_猫猫招手.webp",
-		lines: [
-			"招招手，路过的小伙伴进来喝杯热茶喵！",
-			"下面导航栏滚上去会自动吸顶哦~",
-		],
-	},
-	{
-		id: "cat-miku-sakura",
-		label: "樱初音害羞",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_樱初音害羞.webp",
-		lines: ["樱花坡道壁纸和樱初音超配的！", "被你盯着看略微有点害羞……"],
-	},
-	{
-		id: "cat-miku-cheer",
-		label: "元气打气",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_元气打气.webp",
-		lines: ["加油加油！今天的任务一定满分通关！", "干劲满满，出发！"],
-	},
-	{
-		id: "cat-miku-peek",
-		label: "猫耳探头",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_猫耳探头.webp",
-		lines: ["悄悄探头看看你在逛哪一篇手账~", "发现一只宝藏访客！"],
-	},
-	{
-		id: "cat-miku-hat",
-		label: "礼帽魔术",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_礼帽魔术.webp",
-		lines: [
-			"噔噔！按 Ctrl+K 可以施展全站瞬移检索魔法！",
-			"欢迎光临冷汐的杂货铺~",
-		],
-	},
-	{
-		id: "cat-miku-cute",
-		label: "我超可爱",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_我超可爱.webp",
-		lines: ["贴在最显眼的地方啦，超可爱！", "可以随便把我拖到别处哦~"],
-	},
-	{
-		id: "cat-miku-idea",
-		label: "灵机一动",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_灵机一动.webp",
-		lines: ["叮！突然冒出一个好玩的桌面工具点子！", "快记进杂货铺便签本里~"],
-	},
-	{
-		id: "cat-miku-leek",
-		label: "偷藏大葱",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_偷藏大葱.webp",
-		lines: ["嘘，往杂货铺货架偷偷塞一根葱！", "这是镇店幸运物（大概）！"],
-	},
-	{
-		id: "cat-miku-flower",
-		label: "蹦跳小花",
-		kind: "miku",
-		src: "/assets/stickers/miku/miku_蹦跳小花.webp",
-		lines: ["蹦蹦跳跳，今天也要开心呀！", "下面相册拍立得里藏着旅途回忆~"],
-	},
+function buildStampSticker(
+	stamp: CuratedHeroStampItem,
+	anchor: { x: number; y: number; rot: number; z: number },
+	uidSuffix = "",
+	userAdded = false,
+	dynamicPhrase?: { topText: string; bottomText: string; line: string },
+): HeroSticker {
+	const topText = dynamicPhrase?.topText ?? stamp.topText;
+	const bottomText = dynamicPhrase?.bottomText ?? stamp.bottomText;
+	const lines = dynamicPhrase
+		? [dynamicPhrase.line, ...stamp.lines.slice(1)]
+		: [...stamp.lines];
+	return {
+		id: uidSuffix ? `stamp-${stamp.id}-${uidSuffix}` : `stamp-${stamp.id}`,
+		stampId: stamp.id,
+		stampTopText: topText,
+		stampBottomText: bottomText,
+		label:
+			stamp.id === "shop-postal" ? `${topText} · ${bottomText}` : stamp.label,
+		kind: "stamp",
+		x: anchor.x,
+		y: anchor.y,
+		w: stamp.width,
+		rot: anchor.rot,
+		z: anchor.z,
+		lines,
+		userAdded,
+	};
+}
+
+function getDefaultV01Stamps(
+	uidPrefix: string,
+	freshPhrase?: { topText: string; bottomText: string; line: string },
+): HeroSticker[] {
+	const list = getDefaultHeroStampsForVariant("v01");
+	return list.map((stamp, idx) => {
+		const anchor =
+			list.length === 1
+				? CURATED_STAMP_ANCHORS[1]
+				: CURATED_STAMP_ANCHORS[idx % CURATED_STAMP_ANCHORS.length];
+		return buildStampSticker(
+			stamp,
+			anchor,
+			`${uidPrefix}-${idx}`,
+			false,
+			stamp.id === "shop-postal" ? freshPhrase : undefined,
+		);
+	});
+}
+
+const HERO_ANCHORS = CURATED_HERO_ANCHORS ?? [
+	{ x: 10, y: 26, w: 104, rot: -5, z: 18 },
+	{ x: 11, y: 74, w: 98, rot: 4, z: 19 },
+	{ x: 22, y: 83, w: 86, rot: -4, z: 17 },
+	{ x: 89.5, y: 27, w: 102, rot: 5, z: 20 },
+	{ x: 89, y: 74, w: 98, rot: -4, z: 21 },
+	{ x: 76.5, y: 83, w: 86, rot: 4, z: 17 },
 ];
 
-// 全屏大壁纸四周与柜台底沿默认排布（严格留出中央大片壁纸呼吸与扉页区）
-function createDefaultHeroStickers(): HeroSticker[] {
-	return [
-		{
-			id: "tenchou",
-			label: "店长欢迎",
-			kind: "character",
-			src: "/assets/decor/stickers/tenchou.webp",
-			x: 10.5,
-			y: 34,
-			w: 118,
-			rot: -6,
-			z: 18,
-			lines: [
-				"欢迎来冷汐的杂货铺逛逛~",
-				"点我或者把我拖到壁纸任何角落都行！",
-				"点右下角贴纸袋，还能往壁纸上多贴几枚贴纸哦~",
-			],
-		},
-		{
-			id: "soda",
-			label: "波子汽水",
-			kind: "character",
-			src: "/assets/decor/stickers/soda.webp",
-			x: 11,
-			y: 78,
-			w: 108,
-			rot: 4,
-			z: 19,
-			lines: [
-				"要来一瓶刚从冷柜拿出来的波子汽水吗？",
-				"下面底部那条导航栏，滚动时会自动吸顶哦~",
-			],
-		},
-		{
-			id: "coder",
-			label: "写码女孩",
-			kind: "character",
-			src: "/assets/decor/stickers/coder.webp",
-			x: 89.5,
-			y: 34,
-			w: 118,
-			rot: 6,
-			z: 20,
-			lines: [
-				"Bug 修好啦（大概）",
-				"Live Photo Box 和 Playlist Out 就摆在下面货架上！",
-			],
-		},
-		{
-			id: "music",
-			label: "听歌女孩",
-			kind: "character",
-			src: "/assets/decor/stickers/music.webp",
-			x: 88.5,
-			y: 74,
-			w: 106,
-			rot: -5,
-			z: 21,
-			lines: [
-				"下面的复古磁带机里装了 6 首日系歌，按播放键双轮会转哦 ♪",
-				"也可以直接点中央按钮推门去茶室听歌！",
-			],
-		},
-		{
-			id: "witch",
-			label: "抱书魔女",
-			kind: "character",
-			src: "/assets/decor/stickers/witch.webp",
-			x: 21.5,
-			y: 83,
-			w: 92,
-			rot: -3,
-			z: 17,
-			lines: [
-				"右边有杂货铺热敏小票和每日幸运签，别忘了盖个章！",
-				"每一篇文章都像摊开的手账内页一样舒服好读。",
-			],
-		},
-		{
-			id: "miku-peace",
-			label: "初音 · 花环比耶",
-			kind: "miku",
-			src: "/assets/stickers/miku/miku_花环比耶.webp",
-			x: 17.5,
-			y: 19,
-			w: 64,
-			rot: -9,
-			z: 15,
-			lines: [
-				"花环比耶！右上角还能切换回原版流萤主题哦~",
-				"试试点右下角贴纸袋，往壁纸上多贴几枚贴纸吧！",
-			],
-		},
-		{
-			id: "miku-heart",
-			label: "初音 · 抱爱心",
-			kind: "miku",
-			src: "/assets/stickers/miku/miku_抱爱心.webp",
-			x: 82,
-			y: 19,
-			w: 64,
-			rot: 8,
-			z: 15,
-			lines: [
-				"送你一颗大大的草莓爱心！",
-				"点右上角小风铃可以开启柔和的杂货铺文具音效哦~",
-			],
-		},
-		{
-			id: "miku-pudding",
-			label: "初音 · 吃布丁",
-			kind: "miku",
-			src: "/assets/stickers/miku/miku_吃布丁.webp",
-			x: 32,
-			y: 86,
-			w: 60,
-			rot: 6,
-			z: 16,
-			lines: [
-				"焦糖布丁太香啦！连续点站长头像 5 次还有隐藏彩蛋~",
-				"贴纸位置会自动帮你记在浏览器里哦！",
-			],
-		},
-		{
-			id: "note-open",
-			label: "小便签",
-			kind: "note",
-			noteText: "欢迎随便逛逛~",
-			noteTape: "mint",
-			x: 12.5,
-			y: 56,
-			w: 116,
-			rot: -4,
-			z: 14,
-			lines: [
-				"这是一张可以到处拖动的小便签！",
-				"有空也欢迎去留言板留张纸条吧~",
-			],
-		},
-		{
-			id: "stamp-shop",
-			label: "杂货铺邮戳",
-			kind: "stamp",
-			x: 76.5,
-			y: 83,
-			w: 76,
-			rot: 9,
-			z: 14,
-			lines: [
-				"咚！盖上一个今日到访邮戳~",
-				"滚下去还能在右侧热敏小票上亲自盖章哦！",
-			],
-		},
-	];
+const DEFAULT_INDICES = CURATED_DEFAULT_INDICES ?? [0, 6, 20, 30, 40, 75];
+
+function createDefaultHeroStickers(
+	entries: readonly CuratedStickerItem[] = DEFAULT_INDICES.map(
+		(idx) => CURATED_STICKERS[idx % CURATED_STICKERS.length],
+	),
+): HeroSticker[] {
+	const charStickers = entries
+		.slice(0, HERO_ANCHORS.length)
+		.map((entry, idx) =>
+			buildCharacterSticker(entry, HERO_ANCHORS[idx], `init-${idx}`),
+		);
+	const defaultStamps = getDefaultV01Stamps("init");
+	return [...charStickers, ...defaultStamps];
 }
 
 const SAFE_EDGE_SLOTS: Array<{ x: number; y: number }> = [
-	{ x: 8.5, y: 24 },
-	{ x: 9.5, y: 52 },
-	{ x: 10.5, y: 80 },
-	{ x: 19, y: 17 },
-	{ x: 21, y: 83 },
-	{ x: 32, y: 86 },
-	{ x: 68, y: 86 },
-	{ x: 78, y: 82 },
-	{ x: 82, y: 18 },
-	{ x: 91, y: 26 },
-	{ x: 90.5, y: 52 },
-	{ x: 89, y: 78 },
+	{ x: 9.5, y: 26 },
+	{ x: 10.5, y: 52 },
+	{ x: 11, y: 76 },
+	{ x: 22, y: 83 },
+	{ x: 76.5, y: 83 },
+	{ x: 89.5, y: 27 },
+	{ x: 88.5, y: 52 },
+	{ x: 89, y: 74 },
 ];
 
 const HERO_WP_STORAGE = "lengxi-hero-wallpaper-v2";
-const HERO_STICKERS_STORAGE = "lengxi-hero-stickers-v3";
+const HERO_STICKERS_STORAGE =
+	CURATED_STICKER_STORAGE_KEY ?? "lengxi-hero-stickers-curated-v6";
 
 let wpIndex = $state(0);
 let prevWpIndex = $state<number | null>(null);
@@ -462,9 +261,10 @@ let wpFadeTimer: ReturnType<typeof setTimeout> | null = null;
 let heroVisible = $state(true);
 let stickers = $state<HeroSticker[]>(createDefaultHeroStickers());
 let trayOpen = $state(false);
-let trayTab = $state<"miku" | "character">("miku");
+let trayTab = $state<TrayCategory>("all");
 let topZ = $state(26);
 let isShuffling = $state(false);
+let swapBatchSpin = $state(false);
 
 let activeBubble = $state<{
 	stickerId: string;
@@ -476,20 +276,18 @@ let lineCursorMap: Record<string, number> = {};
 let bubbleTimeout: ReturnType<typeof setTimeout> | null = null;
 let burstTimer: ReturnType<typeof setTimeout> | null = null;
 let shuffleTimer: ReturnType<typeof setTimeout> | null = null;
+let swapSpinTimer: ReturnType<typeof setTimeout> | null = null;
 
-// 根据当前激活气泡自动查找对应贴纸，渲染在独立顶层防歪斜防裁切
 const activeBubbleSticker = $derived(
 	activeBubble
 		? (stickers.find((s) => s.id === activeBubble?.stickerId) ?? null)
 		: null,
 );
 
-// 鼠标视差 rAF 节流（把 getBoundingClientRect 与 CSS 变量写入统一收拢到 rAF，每帧最多 1 次）
 let parallaxRaf = 0;
 let pendingClientX = 0;
 let pendingClientY = 0;
 
-// 拖拽状态
 let stageEl: HTMLElement | null = $state(null);
 let draggingId = $state<string | null>(null);
 let dragPointerId: number | null = null;
@@ -499,7 +297,6 @@ let dragStartPctX = 0;
 let dragStartPctY = 0;
 let dragMoved = false;
 
-// 打字机副标题
 let typedSubtitle = $state("");
 
 const todayStamp = (() => {
@@ -507,8 +304,13 @@ const todayStamp = (() => {
 	return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
 })();
 
+// 严格保持 CURATED_STICKERS 原始顺序
 const filteredCatalog = $derived(
-	STICKER_CATALOG.filter((item) => item.kind === trayTab),
+	trayTab === "stamps"
+		? []
+		: trayTab === "all"
+			? CURATED_STICKERS
+			: CURATED_STICKERS.filter((item) => item.category === trayTab),
 );
 
 const PETALS = Array.from({ length: 10 }, (_, i) => ({
@@ -686,6 +488,74 @@ function handleStickerPointerUp(e: PointerEvent, sticker: HeroSticker) {
 	}
 }
 
+function getCurrentCharacterKeys(): string[] {
+	const keys: string[] = [];
+	for (const s of stickers) {
+		if (s.kind !== "character") continue;
+		const key = resolveCharacterKey(s);
+		if (key) keys.push(key);
+	}
+	return keys;
+}
+
+function swapRandomStickerBatch() {
+	activeBubble = null;
+	isShuffling = true;
+	swapBatchSpin = true;
+	playZakkaSfx("shake");
+
+	const prevIds = stickers
+		.filter((s) => s.kind === "character")
+		.map((s) => s.poolId ?? "")
+		.filter(Boolean);
+	const picked = pickUniqueCharacterBatch(
+		HERO_ANCHORS.length,
+		getCurrentCharacterKeys(),
+		prevIds,
+	);
+	const batchTag = Date.now().toString(36);
+	const nextCharStickers = picked.map((entry, idx) => {
+		const base = HERO_ANCHORS[idx];
+		return buildCharacterSticker(
+			entry,
+			{
+				x: Number((base.x + (Math.random() - 0.5) * 2).toFixed(1)),
+				y: Number((base.y + (Math.random() - 0.5) * 2.4).toFixed(1)),
+				w: base.w,
+				rot: base.rot + Math.round((Math.random() - 0.5) * 4),
+				z: base.z,
+			},
+			`${batchTag}-${idx}`,
+		);
+	});
+	const prevPostalBottom = stickers.find(
+		(s) => s.kind === "stamp" && s.stampId === "shop-postal",
+	)?.stampBottomText;
+	const freshPhrase = pickFreshShopPostalPhrase(prevPostalBottom);
+	const nextStampStickers = getDefaultV01Stamps(batchTag, freshPhrase).map(
+		(st) => ({
+			...st,
+			x: Number((st.x + (Math.random() - 0.5) * 2).toFixed(1)),
+			y: Number((st.y + (Math.random() - 0.5) * 2.4).toFixed(1)),
+			rot: st.rot + Math.round((Math.random() - 0.5) * 6),
+		}),
+	);
+	stickers = [...nextCharStickers, ...nextStampStickers];
+	saveStickersToStorage();
+
+	if (shuffleTimer) clearTimeout(shuffleTimer);
+	shuffleTimer = setTimeout(() => {
+		isShuffling = false;
+		shuffleTimer = null;
+	}, 460);
+
+	if (swapSpinTimer) clearTimeout(swapSpinTimer);
+	swapSpinTimer = setTimeout(() => {
+		swapBatchSpin = false;
+		swapSpinTimer = null;
+	}, 500);
+}
+
 function shuffleStickers() {
 	activeBubble = null;
 	isShuffling = true;
@@ -734,14 +604,38 @@ function resetStickers() {
 	}, 480);
 }
 
-function addStickerFromCatalog(entry: CatalogEntry) {
+function addStickerFromCatalog(entry: CuratedStickerItem) {
+	const existingIdx = stickers.findIndex(
+		(s) =>
+			s.kind === "character" && resolveCharacterKey(s) === entry.characterKey,
+	);
+	topZ += 1;
+	if (existingIdx >= 0) {
+		const prev = stickers[existingIdx];
+		const updated: HeroSticker = {
+			...prev,
+			id: `${entry.id}-${Date.now()}`,
+			poolId: entry.id,
+			characterKey: entry.characterKey,
+			label: entry.label,
+			src: entry.src,
+			z: topZ,
+			lines: [...entry.lines],
+		};
+		stickers = stickers.map((s, idx) => (idx === existingIdx ? updated : s));
+		saveStickersToStorage();
+		showBubble(updated);
+		return;
+	}
+
 	const slot =
 		SAFE_EDGE_SLOTS[Math.floor(Math.random() * SAFE_EDGE_SLOTS.length)];
-	topZ += 1;
 	const newItem: HeroSticker = {
 		id: `${entry.id}-${Date.now()}`,
+		poolId: entry.id,
+		characterKey: entry.characterKey,
 		label: entry.label,
-		kind: entry.kind,
+		kind: "character",
 		src: entry.src,
 		x: Math.max(
 			7,
@@ -751,15 +645,97 @@ function addStickerFromCatalog(entry: CatalogEntry) {
 			14,
 			Math.min(86, Number((slot.y + (Math.random() - 0.5) * 6).toFixed(1))),
 		),
-		w: entry.kind === "character" ? 104 : 64,
+		w: 98,
 		rot: Math.round((Math.random() - 0.5) * 16),
 		z: topZ,
-		lines: entry.lines,
+		lines: [...entry.lines],
 		userAdded: true,
 	};
 	stickers = [...stickers, newItem];
 	saveStickersToStorage();
 	showBubble(newItem);
+}
+
+function pickFreeEdgeSlot(): { x: number; y: number } {
+	const freeSlots = SAFE_EDGE_SLOTS.filter((slot) =>
+		stickers.every((s) => Math.hypot(s.x - slot.x, s.y - slot.y) > 8.5),
+	);
+	const pool = freeSlots.length > 0 ? freeSlots : SAFE_EDGE_SLOTS;
+	return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function addStampFromCatalog(stamp: CuratedHeroStampItem) {
+	const existing = stickers.find(
+		(s) => s.kind === "stamp" && s.stampId === stamp.id,
+	);
+	if (existing) {
+		topZ += 1;
+		existing.z = topZ;
+		saveStickersToStorage();
+		showBubble(existing);
+		return;
+	}
+
+	topZ += 1;
+	const slot = pickFreeEdgeSlot();
+	const newStamp = buildStampSticker(
+		stamp,
+		{
+			x: Math.max(
+				7,
+				Math.min(93, Number((slot.x + (Math.random() - 0.5) * 4).toFixed(1))),
+			),
+			y: Math.max(
+				14,
+				Math.min(86, Number((slot.y + (Math.random() - 0.5) * 4).toFixed(1))),
+			),
+			rot: Math.round((Math.random() - 0.5) * 14),
+			z: topZ,
+		},
+		`${Date.now()}`,
+		true,
+	);
+	stickers = [...stickers, newStamp];
+	saveStickersToStorage();
+	showBubble(newStamp);
+}
+
+function addRandomStickerFromPool() {
+	if (trayTab === "stamps") {
+		const usedStampIds = new Set(
+			stickers
+				.filter((s) => s.kind === "stamp")
+				.map((s) => s.stampId ?? "")
+				.filter(Boolean),
+		);
+		const availableStamps = CURATED_HERO_STAMPS.filter(
+			(stamp) => !usedStampIds.has(stamp.id),
+		);
+		if (availableStamps.length === 0) {
+			onCopyToast(
+				`全部 ${CURATED_HERO_STAMPS.length} 款邮票印章都在壁纸上啦，点「换一批」可换新组合~`,
+			);
+			playZakkaSfx("paper");
+			return;
+		}
+		const picked =
+			availableStamps[Math.floor(Math.random() * availableStamps.length)];
+		addStampFromCatalog(picked);
+		return;
+	}
+
+	const entry = pickOneUniqueCharacter(
+		getCurrentCharacterKeys(),
+		trayTab === "all" ? undefined : trayTab,
+	);
+	if (!entry) {
+		onCopyToast(
+			`全部 ${CURATED_UNIQUE_CHARACTER_COUNT} 位角色都在壁纸上啦，点「换一批」可换新造型~`,
+		);
+		playZakkaSfx("paper");
+		return;
+	}
+	addStickerFromCatalog(entry);
 }
 
 function removeUserSticker(id: string) {
@@ -770,7 +746,7 @@ function removeUserSticker(id: string) {
 }
 
 onMount(() => {
-	// 恢复壁纸与贴纸布局记忆
+	const freshPhrase = pickFreshShopPostalPhrase();
 	try {
 		const savedWp = localStorage.getItem(HERO_WP_STORAGE);
 		if (savedWp) {
@@ -780,14 +756,48 @@ onMount(() => {
 		const savedStickers = localStorage.getItem(HERO_STICKERS_STORAGE);
 		if (savedStickers) {
 			const parsed = JSON.parse(savedStickers) as HeroSticker[];
-			if (Array.isArray(parsed) && parsed.length >= 4) {
-				stickers = parsed;
-				topZ = Math.max(26, ...parsed.map((s) => s.z || 14)) + 1;
+			if (Array.isArray(parsed)) {
+				const validItems = parsed.filter(
+					(item): item is HeroSticker =>
+						Boolean(item) && typeof item.kind === "string",
+				);
+				const sanitized = deduplicateSavedStickers(validItems);
+				if (sanitized.some((item) => item.kind === "character")) {
+					const hasStamp = sanitized.some((item) => item.kind === "stamp");
+					const fallbackStamps = hasStamp
+						? []
+						: getDefaultV01Stamps("restore", freshPhrase);
+					const nextStickers = [...sanitized, ...fallbackStamps].map((item) =>
+						item.kind === "stamp" && item.stampId === "shop-postal"
+							? {
+									...item,
+									stampTopText: freshPhrase.topText,
+									stampBottomText: freshPhrase.bottomText,
+									label: `${freshPhrase.topText} · ${freshPhrase.bottomText}`,
+									lines: [freshPhrase.line, ...item.lines.slice(1)],
+								}
+							: item,
+					);
+					stickers = nextStickers;
+					topZ = Math.max(26, ...nextStickers.map((s) => s.z || 14)) + 1;
+				}
 			}
+		} else {
+			// 每次刷新页面自动轮换「冷汐的杂货铺」圆形邮戳文字
+			stickers = stickers.map((item) =>
+				item.kind === "stamp" && item.stampId === "shop-postal"
+					? {
+							...item,
+							stampTopText: freshPhrase.topText,
+							stampBottomText: freshPhrase.bottomText,
+							label: `${freshPhrase.topText} · ${freshPhrase.bottomText}`,
+							lines: [freshPhrase.line, ...item.lines.slice(1)],
+						}
+					: item,
+			);
 		}
 	} catch {}
 
-	// 打字机副标题
 	const pool =
 		subtitles.length > 0
 			? subtitles
@@ -828,7 +838,6 @@ onMount(() => {
 		}
 	};
 
-	// 滚出首屏时自动暂停花瓣动画与鼠标视差，节省 GPU
 	let visObserver: IntersectionObserver | null = null;
 	if (stageEl && typeof IntersectionObserver !== "undefined") {
 		visObserver = new IntersectionObserver(
@@ -840,9 +849,8 @@ onMount(() => {
 		visObserver.observe(stageEl);
 	}
 
-	timer = setTimeout(step, 2400);
+	timer = setTimeout(step, 3600);
 
-	// 点击空白处或按 Esc 自动收起对话气泡与贴纸袋
 	const onDocPointerDown = (e: PointerEvent) => {
 		const target = e.target as HTMLElement | null;
 		if (activeBubble && !target?.closest(".mj-sticker-item")) {
@@ -881,6 +889,7 @@ onMount(() => {
 		if (bubbleTimeout) clearTimeout(bubbleTimeout);
 		if (burstTimer) clearTimeout(burstTimer);
 		if (shuffleTimer) clearTimeout(shuffleTimer);
+		if (swapSpinTimer) clearTimeout(swapSpinTimer);
 		if (wpFadeTimer) clearTimeout(wpFadeTimer);
 		if (parallaxRaf) cancelAnimationFrame(parallaxRaf);
 		visObserver?.disconnect();
@@ -893,12 +902,12 @@ onMount(() => {
 <section
 	class="mj-grand-hero"
 	class:is-shuffling={isShuffling}
-	aria-label="冷汐的杂货铺全景大壁纸橱窗"
+	aria-label="冷汐的杂货铺草莓糖纸全景大壁纸橱窗"
 	bind:this={stageEl}
 	onpointermove={handleStagePointerMove}
 	onpointerleave={handleStagePointerLeave}
 >
-	<!-- 1. 全宽按需挂载高清大壁纸层（最多同时仅渲染当前与切出 2 张，避免 5 张大图占满显存） -->
+	<!-- 1. 全宽按需挂载高清大壁纸层 -->
 	<div class="mj-hero-bg-layer" aria-hidden="true">
 		{#each HERO_WALLPAPERS as wp, idx (wp.id)}
 			{#if idx === wpIndex || idx === prevWpIndex}
@@ -915,10 +924,9 @@ onMount(() => {
 		{/each}
 	</div>
 
-	<!-- 轻柔氛围暖光暗角（绝不糊死原画，仅提升边缘景深与可读性） -->
 	<div class="mj-hero-atmosphere" aria-hidden="true"></div>
 
-	<!-- 缓慢飘落的柔光花瓣微粒子（滚离首屏自动暂停） -->
+	<!-- 飘落奶油花瓣粒子 -->
 	<div class="mj-petals-layer" class:is-paused={!heroVisible} aria-hidden="true">
 		{#each PETALS as p (p.id)}
 			<span
@@ -928,12 +936,12 @@ onMount(() => {
 		{/each}
 	</div>
 
-	<!-- 2. 右上角极简工具（音效开关与主题切换直达） -->
+	<!-- 2. 右上角蕾丝虚线糖纸工具栏（音效开关 + 主题切换） -->
 	<div class="mj-sky-bar">
 		<div class="mj-sky-tools">
 			<button
 				type="button"
-				class="mj-btn-dashed mj-sky-pill"
+				class="v01-lace-btn mj-sky-pill"
 				class:is-on={sfxEnabled}
 				aria-label={sfxEnabled ? "关闭轻音效" : "开启风铃与盖章轻音效"}
 				onclick={onToggleSfx}
@@ -946,58 +954,127 @@ onMount(() => {
 		</div>
 	</div>
 
-	<!-- 3. 中央纯净实体手账扉页（无高斯模糊、无渐变） + 底部垂挂马卡龙书签丝带 -->
+	<!-- 3. 中央清爽手账扉页（V02 素雅布艺手账质感、无花边内框、保留四周手绘小元素、昵称双色波浪线与 V01 原版悬垂社交吊坠） -->
 	<div class="mj-hero-center-wrap">
 		<div class="mj-frosted-stage">
 			<div class="mj-frosted-sheet">
-				<span class="mj-tape mj-tape-lemon mj-sheet-top-tape" aria-hidden="true"></span>
+				<!-- 顶部单条居中淡粉和纸胶带 -->
+				<span class="mj-tape mj-tape-pink mj-sheet-top-tape" aria-hidden="true"></span>
+
+				<!-- 扉页四周精致扁平小花与枝叶角饰 -->
+				<svg class="mj-sheet-blossom is-tl" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
+					<path d="M5 20 C7 14, 12 13, 14 15 C10 17, 8 21, 5 20 Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linejoin="round" />
+					<g transform="translate(15 12)">
+						<circle cx="0" cy="-5.2" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
+						<circle cx="5" cy="-1.6" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
+						<circle cx="3.1" cy="4.2" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
+						<circle cx="-3.1" cy="4.2" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
+						<circle cx="-5" cy="-1.6" r="3.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.2" />
+						<circle cx="0" cy="0" r="2.7" fill="var(--v01-blossom-center)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+					</g>
+				</svg>
+
+				<svg class="mj-sheet-blossom is-tr" viewBox="0 0 26 24" width="22" height="20" fill="none" aria-hidden="true">
+					<path d="M4 18C9 12 14 9 21 6" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linecap="round" opacity="0.72" />
+					<path d="M12 13c-3.6-1.4-5-4.2-3.5-7 2.9 1.4 4.3 4.2 3.5 7Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.05" />
+					<circle cx="20" cy="6.5" r="2.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.05" />
+				</svg>
+
+				<svg class="mj-sheet-blossom is-bl" viewBox="0 0 26 24" width="22" height="20" fill="none" aria-hidden="true">
+					<path d="M22 6C17 12 12 15 5 18" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linecap="round" opacity="0.72" />
+					<path d="M14 11c3.6 1.4 5 4.2 3.5 7-2.9-1.4-4.3-4.2-3.5-7Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.05" />
+					<circle cx="6" cy="17.5" r="2.4" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.05" />
+				</svg>
+
+				<svg class="mj-sheet-blossom is-br" viewBox="0 0 28 28" width="22" height="22" aria-hidden="true">
+					<path d="M23 9 C20 14, 16 15, 14 13 C18 11, 20 8, 23 9 Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.25" stroke-linejoin="round" />
+					<g transform="translate(13 15)">
+						<circle cx="0" cy="-4.6" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="4.4" cy="-1.4" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="2.7" cy="3.8" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="-2.7" cy="3.8" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="-4.4" cy="-1.4" r="3" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="0" cy="0" r="2.3" fill="var(--v01-blossom-center)" stroke="var(--v01-blossom-stroke)" stroke-width="1.1" />
+					</g>
+				</svg>
 
 				<div class="mj-sheet-avatar">
 					<img src={avatar} alt={ownerName} width="66" height="66" decoding="async" />
 				</div>
 
+				<!-- 昵称行：两侧 V02 双色波浪小线 + 昵称 -->
 				<div class="mj-sheet-owner">
-					<span class="mj-owner-swatch" aria-hidden="true"></span>
+					<span class="mj-owner-stitch" aria-hidden="true">
+						<svg viewBox="0 0 18 10" width="15" height="9">
+							<path
+								d="M1 5 Q4.5 1.2 9 5 T17 5"
+								fill="none"
+								stroke="var(--mj-pink)"
+								stroke-width="1.65"
+								stroke-linecap="round"
+								stroke-dasharray="3 2"
+							/>
+						</svg>
+					</span>
 					<span>{ownerName}</span>
+					<span class="mj-owner-stitch" aria-hidden="true">
+						<svg viewBox="0 0 18 10" width="15" height="9">
+							<path
+								d="M1 5 Q4.5 1.2 9 5 T17 5"
+								fill="none"
+								stroke="var(--mj-mint)"
+								stroke-width="1.65"
+								stroke-linecap="round"
+								stroke-dasharray="3 2"
+							/>
+						</svg>
+					</span>
 				</div>
 
 				<h1 class="mj-grand-title">{siteTitle}</h1>
 
-				<!-- 固定行宽居中打字机，删除与切换时绝不缩窄错位 -->
+				<!-- 固定行宽居中打字机 -->
 				<p class="mj-sheet-subtitle" aria-live="polite">
 					<span class="mj-subtitle-text">{typedSubtitle}</span>
 					<span class="mj-caret" aria-hidden="true"></span>
 				</p>
 
+				<!-- V02 清爽矩形手账布签快捷入口 -->
 				<nav class="mj-sheet-links" aria-label="快捷入口">
 					{#each HERO_QUICK_LINKS as item (item.href)}
 						<a
 							href={item.href}
-							class="mj-hl-stroke mj-sheet-link"
+							class={`mj-sheet-link tone-${item.tone}`}
 							onclick={() => playZakkaSfx("paper")}
 						>
-							{item.label}
+							<span>{item.label}</span>
 						</a>
 					{/each}
 				</nav>
 			</div>
 
+			<!-- 底部保留 V01 原版悬垂 5 枚圆形社交吊牌 -->
 			{#if socialLinks.length > 0}
-				<div class="mj-hero-ribbons" aria-label="站长社交书签">
+				<div class="mj-doily-tags" aria-label="站长社交吊牌">
 					{#each socialLinks.slice(0, 5) as link, idx (link.name)}
 						{@const iconName = mapSocialIcon(link.icon)}
 						{@const external = isExternalSocialLink(link)}
-						{@const tone = RIBBON_TONES[idx % RIBBON_TONES.length]}
+						{@const tone = DOILY_TONES[idx % DOILY_TONES.length]}
 						<a
 							href={external ? link.url : "#"}
 							target={external ? "_blank" : undefined}
 							rel={external ? "me noopener noreferrer" : "me"}
-							class={`mj-bookmark-ribbon tone-${tone}`}
+							class={`mj-doily-tag tone-${tone}`}
+							style={`--cord-len:${idx % 2 === 0 ? "18px" : "24px"}; --sway-dir:${idx % 2 === 0 ? "-6deg" : "6deg"};`}
 							aria-label={link.copyText ? `${link.name}（点击复制）` : link.name}
-							title={link.copyText ? `${link.name}：${link.copyText}` : link.name}
 							onclick={(e) => void handleHeroSocialClick(e, link)}
 						>
-							<MacaronIcon name={iconName} size={16} />
+							<span class="mj-doily-cord" aria-hidden="true"></span>
+							<span class="mj-doily-medallion">
+								<span class="mj-doily-eyelet" aria-hidden="true"></span>
+								<span class="mj-doily-ico"><MacaronIcon name={iconName} size={16} /></span>
+							</span>
+							<span class="mj-doily-label" aria-hidden="true">{link.name}</span>
 						</a>
 					{/each}
 				</div>
@@ -1005,7 +1082,7 @@ onMount(() => {
 		</div>
 	</div>
 
-	<!-- 4. 全屏边缘与底沿可拖拽模切贴纸层 -->
+	<!-- 4. 全屏自由拖拽站长亲选 82 枚贴纸 + 圆形朱红邮戳 -->
 	<div class="mj-hero-stickers">
 		{#each stickers as item (item.id)}
 			{@const isDragging = draggingId === item.id}
@@ -1015,8 +1092,6 @@ onMount(() => {
 				class:is-dragging={isDragging}
 				class:is-talking={talking}
 				class:kind-character={item.kind === "character"}
-				class:kind-miku={item.kind === "miku"}
-				class:kind-note={item.kind === "note"}
 				class:kind-stamp={item.kind === "stamp"}
 				style={`left:${item.x}%; top:${item.y}%; width:${item.w}px; z-index:${isDragging || talking ? topZ + 12 : item.z}; --rot:${item.rot}deg;`}
 				role="button"
@@ -1035,21 +1110,13 @@ onMount(() => {
 			>
 				{#if item.kind === "character" && item.src}
 					<img src={item.src} alt={item.label} class="mj-char-img" fetchpriority="low" decoding="async" draggable="false" />
-				{:else if item.kind === "miku" && item.src}
-					<div class="mj-miku-diecut">
-						<img src={item.src} alt={item.label} fetchpriority="low" decoding="async" draggable="false" />
-					</div>
-				{:else if item.kind === "note"}
-					<div class="mj-hero-sticky">
-						<span class={`mj-mini-tape mj-tape-${item.noteTape || "mint"}`} aria-hidden="true"></span>
-						<span>{item.noteText}</span>
-					</div>
 				{:else if item.kind === "stamp"}
-					<div class="mj-postal-stamp" aria-hidden="true">
-						<span class="mj-stamp-top">冷汐杂货铺</span>
-						<span class="mj-stamp-date mj-tabular">{todayStamp}</span>
-						<span class="mj-stamp-bot">到此一游</span>
-					</div>
+					<HeroZakkaStamp
+						stampId={item.stampId}
+						{todayStamp}
+						topText={item.stampTopText}
+						bottomText={item.stampBottomText}
+					/>
 				{/if}
 
 				{#if item.userAdded}
@@ -1068,7 +1135,6 @@ onMount(() => {
 			</div>
 		{/each}
 
-		<!-- 点击贴纸时的柔光星芒爆裂微粒子 -->
 		{#if burstAt}
 			{#key burstAt.key}
 				<div class="mj-sparkle-burst" style={`left:${burstAt.x}%; top:${burstAt.y}%;`} aria-hidden="true">
@@ -1087,7 +1153,7 @@ onMount(() => {
 		{/if}
 	</div>
 
-	<!-- 独立顶层对话气泡（不随贴纸歪斜、不受贴纸层 z-index 锁死且自动避让四周边界） -->
+	<!-- 独立顶层对话气泡 -->
 	{#if activeBubble && activeBubbleSticker}
 		{@const placeBelow = activeBubbleSticker.y < 38}
 		<div class="mj-hero-bubble-layer" aria-live="polite">
@@ -1104,9 +1170,9 @@ onMount(() => {
 		</div>
 	{/if}
 
-	<!-- 5. 底部中央向下浏览引导 + 右下角极简壁纸胶片条与贴纸袋 -->
-	<button type="button" class="mj-btn-dashed mj-scroll-cue" onclick={onScrollToDesk}>
-		<span>向下浏览</span>
+	<!-- 5. 底部中央清爽手账向下引导 + 右下角壁纸与精选 82 枚贴纸袋工具条 -->
+	<button type="button" class="v01-lace-btn mj-scroll-cue" onclick={onScrollToDesk}>
+		<span>翻开手账</span>
 		<span class="mj-scroll-arrow"><MacaronIcon name="arrow-down" size={13} /></span>
 	</button>
 
@@ -1127,10 +1193,20 @@ onMount(() => {
 
 		<span class="mj-dock-sep" aria-hidden="true"></span>
 
-		<button type="button" class="mj-dock-btn" aria-label="打乱贴纸" title="打乱贴纸" onclick={shuffleStickers}>
+		<button
+			type="button"
+			class="mj-dock-btn is-swap"
+			class:is-spinning={swapBatchSpin}
+			aria-label="随机换一批精选贴纸"
+			onclick={swapRandomStickerBatch}
+		>
+			<MacaronIcon name="refresh" size={13} />
+			<span class="mj-dock-label">换一批</span>
+		</button>
+		<button type="button" class="mj-dock-btn" aria-label="打乱贴纸位置" title="打乱位置" onclick={shuffleStickers}>
 			<MacaronIcon name="sparkle" size={13} />
 		</button>
-		<button type="button" class="mj-dock-btn" aria-label="贴纸归位" title="贴纸归位" onclick={resetStickers}>
+		<button type="button" class="mj-dock-btn" aria-label="贴纸归位" title="归位" onclick={resetStickers}>
 			<MacaronIcon name="reset" size={13} />
 		</button>
 		<button
@@ -1148,49 +1224,79 @@ onMount(() => {
 		</button>
 	</div>
 
-	<!-- 贴纸手账袋抽屉（即时往全屏大壁纸上贴新贴纸） -->
+	<!-- 站长亲选 82 枚贴纸收纳袋抽屉（无花边清爽框） -->
 	{#if trayOpen}
-		<div class="mj-hero-tray" role="dialog" aria-label="杂货铺贴纸手账袋">
+		<div class="mj-hero-tray" role="dialog" aria-label="站长亲选贴纸收纳袋">
 			<div class="mj-tray-header">
-				<div class="mj-tray-tabs">
+				<div class="mj-tray-tabs" role="tablist">
+					{#each TRAY_CATEGORIES as cat (cat.key)}
+						{@const count =
+							cat.key === "all"
+								? CURATED_STICKERS.length
+								: cat.key === "stamps"
+									? CURATED_HERO_STAMPS.length
+									: CURATED_STICKERS.filter((item) => item.category === cat.key).length}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={trayTab === cat.key}
+							class="mj-tray-tab"
+							class:is-active={trayTab === cat.key}
+							onclick={() => {
+								playZakkaSfx("paper");
+								trayTab = cat.key;
+							}}
+						>
+							{cat.label} ({count})
+						</button>
+					{/each}
+				</div>
+
+				<div class="mj-tray-actions">
 					<button
 						type="button"
-						class="mj-tray-tab"
-						class:is-active={trayTab === "miku"}
-						onclick={() => (trayTab = "miku")}
+						class="v01-lace-btn mj-tray-random-btn"
+						onclick={addRandomStickerFromPool}
 					>
-						软萌初音 ({STICKER_CATALOG.filter((c) => c.kind === "miku").length})
+						<MacaronIcon name="sparkle" size={13} />
+						<span>随机贴一枚</span>
 					</button>
 					<button
 						type="button"
-						class="mj-tray-tab"
-						class:is-active={trayTab === "character"}
-						onclick={() => (trayTab = "character")}
+						class="v01-lace-btn mj-tray-close"
+						aria-label="收起贴纸袋"
+						onclick={() => (trayOpen = false)}
 					>
-						杂货铺店员 ({STICKER_CATALOG.filter((c) => c.kind === "character").length})
+						<MacaronIcon name="close" size={14} />
 					</button>
 				</div>
-				<span class="mj-tray-tip">点选即可往大壁纸上新贴一枚贴纸，支持任意拖拽</span>
-				<button
-					type="button"
-					class="mj-tray-close"
-					aria-label="收起贴纸袋"
-					onclick={() => (trayOpen = false)}
-				>
-					<MacaronIcon name="close" size={14} />
-				</button>
 			</div>
 			<div class="mj-tray-grid">
-				{#each filteredCatalog as entry (entry.id)}
-					<button
-						type="button"
-						class="mj-tray-item"
-						onclick={() => addStickerFromCatalog(entry)}
-					>
-						<img src={entry.src} alt={entry.label} loading="lazy" decoding="async" />
-						<span>{entry.label}</span>
-					</button>
-				{/each}
+				{#if trayTab === "stamps"}
+					{#each CURATED_HERO_STAMPS as stamp (stamp.id)}
+						<button
+							type="button"
+							class="mj-tray-item"
+							onclick={() => addStampFromCatalog(stamp)}
+						>
+							<span class="mj-tray-stamp-preview">
+								<HeroZakkaStamp stampId={stamp.id} {todayStamp} />
+							</span>
+							<span>{stamp.label}</span>
+						</button>
+					{/each}
+				{:else}
+					{#each filteredCatalog as entry (entry.id)}
+						<button
+							type="button"
+							class="mj-tray-item"
+							onclick={() => addStickerFromCatalog(entry)}
+						>
+							<img src={entry.src} alt={entry.label} loading="lazy" decoding="async" />
+							<span>{entry.label}</span>
+						</button>
+					{/each}
+				{/if}
 			</div>
 		</div>
 	{/if}
@@ -1201,7 +1307,7 @@ onMount(() => {
 		position: relative;
 		width: 100%;
 		height: calc(100dvh - var(--mj-nav-h));
-		min-height: 540px;
+		min-height: 550px;
 		max-height: 920px;
 		overflow: hidden;
 		contain: layout style paint;
@@ -1212,7 +1318,6 @@ onMount(() => {
 		user-select: none;
 	}
 
-	/* 1. 全宽大壁纸按需淡入层 */
 	.mj-hero-bg-layer {
 		position: absolute;
 		inset: 0;
@@ -1236,36 +1341,18 @@ onMount(() => {
 		opacity: 1;
 	}
 
-	/* 极克制的画册暖光暗角，保真壁纸透亮高级感 */
 	.mj-hero-atmosphere {
 		position: absolute;
 		inset: 0;
 		z-index: 1;
 		pointer-events: none;
-		background:
-			linear-gradient(
-				180deg,
-				rgba(42, 30, 34, 0.16) 0%,
-				rgba(255, 250, 244, 0.04) 26%,
-				rgba(255, 250, 244, 0.05) 74%,
-				rgba(42, 30, 34, 0.24) 100%
-			),
-			radial-gradient(ellipse 68% 68% at 50% 48%, transparent 45%, rgba(46, 33, 36, 0.14) 100%);
+		background: rgba(54, 34, 42, 0.08);
 	}
 
 	:global(html.dark) .mj-hero-atmosphere {
-		background:
-			linear-gradient(
-				180deg,
-				rgba(18, 14, 24, 0.42) 0%,
-				rgba(18, 14, 24, 0.18) 32%,
-				rgba(18, 14, 24, 0.22) 72%,
-				rgba(18, 14, 24, 0.56) 100%
-			),
-			radial-gradient(ellipse 68% 68% at 50% 48%, transparent 35%, rgba(16, 12, 22, 0.36) 100%);
+		background: rgba(18, 12, 24, 0.34);
 	}
 
-	/* 慢速飘落花瓣粒子 */
 	.mj-petals-layer {
 		position: absolute;
 		inset: 0;
@@ -1282,8 +1369,8 @@ onMount(() => {
 		position: absolute;
 		top: -16px;
 		border-radius: 70% 10% 70% 10%;
-		background: radial-gradient(circle at 30% 30%, #fff8fa 0%, rgba(255, 211, 224, 0.85) 70%);
-		box-shadow: 0 0 8px rgba(255, 232, 240, 0.55);
+		background: rgba(255, 224, 234, 0.88);
+		border: 1px solid rgba(223, 123, 151, 0.35);
 		opacity: 0;
 		animation: mjPetalFall var(--dur, 13s) linear var(--delay, 0s) infinite;
 	}
@@ -1305,7 +1392,7 @@ onMount(() => {
 		}
 	}
 
-	/* 2. 右上角极简工具（高于贴纸袋抽屉，确保主题切换面板不被反盖） */
+	/* 2. 右上角工具条 */
 	.mj-sky-bar {
 		position: absolute;
 		top: 18px;
@@ -1323,19 +1410,17 @@ onMount(() => {
 		pointer-events: auto;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.45rem;
+		gap: 0.48rem;
 	}
 
-	/* 长方形按钮复用全局 .mj-btn-dashed 原语（保持端正 0deg） */
 	.mj-sky-pill {
-		--btn-fill: var(--mj-lemon-soft);
-		--btn-hover-ink: var(--mj-ink);
-		gap: 0.36rem;
-		height: 2.25rem;
-		padding: 0 0.78rem;
+		gap: 0.38rem;
+		height: 2.26rem;
+		padding: 0 0.88rem;
+		border-radius: 999px;
 		font-size: 0.78rem;
-		font-weight: 600;
-		box-shadow: 0 4px 12px rgba(48, 34, 30, 0.12);
+		font-weight: 700;
+		box-shadow: 0 4px 12px rgba(64, 36, 46, 0.14);
 	}
 
 	.mj-sky-pill:hover :global(svg) {
@@ -1343,19 +1428,21 @@ onMount(() => {
 	}
 
 	.mj-sky-pill.is-on {
-		background-color: var(--mj-mint-soft);
-		background-image: var(--mj-tape-stripes);
+		border-style: dotted;
 		border-color: var(--mj-mint);
+		background-image: var(--v01-candy-stripe-mint), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
 		color: var(--mj-mint-ink);
 	}
 
-	/* 3. 中央纯净实体手账扉页 + 底部垂挂马卡龙书签丝带（零高斯模糊、零渐变、稳固不跳动） */
+	/* 3. 中央实体草莓糖纸手账扉页 */
 	.mj-hero-center-wrap {
 		position: relative;
 		z-index: 12;
 		width: 100%;
-		max-width: 492px;
+		max-width: 504px;
 		padding: 0 1.25rem;
+		margin-top: -0.9rem;
 	}
 
 	.mj-frosted-stage {
@@ -1364,13 +1451,12 @@ onMount(() => {
 		align-items: center;
 	}
 
-	/* 实体手工毛边纸扉页（纸面放进 ::before 挂 #mj-paper-edge 滤镜，文字与头像保持 100% 锐利） */
 	.mj-frosted-sheet {
 		position: relative;
 		z-index: 4;
 		width: 100%;
-		padding: 1.85rem 2.1rem 1.55rem;
-		border-radius: 6px;
+		padding: 1.9rem 2.2rem 1.56rem;
+		border-radius: 8px;
 		background: transparent;
 		border: none;
 		text-align: center;
@@ -1383,23 +1469,14 @@ onMount(() => {
 		position: absolute;
 		inset: 0;
 		z-index: -1;
-		border-radius: 6px;
+		border-radius: 8px;
 		background-color: var(--mj-paper);
-		background-image: radial-gradient(var(--mj-dot) 1px, transparent 1px);
-		background-size: 16px 16px;
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		filter:
 			url("#mj-paper-edge")
-			drop-shadow(0 3px 6px rgba(56, 38, 30, 0.12))
-			drop-shadow(0 18px 34px rgba(42, 26, 20, 0.24));
-		pointer-events: none;
-	}
-
-	.mj-frosted-sheet::after {
-		content: "";
-		position: absolute;
-		inset: 8px;
-		border-radius: 4px;
-		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 58%, transparent);
+			drop-shadow(0 3px 6px rgba(72, 46, 40, 0.1))
+			drop-shadow(0 18px 34px rgba(56, 36, 32, 0.2));
 		pointer-events: none;
 	}
 
@@ -1407,35 +1484,48 @@ onMount(() => {
 		box-shadow: inset 0 0 0 1px rgba(255, 245, 240, 0.08);
 		filter:
 			url("#mj-paper-edge")
-			drop-shadow(0 5px 12px rgba(4, 2, 10, 0.48))
-			drop-shadow(0 22px 44px rgba(4, 2, 10, 0.64));
+			drop-shadow(0 5px 12px rgba(4, 2, 10, 0.44))
+			drop-shadow(0 22px 44px rgba(4, 2, 10, 0.56));
 	}
 
 	.mj-sheet-top-tape {
 		top: -11px;
 		left: 50%;
 		transform: translateX(-50%) rotate(-1.2deg);
-		width: 78px;
-		height: 21px;
+		width: 82px;
+		height: 20px;
 	}
 
+	.mj-sheet-blossom {
+		position: absolute;
+		z-index: 2;
+		pointer-events: none;
+		opacity: 0.88;
+	}
+
+	.mj-sheet-blossom.is-tl { top: 14px; left: 15px; }
+	.mj-sheet-blossom.is-tr { top: 14px; right: 15px; }
+	.mj-sheet-blossom.is-bl { bottom: 13px; left: 15px; }
+	.mj-sheet-blossom.is-br { bottom: 13px; right: 15px; }
+
+	/* 清爽圆润头像框 */
 	.mj-sheet-avatar {
 		position: relative;
 		z-index: 1;
-		width: 66px;
-		height: 66px;
-		margin: 0 auto 0.62rem;
+		width: 70px;
+		height: 70px;
+		margin: 0 auto 0.64rem;
 		padding: 3px;
-		border-radius: 14px;
-		background: var(--mj-paper);
+		border-radius: 999px;
+		background-color: var(--mj-paper);
 		border: 1.5px solid var(--mj-border-strong);
-		box-shadow: var(--mj-shadow-sm);
+		box-shadow: 0 4px 12px -4px rgba(84, 58, 42, 0.16);
 	}
 
 	.mj-sheet-avatar img {
 		width: 100%;
 		height: 100%;
-		border-radius: 10px;
+		border-radius: 999px;
 		object-fit: cover;
 		display: block;
 	}
@@ -1446,39 +1536,35 @@ onMount(() => {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.4rem;
-		margin-bottom: 0.35rem;
+		gap: 0.42rem;
+		margin-bottom: 0.36rem;
 		font-size: 0.8rem;
 		font-weight: 700;
 		letter-spacing: 0.04em;
 		color: var(--mj-ink-2);
 	}
 
-	.mj-owner-swatch {
-		width: 8px;
-		height: 8px;
-		border-radius: 2px;
-		background: var(--mj-accent);
-		flex-shrink: 0;
+	.mj-owner-stitch {
+		display: inline-flex;
+		align-items: center;
 	}
 
 	.mj-grand-title {
 		position: relative;
 		z-index: 1;
-		margin: 0 0 0.52rem;
+		margin: 0 0 0.5rem;
 		font-family: var(--mj-font-display);
-		font-size: clamp(1.9rem, 3.3vw, 2.48rem);
+		font-size: clamp(1.88rem, 3.2vw, 2.44rem);
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		line-height: 1.22;
 		color: var(--mj-ink);
 	}
 
-	/* 占满卡片内宽居中排布，打字机增减字数时整体纹丝不动 */
 	.mj-sheet-subtitle {
 		position: relative;
 		z-index: 1;
-		margin: 0 0 1.08rem;
+		margin: 0 0 1.02rem;
 		width: 100%;
 		min-height: 1.6rem;
 		display: flex;
@@ -1513,6 +1599,7 @@ onMount(() => {
 		50%, 100% { opacity: 0; }
 	}
 
+	/* 扉页底部快捷按钮：V02 清爽矩形布签风（无花边、无彩色阴影、悬停柔彩斜纹+底部细线书写展开） */
 	.mj-sheet-links {
 		position: relative;
 		z-index: 1;
@@ -1520,122 +1607,281 @@ onMount(() => {
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: center;
-		gap: 0.35rem 1.05rem;
-		padding-top: 0.72rem;
-		border-top: 1px dashed var(--mj-border);
+		gap: 0.42rem 0.52rem;
+		padding-top: 0.86rem;
+		border-top: 1px solid var(--mj-border);
 	}
 
-	/* Hero 扉页快捷入口：复用全局 .mj-hl-stroke 居中向两边展开的斜纹荧光笔原语 */
 	.mj-sheet-link {
-		--mj-hl-left: 0.04rem;
-		--mj-hl-right: 0.04rem;
-		--mj-hl-h: 1.32rem;
-		--mj-hl-opacity: 0.96;
-		--mj-hl-tilt: -1.3deg;
-		--mj-hl-bg: var(--mj-accent-soft);
-		padding: 0.24rem 0.52rem;
-		font-size: 0.86rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
+		--sl-edge: var(--mj-pink);
+		--sl-ink: var(--mj-pink-ink);
+		--sl-stripe: var(--v01-candy-stripe);
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		padding: 0.28rem 0.76rem 0.32rem;
+		border-radius: 6px;
+		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 84%, transparent);
+		background-color: var(--mj-paper);
 		color: var(--mj-ink-2);
+		font-size: 0.82rem;
+		font-weight: 600;
+		letter-spacing: 0.03em;
 		text-decoration: none;
-		transition: color 0.18s ease;
+		transition:
+			transform 0.26s var(--v01-spring),
+			border-color 0.18s ease,
+			border-style 0.18s ease,
+			color 0.18s ease,
+			box-shadow 0.24s ease;
 	}
 
-	.mj-sheet-link:nth-child(2) {
-		--mj-hl-tilt: 1.1deg;
-		--mj-hl-bg: var(--mj-mint-soft);
+	.mj-sheet-link::after {
+		content: "";
+		position: absolute;
+		left: 8px;
+		right: 8px;
+		bottom: 3px;
+		height: 1.5px;
+		border-radius: 2px;
+		background: color-mix(in srgb, var(--sl-edge) 72%, transparent);
+		clip-path: inset(0 100% 0 0);
+		opacity: 0.8;
+		pointer-events: none;
+		transition: clip-path 0.36s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
-	.mj-sheet-link:nth-child(3) {
-		--mj-hl-tilt: -1deg;
-		--mj-hl-bg: var(--mj-lemon-soft);
+	.mj-sheet-link.tone-mint {
+		--sl-edge: var(--mj-mint);
+		--sl-ink: var(--mj-mint-ink);
+		--sl-stripe: var(--v01-candy-stripe-mint);
 	}
 
-	.mj-sheet-link:nth-child(4) {
-		--mj-hl-tilt: 1.2deg;
-		--mj-hl-bg: var(--mj-sky-soft);
+	.mj-sheet-link.tone-lemon {
+		--sl-edge: var(--mj-lemon);
+		--sl-ink: var(--mj-lemon-ink);
+		--sl-stripe: var(--v01-candy-stripe-lemon);
 	}
 
-	.mj-sheet-link:nth-child(5) {
-		--mj-hl-tilt: -1.2deg;
-		--mj-hl-bg: var(--mj-lavender-soft);
+	.mj-sheet-link.tone-sky {
+		--sl-edge: var(--mj-sky);
+		--sl-ink: var(--mj-sky-ink);
+		--sl-stripe: var(--v01-candy-stripe-sky);
+	}
+
+	.mj-sheet-link.tone-lavender {
+		--sl-edge: var(--mj-lavender);
+		--sl-ink: var(--mj-lavender-ink);
+		--sl-stripe: var(--v01-candy-stripe-lavender);
 	}
 
 	.mj-sheet-link:hover {
-		color: var(--mj-ink);
+		border-style: dotted;
+		border-color: var(--sl-edge);
+		background-color: var(--mj-paper);
+		background-image: var(--sl-stripe);
+		color: var(--sl-ink);
+		transform: scale(1.035);
+		box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
 	}
 
-	/* 底部垂挂 5 条斜纹和纸马卡龙书签丝带：上端插进纸卡背面 12px，悬停顺滑下抽绝不裂开缝隙 */
-	.mj-hero-ribbons {
+	.mj-sheet-link:hover::after {
+		clip-path: inset(0 0% 0 0);
+	}
+
+	/* 底部保留 V01 原版悬垂 5 枚圆形社交吊牌（去彩色外光晕，保留柔和暖影与点线悬停） */
+	.mj-doily-tags {
 		display: flex;
 		align-items: flex-start;
 		justify-content: center;
-		gap: 0.52rem;
-		margin-top: -12px;
+		gap: 0.78rem;
+		margin-top: -6px;
 		position: relative;
+		z-index: 3;
+	}
+
+	.mj-doily-tag {
+		--tag-paper: var(--mj-paper);
+		--tag-border: #df7b97;
+		--tag-ink: #a23b5b;
+		--tag-stripe: var(--v01-candy-stripe);
+		position: relative;
+		display: inline-flex;
+		flex-direction: column;
+		align-items: center;
+		text-decoration: none;
+		color: var(--tag-ink);
+		transform-origin: top center;
+		transition: transform 0.28s var(--v01-spring);
+	}
+
+	.mj-doily-tag.tone-pink {
+		--tag-border: #df7b97;
+		--tag-ink: #a23b5b;
+		--tag-stripe: var(--v01-candy-stripe);
+	}
+
+	.mj-doily-tag.tone-lemon {
+		--tag-border: #d8ad3e;
+		--tag-ink: #7a5508;
+		--tag-stripe: var(--v01-candy-stripe-lemon);
+	}
+
+	.mj-doily-tag.tone-mint {
+		--tag-border: #5eb292;
+		--tag-ink: #22664e;
+		--tag-stripe: var(--v01-candy-stripe-mint);
+	}
+
+	.mj-doily-tag.tone-sky {
+		--tag-border: #68a5d8;
+		--tag-ink: #245c88;
+		--tag-stripe: var(--v01-candy-stripe-sky);
+	}
+
+	.mj-doily-tag.tone-lavender {
+		--tag-border: #9f89d8;
+		--tag-ink: #553f93;
+		--tag-stripe: var(--v01-candy-stripe-lavender);
+	}
+
+	:global(html.dark) .mj-doily-tag.tone-pink {
+		--tag-border: #f19cb4;
+		--tag-ink: #fbc0d2;
+	}
+	:global(html.dark) .mj-doily-tag.tone-lemon {
+		--tag-border: #f2d277;
+		--tag-ink: #f7dfa0;
+	}
+	:global(html.dark) .mj-doily-tag.tone-mint {
+		--tag-border: #85d4b6;
+		--tag-ink: #a9e5cf;
+	}
+	:global(html.dark) .mj-doily-tag.tone-sky {
+		--tag-border: #90c6f0;
+		--tag-ink: #b5dbf7;
+	}
+	:global(html.dark) .mj-doily-tag.tone-lavender {
+		--tag-border: #c2b0f2;
+		--tag-ink: #d9ccf8;
+	}
+
+	.mj-doily-cord {
+		width: 2px;
+		height: var(--cord-len, 18px);
+		border-left: 2px dotted var(--tag-border);
+		transition: height 0.24s var(--v01-spring);
+	}
+
+	.mj-doily-medallion {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 2.62rem;
+		height: 2.62rem;
+		margin-top: -2px;
+		border-radius: 999px;
+		background-color: var(--tag-paper);
+		border: 2px dashed var(--tag-border);
+		box-shadow:
+			inset 0 0 0 2.5px var(--mj-paper),
+			0 5px 12px rgba(64, 34, 44, 0.2);
+		transition:
+			border-style 0.18s ease,
+			box-shadow 0.24s ease,
+			transform 0.26s var(--v01-spring);
+	}
+
+	.mj-doily-medallion::before {
+		content: "";
+		position: absolute;
+		inset: 3.5px;
+		border-radius: 999px;
+		border: 1px dotted color-mix(in srgb, var(--tag-border) 58%, transparent);
+		pointer-events: none;
+	}
+
+	.mj-doily-eyelet {
+		position: absolute;
+		top: 3px;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 4.5px;
+		height: 4.5px;
+		border-radius: 999px;
+		background: var(--mj-bg);
+		border: 1.2px solid var(--tag-border);
 		z-index: 2;
 	}
 
-	.mj-bookmark-ribbon {
+	.mj-doily-ico {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
-		align-items: flex-end;
+		align-items: center;
 		justify-content: center;
-		width: 2.18rem;
-		height: 3.55rem;
-		padding-bottom: 0.92rem;
-		color: #382e2b;
-		text-decoration: none;
-		background-image: var(--mj-tape-stripes);
-		clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 85%, 0 100%);
-		filter: drop-shadow(0 5px 8px rgba(38, 24, 18, 0.2));
-		transition: transform 0.24s var(--mj-ease-paper), filter 0.2s ease;
+		margin-top: 2px;
 	}
 
-	/* 极克制的错落书签长度，更像真实夹在手账本里的一排彩色丝带 */
-	.mj-bookmark-ribbon:nth-child(2) {
-		height: 3.72rem;
+	.mj-doily-label {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: 50%;
+		transform: translate(-50%, -4px) scale(0.92);
+		padding: 0.16rem 0.58rem;
+		border-radius: 999px;
+		border: 1.5px dashed var(--tag-border);
+		background-color: var(--mj-paper);
+		background-image: var(--tag-stripe);
+		color: var(--tag-ink);
+		font-family: var(--mj-font-display);
+		font-size: 0.69rem;
+		font-weight: 700;
+		white-space: nowrap;
+		box-shadow: 0 4px 10px rgba(56, 30, 40, 0.16);
+		opacity: 0;
+		pointer-events: none;
+		transition:
+			opacity 0.18s ease,
+			transform 0.24s var(--v01-spring);
 	}
 
-	.mj-bookmark-ribbon:nth-child(3) {
-		height: 3.45rem;
+	.mj-doily-tag:hover,
+	.mj-doily-tag:focus-visible {
+		animation: mjDoilyPendulum 0.72s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 	}
 
-	.mj-bookmark-ribbon:nth-child(4) {
-		height: 3.68rem;
+	.mj-doily-tag:hover .mj-doily-cord,
+	.mj-doily-tag:focus-visible .mj-doily-cord {
+		height: calc(var(--cord-len, 18px) + 4px);
 	}
 
-	.mj-bookmark-ribbon:hover {
-		transform: translateY(6px);
-		filter: drop-shadow(0 8px 12px rgba(38, 24, 18, 0.26));
+	.mj-doily-tag:hover .mj-doily-medallion,
+	.mj-doily-tag:focus-visible .mj-doily-medallion {
+		border-style: dotted;
+		background-image: var(--tag-stripe);
+		transform: scale(1.08);
+		box-shadow:
+			inset 0 0 0 2.5px var(--mj-paper),
+			0 7px 15px rgba(56, 32, 42, 0.22);
 	}
 
-	.mj-bookmark-ribbon.tone-pink {
-		background-color: #f0b3c5;
-		color: #63273b;
+	.mj-doily-tag:hover .mj-doily-label,
+	.mj-doily-tag:focus-visible .mj-doily-label {
+		opacity: 1;
+		transform: translate(-50%, 0) scale(1);
 	}
 
-	.mj-bookmark-ribbon.tone-lemon {
-		background-color: #f3dc8c;
-		color: #5d420c;
+	@keyframes mjDoilyPendulum {
+		0% { transform: rotate(0deg); }
+		22% { transform: rotate(var(--sway-dir, -6deg)); }
+		52% { transform: rotate(calc(var(--sway-dir, -6deg) * -0.58)); }
+		78% { transform: rotate(calc(var(--sway-dir, -6deg) * 0.24)); }
+		100% { transform: rotate(0deg); }
 	}
 
-	.mj-bookmark-ribbon.tone-mint {
-		background-color: #9cd6be;
-		color: #1c5340;
-	}
-
-	.mj-bookmark-ribbon.tone-sky {
-		background-color: #9ecae9;
-		color: #1e4b70;
-	}
-
-	.mj-bookmark-ribbon.tone-lavender {
-		background-color: #c7b8eb;
-		color: #3f2f6d;
-	}
-
-	/* 4. 全屏自由拖拽模切贴纸层 */
+	/* 4. 自由拖拽贴纸层 */
 	.mj-hero-stickers {
 		position: absolute;
 		inset: 0;
@@ -1658,7 +1904,7 @@ onMount(() => {
 		pointer-events: auto;
 		cursor: grab;
 		touch-action: none;
-		transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.22s var(--v01-spring);
 	}
 
 	.mj-grand-hero.is-shuffling .mj-sticker-item {
@@ -1690,83 +1936,6 @@ onMount(() => {
 		filter: var(--mj-sticker-shadow-lift);
 	}
 
-	.mj-miku-diecut {
-		padding: 5px;
-		border-radius: 16px;
-		background: #fffdf9;
-		border: 1px solid rgba(215, 198, 182, 0.78);
-		box-shadow:
-			0 6px 14px -4px rgba(56, 38, 30, 0.26),
-			0 1px 2px rgba(56, 38, 30, 0.14);
-	}
-
-	.mj-miku-diecut img {
-		display: block;
-		width: 100%;
-		aspect-ratio: 1 / 1;
-		border-radius: 11px;
-		object-fit: cover;
-		pointer-events: none;
-	}
-
-	.mj-hero-sticky {
-		position: relative;
-		padding: 0.65rem 0.72rem 0.6rem;
-		border-radius: 4px 4px 12px 4px;
-		background: var(--mj-lemon-note);
-		border: 1px solid color-mix(in srgb, var(--mj-lemon) 58%, var(--mj-border));
-		box-shadow: 0 6px 14px -6px rgba(72, 50, 24, 0.22);
-		text-align: center;
-		font-family: var(--mj-font-display);
-		font-size: 0.76rem;
-		font-weight: 700;
-		color: var(--mj-lemon-ink);
-	}
-
-	.mj-mini-tape {
-		position: absolute;
-		top: -9px;
-		left: 50%;
-		transform: translateX(-50%) rotate(-3deg);
-		width: 48px;
-		height: 15px;
-		opacity: 0.9;
-	}
-
-	.mj-postal-stamp {
-		width: 76px;
-		height: 76px;
-		border-radius: 999px;
-		border: 2px dashed color-mix(in srgb, var(--mj-seal) 78%, transparent);
-		background: color-mix(in srgb, var(--mj-paper) 84%, var(--mj-pink-soft));
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 2px;
-		color: var(--mj-seal-ink);
-		box-shadow:
-			inset 0 0 0 3px var(--mj-paper),
-			0 5px 14px -4px rgba(56, 36, 30, 0.25);
-	}
-
-	.mj-stamp-top,
-	.mj-stamp-bot {
-		font-family: var(--mj-font-display);
-		font-size: 0.62rem;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-	}
-
-	.mj-stamp-date {
-		font-family: var(--mj-font-mono);
-		font-size: 0.58rem;
-		font-weight: 700;
-		padding: 1px 4px;
-		border-top: 1px solid color-mix(in srgb, var(--mj-seal) 48%, transparent);
-		border-bottom: 1px solid color-mix(in srgb, var(--mj-seal) 48%, transparent);
-	}
-
 	.mj-sticker-remove {
 		position: absolute;
 		top: -6px;
@@ -1793,11 +1962,13 @@ onMount(() => {
 	.mj-speech-bubble {
 		position: absolute;
 		width: max-content;
-		max-width: min(14.5rem, calc(100vw - 2.5rem));
-		padding: 0.52rem 0.78rem;
-		border-radius: 14px;
-		border: 1.5px solid var(--mj-accent);
-		background: var(--mj-paper);
+		max-width: min(14.8rem, calc(100vw - 2.5rem));
+		padding: 0.56rem 0.84rem;
+		border-radius: 12px;
+		border: 1.5px dashed var(--mj-accent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-ink);
 		font-size: 0.78rem;
 		line-height: 1.48;
@@ -1806,7 +1977,7 @@ onMount(() => {
 		flex-direction: column;
 		gap: 0.14rem;
 		pointer-events: none;
-		animation: mjSpeechPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+		animation: mjSpeechPop 0.2s var(--v01-spring);
 	}
 
 	.mj-speech-bubble.pos-above {
@@ -1828,7 +1999,6 @@ onMount(() => {
 		to { opacity: 1; scale: 1; }
 	}
 
-	/* 点击贴纸星芒粒子 */
 	.mj-sparkle-burst {
 		position: absolute;
 		pointer-events: none;
@@ -1843,26 +2013,28 @@ onMount(() => {
 		animation: mjSparkleBurst 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
-	/* 5. 底部中央端正手绘虚线纸签（复用 .mj-btn-dashed 原语，保留水平居中位移） */
-	.mj-scroll-cue.mj-btn-dashed {
+	/* 5. 底部向下浏览按钮 & 右下角糖纸工具栏 */
+	.mj-scroll-cue {
 		position: absolute;
 		bottom: 16px;
 		left: 50%;
 		transform: translateX(-50%);
 		z-index: 28;
-		gap: 0.42rem;
-		padding: 0.38rem 0.98rem;
-		font-size: 0.76rem;
+		gap: 0.36rem;
+		height: 2.2rem;
+		padding: 0 1.02rem;
+		border-radius: 999px;
+		font-size: 0.77rem;
 		font-weight: 700;
-		box-shadow: 0 4px 14px rgba(42, 28, 24, 0.14);
+		box-shadow: 0 4px 14px rgba(56, 30, 42, 0.16);
 	}
 
-	.mj-scroll-cue.mj-btn-dashed:hover {
-		transform: translate(-50%, -2px) scale(1.03);
+	.mj-scroll-cue:hover {
+		transform: translateX(-50%) scale(1.04) !important;
 	}
 
-	.mj-scroll-cue.mj-btn-dashed:active {
-		transform: translate(-50%, 0) scale(0.97);
+	.mj-scroll-cue:active {
+		transform: translateX(-50%) scale(0.97) !important;
 	}
 
 	.mj-scroll-arrow {
@@ -1882,34 +2054,47 @@ onMount(() => {
 		z-index: 32;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.38rem;
-		padding: 0.34rem 0.52rem 0.34rem 0.62rem;
-		border-radius: var(--mj-radius-handdrawn);
-		border: 2px dashed var(--mj-border-strong);
-		background: var(--mj-paper);
-		box-shadow: 0 6px 18px rgba(42, 28, 24, 0.14);
+		gap: 0.32rem;
+		padding: 0.32rem 0.5rem 0.32rem 0.62rem;
+		border-radius: 999px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		box-shadow: 0 6px 18px rgba(56, 30, 42, 0.15);
+	}
+
+	.mj-hero-dock::before {
+		content: "";
+		position: absolute;
+		inset: 2.5px;
+		border-radius: 999px;
+		border: 1px dotted var(--v01-lace-inner);
+		pointer-events: none;
 	}
 
 	.mj-wp-dots {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.34rem;
+		gap: 0.32rem;
+		position: relative;
+		z-index: 1;
 	}
 
 	.mj-wp-dot {
-		width: 15px;
-		height: 15px;
+		width: 14px;
+		height: 14px;
 		border-radius: 999px;
 		border: 2px solid var(--mj-paper);
 		background: var(--dot);
-		box-shadow: 0 0 0 1px rgba(56, 46, 43, 0.2);
+		box-shadow: 0 0 0 1px rgba(56, 46, 43, 0.22);
 		cursor: pointer;
 		padding: 0;
-		transition: transform 0.16s ease, box-shadow 0.16s ease;
+		transition: transform 0.2s var(--v01-spring), box-shadow 0.16s ease;
 	}
 
 	.mj-wp-dot:hover {
-		transform: scale(1.18);
+		transform: scale(1.2);
 	}
 
 	.mj-wp-dot.is-active {
@@ -1920,174 +2105,240 @@ onMount(() => {
 	.mj-dock-sep {
 		width: 1px;
 		height: 16px;
-		border-left: 1.5px dashed var(--mj-border-strong);
+		border-left: 1px dotted var(--v01-lace-outer);
 		margin: 0 0.12rem;
+		position: relative;
+		z-index: 1;
 	}
 
 	.mj-dock-btn {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.28rem;
-		height: 1.88rem;
-		padding: 0 0.5rem;
-		border-radius: var(--mj-radius-handdrawn);
+		gap: 0.26rem;
+		height: 1.84rem;
+		padding: 0 0.54rem;
+		border-radius: 999px;
 		border: 1.5px dashed transparent;
 		background-color: transparent;
 		color: var(--mj-ink-2);
-		font-size: 0.74rem;
+		font-size: 0.73rem;
 		font-weight: 700;
 		white-space: nowrap;
 		flex-shrink: 0;
 		cursor: pointer;
 		transition:
 			border-color 0.18s ease,
-			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.2s var(--mj-ease-paper);
+			border-style 0.18s ease,
+			color 0.16s ease,
+			transform 0.24s var(--v01-spring);
 	}
 
 	.mj-dock-btn:hover {
+		border-style: dotted;
 		border-color: var(--mj-accent);
-		background-color: var(--mj-accent-soft);
-		background-image: var(--mj-hl-stripes);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
 		color: var(--mj-accent-ink);
-		transform: translateY(-1px) scale(1.04);
+		transform: scale(1.05);
+	}
+
+	.mj-dock-btn.is-swap {
+		padding: 0 0.62rem;
+		border-color: color-mix(in srgb, var(--mj-mint) 64%, transparent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe-mint), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
+		color: var(--mj-mint-ink);
+	}
+
+	.mj-dock-btn.is-swap:hover {
+		border-style: dotted;
+		border-color: var(--mj-mint);
+		color: var(--mj-mint-ink);
+	}
+
+	.mj-dock-btn.is-swap :global(svg) {
+		transition: transform 0.42s var(--mj-ease-paper);
+	}
+
+	.mj-dock-btn.is-swap.is-spinning :global(svg) {
+		transform: rotate(360deg);
 	}
 
 	.mj-dock-btn.is-bag {
 		padding: 0 0.68rem;
-		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 60%, transparent);
-		background-color: var(--mj-accent-soft);
-		background-image: var(--mj-tape-stripes);
+		border-color: color-mix(in srgb, var(--mj-accent) 68%, transparent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
 		color: var(--mj-accent-ink);
 	}
 
-	.mj-dock-btn.is-bag:hover {
-		border-color: var(--mj-accent);
-		transform: translateY(-1px) scale(1.03);
-	}
-
-	/* 展开态告别生硬厚重纯色块，改用柔和斜纹 + 清晰实线框与柔光环 */
 	.mj-dock-btn.is-bag.is-open {
-		border-style: solid;
+		border-style: dotted;
 		border-color: var(--mj-accent);
-		background-color: var(--mj-accent-soft);
-		background-image: var(--mj-hl-stripes);
-		color: var(--mj-accent-ink);
-		box-shadow: 0 0 0 2px var(--mj-accent-ring);
+		box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
 	}
 
-	/* 贴纸手账袋抽屉 */
+	/* 清爽无花边贴纸收纳袋抽屉 */
 	.mj-hero-tray {
 		position: absolute;
 		left: 50%;
-		bottom: 62px;
+		bottom: 64px;
 		transform: translateX(-50%);
-		width: min(760px, calc(100% - 2rem));
+		width: min(800px, calc(100% - 2rem));
 		z-index: 48;
-		padding: 0.8rem 0.95rem;
-		border-radius: 16px;
-		border: 1.5px solid var(--mj-border-strong);
-		background: color-mix(in srgb, var(--mj-paper) 97%, transparent);
+		border-radius: 14px;
+		border: 1px solid var(--mj-border-strong);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		box-shadow: var(--mj-shadow-float);
-		animation: mjTrayRise 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+		overflow: visible;
+		animation: mjTrayRise 0.22s var(--v01-spring);
 	}
 
 	@keyframes mjTrayRise {
-		from { opacity: 0; transform: translate(-50%, 10px); }
-		to { opacity: 1; transform: translate(-50%, 0); }
+		from { opacity: 0; transform: translate(-50%, 10px) scale(0.98); }
+		to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 	}
 
 	.mj-tray-header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.65rem;
-		margin-bottom: 0.6rem;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.72rem 0.9rem 0.54rem;
+		border-bottom: 1px dashed var(--v01-lace-inner);
 	}
 
 	.mj-tray-tabs {
 		display: inline-flex;
+		flex-wrap: wrap;
 		gap: 0.28rem;
-		padding: 0.2rem;
-		border-radius: 999px;
-		background: var(--mj-paper-inset);
 	}
 
 	.mj-tray-tab {
-		padding: 0.22rem 0.7rem;
+		padding: 0.24rem 0.66rem;
 		border-radius: 999px;
-		border: none;
-		background: transparent;
+		border: 1px dashed var(--v01-lace-inner);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-ink-2);
-		font-size: 0.74rem;
+		font-size: 0.72rem;
 		font-weight: 700;
 		cursor: pointer;
+		transition: border-color 0.16s ease, color 0.16s ease, transform 0.2s var(--v01-spring);
+	}
+
+	.mj-tray-tab:hover {
+		border-style: dotted;
+		border-color: var(--mj-accent);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		color: var(--mj-accent-ink);
+		transform: scale(1.04);
 	}
 
 	.mj-tray-tab.is-active {
-		background: var(--mj-paper);
+		border-style: dotted;
+		border-color: var(--mj-accent);
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
-		box-shadow: var(--mj-shadow-sm);
+		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.07);
 	}
 
-	.mj-tray-tip {
-		font-size: 0.72rem;
-		color: var(--mj-ink-3);
+	.mj-tray-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.42rem;
 		margin-left: auto;
 	}
 
-	.mj-tray-close {
-		width: 1.7rem;
-		height: 1.7rem;
+	.mj-tray-random-btn {
+		gap: 0.28rem;
+		height: 1.82rem;
+		padding: 0 0.7rem;
 		border-radius: 999px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper);
+		font-size: 0.72rem;
+		font-weight: 700;
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-tray-close {
+		width: 1.82rem;
+		height: 1.82rem;
+		border-radius: 999px;
 		color: var(--mj-ink-2);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		cursor: pointer;
 	}
 
 	.mj-tray-grid {
 		display: flex;
-		gap: 0.5rem;
+		gap: 0.48rem;
 		overflow-x: auto;
-		padding-bottom: 0.25rem;
+		padding: 0.62rem 0.9rem 0.84rem;
 	}
 
 	.mj-tray-item {
 		flex: 0 0 auto;
-		width: 4.65rem;
-		padding: 0.42rem 0.35rem;
-		border-radius: 12px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper-warm);
+		width: 5.1rem;
+		padding: 0.46rem 0.34rem 0.4rem;
+		border-radius: 10px;
+		border: 1.5px dashed var(--v01-lace-inner);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-ink-2);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 0.28rem;
+		gap: 0.26rem;
 		cursor: pointer;
-		transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+		transition:
+			transform 0.22s var(--v01-spring),
+			border-color 0.16s ease,
+			border-style 0.16s ease,
+			color 0.16s ease;
 	}
 
 	.mj-tray-item:hover {
-		transform: translateY(-2px);
+		transform: scale(1.06);
+		border-style: dotted;
 		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
 		color: var(--mj-accent-ink);
 	}
 
 	.mj-tray-item img {
-		width: 44px;
-		height: 44px;
+		width: 48px;
+		height: 48px;
 		object-fit: contain;
-		border-radius: 8px;
 	}
 
-	.mj-tray-item span {
-		font-size: 0.67rem;
+	.mj-tray-stamp-preview {
+		width: 64px;
+		height: 54px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		overflow: visible;
+		pointer-events: none;
+	}
+
+	.mj-tray-stamp-preview > :global(*) {
+		transform: scale(0.6);
+		transform-origin: center;
+		flex-shrink: 0;
+	}
+
+	.mj-tray-item > span:not(.mj-tray-stamp-preview) {
+		font-size: 0.66rem;
 		font-weight: 600;
 		white-space: nowrap;
 		overflow: hidden;
@@ -2095,16 +2346,9 @@ onMount(() => {
 		max-width: 100%;
 	}
 
-	/* 响应式适配 */
 	@media (max-width: 1120px) {
 		.mj-sticker-item.kind-character {
-			width: 88px !important;
-		}
-		.mj-sticker-item.kind-miku {
-			width: 54px !important;
-		}
-		.mj-sticker-item.kind-note {
-			display: none;
+			width: 82px !important;
 		}
 	}
 
@@ -2125,39 +2369,39 @@ onMount(() => {
 		.mj-frosted-sheet {
 			padding: 1.5rem 1.25rem 1.35rem;
 		}
+		.mj-sheet-blossom {
+			display: none;
+		}
 		.mj-sheet-avatar {
 			width: 58px;
 			height: 58px;
 		}
 		.mj-sheet-subtitle {
 			font-size: 0.84rem;
-			margin-bottom: 0.95rem;
+			margin-bottom: 0.92rem;
 		}
-		.mj-sheet-links {
-			gap: 0.3rem 0.95rem;
+		.mj-sheet-link {
+			padding: 0.22rem 0.56rem;
+			font-size: 0.76rem;
 		}
-		.mj-bookmark-ribbon {
-			width: 1.95rem;
-			height: 3.15rem;
-			padding-bottom: 0.78rem;
+		.mj-doily-tags {
+			gap: 0.5rem;
 		}
-		.mj-bookmark-ribbon:nth-child(2),
-		.mj-bookmark-ribbon:nth-child(3),
-		.mj-bookmark-ribbon:nth-child(4) {
-			height: 3.15rem;
+		.mj-doily-medallion {
+			width: 2.3rem;
+			height: 2.3rem;
 		}
 		.mj-sticker-item.kind-stamp,
-		.mj-sticker-item:nth-child(5),
+		.mj-sticker-item:nth-child(2),
+		.mj-sticker-item:nth-child(4),
+		.mj-sticker-item:nth-child(6),
 		.mj-sticker-item:nth-child(8) {
 			display: none;
 		}
 		.mj-sticker-item.kind-character {
 			width: 68px !important;
 		}
-		.mj-sticker-item.kind-miku {
-			width: 48px !important;
-		}
-		.mj-scroll-cue.mj-btn-dashed {
+		.mj-scroll-cue {
 			bottom: 58px;
 		}
 		.mj-hero-dock {
@@ -2165,15 +2409,15 @@ onMount(() => {
 			transform: translateX(50%);
 			bottom: 12px;
 			max-width: calc(100vw - 1.2rem);
-			gap: 0.24rem;
-			padding: 0.28rem 0.42rem 0.28rem 0.48rem;
+			gap: 0.22rem;
+			padding: 0.26rem 0.38rem 0.26rem 0.44rem;
+		}
+		.mj-dock-label {
+			display: none;
 		}
 		.mj-wp-dot {
-			width: 13px;
-			height: 13px;
-		}
-		.mj-tray-tip {
-			display: none;
+			width: 12px;
+			height: 12px;
 		}
 	}
 </style>

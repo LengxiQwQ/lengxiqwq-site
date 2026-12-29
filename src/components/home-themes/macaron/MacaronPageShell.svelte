@@ -14,6 +14,7 @@ import type {
 	MacaronBaseShellData,
 	MacaronShellLayout,
 } from "./types";
+import { VARIANT_ID } from "./variantAssets";
 import {
 	loadZakkaSfxEnabled,
 	playZakkaSfx,
@@ -152,6 +153,7 @@ const shellContext: MacaronShellContext = {
 };
 
 onMount(() => {
+	document.documentElement.setAttribute("data-macaron-variant", VARIANT_ID);
 	sfxEnabled = loadZakkaSfxEnabled();
 	runtimePath = window.location.pathname || "/";
 
@@ -245,6 +247,12 @@ onMount(() => {
 	document.addEventListener("keydown", onGlobalKey);
 
 	return () => {
+		if (
+			document.documentElement.getAttribute("data-macaron-variant") ===
+			VARIANT_ID
+		) {
+			document.documentElement.removeAttribute("data-macaron-variant");
+		}
 		observer.disconnect();
 		resizeObserver?.disconnect();
 		if (scrollRaf) cancelAnimationFrame(scrollRaf);
@@ -259,13 +267,13 @@ onMount(() => {
 });
 </script>
 
-<div id="macaron-journal-root" class="mj-shell">
+<div id="macaron-journal-root" class="mj-shell" data-macaron-variant={VARIANT_ID}>
 	<!-- 1. 可选首屏 Hero 插槽（首页挂载 ZakkaGrandHero；子页面可省略或传自定义扉页） -->
 	{#if hero}
 		{@render hero(shellContext)}
 	{/if}
 
-	<!-- 2. 全站通栏手账柜台导航栏（带 Hero 时贴底吸顶，无 Hero 时顶部常驻） -->
+	<!-- 2. 全站通栏蕾丝糖纸手账柜台导航栏 -->
 	<MacaronNavbar
 		siteTitle={data.siteTitle}
 		siteLogo={data.siteLogo}
@@ -284,7 +292,7 @@ onMount(() => {
 		onChangeAccent={handleChangeAccent}
 	/>
 
-	<!-- 3. 杂货铺手账桌面（支持三栏 / 左两栏 / 右两栏 / 单栏，默认复用全站左右侧栏） -->
+	<!-- 3. 杂货铺手账桌面 -->
 	<main
 		id="mj-zakka-desk"
 		class={`mj-workspace layout-${layout}`}
@@ -341,17 +349,17 @@ onMount(() => {
 		{/if}
 	</main>
 
-	<!-- 4. 6 只趴桌探头店员 + 摇铃齐探头页脚 -->
+	<!-- 4. 6 只趴桌探头店员 + 甜点摇铃页脚 -->
 	{#if showFooter}
 		<MacaronFooter siteTitle={data.siteTitle} friends={data.friends} />
 	{/if}
 
-	<!-- 5. 右下角和纸折纸阅读进度书签 -->
+	<!-- 5. 右下角蕾丝糖纸进度书签（悬停严禁任何位移，保持原地稳固！） -->
 	{#if showBookmark}
 		<div class="mj-origami-bookmark" role="navigation" aria-label="手账快捷书签">
 			<button
 				type="button"
-				class="mj-bm-btn"
+				class="mj-bm-btn is-top"
 				aria-label={hasHero ? "回到顶部欣赏大壁纸" : "回到页面顶部"}
 				title={hasHero ? "回到大壁纸" : "回到顶部"}
 				onclick={scrollToTop}
@@ -366,7 +374,7 @@ onMount(() => {
 		</div>
 	{/if}
 
-	<!-- 全站搜索手账弹窗（子页未传全量 posts 时自动懒拉取 /api/allPostMeta.json） -->
+	<!-- 全站搜索手账弹窗 -->
 	<MacaronSearchModal
 		open={searchOpen}
 		posts={data.posts ?? []}
@@ -427,7 +435,7 @@ onMount(() => {
 		align-self: start;
 	}
 
-	/* 右下角和纸折纸书签（宽屏立式悬浮；<=1560px 自动收拢为贴右边框轻巧侧耳，不遮挡右侧栏内容） */
+	/* 右下角蕾丝糖纸书签（悬停 0 位移、原地稳固） */
 	.mj-origami-bookmark {
 		position: fixed;
 		right: 18px;
@@ -436,29 +444,46 @@ onMount(() => {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 0.25rem;
-		padding: 0.42rem 0.34rem 0.75rem;
-		background: var(--mj-paper);
-		border: 1.5px solid var(--mj-border-strong);
-		border-radius: 10px 10px 3px 3px;
+		gap: 0.24rem;
+		padding: 0.36rem 0.36rem 0.84rem;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		border-radius: 11px 11px 3px 3px;
 		box-shadow: var(--mj-shadow-float);
 		clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 89%, 0 100%);
 		animation: mjBookmarkIn 0.24s var(--mj-ease-paper);
 		transition:
-			transform 0.22s var(--mj-ease-paper),
 			border-color 0.2s ease,
+			border-style 0.2s ease,
+			box-shadow 0.2s ease,
 			opacity 0.2s ease;
+	}
+
+	.mj-origami-bookmark::before {
+		content: "";
+		position: absolute;
+		inset: 3px 3px 10px 3px;
+		border: 1px dotted var(--v01-lace-inner);
+		border-radius: 7px 7px 2px 2px;
+		pointer-events: none;
 	}
 
 	@media (max-width: 1560px) {
 		.mj-origami-bookmark {
 			right: 0;
 			bottom: 20px;
-			padding: 0.32rem 0.16rem 0.38rem 0.22rem;
+			padding: 0.32rem 0.16rem 0.38rem 0.24rem;
 			border-right: none;
 			border-radius: 10px 0 0 10px;
 			clip-path: none;
-			opacity: 0.86;
+			opacity: 0.92;
+		}
+		.mj-origami-bookmark::before {
+			inset: 3px 0 3px 3px;
+			border-right: none;
+			border-radius: 7px 0 0 7px;
 		}
 		.mj-origami-bookmark:hover {
 			opacity: 1;
@@ -473,16 +498,8 @@ onMount(() => {
 	}
 
 	.mj-origami-bookmark:hover {
-		transform: translateY(-3px);
+		border-style: dotted;
 		border-color: var(--mj-accent);
-	}
-
-	.mj-bm-btn :global(svg) {
-		transition: transform 0.2s var(--mj-ease-paper);
-	}
-
-	.mj-bm-btn:hover :global(svg) {
-		transform: translateY(-2px);
 	}
 
 	@keyframes mjBookmarkIn {
@@ -497,6 +514,8 @@ onMount(() => {
 	}
 
 	.mj-bm-btn {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -504,22 +523,24 @@ onMount(() => {
 		gap: 2px;
 		width: 2.3rem;
 		padding: 0.32rem 0;
-		border-radius: 7px;
-		border: none;
+		border-radius: 8px;
+		border: 1px dashed transparent;
 		background: transparent;
 		color: var(--mj-ink-2);
 		text-decoration: none;
 		cursor: pointer;
-		transition: background-color 0.15s ease, color 0.15s ease;
+		transition: border-color 0.16s ease, color 0.16s ease;
 	}
 
 	.mj-bm-btn:hover {
-		background: var(--mj-accent-soft);
+		border-color: var(--mj-accent);
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
 	}
 
 	.mj-bm-btn.is-tea:hover {
-		background: var(--mj-mint-soft);
+		border-color: var(--mj-mint);
+		background-image: var(--v01-candy-stripe-mint);
 		color: var(--mj-mint-ink);
 	}
 
@@ -531,7 +552,7 @@ onMount(() => {
 
 	.mj-bm-line {
 		width: 1.4rem;
-		border-top: 1px dashed var(--mj-border-strong);
+		border-top: 1px dotted var(--v01-lace-outer);
 	}
 
 	.mj-toast {
@@ -540,14 +561,18 @@ onMount(() => {
 		bottom: 1.65rem;
 		transform: translateX(-50%);
 		z-index: 160;
-		padding: 0.58rem 1.15rem;
-		border-radius: 10px;
+		padding: 0.58rem 1.18rem;
+		border-radius: 999px;
 		border: 1.5px dashed var(--mj-accent);
-		background: var(--mj-paper);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-ink);
 		font-size: 0.84rem;
 		font-weight: 600;
-		box-shadow: var(--mj-shadow-float);
+		box-shadow:
+			inset 0 0 0 2.5px var(--mj-paper),
+			var(--mj-shadow-float);
 		animation: mjToastUp 0.2s var(--mj-ease-paper);
 	}
 

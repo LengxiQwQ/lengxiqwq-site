@@ -53,6 +53,18 @@ let {
 	onSelectTrack,
 }: Props = $props();
 
+// 站长名片展板外观切换（"lace" 1号糖纸挂牌 ⇄ "herbarium" 7号花房标本）
+const PROFILE_BOARD_STORAGE_KEY = "lengxi-profile-board-style";
+let boardStyle = $state<"lace" | "herbarium">("lace");
+
+function toggleProfileBoardStyle() {
+	boardStyle = boardStyle === "lace" ? "herbarium" : "lace";
+	playZakkaSfx("paper");
+	try {
+		localStorage.setItem(PROFILE_BOARD_STORAGE_KEY, boardStyle);
+	} catch {}
+}
+
 // 彩蛋：连点站长头像 5 次触发小笼包撒花彩蛋
 let avatarClicks = $state(0);
 let avatarSecretActive = $state(false);
@@ -270,6 +282,12 @@ function handlePrimarySocialClick(e: MouseEvent, link: MacaronProfileLink) {
 }
 
 onMount(() => {
+	try {
+		const savedBoard = localStorage.getItem(PROFILE_BOARD_STORAGE_KEY);
+		if (savedBoard === "herbarium" || savedBoard === "lace") {
+			boardStyle = savedBoard;
+		}
+	} catch {}
 	const onVisibilityChange = () => {
 		if (document.hidden) {
 			clearPopoverHideTimer();
@@ -298,29 +316,86 @@ onMount(() => {
 </script>
 
 <aside class="mj-left-rail" aria-label="站长名片、音乐与更新日历">
-	<!-- 顶部随页面滚走区：站长钉板名片 + 常驻小站公告 -->
+	<!-- 顶部随页面滚走区：站长草莓格纹蕾丝名片 + 常驻小站公告 -->
 	<div class="mj-left-top">
-		<!-- 1. 站长手账钉板名片（外框端正稳固，仅上方头像拍立得以一颗图钉 + 细绳悬挂，悬停轻晃） -->
+		<!-- 1. 站长名片展板（支持一键切换：1号草莓糖纸挂牌 ⇄ 7号花房标本展板） -->
 		<section
 			class="mj-shop-badge"
+			class:is-herbarium={boardStyle === "herbarium"}
 			class:has-secret={avatarSecretActive || openSocialPopover !== null}
 			aria-label="站长名片"
 		>
-			<!-- 柔和马卡龙格纹小钉板区：顶钉固定，细绳与拍立得头像作为独立挂件轻晃 -->
 			<div class="mj-board-header">
-				<span class="mj-board-nail" aria-hidden="true"></span>
+				<!-- 展板样式切换按钮（糖纸 ⇄ 花房标本） -->
+				<button
+					type="button"
+					class="mj-board-style-toggle"
+					aria-label={boardStyle === "lace" ? "切换到花房标本展板样式" : "切换回草莓糖纸展板样式"}
+					title={boardStyle === "lace" ? "切到花房标本展板" : "切回草莓糖纸展板"}
+					onclick={toggleProfileBoardStyle}
+				>
+					{#if boardStyle === "lace"}
+						<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+							<path d="M3 13C5.5 8.5 8.5 5.5 13 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+							<path d="M7.5 8.5C5 7.5 4.2 5.2 5.2 3.2c2.2 1 3 3.2 2.3 5.3Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.15" />
+						</svg>
+						<span>花房</span>
+					{:else}
+						<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+							<path d="M8 8C5.5 4.5 2 5 2.6 8c-.6 3 2.9 3.5 5.4 0Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.15" />
+							<path d="M8 8c2.5-3.5 6-3 5.4 0 .6 3-2.9 3.5-5.4 0Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.15" />
+						</svg>
+						<span>糖纸</span>
+					{/if}
+				</button>
+
+				{#if boardStyle === "herbarium"}
+					<span class="mj-herb-corner-tape is-left" aria-hidden="true"></span>
+					<span class="mj-herb-corner-tape is-right" aria-hidden="true"></span>
+					<span class="mj-board-nail" aria-hidden="true"></span>
+
+					<!-- 花房压花展板左右下角清雅手绘压花枝叶装饰 -->
+					<svg class="mj-board-botanical is-l" viewBox="0 0 36 32" width="42" height="36" fill="none" aria-hidden="true">
+						<path d="M5 27C10 19 16 14 27 8" stroke="var(--v01-herb-sage)" stroke-width="1.35" stroke-linecap="round" opacity="0.82" />
+						<path d="M14 19c-5-2-7-6-5-10 4 2 6 6 5 10Z" fill="var(--v01-herb-sage-soft)" stroke="var(--v01-herb-sage)" stroke-width="1.05" />
+						<circle cx="25" cy="9" r="2.5" fill="var(--v01-herb-petal-soft)" stroke="var(--v01-herb-petal)" stroke-width="1.05" />
+					</svg>
+					<svg class="mj-board-botanical is-r" viewBox="0 0 36 32" width="42" height="36" fill="none" aria-hidden="true">
+						<path d="M31 27C26 19 20 14 9 8" stroke="var(--v01-herb-sage)" stroke-width="1.35" stroke-linecap="round" opacity="0.82" />
+						<path d="M22 19c5-2 7-6 5-10-4 2-6 6-5 10Z" fill="var(--v01-herb-sage-soft)" stroke="var(--v01-herb-sage)" stroke-width="1.05" />
+						<circle cx="11" cy="9" r="2.5" fill="var(--v01-herb-petal-soft)" stroke="var(--v01-herb-petal)" stroke-width="1.05" />
+					</svg>
+				{:else}
+					<span class="mj-tape mj-tape-lemon mj-cork-corner-tape is-left" aria-hidden="true"></span>
+
+					<!-- 扁平手绘蝴蝶结丝带扣（作为头像挂绳旋转轴心） -->
+					<span class="mj-bow-clasp" aria-hidden="true">
+						<svg viewBox="0 0 36 20" width="32" height="18">
+							<path d="M18 10 C12 3.5, 4 4.5, 5.5 10 C4 15.5, 12 16.5, 18 10 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.5" stroke-linejoin="round" />
+							<path d="M18 10 C24 3.5, 32 4.5, 30.5 10 C32 15.5, 24 16.5, 18 10 Z" fill="var(--v01-ribbon-fill)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.5" stroke-linejoin="round" />
+							<circle cx="18" cy="10" r="3" fill="var(--v01-blossom-center)" stroke="var(--v01-ribbon-stroke)" stroke-width="1.4" />
+						</svg>
+					</span>
+				{/if}
 
 				<div class="mj-avatar-pendulum">
 					<svg
 						class="mj-avatar-strings"
-						viewBox="0 0 120 26"
+						viewBox="0 0 120 28"
 						aria-hidden="true"
 					>
 						<path
-							d="M 60 3 L 22 25 M 60 3 L 98 25"
+							d="M 60 3 L 22 27 M 60 3 L 98 27"
 							class="mj-rope-line"
 							fill="none"
 						/>
+						{#if boardStyle === "lace"}
+							<path
+								d="M 60 3 L 22 27 M 60 3 L 98 27"
+								class="mj-rope-twist"
+								fill="none"
+							/>
+						{/if}
 					</svg>
 
 					<div class="mj-polaroid-avatar-wrap">
@@ -335,17 +410,12 @@ onMount(() => {
 						>
 							<img src={profile.avatar} alt={profile.name} width="96" height="96" loading="lazy" decoding="async" />
 						</button>
-						<span class="mj-polaroid-sign" aria-hidden="true">LengxiQwQ</span>
-						<img
-							src="/assets/decor/stickers/peek-cat.webp"
-							alt=""
-							class="mj-badge-peek"
-							width="46"
-							height="42"
-							loading="lazy"
-							decoding="async"
-							aria-hidden="true"
-						/>
+						<span class="mj-polaroid-sign" aria-hidden="true">
+							{#if boardStyle === "herbarium"}
+								<i class="mj-sign-leaf"></i>
+							{/if}
+							<span>LengxiQwQ</span>
+						</span>
 
 						{#if avatarSecretActive}
 							<div class="mj-secret-bubble" role="status">
@@ -367,6 +437,9 @@ onMount(() => {
 						{/if}
 					</div>
 				</div>
+
+				<!-- 格纹墙面底沿扇贝蕾丝花边 -->
+				<span class="mj-header-lace-hem" aria-hidden="true"></span>
 			</div>
 
 			<div class="mj-board-body">
@@ -375,7 +448,6 @@ onMount(() => {
 					<span class="mj-seal-chip mj-owner-seal" aria-label="杂货铺店长">店长</span>
 				</div>
 
-				<!-- 柔和马卡龙手账浅色签语条（无深黑沉重感） -->
 				<div class="mj-bio-ribbon">
 					<span class="mj-bio-dot" aria-hidden="true"></span>
 					<span>{profile.bio}</span>
@@ -384,7 +456,7 @@ onMount(() => {
 
 				<p class="mj-badge-intro">{profile.intro}</p>
 
-				<!-- 5 枚马卡龙浅彩邮票感社交入口；Email / QQ 悬停弹出可复制或直连 -->
+				<!-- 5 枚双层蕾丝虚线糖纸社交入口；Email / QQ 悬停弹出可复制或直连 -->
 				<div class="mj-stamp-socials">
 					{#each profile.links as link, idx (link.name)}
 						{@const socialKey = mapSocialIcon(link.icon)}
@@ -420,7 +492,7 @@ onMount(() => {
 								onclick={(e) => handlePrimarySocialClick(e, link)}
 							>
 								<span class="mj-social-ico">
-									<MacaronIcon name={socialKey} size={22} />
+									<MacaronIcon name={socialKey} size={20} />
 								</span>
 							</a>
 
@@ -488,12 +560,24 @@ onMount(() => {
 			</div>
 		</section>
 
-		<!-- 2. 常驻小站公告便利贴（不可关闭） -->
+		<!-- 2. 常驻小站公告便利贴（奶油柠檬横线纸 + 顶部和纸胶带，不可关闭） -->
 		<section class="mj-postit-note" aria-label="站点公告">
 			<span class="mj-tape mj-tape-pink mj-postit-tape" aria-hidden="true"></span>
 
 			<div class="mj-postit-head">
 				<span class="mj-postit-title">小站公告</span>
+				<!-- 手绘迷你草莓花角饰 -->
+				<svg class="mj-postit-blossom" viewBox="0 0 28 24" width="24" height="20" aria-hidden="true">
+					<path d="M5 17 C7 12, 12 11, 14 13 C11 16, 8 18, 5 17 Z" fill="var(--v01-leaf-fill)" stroke="var(--v01-leaf-stroke)" stroke-width="1.2" stroke-linejoin="round" />
+					<g transform="translate(18 11)">
+						<circle cx="0" cy="-4.6" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="4.3" cy="-1.4" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="2.7" cy="3.7" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="-2.7" cy="3.7" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="-4.3" cy="-1.4" r="2.9" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1.15" />
+						<circle cx="0" cy="0" r="2.2" fill="var(--v01-blossom-center)" stroke="var(--v01-blossom-stroke)" stroke-width="1.05" />
+					</g>
+				</svg>
 			</div>
 
 			<p class="mj-postit-body">{announcement.content}</p>
@@ -501,7 +585,7 @@ onMount(() => {
 			{#if announcement.link?.enable}
 				<a
 					href={announcement.link.url}
-					class="mj-postit-cta"
+					class="v01-lace-btn mj-postit-cta"
 					onclick={() => playZakkaSfx("chime")}
 				>
 					<MacaronIcon name="tea" size={14} />
@@ -512,7 +596,7 @@ onMount(() => {
 		</section>
 	</div>
 
-	<!-- 吸顶随行区：往下滚动到音乐播放器时自动定住（音乐播放器 + 更新日历） -->
+	<!-- 吸顶随行区：音乐盒 + 草莓糖点双线圈小台历 -->
 	<div class="mj-left-sticky">
 		<MacaronMusicPlayer
 			{musicState}
@@ -527,19 +611,19 @@ onMount(() => {
 			{onSelectTrack}
 		/>
 
-		<!-- 4. 双线圈日系小台历（更新日历：今日撕页日期头 + 手账集章热力 / 月历） -->
+		<!-- 4. 双色粉彩线圈糖纸小台历（糖纸波点页 + 今日手绘小花标记） -->
 		<section class="mj-desk-calendar" aria-label="站点更新日历">
-			<!-- 顶部 6 枚双线金属装订环 -->
+			<!-- 顶部 6 枚粉彩双色装订环（草莓粉 & 薄荷绿交替） -->
 			<div class="mj-cal-coils" aria-hidden="true">
 				{#each [0, 1, 2, 3, 4, 5] as ring (ring)}
-					<span class="mj-cal-coil">
+					<span class="mj-cal-coil" class:is-mint={ring % 2 === 1}>
 						<i class="mj-coil-wire"></i>
 						<i class="mj-coil-hole"></i>
 					</span>
 				{/each}
 			</div>
 
-			<!-- 彩色台历眉条 -->
+			<!-- 粉彩格纹台历眉条 -->
 			<div class="mj-cal-topbar">
 				<span class="mj-stamp-card-title">更新台历</span>
 				<div class="mj-cal-tabs" role="tablist">
@@ -573,13 +657,23 @@ onMount(() => {
 			</div>
 
 			<div class="mj-cal-sheet">
-				<!-- 今日撕页日期头，让非日更博客台历也饱满有生活气 -->
+				<!-- 今日日期头 + 手绘草莓小花印记 -->
 				<div class="mj-cal-today-strip">
 					<div class="mj-today-date-box">
 						<strong class="mj-today-day mj-tabular">{todayInfo.day}</strong>
 						<div class="mj-today-meta">
 							<span class="mj-tabular">{todayInfo.ym}</span>
-							<span>{todayInfo.weekday}</span>
+							<span class="mj-today-wd-row">
+								<span>{todayInfo.weekday}</span>
+								<svg class="mj-cal-flower" viewBox="0 0 18 18" width="13" height="13" aria-hidden="true">
+									<circle cx="9" cy="4.2" r="2.6" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1" />
+									<circle cx="13.5" cy="7.5" r="2.6" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1" />
+									<circle cx="11.8" cy="12.8" r="2.6" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1" />
+									<circle cx="6.2" cy="12.8" r="2.6" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1" />
+									<circle cx="4.5" cy="7.5" r="2.6" fill="var(--v01-blossom-petal)" stroke="var(--v01-blossom-stroke)" stroke-width="1" />
+									<circle cx="9" cy="9" r="2" fill="var(--v01-blossom-center)" />
+								</svg>
+							</span>
 						</div>
 					</div>
 					<div class="mj-cal-stat-badge mj-tabular">
@@ -690,16 +784,19 @@ onMount(() => {
 		}
 	}
 
-	/* 1. 站长手账钉板名片（外框稳固端正，仅挂在细绳上的拍立得头像在悬停时左右轻晃，全程纯平无渐变） */
+	/* 1. 站长草莓格纹蕾丝名片（默认沉稳不动，顺从全局大卡片缩放开关） */
 	.mj-shop-badge {
 		position: relative;
 		z-index: 2;
-		background: var(--mj-paper);
-		border: 1.5px solid var(--mj-border-strong);
-		border-radius: 12px;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots), var(--v01-paper-grain);
+		background-size: 16px 16px, 180px 180px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		border-radius: 14px;
 		box-shadow: var(--mj-shadow-paper);
 		text-align: center;
 		transition:
+			transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
 			box-shadow 0.24s ease,
 			border-color 0.22s ease;
 	}
@@ -711,48 +808,238 @@ onMount(() => {
 	}
 
 	.mj-shop-badge:hover {
-		border-color: color-mix(in srgb, var(--mj-accent) 46%, var(--mj-border-strong));
+		border-color: var(--mj-accent);
 		box-shadow: var(--mj-shadow-hover);
 	}
 
-	/* 上半部柔和马卡龙格纹小钉板区（顶部固定纯平圆钉，细绳挂着头像拍立得） */
-	.mj-board-header {
-		position: relative;
-		padding: 14px 0 0;
-		border-radius: 10px 10px 0 0;
-		margin-bottom: 58px;
-		height: 112px;
-		border-bottom: 1.5px dashed var(--mj-border-strong);
-		background-color: var(--mj-accent-soft);
-		background-image:
-			linear-gradient(90deg, color-mix(in srgb, var(--mj-paper) 56%, transparent) 50%, transparent 50%),
-			linear-gradient(color-mix(in srgb, var(--mj-paper) 56%, transparent) 50%, transparent 50%);
-		background-size: 16px 16px;
+	/* 站长名片一键切换：7 号完整花房标本展板样式 */
+	.mj-shop-badge.is-herbarium {
+		border: 1.5px solid var(--v01-herb-border);
+		border-radius: 10px;
 	}
 
-	:global(html.dark) .mj-board-header {
-		background-image:
-			linear-gradient(90deg, rgba(255, 255, 255, 0.05) 50%, transparent 50%),
-			linear-gradient(rgba(255, 255, 255, 0.05) 50%, transparent 50%);
+	.mj-shop-badge.is-herbarium:hover {
+		border-color: var(--v01-herb-sage);
 	}
 
-	/* 纯平扁平插画风圆头图钉（无渐变，固定在钉板正上方作为头像旋转轴心） */
+	.mj-shop-badge.is-herbarium .mj-board-header {
+		border-radius: 8.5px 8.5px 0 0;
+		background-color: var(--v01-herb-linen);
+		background-image: var(--v01-paper-grain);
+		border-bottom: 1.5px dashed var(--v01-herb-border);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-header-lace-hem {
+		display: none;
+	}
+
+	.mj-shop-badge.is-herbarium .mj-rope-line {
+		stroke: var(--v01-herb-brass);
+		stroke-width: 1.65;
+		stroke-dasharray: 2.5 1.2;
+	}
+
+	.mj-shop-badge.is-herbarium .mj-polaroid-avatar-wrap {
+		border: 1.5px solid var(--v01-herb-border);
+		border-radius: 5px;
+		box-shadow:
+			inset 0 0 0 2.5px var(--mj-paper),
+			inset 0 0 0 3.5px color-mix(in srgb, var(--v01-herb-sage) 36%, transparent),
+			0 6px 14px -8px rgba(72, 62, 42, 0.24);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-polaroid-photo-btn {
+		border: 1px solid color-mix(in srgb, var(--v01-herb-sage) 44%, transparent);
+		border-radius: 3px;
+	}
+
+	.mj-shop-badge.is-herbarium .mj-photo-eyelet {
+		border-color: var(--v01-herb-brass);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-bio-ribbon {
+		border-radius: 5px;
+		background-color: color-mix(in srgb, var(--v01-herb-sage-soft) 68%, var(--mj-paper));
+		background-image: none;
+		border-color: color-mix(in srgb, var(--v01-herb-sage) 48%, transparent);
+		color: var(--v01-herb-sage-ink);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-bio-dot {
+		width: 5px;
+		height: 5px;
+		border-radius: 75% 12% 75% 12%;
+		background: var(--v01-herb-sage);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-badge-intro {
+		border-bottom-color: color-mix(in srgb, var(--v01-herb-brass) 58%, transparent);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-social-btn {
+		border-radius: 5px;
+		border: 1.25px solid color-mix(in srgb, var(--v01-herb-brass) 45%, transparent);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-social-btn:hover {
+		border-color: var(--soc-color);
+	}
+
+	.mj-sign-leaf {
+		display: inline-block;
+		width: 5px;
+		height: 5px;
+		margin-right: 3px;
+		vertical-align: middle;
+		border-radius: 75% 12% 75% 12%;
+		background: var(--v01-herb-sage);
+	}
+
+	/* 右上角迷你展板切换按钮（糖纸 ⇄ 花房） */
+	.mj-board-style-toggle {
+		position: absolute;
+		top: 7px;
+		right: 8px;
+		z-index: 20;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.22rem;
+		padding: 0.16rem 0.44rem;
+		border-radius: 999px;
+		border: 1px dashed var(--v01-lace-outer);
+		background: color-mix(in srgb, var(--mj-paper) 92%, transparent);
+		color: var(--mj-ink-2);
+		font-size: 0.65rem;
+		font-weight: 700;
+		line-height: 1.2;
+		cursor: pointer;
+		transition:
+			border-color 0.18s ease,
+			border-style 0.18s ease,
+			color 0.18s ease,
+			transform 0.22s var(--v01-spring);
+	}
+
+	.mj-board-style-toggle:hover {
+		border-style: dotted;
+		border-color: var(--v01-herb-sage);
+		color: var(--v01-herb-sage-ink);
+		transform: scale(1.04);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-board-style-toggle {
+		border-color: var(--v01-herb-border);
+		color: var(--v01-herb-sage-ink);
+	}
+
+	.mj-shop-badge.is-herbarium .mj-board-style-toggle:hover {
+		border-color: var(--mj-accent);
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-herb-corner-tape {
+		position: absolute;
+		width: 40px;
+		height: 12px;
+		border-radius: 2px;
+		opacity: 0.9;
+		pointer-events: none;
+		z-index: 4;
+	}
+
+	.mj-herb-corner-tape.is-left {
+		top: 8px;
+		left: 8px;
+		transform: rotate(-22deg);
+		background-image: var(--v01-tape-sage-svg);
+		background-size: 14px 14px;
+	}
+
+	.mj-herb-corner-tape.is-right {
+		bottom: 8px;
+		right: 10px;
+		transform: rotate(-16deg);
+		background-image: var(--v01-tape-petal-svg);
+		background-size: 14px 14px;
+	}
+
 	.mj-board-nail {
 		position: absolute;
-		top: 9px;
+		top: 8px;
 		left: 50%;
 		transform: translateX(-50%);
-		width: 12px;
-		height: 12px;
+		width: 14px;
+		height: 14px;
 		border-radius: 999px;
-		background: var(--mj-accent);
-		border: 2px solid var(--mj-paper);
-		box-shadow: 0 2px 4px rgba(64, 42, 30, 0.24);
+		background: var(--v01-herb-linen);
+		border: 3px solid var(--v01-herb-brass);
+		box-shadow: 0 1px 3px rgba(64, 42, 30, 0.22);
 		z-index: 16;
 		pointer-events: none;
 	}
 
-	/* 独立摆动挂件：仅在鼠标悬停头像挂件本身时绕顶钉轻晃，放到名片其他区域不晃 */
+	.mj-board-botanical {
+		position: absolute;
+		bottom: 4px;
+		pointer-events: none;
+		z-index: 2;
+	}
+
+	.mj-board-botanical.is-l { left: 6px; }
+	.mj-board-botanical.is-r { right: 6px; }
+
+	/* 上半部草莓马卡龙细格纹墙 + 精简扇贝蕾丝底边 */
+	.mj-board-header {
+		position: relative;
+		padding: 18px 0 0;
+		border-radius: 12px 12px 0 0;
+		margin-bottom: 64px;
+		height: 114px;
+		background-color: color-mix(in srgb, var(--mj-pink-tint) 75%, var(--mj-paper));
+		background-image: var(--v01-gingham-pink);
+		background-size: 16px 16px;
+		border-bottom: 1.5px dashed var(--v01-lace-outer);
+		transition: background-color 0.22s ease, border-color 0.22s ease;
+	}
+
+	.mj-header-lace-hem {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: -10px;
+		height: 11px;
+		background-image: var(--v01-lace-scallop-down);
+		background-repeat: repeat-x;
+		background-size: 20px 11px;
+		pointer-events: none;
+		z-index: 3;
+	}
+
+	.mj-cork-corner-tape {
+		width: 42px;
+		height: 13px;
+		opacity: 0.88;
+	}
+
+	.mj-cork-corner-tape.is-left {
+		top: 8px;
+		left: 8px;
+		transform: rotate(-22deg);
+	}
+
+	/* 手绘扁平蝴蝶结丝带扣 */
+	.mj-bow-clasp {
+		position: absolute;
+		top: 4px;
+		left: 50%;
+		transform: translateX(-50%);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 16;
+		pointer-events: none;
+	}
+
 	.mj-avatar-pendulum {
 		position: relative;
 		z-index: 12;
@@ -778,8 +1065,8 @@ onMount(() => {
 	.mj-avatar-strings {
 		display: block;
 		width: 120px;
-		height: 26px;
-		margin: 0 auto -6px;
+		height: 28px;
+		margin: 0 auto -7px;
 		position: relative;
 		z-index: 14;
 		pointer-events: none;
@@ -787,17 +1074,22 @@ onMount(() => {
 	}
 
 	.mj-rope-line {
-		stroke: #b59a7e;
-		stroke-width: 1.7;
+		stroke: var(--v01-ribbon-stroke);
+		stroke-width: 1.8;
 		stroke-linecap: round;
 	}
 
-	:global(html.dark) .mj-rope-line {
-		stroke: #94829c;
+	.mj-rope-twist {
+		stroke: var(--mj-paper);
+		stroke-width: 1;
+		stroke-dasharray: 2.5 3.5;
+		stroke-linecap: round;
 	}
 
 	.mj-board-body {
-		padding: 0 1.1rem 1.15rem;
+		position: relative;
+		z-index: 1;
+		padding: 0 1.1rem 1.18rem;
 	}
 
 	.mj-polaroid-avatar-wrap {
@@ -806,16 +1098,14 @@ onMount(() => {
 		width: 112px;
 		margin: 0 auto;
 		padding: 9px 7px 6px;
-		background: #fffdf9;
-		border: 1px solid var(--mj-border-strong);
-		border-radius: 5px;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		border-radius: 8px;
 		box-shadow:
-			0 2px 4px rgba(72, 48, 38, 0.1),
-			0 8px 16px -8px rgba(72, 48, 38, 0.2);
-	}
-
-	:global(html.dark) .mj-polaroid-avatar-wrap {
-		background: #2f2838;
+			0 2px 4px rgba(84, 48, 56, 0.1),
+			0 8px 16px -8px rgba(84, 48, 56, 0.2);
 	}
 
 	.mj-photo-eyelet {
@@ -825,18 +1115,13 @@ onMount(() => {
 		height: 5px;
 		border-radius: 999px;
 		background: var(--mj-bg);
-		border: 1.5px solid #b89a78;
+		border: 1.4px solid var(--v01-ribbon-stroke);
 		z-index: 15;
 		pointer-events: none;
 	}
 
-	.mj-photo-eyelet.is-left {
-		left: 15px;
-	}
-
-	.mj-photo-eyelet.is-right {
-		right: 15px;
-	}
+	.mj-photo-eyelet.is-left { left: 15px; }
+	.mj-photo-eyelet.is-right { right: 15px; }
 
 	.mj-polaroid-photo-btn {
 		display: block;
@@ -844,11 +1129,11 @@ onMount(() => {
 		height: 96px;
 		padding: 0;
 		border: none;
-		border-radius: 3px;
+		border-radius: 5px;
 		overflow: hidden;
 		cursor: pointer;
 		background: var(--mj-paper-inset);
-		transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.2s var(--v01-spring);
 	}
 
 	.mj-polaroid-photo-btn:hover img {
@@ -883,21 +1168,6 @@ onMount(() => {
 		user-select: none;
 	}
 
-	.mj-badge-peek {
-		position: absolute;
-		right: -15px;
-		bottom: -4px;
-		width: 45px;
-		height: auto;
-		filter: var(--mj-sticker-shadow);
-		pointer-events: none;
-		transition: transform 0.24s ease;
-	}
-
-	.mj-avatar-pendulum:hover .mj-badge-peek {
-		transform: translateY(-2px);
-	}
-
 	.mj-secret-bubble {
 		position: absolute;
 		bottom: -8px;
@@ -906,8 +1176,10 @@ onMount(() => {
 		white-space: nowrap;
 		padding: 0.32rem 0.68rem;
 		border-radius: 999px;
-		background: var(--mj-accent-solid);
-		color: var(--mj-on-accent);
+		border: 1.5px dashed var(--mj-accent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe);
+		color: var(--mj-accent-ink);
 		font-size: 0.72rem;
 		font-weight: 700;
 		box-shadow: var(--mj-shadow-float);
@@ -927,7 +1199,7 @@ onMount(() => {
 		position: absolute;
 		width: 8px;
 		height: 8px;
-		border-radius: 2px;
+		border-radius: 999px;
 		animation: mjSparkleBurst 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 	}
 
@@ -947,22 +1219,24 @@ onMount(() => {
 	}
 
 	.mj-owner-seal {
-		padding: 0.08rem 0.34rem;
+		padding: 0.08rem 0.36rem;
 		font-size: 0.66rem;
 		line-height: 1.15;
+		border-style: dashed;
 	}
 
-	/* 柔和马卡龙和纸签语条（轻透奶油粉彩，告别厚重黑底） */
 	.mj-bio-ribbon {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		gap: 0.38rem;
-		padding: 0.24rem 0.72rem;
+		padding: 0.24rem 0.78rem;
 		margin-bottom: 0.65rem;
 		border-radius: 999px;
-		background: var(--mj-accent-soft);
-		border: 1px dashed color-mix(in srgb, var(--mj-accent) 52%, transparent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
+		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 62%, transparent);
 		color: var(--mj-accent-ink);
 		font-family: var(--mj-font-body);
 		font-size: 0.74rem;
@@ -975,20 +1249,20 @@ onMount(() => {
 		height: 4px;
 		border-radius: 999px;
 		background: var(--mj-accent);
-		opacity: 0.75;
+		opacity: 0.78;
 		flex-shrink: 0;
 	}
 
 	.mj-badge-intro {
 		margin: 0 0 0.85rem;
 		padding-bottom: 0.78rem;
-		border-bottom: 1px dashed var(--mj-border);
+		border-bottom: 1.5px dotted var(--v01-lace-inner);
 		font-size: 0.8rem;
 		line-height: 1.66;
 		color: var(--mj-ink-2);
 	}
 
-	/* 社交图标区（淡马卡龙邮票徽章感，支持 Email / QQ 悬停弹出） */
+	/* 圆形双层蕾丝虚线社交图标按钮（零纯色块悬停！） */
 	.mj-stamp-socials {
 		display: flex;
 		align-items: center;
@@ -1004,25 +1278,22 @@ onMount(() => {
 	.mj-social-btn {
 		--soc-color: var(--mj-accent);
 		--soc-ink: var(--mj-accent-ink);
-		--soc-soft: var(--mj-accent-soft);
+		--soc-stripe: var(--v01-candy-stripe);
 		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 2.35rem;
-		height: 2.35rem;
-		border-radius: 10px;
-		border: 1px dashed color-mix(in srgb, var(--soc-color) 46%, var(--mj-border-strong));
-		background: color-mix(in srgb, var(--soc-soft) 52%, var(--mj-paper));
+		width: 2.34rem;
+		height: 2.34rem;
+		border-radius: 999px;
+		border: 1.5px dashed color-mix(in srgb, var(--soc-color) 62%, var(--mj-border-strong));
+		background-color: var(--mj-paper);
 		color: var(--soc-ink);
 		text-decoration: none;
-		box-shadow: none;
 		transition:
-			transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
-			background-color 0.16s ease,
+			transform 0.24s var(--v01-spring),
 			border-color 0.16s ease,
 			border-style 0.16s ease,
-			color 0.16s ease,
 			box-shadow 0.2s ease;
 	}
 
@@ -1030,51 +1301,51 @@ onMount(() => {
 	.mj-sp-ico[data-social="mail"] {
 		--soc-color: var(--mj-pink);
 		--soc-ink: var(--mj-pink-ink);
-		--soc-soft: var(--mj-pink-soft);
+		--soc-stripe: var(--v01-candy-stripe);
 	}
 
 	.mj-social-btn[data-social="github"] {
 		--soc-color: var(--mj-lavender);
 		--soc-ink: var(--mj-lavender-ink);
-		--soc-soft: var(--mj-lavender-soft);
+		--soc-stripe: var(--v01-candy-stripe-lavender);
 	}
 
 	.mj-social-btn[data-social="bilibili"] {
 		--soc-color: #e47c9d;
 		--soc-ink: #b13d64;
-		--soc-soft: #fdecf2;
+		--soc-stripe: var(--v01-candy-stripe);
 	}
 
 	.mj-social-btn[data-social="youtube"] {
 		--soc-color: #e26d6d;
 		--soc-ink: #b33c3c;
-		--soc-soft: #fdebeb;
+		--soc-stripe: var(--v01-candy-stripe);
 	}
 
 	.mj-social-btn[data-social="qq"],
 	.mj-sp-ico[data-social="qq"] {
 		--soc-color: var(--mj-sky);
 		--soc-ink: var(--mj-sky-ink);
-		--soc-soft: var(--mj-sky-soft);
+		--soc-stripe: var(--v01-candy-stripe-sky);
 	}
 
 	:global(html.dark) .mj-social-btn[data-social="bilibili"] {
 		--soc-color: #f39ab6;
 		--soc-ink: #f8b7cc;
-		--soc-soft: rgba(243, 154, 182, 0.16);
 	}
 
 	:global(html.dark) .mj-social-btn[data-social="youtube"] {
 		--soc-color: #f28d8d;
 		--soc-ink: #f8b0b0;
-		--soc-soft: rgba(242, 141, 141, 0.16);
 	}
 
 	.mj-social-ico {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+		transition: transform 0.24s var(--v01-spring);
 	}
 
 	.mj-social-btn.has-simple-tip::after {
@@ -1083,10 +1354,12 @@ onMount(() => {
 		bottom: calc(100% + 7px);
 		left: 50%;
 		transform: translate(-50%, 3px);
-		padding: 0.18rem 0.5rem;
-		border-radius: 6px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		padding: 0.16rem 0.54rem;
+		border-radius: 999px;
+		border: 1.5px dashed var(--soc-color);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-ink);
 		font-size: 0.68rem;
 		font-weight: 700;
@@ -1102,10 +1375,11 @@ onMount(() => {
 	.mj-social-btn:focus-visible,
 	.mj-social-item.is-open .mj-social-btn {
 		transform: scale(1.06);
-		border-color: color-mix(in srgb, var(--soc-color) 75%, var(--mj-border));
-		background: var(--soc-soft);
+		border-style: dotted;
+		border-color: var(--soc-color);
+		background-image: var(--soc-stripe);
 		color: var(--soc-ink);
-		box-shadow: 0 0 0 3px color-mix(in srgb, var(--soc-color) 18%, transparent);
+		box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
 	}
 
 	.mj-social-btn:hover .mj-social-ico,
@@ -1122,10 +1396,9 @@ onMount(() => {
 
 	.mj-social-btn:active {
 		transform: scale(0.95);
-		background: color-mix(in srgb, var(--soc-color) 22%, var(--mj-paper));
 	}
 
-	/* Email / QQ 悬停弹出气泡卡片（可选择文字、一键复制或直接发邮件/唤起 QQ） */
+	/* Email / QQ 悬停弹出糖纸气泡卡片 */
 	.mj-social-popover {
 		position: absolute;
 		bottom: calc(100% + 9px);
@@ -1166,7 +1439,6 @@ onMount(() => {
 		transform: translate(-50%, 0) scale(1);
 	}
 
-	/* 底部隐形安全桥梁，跨越按钮与气泡之间的空隙不掉焦 */
 	.mj-social-popover::after {
 		content: "";
 		position: absolute;
@@ -1181,10 +1453,12 @@ onMount(() => {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.34rem;
-		padding: 0.34rem 0.42rem 0.34rem 0.56rem;
-		border-radius: 10px;
-		border: 1.5px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		padding: 0.36rem 0.44rem 0.36rem 0.58rem;
+		border-radius: 12px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		box-shadow: var(--mj-shadow-float);
 		white-space: nowrap;
 		user-select: text;
@@ -1216,37 +1490,34 @@ onMount(() => {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 1.6rem;
-		height: 1.6rem;
-		border-radius: 7px;
-		border: 1px solid transparent;
-		background: var(--mj-paper-warm);
+		width: 1.62rem;
+		height: 1.62rem;
+		border-radius: 999px;
+		border: 1px dashed var(--v01-lace-inner);
+		background: var(--mj-paper);
 		color: var(--mj-ink-2);
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+		transition: color 0.15s ease, border-color 0.15s ease, transform 0.2s var(--v01-spring);
 	}
 
 	.mj-sp-action:hover {
-		background: var(--mj-accent-soft);
-		border-color: color-mix(in srgb, var(--mj-accent) 40%, transparent);
+		border-style: dotted;
+		border-color: var(--mj-accent);
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
+		transform: scale(1.06);
 	}
 
 	.mj-sp-action.is-copied {
-		background: var(--mj-mint-soft);
-		border-color: color-mix(in srgb, var(--mj-mint) 48%, transparent);
+		border-color: var(--mj-mint);
+		background-image: var(--v01-candy-stripe-mint);
 		color: var(--mj-mint-ink);
 	}
 
 	.mj-sp-action.is-primary {
-		background: var(--mj-accent-soft);
-		color: var(--mj-accent-ink);
-	}
-
-	.mj-sp-action.is-primary:hover {
-		background: var(--mj-accent-soft);
-		border-color: var(--mj-accent);
+		border-color: color-mix(in srgb, var(--mj-accent) 60%, transparent);
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
 	}
 
@@ -1256,37 +1527,26 @@ onMount(() => {
 		width: 9px;
 		height: 9px;
 		background: var(--mj-paper);
-		border-right: 1.5px solid var(--mj-border-strong);
-		border-bottom: 1.5px solid var(--mj-border-strong);
+		border-right: 1.5px dashed var(--v01-lace-outer);
+		border-bottom: 1.5px dashed var(--v01-lace-outer);
 		transform: rotate(45deg);
 		pointer-events: none;
 	}
 
-	.mj-sp-arrow.align-left {
-		left: 20px;
-	}
+	.mj-sp-arrow.align-left { left: 20px; }
+	.mj-sp-arrow.align-right { right: 20px; }
+	.mj-sp-arrow.align-center { left: 50%; transform: translateX(-50%) rotate(45deg); }
 
-	.mj-sp-arrow.align-right {
-		right: 20px;
-	}
-
-	.mj-sp-arrow.align-center {
-		left: 50%;
-		transform: translateX(-50%) rotate(45deg);
-	}
-
-	/* 2. 端正扁平折角奶油柠檬便利贴（横线精准绑定在正文行高上，文字与线条像素级对齐） */
+	/* 2. 常驻小站公告便利贴（暖柠檬横线便签纸：去掉强行虚线花边，回归自然纸边） */
 	.mj-postit-note {
 		position: relative;
 		padding: 1.32rem 1.15rem 1.15rem;
-		border-radius: 4px 4px 20px 4px;
-		border: 1px solid color-mix(in srgb, var(--mj-lemon) 58%, var(--mj-border));
+		border-radius: 6px 6px 20px 6px;
+		border: 1px solid color-mix(in srgb, var(--mj-lemon) 46%, var(--mj-border));
 		background-color: var(--mj-lemon-note);
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
 		box-shadow: var(--mj-shadow-paper);
-		transition:
-			transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-			box-shadow 0.24s ease,
-			border-color 0.2s ease;
 	}
 
 	.mj-postit-note::after {
@@ -1297,32 +1557,28 @@ onMount(() => {
 		width: 18px;
 		height: 18px;
 		border-top-left-radius: 5px;
-		background: color-mix(in srgb, var(--mj-lemon) 38%, var(--mj-lemon-note));
-		border-top: 1px solid color-mix(in srgb, var(--mj-lemon) 62%, var(--mj-border));
-		border-left: 1px solid color-mix(in srgb, var(--mj-lemon) 62%, var(--mj-border));
+		background: color-mix(in srgb, var(--mj-lemon) 34%, var(--mj-lemon-note));
+		border-top: 1px solid color-mix(in srgb, var(--mj-lemon) 54%, var(--mj-border));
+		border-left: 1px solid color-mix(in srgb, var(--mj-lemon) 54%, var(--mj-border));
 		clip-path: polygon(0 0, 100% 0, 0 100%);
 		pointer-events: none;
-		transition: transform 0.22s ease;
 	}
 
 	.mj-postit-note:hover {
-		transform: translateY(-3px);
-		box-shadow: var(--mj-shadow-hover);
-	}
-
-	.mj-postit-note:hover::after {
-		transform: scale(1.1);
+		border-color: color-mix(in srgb, var(--mj-lemon) 68%, var(--mj-border-strong));
 	}
 
 	.mj-postit-tape {
 		top: -10px;
 		left: 50%;
 		transform: translateX(-50%);
-		width: 68px;
+		width: 70px;
 		height: 18px;
 	}
 
 	.mj-postit-head {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -1337,8 +1593,16 @@ onMount(() => {
 		letter-spacing: 0.03em;
 	}
 
+	.mj-postit-blossom {
+		display: block;
+		flex-shrink: 0;
+	}
+
+	/* 严格 1:1 行高横线对齐，严禁偏移 */
 	.mj-postit-body {
 		--note-lh: 26px;
+		position: relative;
+		z-index: 1;
 		margin: 0 0 0.85rem;
 		font-size: 0.825rem;
 		line-height: var(--note-lh);
@@ -1355,59 +1619,35 @@ onMount(() => {
 	}
 
 	.mj-postit-cta {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+		position: relative;
+		z-index: 1;
 		gap: 0.38rem;
 		width: 100%;
-		height: 2.2rem;
-		border-radius: 6px;
-		border: 1.5px dashed var(--mj-seal);
-		background: color-mix(in srgb, var(--mj-paper) 70%, var(--mj-pink-soft));
+		height: 2.24rem;
+		border-radius: 999px;
 		color: var(--mj-seal-ink);
 		font-size: 0.82rem;
 		font-weight: 700;
 		text-decoration: none;
-		transition: background-color 0.16s ease, transform 0.16s ease;
 	}
 
-	.mj-postit-cta:hover {
-		background: var(--mj-accent-soft);
-		border-style: solid;
-		border-color: var(--mj-accent);
-		color: var(--mj-accent-ink);
-		transform: translateY(-1px);
-		gap: 0.52rem;
-	}
-
-	/* 4. 双线圈日系小台历（顶部金属环 + 彩眉条 + 今日日期头 + 集章热力/月历） */
+	/* 4. 线圈小台历（非粉色主题卡：去掉外圈花边与格纹眉条，突出 6 枚实体双色线圈与干净纸页） */
 	.mj-desk-calendar {
 		position: relative;
 		margin-top: 8px;
-		border-radius: 11px;
-		border: 1.5px solid var(--mj-border-strong);
-		background: var(--mj-paper);
-		box-shadow:
-			0 1px 0 var(--mj-paper),
-			0 4px 0 -1px var(--mj-paper-warm),
-			0 5px 0 -1px var(--mj-border-strong),
-			0 10px 22px -10px rgba(84, 58, 42, 0.15);
-		transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
-	}
-
-	:global(html.dark) .mj-desk-calendar {
-		box-shadow:
-			0 1px 0 var(--mj-paper),
-			0 4px 0 -1px var(--mj-paper-warm),
-			0 5px 0 -1px var(--mj-border-strong),
-			0 12px 26px -10px rgba(5, 2, 10, 0.56);
+		border-radius: 13px;
+		border: 1px solid var(--mj-border);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
+		box-shadow: var(--mj-shadow-paper);
 	}
 
 	.mj-desk-calendar:hover {
-		transform: translateY(-2px);
+		border-color: var(--mj-border-strong);
 	}
 
-	/* 顶部 6 枚双线装订铁环 + 对应打孔 */
+	/* 顶部 6 枚草莓粉/薄荷绿粉彩双色线圈 */
 	.mj-cal-coils {
 		position: absolute;
 		top: -10px;
@@ -1429,17 +1669,17 @@ onMount(() => {
 
 	.mj-coil-wire {
 		display: block;
-		width: 7px;
+		width: 7.5px;
 		height: 15px;
 		border-radius: 999px;
-		border: 2px solid #8c7b72;
+		border: 2px solid var(--v01-coil-pink);
 		background: transparent;
 		position: relative;
 		z-index: 2;
 	}
 
-	:global(html.dark) .mj-coil-wire {
-		border-color: #b7a7bd;
+	.mj-cal-coil.is-mint .mj-coil-wire {
+		border-color: var(--v01-coil-mint);
 	}
 
 	.mj-coil-hole {
@@ -1449,7 +1689,7 @@ onMount(() => {
 		margin-top: -4px;
 		border-radius: 999px;
 		background: var(--mj-bg);
-		border: 1.5px solid color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border-strong));
+		border: 1.5px solid var(--v01-lace-outer);
 		z-index: 1;
 	}
 
@@ -1457,43 +1697,44 @@ onMount(() => {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0.72rem 0.9rem 0.52rem;
-		border-radius: 9px 9px 0 0;
-		background: var(--mj-accent-soft);
-		border-bottom: 1.5px dashed color-mix(in srgb, var(--mj-accent) 38%, var(--mj-border-strong));
+		padding: 0.74rem 0.9rem 0.54rem;
+		border-radius: 12px 12px 0 0;
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 82%, var(--mj-paper));
+		border-bottom: 1px solid var(--mj-border);
 	}
 
 	.mj-stamp-card-title {
 		font-family: var(--mj-font-display);
 		font-size: 0.88rem;
 		font-weight: 700;
-		color: var(--mj-accent-ink);
+		color: var(--mj-ink);
 	}
 
 	.mj-cal-tabs {
 		display: inline-flex;
 		padding: 2px;
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--mj-paper) 72%, transparent);
-		border: 1px solid color-mix(in srgb, var(--mj-accent) 28%, var(--mj-border));
+		background-color: var(--mj-paper);
+		border: 1px solid var(--mj-border);
 	}
 
 	.mj-cal-tab {
-		padding: 0.12rem 0.5rem;
+		padding: 0.12rem 0.54rem;
 		border-radius: 999px;
-		border: none;
+		border: 1px dotted transparent;
 		background: transparent;
 		color: var(--mj-ink-2);
 		font-size: 0.68rem;
 		font-weight: 700;
 		cursor: pointer;
-		transition: background-color 0.14s ease, color 0.14s ease;
+		transition: color 0.14s ease, border-color 0.14s ease;
 	}
 
 	.mj-cal-tab.is-active {
-		background: var(--mj-paper);
+		border-color: var(--mj-accent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
-		box-shadow: var(--mj-shadow-sm);
 	}
 
 	.mj-cal-sheet {
@@ -1507,7 +1748,7 @@ onMount(() => {
 		gap: 0.5rem;
 		margin-bottom: 0.62rem;
 		padding-bottom: 0.55rem;
-		border-bottom: 1px dashed var(--mj-border);
+		border-bottom: 1.5px dotted var(--v01-lace-inner);
 	}
 
 	.mj-today-date-box {
@@ -1535,15 +1776,28 @@ onMount(() => {
 		color: var(--mj-ink-3);
 	}
 
+	.mj-today-wd-row {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.mj-cal-flower {
+		display: inline-block;
+		flex-shrink: 0;
+	}
+
 	.mj-cal-stat-badge {
 		display: inline-flex;
 		flex-direction: column;
 		align-items: flex-end;
 		gap: 1px;
-		padding: 0.22rem 0.52rem;
-		border-radius: 7px;
-		background: var(--mj-paper-warm);
-		border: 1px solid var(--mj-border);
+		padding: 0.22rem 0.56rem;
+		border-radius: 9px;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1px dashed var(--v01-lace-inner);
 		font-size: 0.63rem;
 		color: var(--mj-ink-3);
 		line-height: 1.2;
@@ -1560,9 +1814,11 @@ onMount(() => {
 		grid-template-columns: repeat(15, minmax(0, 1fr));
 		gap: 3px;
 		padding: 0.44rem;
-		border-radius: 8px;
-		background: var(--mj-paper-warm);
-		border: 1px solid var(--mj-border);
+		border-radius: 9px;
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 65%, var(--mj-paper));
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1px dashed var(--v01-lace-inner);
 	}
 
 	.mj-heat-col {
@@ -1576,9 +1832,9 @@ onMount(() => {
 		width: 100%;
 		padding: 0;
 		border: 1px solid color-mix(in srgb, var(--mj-border) 78%, transparent);
-		border-radius: 3px;
+		border-radius: 999px;
 		cursor: pointer;
-		transition: transform 0.14s ease, border-color 0.14s ease;
+		transition: transform 0.18s var(--v01-spring), border-color 0.14s ease;
 	}
 
 	.mj-heat-cell:hover:not(:disabled) {
@@ -1591,19 +1847,16 @@ onMount(() => {
 		background: var(--mj-paper);
 	}
 	.mj-heat-cell.lv-1, .mj-heat-legend i.lv-1 {
-		border-radius: 999px;
 		border-color: transparent;
-		background: color-mix(in srgb, var(--mj-accent) 48%, var(--mj-paper));
+		background: color-mix(in srgb, var(--mj-accent) 46%, var(--mj-paper));
 	}
 	.mj-heat-cell.lv-2, .mj-heat-legend i.lv-2 {
-		border-radius: 999px;
 		border-color: transparent;
-		background: color-mix(in srgb, var(--mj-accent) 78%, var(--mj-paper));
+		background: color-mix(in srgb, var(--mj-accent) 76%, var(--mj-paper));
 	}
 	.mj-heat-cell.lv-3, .mj-heat-cell.lv-4, .mj-heat-legend i.lv-3 {
-		border-radius: 999px;
 		border-color: transparent;
-		background: var(--mj-accent-solid);
+		background: var(--mj-accent);
 	}
 
 	.mj-heat-footer {
@@ -1634,15 +1887,17 @@ onMount(() => {
 		display: inline-block;
 		width: 8px;
 		height: 8px;
-		border-radius: 3px;
+		border-radius: 999px;
 		border: 1px solid color-mix(in srgb, var(--mj-border) 78%, transparent);
 	}
 
 	.mj-month-box {
 		padding: 0.45rem;
-		border-radius: 8px;
-		background: var(--mj-paper-warm);
-		border: 1px solid var(--mj-border);
+		border-radius: 9px;
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 65%, var(--mj-paper));
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1px dashed var(--v01-lace-inner);
 	}
 
 	.mj-month-label {
@@ -1680,16 +1935,20 @@ onMount(() => {
 	}
 
 	.mj-day-cell.has-entry {
-		background: var(--mj-accent-soft);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
 		font-weight: 700;
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mj-accent) 42%, transparent);
+		border: 1px dashed color-mix(in srgb, var(--mj-accent) 55%, transparent);
 	}
 
 	.mj-day-cell.is-today {
-		background: var(--mj-seal-solid);
-		color: var(--mj-on-seal);
-		font-weight: 700;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe);
+		border: 1.8px dotted var(--mj-seal);
+		color: var(--mj-seal-ink);
+		font-weight: 800;
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--mj-seal) 18%, transparent);
 	}
 
 	.mj-day-dot {

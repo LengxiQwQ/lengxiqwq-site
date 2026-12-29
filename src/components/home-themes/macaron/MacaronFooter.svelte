@@ -2,6 +2,7 @@
 import { onMount } from "svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronFriendItem } from "./types";
+import { FOOTER_MASCOTS, type FooterMascotItem } from "./variantAssets";
 import { playZakkaSfx } from "./zakkaSfx";
 
 interface Props {
@@ -10,73 +11,6 @@ interface Props {
 }
 
 let { siteTitle, friends }: Props = $props();
-
-interface PeekingMascot {
-	id: string;
-	name: string;
-	src: string;
-	morning: string;
-	afternoon: string;
-	evening: string;
-	night: string;
-}
-
-const PEEK_MASCOTS: PeekingMascot[] = [
-	{
-		id: "peek-pink",
-		name: "草莓双马尾",
-		src: "/assets/decor/stickers/peek-pink.webp",
-		morning: "早安！今天也要顺顺利利呀~",
-		afternoon: "下午茶时间到，来块草莓蛋糕吗？",
-		evening: "傍晚的晚霞很温柔，辛苦一天啦！",
-		night: "已经很晚咯，看完这篇就早点盖被子睡吧~",
-	},
-	{
-		id: "peek-mint",
-		name: "薄荷苏打",
-		src: "/assets/decor/stickers/peek-mint.webp",
-		morning: "清爽的早晨，最适合来一口冰薄荷汽水！",
-		afternoon: "茶室点歌台刚换了新歌单，去听听看 ♪",
-		evening: "忙完一天啦，去茶室和大家聊聊天吧~",
-		night: "深夜戴着耳机听鎖那的歌，超级治愈。",
-	},
-	{
-		id: "peek-blonde",
-		name: "奶油店员",
-		src: "/assets/decor/stickers/peek-blonde.webp",
-		morning: "欢迎光临冷汐的杂货铺~",
-		afternoon: "Live Photo Box 和 Playlist Out 都在项目页里哦~",
-		evening: "今天也多谢来逛，明天见！",
-		night: "留了一盏暖黄色小台灯给你照亮页面。",
-	},
-	{
-		id: "peek-cat",
-		name: "招财猫耳",
-		src: "/assets/decor/stickers/peek-cat.webp",
-		morning: "喵呜~ 伸个懒腰，发现你来逛杂货铺啦！",
-		afternoon: "阳光晒在桌沿上暖烘烘的，摸摸猫头吗？",
-		evening: "今天也攒了好多好玩的文章和灵感喵~",
-		night: "夜猫子小队集合！不过不许熬太晚喵。",
-	},
-	{
-		id: "peek-lavender",
-		name: "芋泥小巫",
-		src: "/assets/decor/stickers/peek-lavender.webp",
-		morning: "翻开新的一页，祝你今天写代码零报错~",
-		afternoon: "上面的幸运签筒抽过没？会推荐 BGM 哦！",
-		evening: "把今天的心事折成便利贴夹进书页里吧。",
-		night: "星星出来了，施一个一夜好眠的小魔法。",
-	},
-	{
-		id: "peek-brown",
-		name: "可可学妹",
-		src: "/assets/decor/stickers/peek-brown.webp",
-		morning: "热可可泡好啦，慢慢看文章不用着急~",
-		afternoon: "点下面的 RSS 或留言板就能和站长常联系！",
-		evening: "临走前要不要去留言板留张小纸条呀？",
-		night: "晚安好梦，下次再顺路来坐坐哦！",
-	},
-];
 
 let activeMascotId = $state<string | null>(null);
 let activeGreeting = $state("");
@@ -118,7 +52,7 @@ onMount(() => {
 	};
 });
 
-function pickTimeGreeting(mascot: PeekingMascot): string {
+function pickTimeGreeting(mascot: FooterMascotItem): string {
 	const hour = new Date().getHours();
 	if (hour >= 5 && hour < 11) return mascot.morning;
 	if (hour >= 11 && hour < 17) return mascot.afternoon;
@@ -126,7 +60,7 @@ function pickTimeGreeting(mascot: PeekingMascot): string {
 	return mascot.night;
 }
 
-function handleMascotClick(mascot: PeekingMascot) {
+function handleMascotClick(mascot: FooterMascotItem) {
 	if (bubbleTimer) clearTimeout(bubbleTimer);
 	activeMascotId = mascot.id;
 	activeGreeting = pickTimeGreeting(mascot);
@@ -136,7 +70,7 @@ function handleMascotClick(mascot: PeekingMascot) {
 	}, 4200);
 }
 
-// 柜台桌沿小按铃：按一下发出柔和叮铃声，旁边 6 只小贴纸依次轻轻探头挥手
+// 唱片店录音室黄铜小按铃：按一下响起清脆铃声，6 位探头店员依次致意
 function pressCounterBell() {
 	if (waveTimer) clearTimeout(waveTimer);
 	if (bubbleTimer) clearTimeout(bubbleTimer);
@@ -145,8 +79,9 @@ function pressCounterBell() {
 	bellRinging = true;
 	waveAll = true;
 	playZakkaSfx("chime");
-	activeMascotId = "peek-blonde";
-	activeGreeting = "叮~ 谢谢你逛到底部，下次再来玩呀 OωO";
+	const hostMascot = FOOTER_MASCOTS[1] ?? FOOTER_MASCOTS[0];
+	activeMascotId = hostMascot.id;
+	activeGreeting = "叮~ 谢谢逛完冷汐的杂货铺，下次再来试听新碟呀 OωO";
 
 	bellTimer = setTimeout(() => {
 		bellRinging = false;
@@ -174,18 +109,21 @@ const currentYear = new Date().getFullYear();
 </script>
 
 <footer class="mj-footer-zone">
-	<!-- 趴在页脚纸卡上边缘的 6 只探头贴纸 + 紧挨在柜台边缘的小按铃 -->
+	<!-- 趴在黑胶封底页脚上边缘的 6 位 v06 乐队探头店员 + 录音室黄铜小按铃 -->
 	<div
 		bind:this={peekingRowEl}
 		class="mj-peeking-row"
 		class:is-waving={waveAll}
-		aria-label="桌边探头小贴纸"
+		aria-label="桌边探头乐队店员"
 	>
-		{#each PEEK_MASCOTS as mascot, idx (mascot.id)}
+		{#each FOOTER_MASCOTS as mascot, idx (mascot.id)}
 			<div class="mj-peek-slot" style={`--wave-delay:${idx * 85}ms`}>
 				{#if activeMascotId === mascot.id}
 					<div class="mj-peek-bubble" role="status">
-						<span class="mj-peek-speaker">{mascot.name}</span>
+						<span class="mj-peek-speaker">
+							{mascot.name}
+							<small>{mascot.anime}</small>
+						</span>
 						<span>{activeGreeting}</span>
 					</div>
 				{/if}
@@ -201,59 +139,79 @@ const currentYear = new Date().getFullYear();
 			</div>
 		{/each}
 
-		<!-- 放在桌沿的扁平插画风柜台小按铃（按一下旁边的贴纸会依次探头） -->
+		<!-- 扁平哑光黄铜录音室柜台小按铃 -->
 		<div class="mj-counter-bell-slot">
 			<button
 				type="button"
 				class="mj-counter-bell"
 				class:is-ringing={bellRinging}
-				aria-label="按一下桌边小铃铛，和探头贴纸打招呼"
+				aria-label="按一下录音室黄铜小按铃，和探头店员打招呼"
 				onclick={pressCounterBell}
 			>
 				<span class="mj-bell-tip" aria-hidden="true">叮~</span>
-				<svg class="mj-bell-svg" viewBox="0 0 44 36" width="42" height="34" aria-hidden="true">
-					<!-- 声音涟漪线（按下时闪出） -->
+				<svg class="mj-bell-svg" viewBox="0 0 48 38" width="46" height="36" aria-hidden="true">
 					<g class="mj-bell-waves">
-						<path d="M9 11c-2 2-2.5 4.5-2 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-						<path d="M35 11c2 2 2.5 4.5 2 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+						<path d="M8.5 11.5c-2.2 2.2-2.6 4.8-2 7.2M5.2 9.2c-2.6 2.8-3 6.2-2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+						<path d="M39.5 11.5c2.2 2.2 2.6 4.8 2 7.2M42.8 9.2c2.6 2.8 3 6.2 2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
 					</g>
-					<!-- 顶部小按柄（按压回弹） -->
 					<g class="mj-bell-plunger">
-						<line x1="22" y1="7" x2="22" y2="12" stroke="var(--mj-bell-stroke)" stroke-width="2" stroke-linecap="round" />
-						<rect x="17" y="4.5" width="10" height="3.5" rx="1.75" fill="var(--mj-accent)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+						<line x1="24" y1="7" x2="24" y2="12.5" stroke="var(--mj-bell-stroke)" stroke-width="2" stroke-linecap="round" />
+						<rect x="18" y="4.2" width="12" height="3.8" rx="1.9" fill="var(--mj-accent)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
 					</g>
-					<!-- 奶油黄圆顶钟罩（亮暗双模式实色扁平哑光） -->
 					<path
-						d="M10 27a12 12 0 0 1 24 0Z"
+						d="M10.5 27c0-7.6 6-13 13.5-13s13.5 5.4 13.5 13Z"
 						fill="var(--mj-bell-dome)"
 						stroke="var(--mj-bell-stroke)"
 						stroke-width="1.7"
 						stroke-linejoin="round"
 					/>
 					<path
-						d="M15 21.5a7.5 7.5 0 0 1 5-4.8"
+						d="M16.2 21.8a8.2 8.2 0 0 1 5.6-4.7"
 						fill="none"
 						stroke="var(--mj-bell-shine)"
 						stroke-width="1.8"
 						stroke-linecap="round"
 					/>
-					<!-- 底座 -->
-					<rect x="7" y="27" width="30" height="4.5" rx="2.2" fill="var(--mj-bell-base)" stroke="var(--mj-bell-stroke)" stroke-width="1.6" />
+					<!-- 双阶暖木录音台底座 -->
+					<rect x="8.5" y="27" width="31" height="3.2" rx="1.4" fill="var(--mj-bell-rim)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+					<rect x="6" y="30.2" width="36" height="4" rx="2" fill="var(--mj-bell-base)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
 				</svg>
 			</button>
 		</div>
 	</div>
 
-	<div class="mj-card mj-card-stitched mj-footer-card">
+	<!-- 黑胶封底 Liner Notes 细竖条纹卡纸页脚（两侧半圆封套缺口 + 复古唱片目录） -->
+	<div class="mj-card mj-footer-card">
+		<span class="mj-footer-notch is-left" aria-hidden="true"></span>
+		<span class="mj-footer-notch is-right" aria-hidden="true"></span>
+
+		<div class="mj-liner-spine" aria-hidden="true">
+			<span class="mj-liner-code">SIDE B · LINER NOTES</span>
+			<span class="mj-liner-rule"></span>
+			<svg class="mj-liner-doodle" viewBox="0 0 26 14" width="22" height="12">
+				<rect x="1.5" y="2.5" width="14" height="9" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
+				<circle cx="5.8" cy="7" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2" />
+				<circle cx="11.2" cy="7" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2" />
+				<path d="M19 10.5V4l5-1v6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+				<circle cx="18" cy="10.8" r="1.3" fill="currentColor" />
+			</svg>
+			<span class="mj-liner-rpm">33⅓ RPM · STEREO</span>
+		</div>
+
 		<div class="mj-footer-top">
 			<a href="/console/" class="mj-footer-brand-link">
+				<span class="mj-vinyl-mini-mark" aria-hidden="true">
+					<i></i>
+				</span>
 				<span class="mj-footer-title">{siteTitle}</span>
-				<span class="mj-footer-sep" aria-hidden="true">·</span>
+				<span class="mj-footer-sep" aria-hidden="true">/</span>
 				<strong class="mj-footer-owner">LengxiQwQ</strong>
 			</a>
 			<nav class="mj-footer-nav" aria-label="页脚快捷链接">
 				{#each footerLinks as item (item.href)}
-					<a href={item.href} class="mj-footer-link">{item.label}</a>
+					<a href={item.href} class="mj-footer-link">
+						<span>{item.label}</span>
+					</a>
 				{/each}
 			</nav>
 		</div>
@@ -275,7 +233,7 @@ const currentYear = new Date().getFullYear();
 			</div>
 		{/if}
 
-		<!-- 底部左右两侧布局：完整保留原版版权/订阅源与 Powered by Astro & Firefly / Made with 爱心 -->
+		<!-- 底部左右对称封底制作人员信息 -->
 		<div class="mj-footer-bottom">
 			<div class="mj-colophon-group">
 				<span>&copy; {currentYear} LengxiQwQ. All Rights Reserved.</span>
@@ -322,7 +280,7 @@ const currentYear = new Date().getFullYear();
 		justify-content: center;
 		gap: clamp(0.45rem, 2.1vw, 2rem);
 		padding: 0 1rem;
-		margin-bottom: -15px;
+		margin-bottom: -14px;
 		position: relative;
 		z-index: 8;
 	}
@@ -360,50 +318,47 @@ const currentYear = new Date().getFullYear();
 
 	.mj-peek-btn img {
 		display: block;
-		width: clamp(62px, 6.2vw, 84px);
+		width: clamp(64px, 6.4vw, 86px);
 		height: auto;
 		filter: var(--mj-sticker-shadow);
 		user-select: none;
 		-webkit-user-drag: none;
 	}
 
-	/* 柜台桌沿小按铃（紧挨探头贴纸，直观不突兀） */
+	/* 哑光黄铜录音室柜台小按铃 */
 	.mj-counter-bell-slot {
 		position: relative;
 		display: flex;
 		align-items: flex-end;
-		margin-left: 0.2rem;
-		margin-bottom: 11px;
+		margin-left: 0.25rem;
+		margin-bottom: 10px;
 	}
 
 	.mj-counter-bell {
-		--mj-bell-dome: #fde9aa;
-		--mj-bell-base: #e7d5bc;
-		--mj-bell-stroke: #4c3d38;
-		--mj-bell-shine: #fffdf8;
+		--mj-bell-dome: #e8c77a;
+		--mj-bell-rim: #d6b164;
+		--mj-bell-base: #7c5c4c;
+		--mj-bell-stroke: #463530;
+		--mj-bell-shine: #fff8e6;
 		position: relative;
 		border: none;
 		background: transparent;
 		padding: 2px;
 		color: var(--mj-accent);
 		cursor: pointer;
-		transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+		transition: transform 0.26s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
 	}
 
 	:global(html.dark) .mj-counter-bell {
-		--mj-bell-dome: #d7b767;
-		--mj-bell-base: #4c3f56;
-		--mj-bell-stroke: #201926;
-		--mj-bell-shine: #f7e9bc;
+		--mj-bell-dome: #c9a458;
+		--mj-bell-rim: #a98643;
+		--mj-bell-base: #4c3b46;
+		--mj-bell-stroke: #1e1724;
+		--mj-bell-shine: #f4dfad;
 	}
 
-	.mj-counter-bell:hover {
-		transform: translateY(-2px) scale(1.06);
-	}
-
-	.mj-counter-bell:active {
-		transform: translateY(1px) scale(0.96);
-	}
+	.mj-counter-bell:hover { transform: scale(1.08); }
+	.mj-counter-bell:active { transform: scale(0.95); }
 
 	.mj-bell-svg {
 		display: block;
@@ -411,13 +366,11 @@ const currentYear = new Date().getFullYear();
 	}
 
 	.mj-bell-plunger {
-		transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
+		transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 		transform-origin: center bottom;
 	}
 
-	.mj-counter-bell:hover .mj-bell-plunger {
-		transform: translateY(-1px);
-	}
+	.mj-counter-bell:hover .mj-bell-plunger { transform: translateY(-1px); }
 
 	.mj-counter-bell:active .mj-bell-plunger,
 	.mj-counter-bell.is-ringing .mj-bell-plunger {
@@ -430,9 +383,7 @@ const currentYear = new Date().getFullYear();
 		transition: opacity 0.16s ease;
 	}
 
-	.mj-counter-bell:hover .mj-bell-waves {
-		opacity: 0.55;
-	}
+	.mj-counter-bell:hover .mj-bell-waves { opacity: 0.62; }
 
 	.mj-counter-bell.is-ringing .mj-bell-waves {
 		opacity: 1;
@@ -450,10 +401,11 @@ const currentYear = new Date().getFullYear();
 		bottom: calc(100% + 2px);
 		left: 50%;
 		transform: translate(-50%, 4px) scale(0.92);
-		padding: 0.14rem 0.44rem;
-		border-radius: 999px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		padding: 0.14rem 0.48rem;
+		border-radius: 6px;
+		border: 1.25px dashed var(--mj-accent);
+		background-color: var(--mj-paper, var(--mj-paper));
+		background-image: var(--v01-sugar-dots-dense);
 		color: var(--mj-accent-ink);
 		font-family: var(--mj-font-display);
 		font-size: 0.68rem;
@@ -462,7 +414,7 @@ const currentYear = new Date().getFullYear();
 		box-shadow: var(--mj-shadow-sm);
 		opacity: 0;
 		pointer-events: none;
-		transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+		transition: opacity 0.16s ease, transform 0.22s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
 	}
 
 	.mj-counter-bell:hover .mj-bell-tip,
@@ -478,18 +430,19 @@ const currentYear = new Date().getFullYear();
 		left: 50%;
 		transform: translateX(-50%);
 		width: max-content;
-		max-width: min(15.5rem, calc(100vw - 2rem));
-		padding: 0.55rem 0.8rem;
-		border-radius: 14px;
-		border: 1.5px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		max-width: min(16rem, calc(100vw - 2rem));
+		padding: 0.56rem 0.82rem;
+		border-radius: 10px;
+		border: 1.5px dashed var(--mj-accent);
+		background-color: var(--mj-paper, var(--mj-paper));
+		background-image: var(--v01-sugar-dots-dense);
 		color: var(--mj-ink);
 		font-size: 0.78rem;
 		line-height: 1.48;
 		box-shadow: var(--mj-shadow-float);
 		display: flex;
 		flex-direction: column;
-		gap: 0.16rem;
+		gap: 0.18rem;
 		z-index: 25;
 		animation: mjBubblePop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	}
@@ -500,9 +453,7 @@ const currentYear = new Date().getFullYear();
 		animation-name: mjBubblePopEdge;
 	}
 
-	.mj-peek-slot:first-child .mj-peek-bubble::after {
-		left: 34px;
-	}
+	.mj-peek-slot:first-child .mj-peek-bubble::after { left: 34px; }
 
 	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble {
 		left: auto;
@@ -511,10 +462,7 @@ const currentYear = new Date().getFullYear();
 		animation-name: mjBubblePopEdge;
 	}
 
-	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble::after {
-		left: auto;
-		right: 26px;
-	}
+	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble::after { left: auto; right: 26px; }
 
 	@keyframes mjBubblePopEdge {
 		from { opacity: 0; transform: translateY(6px) scale(0.94); }
@@ -528,28 +476,107 @@ const currentYear = new Date().getFullYear();
 		left: 50%;
 		width: 10px;
 		height: 10px;
-		background: var(--mj-paper);
-		border-right: 1.5px solid var(--mj-border-strong);
-		border-bottom: 1.5px solid var(--mj-border-strong);
+		background: var(--mj-paper, var(--mj-paper));
+		border-right: 1.5px dashed var(--mj-accent);
+		border-bottom: 1.5px dashed var(--mj-accent);
 		transform: translate(-50%, -50%) rotate(45deg);
 	}
 
 	.mj-peek-speaker {
-		font-size: 0.7rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		font-size: 0.71rem;
 		font-weight: 700;
 		color: var(--mj-accent-ink);
 	}
+
+	.mj-peek-speaker small { font-size: 0.62rem; font-weight: 600; color: var(--mj-ink-3); }
 
 	@keyframes mjBubblePop {
 		from { opacity: 0; transform: translate(-50%, 6px) scale(0.94); }
 		to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 	}
 
+	/* 黑胶封底 Liner Notes 细条纹卡纸页脚（两侧半圆封套缺口 + 点阵纹理） */
 	.mj-footer-card {
 		position: relative;
 		z-index: 5;
-		padding: 1.5rem 1.75rem 1.4rem;
+		padding: 1.2rem 1.8rem 1.38rem;
+		border-radius: 12px;
+		border: 1.5px solid var(--mj-border-strong);
+		background-color: var(--mj-paper, var(--mj-paper));
+		background-image:
+			var(--v01-paper-grain),
+			var(--v01-sugar-dots),
+			var(--v01-sugar-dots);
+		background-size: 160px 160px, 12px 12px, 16px 16px;
+		overflow: hidden;
 	}
+
+	.mj-footer-card::before {
+		content: "";
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 6px;
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper-warm));
+		background-image: var(--v01-candy-stripe);
+		border-bottom: 1.5px dashed color-mix(in srgb, var(--mj-accent) 48%, var(--mj-border-strong));
+	}
+
+	.mj-footer-notch {
+		position: absolute;
+		top: 50%;
+		transform: translateY(-50%);
+		width: 14px;
+		height: 14px;
+		border-radius: 999px;
+		background: var(--mj-bg);
+		border: 1.5px solid var(--mj-border-strong);
+		pointer-events: none;
+		z-index: 3;
+	}
+
+	.mj-footer-notch.is-left { left: -7px; }
+	.mj-footer-notch.is-right { right: -7px; }
+
+	.mj-liner-spine {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		margin-bottom: 0.85rem;
+		padding-top: 0.14rem;
+		font-family: var(--mj-font-mono);
+		font-size: 0.64rem;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		color: var(--mj-ink-3);
+	}
+
+	.mj-liner-code {
+		padding: 0.1rem 0.48rem;
+		border-radius: 4px;
+		border: 1px dashed var(--mj-accent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-liner-rule {
+		flex: 1;
+		border-top: 1.5px dashed var(--mj-border-strong);
+		opacity: 0.72;
+	}
+
+	.mj-liner-doodle {
+		color: var(--mj-accent);
+		opacity: 0.82;
+		flex-shrink: 0;
+	}
+
+	.mj-liner-rpm { white-space: nowrap; }
 
 	.mj-footer-top {
 		display: flex;
@@ -557,22 +584,43 @@ const currentYear = new Date().getFullYear();
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.85rem 1rem;
-		padding-bottom: 0.95rem;
-		border-bottom: 1px dashed var(--mj-border);
+		padding-bottom: 0.92rem;
+		border-bottom: 1.5px dashed var(--mj-border);
 	}
 
 	.mj-footer-brand-link {
 		display: inline-flex;
-		align-items: baseline;
-		gap: 0.42rem;
+		align-items: center;
+		gap: 0.44rem;
 		color: var(--mj-ink);
 		text-decoration: none;
 		transition: color 0.16s ease;
 	}
 
-	.mj-footer-brand-link:hover {
-		color: var(--mj-accent-ink);
+	.mj-footer-brand-link:hover { color: var(--mj-accent-ink); }
+
+	.mj-vinyl-mini-mark {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.38rem;
+		height: 1.38rem;
+		border-radius: 999px;
+		background: var(--v01-vinyl-disc, #3a3036);
+		border: 1.5px solid var(--mj-border-strong);
+		flex-shrink: 0;
+		transition: transform 0.4s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
 	}
+
+	.mj-vinyl-mini-mark i {
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 999px;
+		background: var(--mj-accent);
+		box-shadow: inset 0 0 0 1.5px var(--mj-paper);
+	}
+
+	.mj-footer-brand-link:hover .mj-vinyl-mini-mark { transform: rotate(90deg); }
 
 	.mj-footer-title {
 		font-family: var(--mj-font-display);
@@ -580,13 +628,11 @@ const currentYear = new Date().getFullYear();
 		font-weight: 700;
 	}
 
-	.mj-footer-sep {
-		color: var(--mj-ink-3);
-	}
+	.mj-footer-sep { color: var(--mj-ink-3); }
 
 	.mj-footer-owner {
 		font-family: var(--mj-font-mono);
-		font-size: 0.84rem;
+		font-size: 0.82rem;
 		font-weight: 700;
 		color: var(--mj-ink-2);
 	}
@@ -594,19 +640,34 @@ const currentYear = new Date().getFullYear();
 	.mj-footer-nav {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.35rem 0.9rem;
+		gap: 0.36rem 0.52rem;
 	}
 
+	/* 票根风格页脚导航链接 */
 	.mj-footer-link {
-		font-size: 0.83rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.26rem;
+		padding: 0.2rem 0.56rem;
+		border-radius: 5px;
+		border: 1px dashed color-mix(in srgb, var(--mj-border-strong) 55%, transparent);
+		background-image: var(--v01-sugar-dots-dense);
+		font-size: 0.81rem;
 		font-weight: 600;
 		color: var(--mj-ink-2);
 		text-decoration: none;
-		transition: color 0.16s ease;
+		transition:
+			color 0.16s ease,
+			border-color 0.16s ease,
+			background-image 0.16s ease,
+			transform 0.24s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
 	}
 
 	.mj-footer-link:hover {
+		border-color: var(--mj-accent);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
 		color: var(--mj-accent-ink);
+		transform: scale(1.04);
 	}
 
 	.mj-footer-friends {
@@ -614,8 +675,8 @@ const currentYear = new Date().getFullYear();
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.55rem 0.75rem;
-		padding: 0.85rem 0;
-		border-bottom: 1px dashed var(--mj-border);
+		padding: 0.84rem 0;
+		border-bottom: 1.5px dashed var(--mj-border);
 	}
 
 	.mj-footer-friends-label {
@@ -630,42 +691,49 @@ const currentYear = new Date().getFullYear();
 	.mj-footer-friends-list {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.4rem;
+		gap: 0.42rem;
 	}
 
 	.mj-friend-pill {
 		padding: 0.22rem 0.6rem;
-		border-radius: 6px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper-warm);
+		border-radius: 5px;
+		border: 1.25px dashed var(--mj-border-strong);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
 		color: var(--mj-ink-2);
 		font-size: 0.75rem;
-		font-weight: 500;
+		font-weight: 600;
 		text-decoration: none;
-		transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+		transition:
+			border-color 0.15s ease,
+			border-style 0.15s ease,
+			background-image 0.15s ease,
+			color 0.15s ease,
+			transform 0.24s var(--v01-spring, cubic-bezier(0.16, 1, 0.3, 1));
 	}
 
 	.mj-friend-pill:hover {
+		border-style: dotted;
 		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
 		color: var(--mj-accent-ink);
+		transform: scale(1.04);
 	}
 
 	.mj-friend-pill.is-more {
-		background: var(--mj-mint-soft);
+		border-color: var(--mj-mint);
+		background-image: var(--v01-candy-stripe-mint), var(--v01-sugar-dots-dense);
 		color: var(--mj-mint-ink);
-		border-color: transparent;
-		font-weight: 600;
+		font-weight: 700;
 	}
 
-	/* 原版页脚版权与 Made with 爱心信息区（左右两侧对称分布） */
 	.mj-footer-bottom {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.5rem 1.25rem;
-		padding-top: 0.92rem;
+		padding-top: 0.9rem;
 		font-size: 0.78rem;
 		color: var(--mj-ink-3);
 	}
@@ -678,31 +746,23 @@ const currentYear = new Date().getFullYear();
 		line-height: 1.65;
 	}
 
-	.mj-colophon-group.is-right {
-		justify-content: flex-end;
-	}
+	.mj-colophon-group.is-right { justify-content: flex-end; }
 
 	@media (max-width: 1580px) {
-		.mj-footer-bottom {
-			padding-right: 2.6rem;
-		}
+		.mj-footer-bottom { padding-right: 2.6rem; }
 	}
 
-	.mj-col-sep {
-		opacity: 0.55;
-	}
+	.mj-col-sep { opacity: 0.55; }
 
 	.mj-col-link {
 		color: var(--mj-accent-ink);
 		font-weight: 600;
 		text-decoration: none;
 		border-bottom: 1px dashed transparent;
-		transition: border-color 0.16s ease, opacity 0.16s ease;
+		transition: border-color 0.16s ease;
 	}
 
-	.mj-col-link:hover {
-		border-bottom-color: currentColor;
-	}
+	.mj-col-link:hover { border-bottom-color: currentColor; }
 
 	.mj-made-with {
 		display: inline-flex;
@@ -716,27 +776,16 @@ const currentYear = new Date().getFullYear();
 		display: inline-block;
 		color: #e45b72;
 		flex-shrink: 0;
-		transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+		transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
-	.mj-made-with:hover .mj-love-heart {
-		transform: scale(1.24);
-	}
+	.mj-love-heart:hover { transform: scale(1.24); }
 
 	@media (max-width: 680px) {
-		.mj-footer-zone {
-			padding: 0 0.65rem 6.2rem;
-		}
-		.mj-footer-bottom {
-			padding-right: 0;
-		}
-		.mj-peeking-row {
-			gap: 0.2rem;
-			margin-bottom: -10px;
-		}
-		.mj-peek-slot {
-			position: static;
-		}
+		.mj-footer-zone { padding: 0 0.65rem 6.2rem; }
+		.mj-footer-bottom { padding-right: 0; }
+		.mj-peeking-row { gap: 0.2rem; margin-bottom: -10px; }
+		.mj-peek-slot { position: static; }
 		.mj-peek-slot:first-child .mj-peek-bubble,
 		.mj-peek-slot:nth-of-type(6) .mj-peek-bubble,
 		.mj-peek-bubble {
@@ -746,22 +795,13 @@ const currentYear = new Date().getFullYear();
 			max-width: calc(100vw - 1.6rem);
 			animation-name: mjBubblePop;
 		}
-		.mj-peek-bubble::after {
-			display: none;
-		}
+		.mj-peek-bubble::after { display: none; }
 		.mj-peek-slot:nth-child(5),
-		.mj-peek-slot:nth-child(6) {
-			display: none;
-		}
-		.mj-counter-bell-slot {
-			margin-bottom: 6px;
-		}
-		.mj-bell-svg {
-			width: 34px;
-			height: 28px;
-		}
-		.mj-footer-card {
-			padding: 1.2rem 1.1rem;
-		}
+		.mj-peek-slot:nth-child(6) { display: none; }
+		.mj-counter-bell-slot { margin-bottom: 6px; }
+		.mj-bell-svg { width: 38px; height: 30px; }
+		.mj-footer-card { padding: 1.05rem 1.05rem 1.2rem; }
+		.mj-liner-rpm,
+		.mj-footer-notch { display: none; }
 	}
 </style>

@@ -61,6 +61,7 @@ async function fetchRemotePostsIndex(): Promise<MacaronPost[]> {
 
 <script lang="ts">
 import { tick } from "svelte";
+import { CURATED_SEARCH_EMPTY_STICKER } from "./curatedStickers";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronProject } from "./types";
 
@@ -266,7 +267,6 @@ $effect(() => {
 
 function handleKeydown(e: KeyboardEvent) {
 	if (!open) return;
-	// 放行中文输入法组合态，避免按回车选词时误跳转
 	if (e.isComposing || e.keyCode === 229) return;
 	if (e.key === "Escape") {
 		e.preventDefault();
@@ -308,7 +308,6 @@ function handleKeydown(e: KeyboardEvent) {
 	}
 }
 
-// 仅在弹窗打开时挂载全局键盘拦截，关闭后立即解绑
 $effect(() => {
 	if (!open || typeof document === "undefined") return;
 	document.addEventListener("keydown", handleKeydown);
@@ -326,6 +325,7 @@ $effect(() => {
 			aria-label="站内搜索"
 			onclick={(e) => e.stopPropagation()}
 		>
+			<div class="mj-search-scallop" aria-hidden="true"></div>
 			<div class="mj-search-input-row">
 				<span class="mj-search-icon"><MacaronIcon name="search" size={17} /></span>
 				<div class="mj-search-input-wrap">
@@ -351,7 +351,7 @@ $effect(() => {
 						<MacaronIcon name="close" size={14} />
 					</button>
 				{/if}
-				<button type="button" class="mj-esc-btn" onclick={onClose}>ESC</button>
+				<button type="button" class="v01-lace-btn mj-esc-btn" onclick={onClose}>ESC</button>
 			</div>
 
 			<div class="mj-search-body">
@@ -379,10 +379,10 @@ $effect(() => {
 				{#if results.length === 0}
 					<div class="mj-search-empty">
 						<img
-							src="/assets/stickers/miku/miku_思考中.webp"
+							src={CURATED_SEARCH_EMPTY_STICKER}
 							alt=""
-							width="64"
-							height="64"
+							width="68"
+							height="68"
 							loading="lazy"
 							decoding="async"
 							class="mj-empty-sticker"
@@ -434,22 +434,38 @@ $effect(() => {
 	}
 
 	.mj-search-dialog {
-		width: min(100%, 38rem);
+		position: relative;
+		width: min(100%, 38.5rem);
 		max-height: 76vh;
 		display: flex;
 		flex-direction: column;
-		border-radius: 24px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		border-radius: 0 0 18px 18px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		border-top: none;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots), var(--v01-paper-grain);
+		background-size: 16px 16px, 180px 180px;
 		box-shadow: var(--mj-shadow-float);
-		overflow: hidden;
-		animation: mjModalIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+		overflow: visible;
+		animation: mjModalIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+	}
+
+	.mj-search-scallop {
+		position: absolute;
+		top: -10px;
+		left: -1.5px;
+		right: -1.5px;
+		height: 11px;
+		background-image: var(--v01-lace-scallop-top);
+		background-repeat: repeat-x;
+		background-size: 20px 11px;
+		pointer-events: none;
 	}
 
 	@keyframes mjModalIn {
 		from {
 			opacity: 0;
-			transform: translateY(-8px) scale(0.98);
+			transform: translateY(-8px) scale(0.97);
 		}
 		to {
 			opacity: 1;
@@ -461,14 +477,17 @@ $effect(() => {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
-		padding: 0.82rem 0.95rem;
-		border-bottom: 1.5px dashed var(--mj-border);
-		background: var(--mj-paper-warm);
-		transition: border-bottom-color 0.18s ease, background-color 0.18s ease;
+		padding: 0.85rem 0.98rem;
+		border-bottom: 1.5px dashed var(--v01-lace-inner);
+		background-color: var(--mj-paper-warm);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border-radius: 5px 5px 0 0;
+		transition: border-bottom-color 0.18s ease;
 	}
 
 	.mj-search-input-row:focus-within {
-		border-bottom-color: color-mix(in srgb, var(--mj-accent) 52%, var(--mj-border));
+		border-bottom-color: var(--mj-accent);
 	}
 
 	.mj-search-icon {
@@ -515,7 +534,6 @@ $effect(() => {
 		display: none;
 	}
 
-	/* 触摸/移动设备：真实字号保持 16px 防止 iOS Safari 自动放大，同时用 0.875 缩放保持精致 14px 视觉字号 */
 	@media (max-width: 767px), (hover: none) and (pointer: coarse) {
 		.mj-search-input {
 			font-size: 16px !important;
@@ -537,26 +555,25 @@ $effect(() => {
 		width: 1.65rem;
 		height: 1.65rem;
 		border-radius: 999px;
-		border: none;
-		background: var(--mj-paper-inset);
+		border: 1px dashed var(--v01-lace-outer);
+		background: var(--mj-paper);
 		color: var(--mj-ink-2);
 		cursor: pointer;
 	}
 
 	.mj-esc-btn {
-		padding: 0.22rem 0.5rem;
-		border-radius: 8px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper);
-		color: var(--mj-ink-3);
+		padding: 0.22rem 0.56rem;
+		border-radius: 999px;
 		font-family: var(--mj-font-mono);
-		font-size: 0.7rem;
-		cursor: pointer;
+		font-size: 0.69rem;
+		font-weight: 700;
+		color: var(--mj-ink-2);
 	}
 
 	.mj-search-body {
 		overflow-y: auto;
 		padding: 0.75rem 0.9rem 1rem;
+		border-radius: 0 0 16px 16px;
 	}
 
 	.mj-search-meta {
@@ -604,24 +621,53 @@ $effect(() => {
 	.mj-search-list {
 		display: flex;
 		flex-direction: column;
-		gap: 0.4rem;
+		gap: 0.42rem;
 	}
 
 	.mj-search-item {
+		position: relative;
 		display: block;
-		padding: 0.72rem 0.85rem;
-		border-radius: 15px;
-		border: 1px solid transparent;
+		padding: 0.72rem 0.85rem 0.78rem;
+		border-radius: 12px;
+		border: 1.5px dashed transparent;
 		background: transparent;
 		text-decoration: none;
 		color: var(--mj-ink);
-		transition: background-color 0.14s ease, border-color 0.14s ease;
+		transition:
+			border-color 0.16s ease,
+			border-style 0.16s ease,
+			transform 0.2s var(--v01-spring);
+	}
+
+	.mj-search-item::after {
+		content: "";
+		position: absolute;
+		left: 0.85rem;
+		right: 0.85rem;
+		bottom: 5px;
+		height: 0;
+		border-bottom: 1.5px dotted color-mix(in srgb, var(--mj-accent) 68%, transparent);
+		transform: scaleX(0);
+		transform-origin: left center;
+		opacity: 0;
+		transition:
+			transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+			opacity 0.18s ease;
 	}
 
 	.mj-search-item.is-active,
 	.mj-search-item:hover {
-		background: var(--mj-accent-soft);
-		border-color: color-mix(in srgb, var(--mj-accent) 32%, transparent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
+		border-style: dotted;
+		border-color: var(--mj-accent);
+	}
+
+	.mj-search-item.is-active::after,
+	.mj-search-item:hover::after {
+		transform: scaleX(1);
+		opacity: 0.9;
 	}
 
 	.mj-search-item-top {
@@ -633,16 +679,19 @@ $effect(() => {
 
 	.mj-kind-pill {
 		flex-shrink: 0;
-		padding: 0.1rem 0.45rem;
+		padding: 0.1rem 0.48rem;
 		border-radius: 999px;
-		background: var(--mj-sky-soft);
+		border: 1px dashed var(--mj-sky);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe-sky);
 		color: var(--mj-sky-ink);
 		font-size: 0.7rem;
 		font-weight: 700;
 	}
 
 	.mj-kind-pill.is-proj {
-		background: var(--mj-mint-soft);
+		border-color: var(--mj-mint);
+		background-image: var(--v01-candy-stripe-mint);
 		color: var(--mj-mint-ink);
 	}
 
@@ -681,8 +730,6 @@ $effect(() => {
 
 	.mj-empty-sticker {
 		margin: 0 auto 0.65rem;
-		border-radius: 16px;
-		border: 3px solid #fff;
-		box-shadow: var(--mj-shadow-sm);
+		filter: var(--mj-sticker-shadow);
 	}
 </style>

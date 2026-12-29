@@ -15,10 +15,18 @@
 	style="position:fixed;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;"
 >
 	<defs>
-		<filter id="mj-paper-edge" x="-4%" y="-4%" width="108%" height="108%">
+		<filter
+			id="mj-paper-edge"
+			x="-4%"
+			y="-4%"
+			width="108%"
+			height="108%"
+			color-interpolation-filters="sRGB"
+		>
+			<!-- 更低频、更柔和的手工棉纸边缘波纹，去掉高频锯齿尖刺 -->
 			<feTurbulence
 				type="fractalNoise"
-				baseFrequency="0.038"
+				baseFrequency="0.015"
 				numOctaves="2"
 				seed="7"
 				result="noise"
@@ -26,10 +34,16 @@
 			<feDisplacementMap
 				in="SourceGraphic"
 				in2="noise"
-				scale="2.5"
+				scale="1.75"
 				xChannelSelector="R"
 				yChannelSelector="G"
+				result="displaced"
 			/>
+			<!-- 约 1.5px 棉纸微羽化渐变，让撕纸边缘柔顺过渡而非下一个像素生硬截断 -->
+			<feGaussianBlur in="displaced" stdDeviation="0.55" result="soft" />
+			<feComponentTransfer in="soft">
+				<feFuncA type="linear" slope="1.22" intercept="-0.1" />
+			</feComponentTransfer>
 		</filter>
 	</defs>
 </svg>

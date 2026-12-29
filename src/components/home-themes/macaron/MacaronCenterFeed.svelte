@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import { CURATED_EMPTY_STICKER } from "./curatedStickers";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronCategory, MacaronPost, MacaronProject } from "./types";
 import { playZakkaSfx } from "./zakkaSfx";
@@ -113,19 +114,24 @@ function goPage(p: number, shouldScroll = true) {
 			</div>
 
 			<div class="mj-projects-grid">
-				{#each featuredProjects as proj, idx (proj.id)}
+				{#each featuredProjects as proj (proj.id)}
 					{@const extraSiteLink = proj.links?.find((l) => !l.disabled && l.kind === "site")}
 					<article class="mj-journal-sheet mj-project-card">
-						<span
-							class={`mj-tape mj-proj-tape ${idx === 0 ? "mj-tape-pink" : "mj-tape-mint"}`}
-							aria-hidden="true"
-						></span>
+						<!-- 对角相纸取景框 L 角标（左上粉彩 + 右下薄荷，悬停静置点亮不缩放） -->
+						<div class="mj-viewfinder" aria-hidden="true">
+							<svg class="mj-vf-corner is-tl" viewBox="0 0 18 18" width="15" height="15">
+								<path d="M2 14V3.5A1.5 1.5 0 0 1 3.5 2H14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+							</svg>
+							<svg class="mj-vf-corner is-br" viewBox="0 0 18 18" width="15" height="15">
+								<path d="M4 16H14.5A1.5 1.5 0 0 0 16 14.5V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+							</svg>
+						</div>
 
 						<a href={proj.url} class="mj-project-cover">
 							{#if proj.image}
 								<img src={proj.image} alt={proj.title} loading="lazy" decoding="async" />
 							{/if}
-							<!-- 纸质穿孔小吊牌价签状态标 -->
+							<!-- 糖纸穿孔小吊牌状态标 -->
 							<span class="mj-hang-tag" class:is-dev={proj.status === "developing"}>
 								<i class="mj-hang-hole" aria-hidden="true"></i>
 								<span>{proj.statusLabel}</span>
@@ -134,7 +140,7 @@ function goPage(p: number, shouldScroll = true) {
 
 						<div class="mj-project-body">
 							<div class="mj-project-head">
-								<a href={proj.url} class="mj-marker-title mj-project-title">{proj.title}</a>
+								<a href={proj.url} class="mj-project-title">{proj.title}</a>
 								{#if proj.published}
 									<time class="mj-project-date mj-tabular">{proj.published}</time>
 								{/if}
@@ -209,7 +215,7 @@ function goPage(p: number, shouldScroll = true) {
 		</section>
 	{/if}
 
-	<!-- 2. 博客文章阅读流（端正、高对比、留白充裕） -->
+	<!-- 2. 博客文章阅读流（糖纸波点肌理 + 四角相纸取景框 + 草莓波浪标题线 + 双层蕾丝圆圈分页） -->
 	<section id="mj-articles-anchor" class="mj-articles-section" aria-label="博客文章">
 		<div class="mj-notebook-divider">
 			<h2 class="mj-divider-tag tone-mint">文章随笔</h2>
@@ -234,7 +240,7 @@ function goPage(p: number, shouldScroll = true) {
 							aria-current={p === currentPage ? "page" : undefined}
 							onclick={() => goPage(p, false)}
 						>
-							{p}
+							<span class="mj-page-num">{p}</span>
 						</button>
 					{/each}
 					<button
@@ -287,7 +293,7 @@ function goPage(p: number, shouldScroll = true) {
 			<div class="mj-filter-actions">
 				<button
 					type="button"
-					class="mj-mini-action"
+					class="v01-lace-btn mj-mini-action"
 					aria-label={sortBy === "latest" ? "切换按字数排序" : "切换按最新排序"}
 					onclick={() => {
 						playZakkaSfx("paper");
@@ -325,7 +331,7 @@ function goPage(p: number, shouldScroll = true) {
 					</button>
 				</div>
 
-				<button type="button" class="mj-mini-action" aria-label="搜索文章" onclick={onOpenSearch}>
+				<button type="button" class="v01-lace-btn mj-mini-action is-icon" aria-label="搜索文章" onclick={onOpenSearch}>
 					<MacaronIcon name="search" size={14} />
 				</button>
 			</div>
@@ -352,17 +358,17 @@ function goPage(p: number, shouldScroll = true) {
 		{#if paginatedPosts.length === 0}
 			<div class="mj-journal-sheet mj-empty-posts">
 				<img
-					src="/assets/stickers/miku/miku_仰头呆看.webp"
+					src={CURATED_EMPTY_STICKER}
 					alt=""
-					width="68"
-					height="68"
+					width="76"
+					height="76"
 					loading="lazy"
 					decoding="async"
 				/>
-				<p>这组标签下面还没记笔记，点下方重置即可看全部手账~</p>
+				<p>这组标签下面还没记笔记，点下方重置即可看全部糖纸手账~</p>
 				<button
 					type="button"
-					class="mj-reset-filter-btn"
+					class="v01-lace-btn mj-reset-filter-btn"
 					onclick={() => {
 						onSelectCategory(null);
 						onSelectTag(null);
@@ -373,11 +379,36 @@ function goPage(p: number, shouldScroll = true) {
 			</div>
 		{:else}
 			<div class="mj-posts-flow" class:is-grid={viewMode === "grid"}>
-				{#each paginatedPosts as post (post.id)}
+				{#each paginatedPosts as post, pIdx (post.id)}
 					<article class="mj-journal-sheet mj-post-card" class:is-pinned={post.pinned}>
-						{#if post.pinned}
-							<span class="mj-tape mj-tape-lemon mj-pin-corner-tape" aria-hidden="true"></span>
-						{/if}
+						<!-- 活页纸左侧 3 枚装订打孔 + 粉色竖向边栏线（融合自 V08） -->
+						<span class="mj-post-holes" aria-hidden="true"><i></i><i></i><i></i></span>
+						<span class="mj-post-margin-line" aria-hidden="true"></span>
+
+						<!-- 右上角 V08 扁平彩色回形针（主要用于文章卡片右上角夹纸） -->
+						<span
+							class={`mj-post-paperclip tone-${pIdx % 4}`}
+							aria-hidden="true"
+						>
+							<svg viewBox="0 0 22 30" width="20" height="27" fill="none">
+								<path
+									d="M7 15V7.5a4.5 4.5 0 0 1 9 0V21a3.2 3.2 0 0 1-6.4 0V9.5a1.8 1.8 0 0 1 3.6 0V19"
+									stroke="currentColor"
+									stroke-width="2.2"
+									stroke-linecap="round"
+								/>
+							</svg>
+						</span>
+
+						<!-- 对角相纸取景框 L 角标（左上粉彩避让装订孔 + 右下薄荷，悬停静置点亮不缩放） -->
+						<div class="mj-viewfinder" aria-hidden="true">
+							<svg class="mj-vf-corner is-tl" viewBox="0 0 18 18" width="15" height="15">
+								<path d="M2 14V3.5A1.5 1.5 0 0 1 3.5 2H14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+							</svg>
+							<svg class="mj-vf-corner is-br" viewBox="0 0 18 18" width="15" height="15">
+								<path d="M4 16H14.5A1.5 1.5 0 0 0 16 14.5V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+							</svg>
+						</div>
 
 						<div class="mj-post-main">
 							<div class="mj-post-meta-top">
@@ -405,8 +436,8 @@ function goPage(p: number, shouldScroll = true) {
 							</div>
 
 							<h3 class="mj-post-title">
-								<a href={post.url} class="mj-marker-title" class:is-warm={post.pinned}>
-									{post.title}
+								<a href={post.url} class="mj-post-title-link" class:is-warm={post.pinned}>
+									<span class="mj-title-text">{post.title}</span>
 									{#if post.password}
 										<span class="mj-lock-icon"><MacaronIcon name="lock" size={15} /></span>
 									{/if}
@@ -433,7 +464,7 @@ function goPage(p: number, shouldScroll = true) {
 										</button>
 									{/each}
 								</div>
-								<a href={post.url} class="mj-marker-title mj-read-more">
+								<a href={post.url} class="mj-read-more">
 									<span>阅读全文</span>
 									<MacaronIcon name="arrow-right" size={13} />
 								</a>
@@ -450,7 +481,7 @@ function goPage(p: number, shouldScroll = true) {
 			</div>
 		{/if}
 
-		<!-- 翻页书签条 -->
+		<!-- 双层蕾丝虚线圆圈分页条（零实心填充！） -->
 		<nav class="mj-pagination" aria-label="文章分页">
 			<div class="mj-page-pills">
 				<button
@@ -471,7 +502,7 @@ function goPage(p: number, shouldScroll = true) {
 						aria-current={p === currentPage ? "page" : undefined}
 						onclick={() => goPage(p)}
 					>
-						{p}
+						<span class="mj-page-num">{p}</span>
 					</button>
 				{/each}
 
@@ -486,7 +517,7 @@ function goPage(p: number, shouldScroll = true) {
 				</button>
 			</div>
 
-			<a href="/archive/" class="mj-archive-link">
+			<a href="/archive/" class="v01-lace-btn mj-archive-link">
 				<span>查看全部归档</span>
 				<MacaronIcon name="arrow-right" size={14} />
 			</a>
@@ -510,50 +541,85 @@ function goPage(p: number, shouldScroll = true) {
 		white-space: nowrap;
 	}
 
+	/* 顶部分页：双层蕾丝虚线圆圈（零实心色块） */
 	.mj-top-pager {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.22rem;
+		gap: 0.3rem;
 		margin-bottom: 0.04rem;
 		flex-shrink: 0;
 	}
 
 	.mj-top-page-btn {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-width: 1.68rem;
-		height: 1.68rem;
-		padding: 0 0.36rem;
-		border-radius: 6px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		width: 1.82rem;
+		height: 1.82rem;
+		padding: 0;
+		border-radius: 999px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-ink-2);
+		font-family: var(--mj-font-mono);
 		font-size: 0.72rem;
 		font-weight: 700;
 		cursor: pointer;
-		transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+		transition:
+			transform 0.24s var(--v01-spring),
+			border-color 0.18s ease,
+			border-style 0.18s ease,
+			color 0.16s ease,
+			box-shadow 0.2s ease;
+	}
+
+	.mj-top-page-btn::before {
+		content: "";
+		position: absolute;
+		inset: 2px;
+		border-radius: 999px;
+		border: 1px dotted var(--v01-lace-inner);
+		pointer-events: none;
 	}
 
 	.mj-top-page-btn:hover:not(:disabled) {
+		border-style: dotted;
 		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
+		background-color: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-accent-soft));
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
+		transform: scale(1.04);
+		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.08);
 	}
 
 	.mj-top-page-btn.is-current {
-		background: var(--mj-accent-soft);
+		border-style: dotted;
+		border-width: 1.8px;
 		border-color: var(--mj-accent);
+		background-color: color-mix(in srgb, var(--mj-paper) 92%, var(--mj-accent-soft));
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
 		font-weight: 800;
+		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.08);
 	}
 
 	.mj-top-page-btn:disabled {
-		opacity: 0.38;
+		opacity: 0.34;
 		cursor: not-allowed;
 	}
 
-	/* 精选项目货架（双列舒展展示，完整呈现标签与 GitHub Star） */
+	.mj-page-num {
+		position: relative;
+		z-index: 1;
+	}
+
+	/* =====================================================================
+	   精选项目卡 & 文章卡：默认沉稳不动（顺从全局 data-mj-card-scale 开关）
+	   + 四角蕾丝糖点相纸取景框 L-frame + 仅标题悬停触发的手绘草莓波浪线
+	   ===================================================================== */
 	.mj-projects-grid {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -561,39 +627,65 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-project-card {
+		position: relative;
 		display: flex;
 		flex-direction: column;
-		padding: 0.76rem;
-		border-radius: 6px;
+		padding: 0.88rem;
+		border-radius: 8px;
+		transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
-	.mj-project-card:hover {
-		transform: translateY(-3px);
+	.mj-project-card:hover,
+	.mj-post-card:hover {
+		z-index: 6;
 	}
 
-	/* 胶带错落斜贴：左卡左上斜贴、右卡顶偏右斜贴，告别千篇一律居中贴 */
-	.mj-proj-tape {
-		top: -9px;
-		left: 18px;
-		width: 64px;
-		height: 17px;
-		transform: rotate(-10deg);
+	/* 对角相纸取景框 L-frame（左上粉彩 + 右下薄荷，固定 inset 仅点亮、零缩放零位移） */
+	.mj-viewfinder {
+		position: absolute;
+		inset: 6px;
+		pointer-events: none;
+		z-index: 4;
+		opacity: 0.24;
+		transition: opacity 0.24s ease;
 	}
 
-	.mj-project-card:nth-child(2n) .mj-proj-tape {
-		left: auto;
-		right: 22px;
-		transform: rotate(9deg);
+	/* 文章活页卡取景框左侧避开装订打孔与边线，贴齐正文区左上角 */
+	.mj-post-card .mj-viewfinder {
+		inset: 6px 6px 6px 35px;
+	}
+
+	.mj-project-card:hover .mj-viewfinder,
+	.mj-post-card:hover .mj-viewfinder {
+		opacity: 0.96;
+	}
+
+	.mj-vf-corner {
+		position: absolute;
+		display: block;
+	}
+
+	.mj-vf-corner.is-tl {
+		top: 0;
+		left: 0;
+		color: var(--mj-pink);
+	}
+
+	.mj-vf-corner.is-br {
+		bottom: 0;
+		right: 0;
+		color: var(--mj-mint);
 	}
 
 	.mj-project-cover {
 		position: relative;
+		z-index: 2;
 		display: block;
 		aspect-ratio: 16 / 9;
 		border-radius: 8px;
 		overflow: hidden;
 		background: var(--mj-paper-inset);
-		border: 1px solid var(--mj-border);
+		border: 1.5px dashed var(--v01-lace-inner);
 	}
 
 	.mj-project-cover img {
@@ -601,14 +693,14 @@ function goPage(p: number, shouldScroll = true) {
 		height: 100%;
 		object-fit: cover;
 		display: block;
-		transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+		transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
-	.mj-project-card:hover .mj-project-cover img {
+	.mj-project-cover:hover img {
 		transform: scale(1.04);
 	}
 
-	/* 纸质穿孔货架小吊牌（端正摆放，悬停轻柔微浮，不歪头） */
+	/* 糖纸穿孔小吊牌状态标 */
 	.mj-hang-tag {
 		position: absolute;
 		top: 9px;
@@ -616,22 +708,20 @@ function goPage(p: number, shouldScroll = true) {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.18rem 0.52rem 0.18rem 0.4rem;
-		border-radius: 3px 8px 8px 3px;
-		background: var(--mj-paper);
-		border: 1px solid var(--mj-border-strong);
-		box-shadow: 0 3px 8px rgba(48, 34, 28, 0.16);
+		padding: 0.18rem 0.54rem 0.18rem 0.42rem;
+		border-radius: 999px;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1.5px dashed var(--mj-mint);
+		box-shadow: 0 3px 8px rgba(48, 34, 28, 0.14);
 		color: var(--mj-mint-ink);
 		font-size: 0.68rem;
 		font-weight: 700;
-		transition: transform 0.22s ease;
-	}
-
-	.mj-project-card:hover .mj-hang-tag {
-		transform: translateY(-1.5px);
 	}
 
 	.mj-hang-tag.is-dev {
+		border-color: var(--mj-seal);
 		color: var(--mj-seal-ink);
 	}
 
@@ -644,10 +734,12 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-project-body {
+		position: relative;
+		z-index: 2;
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		padding: 0.78rem 0.28rem 0.18rem;
+		padding: 0.8rem 0.3rem 0.2rem;
 	}
 
 	.mj-project-head {
@@ -657,18 +749,51 @@ function goPage(p: number, shouldScroll = true) {
 		gap: 0.5rem;
 	}
 
+	/* 项目主标题：悬停标题文字时，纤细轻柔的手绘波浪线通过 clip-path 由左至右平滑书写显现 */
 	.mj-project-title {
-		--mj-marker-color: var(--mj-ink);
-		--mj-marker-pos: 82%;
-		--mj-marker-h: 0.44em;
+		position: relative;
+		display: inline-block;
+		max-width: 100%;
 		font-family: var(--mj-font-display);
-		font-size: 1.04rem;
+		font-size: 1.05rem;
 		font-weight: 700;
+		color: var(--mj-ink);
 		text-decoration: none;
-		line-height: 1.4;
+		line-height: 1.44;
+		padding-bottom: 5px;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		transition: color 0.2s ease;
+	}
+
+	.mj-project-title::after {
+		content: "";
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 5px;
+		background-image: var(--v01-wave-accent);
+		background-repeat: repeat-x;
+		background-size: 18px 5px;
+		clip-path: inset(0 100% 0 0);
+		opacity: 0.7;
+		pointer-events: none;
+		transition:
+			clip-path 0.56s cubic-bezier(0.16, 1, 0.3, 1),
+			opacity 0.2s ease;
+	}
+
+	.mj-project-title:hover,
+	.mj-project-title:focus-visible {
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-project-title:hover::after,
+	.mj-project-title:focus-visible::after {
+		clip-path: inset(0 0% 0 0);
+		opacity: 0.94;
 	}
 
 	.mj-project-date {
@@ -681,17 +806,19 @@ function goPage(p: number, shouldScroll = true) {
 	.mj-project-tags {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.32rem;
-		margin-top: 0.45rem;
+		gap: 0.34rem;
+		margin-top: 0.44rem;
 	}
 
 	.mj-mini-tag {
-		padding: 0.12rem 0.46rem;
-		border-radius: 5px;
-		background: var(--mj-paper-warm);
-		border: 1px solid var(--mj-border);
+		padding: 0.12rem 0.5rem;
+		border-radius: 999px;
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1px dashed var(--v01-lace-inner);
 		color: var(--mj-ink-2);
-		font-size: 0.7rem;
+		font-size: 0.69rem;
 		font-weight: 600;
 		line-height: 1.3;
 		white-space: nowrap;
@@ -716,7 +843,7 @@ function goPage(p: number, shouldScroll = true) {
 		justify-content: space-between;
 		gap: 0.45rem;
 		padding-top: 0.58rem;
-		border-top: 1px dashed var(--mj-border);
+		border-top: 1px dashed var(--v01-lace-inner);
 	}
 
 	.mj-project-links {
@@ -727,74 +854,84 @@ function goPage(p: number, shouldScroll = true) {
 		min-width: 0;
 	}
 
-	/* 马卡龙纸品双段式 GitHub Star 徽章（对齐原版结构，支持实时刷新） */
+	/* 糖纸双层虚线 GitHub Star 徽章 */
 	.mj-gh-star-pill {
 		display: inline-flex;
 		align-items: stretch;
-		border-radius: 8px;
-		border: 1px solid color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border));
-		background: var(--mj-accent-soft);
+		border-radius: 999px;
+		border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 56%, var(--mj-border-strong));
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-accent-ink);
-		font-size: 0.74rem;
+		font-size: 0.73rem;
 		font-weight: 700;
 		text-decoration: none;
 		overflow: hidden;
 		transition:
+			border-style 0.16s ease,
 			border-color 0.16s ease,
-			background-color 0.16s ease,
-			transform 0.16s ease;
+			transform 0.24s var(--v01-spring);
 	}
 
 	.mj-gh-star-pill:hover {
+		border-style: dotted;
 		border-color: var(--mj-accent);
-		transform: translateY(-1px);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
+		transform: scale(1.04);
 	}
 
 	.mj-gh-star-main {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.24rem 0.52rem 0.24rem 0.55rem;
+		padding: 0.24rem 0.5rem 0.24rem 0.58rem;
 	}
 
 	.mj-gh-star-sep {
 		width: 1px;
-		background: color-mix(in srgb, var(--mj-accent) 32%, transparent);
+		border-left: 1px dotted color-mix(in srgb, var(--mj-accent) 48%, transparent);
 	}
 
 	.mj-gh-star-num {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.22rem;
-		padding: 0.24rem 0.52rem;
-		background: color-mix(in srgb, var(--mj-accent) 14%, transparent);
+		padding: 0.24rem 0.56rem 0.24rem 0.46rem;
+		background-image: var(--v01-candy-stripe);
 		font-family: var(--mj-font-mono);
 		font-weight: 700;
-	}
-
-	.mj-gh-star-pill:hover .mj-gh-star-num {
-		background: color-mix(in srgb, var(--mj-accent) 24%, transparent);
 	}
 
 	.mj-proj-ext-pill {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.26rem;
-		padding: 0.24rem 0.55rem;
-		border-radius: 8px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper-warm);
+		padding: 0.24rem 0.6rem;
+		border-radius: 999px;
+		border: 1.5px dashed var(--v01-lace-inner);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 		color: var(--mj-ink-2);
 		font-size: 0.73rem;
 		font-weight: 600;
 		text-decoration: none;
-		transition: border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+		transition:
+			border-style 0.16s ease,
+			border-color 0.16s ease,
+			color 0.16s ease,
+			transform 0.24s var(--v01-spring);
 	}
 
 	.mj-proj-ext-pill:hover {
+		border-style: dotted;
 		border-color: var(--mj-accent);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
 		color: var(--mj-accent-ink);
-		transform: translateY(-1px);
+		transform: scale(1.04);
 	}
 
 	.mj-proj-detail-link {
@@ -806,11 +943,12 @@ function goPage(p: number, shouldScroll = true) {
 		color: var(--mj-accent-ink);
 		text-decoration: none;
 		margin-left: auto;
-		transition: gap 0.18s ease;
+		transition: gap 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
-	.mj-project-card:hover .mj-proj-detail-link {
-		gap: 0.24rem;
+	.mj-proj-detail-link:hover,
+	.mj-proj-detail-link:focus-visible {
+		gap: 0.28rem;
 	}
 
 	/* 筛选索引条 */
@@ -818,50 +956,75 @@ function goPage(p: number, shouldScroll = true) {
 		scroll-margin-top: calc(var(--mj-nav-h) + 1.2rem);
 	}
 
-	/* 筛选索引条（复用 .mj-journal-sheet.is-static 手工毛边纸原语，保持常态浅影不随悬停跳影） */
 	.mj-filter-strip {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.6rem;
-		padding: 0.54rem 0.72rem;
+		padding: 0.58rem 0.78rem;
 		margin-bottom: 1rem;
 	}
 
+	.mj-filter-strip::after {
+		content: "";
+		position: absolute;
+		inset: 4px;
+		border-radius: 4px;
+		border: 1px dotted var(--v01-lace-inner);
+		pointer-events: none;
+	}
+
 	.mj-filter-pills {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.32rem;
+		gap: 0.38rem;
 	}
 
-	/* 恢复文章筛选区原本清爽简洁的按钮样式 */
+	/* 分类筛选胶囊：糖纸波点 + 双层蕾丝虚线，零实心填充块 */
 	.mj-filter-pill {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.32rem;
-		height: 1.95rem;
-		padding: 0 0.74rem;
-		border-radius: 6px;
-		border: 1px solid transparent;
-		background: transparent;
+		height: 1.96rem;
+		padding: 0 0.78rem;
+		border-radius: 999px;
+		border: 1.5px dashed transparent;
+		background-color: transparent;
 		color: var(--mj-ink-2);
-		font-size: 0.82rem;
+		font-size: 0.81rem;
 		font-weight: 600;
 		cursor: pointer;
-		transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+		transition:
+			border-color 0.18s ease,
+			border-style 0.18s ease,
+			color 0.16s ease,
+			transform 0.24s var(--v01-spring),
+			box-shadow 0.2s ease;
 	}
 
 	.mj-filter-pill:hover {
-		background: var(--mj-paper-warm);
-		color: var(--mj-ink);
+		border-style: dotted;
+		border-color: var(--mj-accent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
+		color: var(--mj-accent-ink);
+		transform: scale(1.04);
 	}
 
 	.mj-filter-pill.is-active {
-		background: var(--mj-accent-soft);
+		border-style: dotted;
+		border-color: var(--mj-accent);
+		background-color: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-accent-soft));
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
-		border-color: color-mix(in srgb, var(--mj-accent) 40%, transparent);
+		font-weight: 700;
+		box-shadow: 0 2px 5px rgba(84, 58, 42, 0.07);
 	}
 
 	.mj-pill-count {
@@ -871,58 +1034,61 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-filter-actions {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		align-items: center;
-		gap: 0.38rem;
+		gap: 0.4rem;
 	}
 
 	.mj-mini-action {
-		display: inline-flex;
-		align-items: center;
 		gap: 0.28rem;
-		height: 1.95rem;
-		padding: 0 0.6rem;
-		border-radius: 6px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper-warm);
+		height: 1.98rem;
+		padding: 0 0.68rem;
+		border-radius: 999px;
 		color: var(--mj-ink-2);
 		font-size: 0.75rem;
-		font-weight: 600;
-		cursor: pointer;
-		transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+		font-weight: 700;
 	}
 
-	.mj-mini-action:hover {
-		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
-		color: var(--mj-accent-ink);
+	.mj-mini-action.is-icon {
+		width: 1.98rem;
+		padding: 0;
 	}
 
 	.mj-view-switch {
 		display: inline-flex;
 		padding: 2px;
-		border-radius: 7px;
-		border: 1px solid var(--mj-border);
-		background: var(--mj-paper-inset);
+		border-radius: 999px;
+		border: 1.5px dashed var(--v01-lace-inner);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
 	}
 
 	.mj-view-btn {
 		width: 1.72rem;
-		height: 1.65rem;
-		border-radius: 5px;
-		border: none;
+		height: 1.66rem;
+		border-radius: 999px;
+		border: 1px dotted transparent;
 		background: transparent;
 		color: var(--mj-ink-3);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
+		transition: color 0.16s ease, border-color 0.16s ease;
+	}
+
+	.mj-view-btn:hover {
+		color: var(--mj-accent-ink);
 	}
 
 	.mj-view-btn.is-active {
-		background: var(--mj-paper);
+		border-color: var(--mj-accent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
-		box-shadow: var(--mj-shadow-sm);
 	}
 
 	.mj-active-filter-bar {
@@ -940,42 +1106,46 @@ function goPage(p: number, shouldScroll = true) {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.2rem 0.6rem;
-		border-radius: 6px;
-		border: 1px solid color-mix(in srgb, var(--mj-accent) 42%, transparent);
-		background: var(--mj-accent-soft);
+		padding: 0.2rem 0.65rem;
+		border-radius: 999px;
+		border: 1.5px dashed var(--mj-accent);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe), var(--v01-sugar-dots-dense);
+		background-size: auto, 10px 10px;
 		color: var(--mj-accent-ink);
 		font-size: 0.76rem;
-		font-weight: 600;
+		font-weight: 700;
 		cursor: pointer;
 	}
 
 	.mj-active-chip.is-tag {
-		background: var(--mj-lavender-soft);
+		border-color: var(--mj-lavender);
+		background-image: var(--v01-candy-stripe-lavender), var(--v01-sugar-dots-dense);
 		color: var(--mj-lavender-ink);
-		border-color: color-mix(in srgb, var(--mj-lavender) 45%, transparent);
 	}
 
-	/* 摊开手账单页文章流 */
+	/* 摊开糖纸文章流 */
 	.mj-posts-flow {
 		display: flex;
 		flex-direction: column;
-		gap: 1.05rem;
+		gap: 1.1rem;
 	}
 
 	.mj-posts-flow.is-grid {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 1rem;
+		gap: 1.05rem;
 	}
 
 	.mj-post-card {
+		position: relative;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 216px;
 		gap: 1.25rem;
-		padding: 1.25rem 1.35rem;
+		padding: 1.22rem 1.35rem 1.22rem 2.95rem;
 		align-items: stretch;
 		contain: style;
+		transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
 	.mj-post-card:not(:has(.mj-post-cover)) {
@@ -986,26 +1156,83 @@ function goPage(p: number, shouldScroll = true) {
 		display: flex;
 		flex-direction: column-reverse;
 		gap: 0.9rem;
-		padding: 1rem 1.1rem 1.15rem;
-	}
-
-	.mj-post-card:hover {
-		transform: translateY(-2.5px);
+		padding: 1.05rem 1.15rem 1.18rem 2.75rem;
 	}
 
 	.mj-post-card.is-pinned {
-		--mj-sheet-bg: color-mix(in srgb, var(--mj-lemon-note) 32%, var(--mj-paper));
+		--mj-sheet-bg: color-mix(in srgb, var(--mj-lemon-note) 36%, var(--mj-paper));
 	}
 
-	.mj-pin-corner-tape {
-		top: -9px;
+	.mj-post-card.is-pinned::before {
+		background-image: var(--v01-paper-grain);
+		background-size: 180px 180px;
+	}
+
+	/* 融合 V08 左侧活页装订打孔与清晰红粉竖线 */
+	.mj-post-holes {
+		position: absolute;
+		top: 22px;
+		bottom: 22px;
+		left: 10px;
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		pointer-events: none;
+		z-index: 3;
+	}
+
+	.mj-post-holes i {
+		display: block;
+		width: 12px;
+		height: 12px;
+		border-radius: 999px;
+		background: var(--v01-hole-fill, var(--mj-bg));
+		border: 1.6px solid color-mix(in srgb, var(--v01-hole-ring, var(--mj-border-strong)) 94%, var(--mj-ink-3));
+		box-shadow: inset 0 1.5px 3px rgba(64, 42, 32, 0.22);
+	}
+
+	.mj-post-margin-line {
+		position: absolute;
+		top: 7px;
+		bottom: 7px;
+		left: 31px;
+		width: 1.5px;
+		background: color-mix(in srgb, var(--mj-pink) 42%, transparent);
+		pointer-events: none;
+		z-index: 3;
+	}
+
+	/* 融合 V08 文章卡片右上角彩色回形针 */
+	.mj-post-paperclip {
+		position: absolute;
+		top: -12px;
 		right: 26px;
-		width: 62px;
-		height: 17px;
-		transform: rotate(9deg);
+		z-index: 7;
+		display: inline-flex;
+		pointer-events: none;
+		color: var(--mj-accent);
+		transform: rotate(6deg);
+		filter: drop-shadow(0 2px 3px rgba(64, 42, 32, 0.16));
+	}
+
+	.mj-post-paperclip.tone-1 {
+		color: var(--mj-mint);
+		transform: rotate(-5deg);
+	}
+
+	.mj-post-paperclip.tone-2 {
+		color: var(--mj-sky);
+		transform: rotate(5deg);
+	}
+
+	.mj-post-paperclip.tone-3 {
+		color: var(--mj-lavender);
+		transform: rotate(-6deg);
 	}
 
 	.mj-post-main {
+		position: relative;
+		z-index: 2;
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
@@ -1022,14 +1249,21 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-post-cat {
-		padding: 0.1rem 0.5rem;
-		border-radius: 5px;
-		border: none;
-		background: var(--mj-sky-soft);
+		padding: 0.1rem 0.54rem;
+		border-radius: 999px;
+		border: 1px dashed var(--mj-sky);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-candy-stripe-sky);
 		color: var(--mj-sky-ink);
-		font-size: 0.72rem;
+		font-size: 0.71rem;
 		font-weight: 700;
 		cursor: pointer;
+		transition: transform 0.2s var(--v01-spring), border-style 0.16s ease;
+	}
+
+	.mj-post-cat:hover {
+		border-style: dotted;
+		transform: scale(1.05);
 	}
 
 	.mj-meta-sep {
@@ -1045,11 +1279,48 @@ function goPage(p: number, shouldScroll = true) {
 		color: var(--mj-ink);
 	}
 
-	/* 文章标题淡彩荧光笔逐行扫过（复用全局 .mj-marker-title 原语） */
-	.mj-post-title a {
-		display: inline;
+	/* 文章主标题：悬停标题文字时，纤细轻柔的手绘波浪线通过 clip-path 由左至右平滑书写显现（绝不横向拉伸变形） */
+	.mj-post-title-link {
+		position: relative;
+		display: inline-block;
+		max-width: 100%;
+		color: inherit;
 		text-decoration: none;
-		padding: 0 2px;
+		padding: 0 2px 5px;
+		transition: color 0.2s ease;
+	}
+
+	.mj-post-title-link::after {
+		content: "";
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 5px;
+		background-image: var(--v01-wave-accent);
+		background-repeat: repeat-x;
+		background-size: 18px 5px;
+		clip-path: inset(0 100% 0 0);
+		opacity: 0.7;
+		pointer-events: none;
+		transition:
+			clip-path 0.56s cubic-bezier(0.16, 1, 0.3, 1),
+			opacity 0.2s ease;
+	}
+
+	.mj-post-title-link.is-warm::after {
+		background-image: var(--v01-wave-lemon);
+	}
+
+	.mj-post-title-link:hover,
+	.mj-post-title-link:focus-visible {
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-post-title-link:hover::after,
+	.mj-post-title-link:focus-visible::after {
+		clip-path: inset(0 0% 0 0);
+		opacity: 0.94;
 	}
 
 	.mj-lock-icon {
@@ -1087,40 +1358,62 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-read-more {
-		--mj-marker-color: var(--mj-accent-ink);
-		--mj-marker-pos: 82%;
-		--mj-marker-h: 0.42em;
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;
 		font-size: 0.8rem;
 		font-weight: 700;
+		color: var(--mj-accent-ink);
 		text-decoration: none;
-		padding: 0 2px;
-		transition: gap 0.18s ease, color 0.18s ease, background-size 0.32s var(--mj-ease-paper);
+		padding: 0.08rem 0.22rem 0.2rem;
+		transition: gap 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
-	.mj-post-card:hover .mj-read-more {
+	.mj-read-more::after {
+		content: "";
+		position: absolute;
+		left: 0.12rem;
+		right: 0.12rem;
+		bottom: 0;
+		height: 0;
+		border-bottom: 1.5px dotted color-mix(in srgb, var(--mj-accent) 72%, transparent);
+		transform: scaleX(0);
+		transform-origin: left center;
+		opacity: 0;
+		transition:
+			transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+			opacity 0.2s ease;
+	}
+
+	.mj-read-more:hover,
+	.mj-read-more:focus-visible {
 		gap: 0.42rem;
 	}
 
-	/* 贴进手账内页的象牙白边相片框（列表态严格锁定统一高度，避免竖屏封面撑高卡片） */
+	.mj-read-more:hover::after,
+	.mj-read-more:focus-visible::after {
+		transform: scaleX(1);
+		opacity: 1;
+	}
+
+	/* 糖纸蕾丝相片框（列表态严格锁定统一高度） */
 	.mj-post-cover {
+		position: relative;
+		z-index: 2;
 		display: block;
 		width: 216px;
 		height: 142px;
 		align-self: center;
-		padding: 4px;
+		padding: 5px;
 		border-radius: 10px;
-		background: #fffdf9;
-		border: 1px solid var(--mj-border-strong);
-		box-shadow: 0 4px 10px -5px rgba(72, 48, 36, 0.2);
+		background-color: var(--mj-paper);
+		background-image: var(--v01-sugar-dots-dense);
+		background-size: 10px 10px;
+		border: 1.5px dashed var(--v01-lace-inner);
+		box-shadow: 0 4px 10px -5px rgba(72, 48, 36, 0.18);
 		overflow: hidden;
 		flex-shrink: 0;
-	}
-
-	:global(html.dark) .mj-post-cover {
-		background: #2f2838;
 	}
 
 	.mj-posts-flow.is-grid .mj-post-cover {
@@ -1139,7 +1432,7 @@ function goPage(p: number, shouldScroll = true) {
 		transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
-	.mj-post-card:hover .mj-post-cover img {
+	.mj-post-cover:hover img {
 		transform: scale(1.045);
 	}
 
@@ -1154,97 +1447,95 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-empty-posts img {
-		border-radius: 14px;
-		border: 3px solid #fff;
-		box-shadow: var(--mj-shadow-sm);
+		filter: var(--mj-sticker-shadow);
 	}
 
 	.mj-reset-filter-btn {
-		padding: 0.45rem 1rem;
+		padding: 0.46rem 1.05rem;
 		border-radius: 999px;
-		border: 1px solid var(--mj-accent);
-		background: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 		font-size: 0.82rem;
 		font-weight: 700;
-		cursor: pointer;
-		transition: background-color 0.15s ease, transform 0.16s ease;
 	}
 
-	.mj-reset-filter-btn:hover {
-		transform: translateY(-1px);
-	}
-
-	/* 翻页书签条（恢复简洁老样式，去深纯色块与硬底影） */
+	/* 底部翻页条：双层蕾丝虚线圆圈 + 当前页草莓虚线光环（零实心填底！） */
 	.mj-pagination {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
-		margin-top: 1.35rem;
+		margin-top: 1.45rem;
+		padding-top: 0.92rem;
+		border-top: 1.5px dashed var(--v01-lace-outer);
 	}
 
 	.mj-page-pills {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.38rem;
+		gap: 0.48rem;
 	}
 
 	.mj-page-btn {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-width: 2.2rem;
-		height: 2.2rem;
-		padding: 0 0.6rem;
-		border-radius: 8px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		width: 2.34rem;
+		height: 2.34rem;
+		padding: 0;
+		border-radius: 999px;
+		border: 1.5px dashed var(--v01-lace-outer);
+		background-color: var(--mj-paper);
 		color: var(--mj-ink-2);
-		font-size: 0.84rem;
+		font-family: var(--mj-font-mono);
+		font-size: 0.86rem;
 		font-weight: 700;
 		cursor: pointer;
-		transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+		transition:
+			transform 0.24s var(--v01-spring),
+			border-color 0.18s ease,
+			border-style 0.18s ease,
+			background-color 0.18s ease,
+			color 0.16s ease,
+			box-shadow 0.2s ease;
 	}
 
 	.mj-page-btn:hover:not(:disabled) {
+		border-style: dotted;
 		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
+		background-color: color-mix(in srgb, var(--mj-paper) 94%, var(--mj-accent-soft));
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
+		transform: scale(1.04);
+		box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
 	}
 
+	/* 当前页：清透草莓点线边框 + 柔和糖纸斜纹底（零彩色外阴影、零厚重实心块） */
 	.mj-page-btn.is-current {
-		background: var(--mj-accent-soft);
+		border-style: dotted;
+		border-width: 1.8px;
 		border-color: var(--mj-accent);
+		background-color: color-mix(in srgb, var(--mj-paper) 92%, var(--mj-accent-soft));
+		background-image: var(--v01-candy-stripe);
 		color: var(--mj-accent-ink);
 		font-weight: 800;
+		box-shadow: 0 2px 6px rgba(84, 58, 42, 0.08);
 	}
 
 	.mj-page-btn:disabled {
-		opacity: 0.4;
+		opacity: 0.34;
 		cursor: not-allowed;
 	}
 
 	.mj-archive-link {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		padding: 0.45rem 0.9rem;
-		border-radius: 8px;
-		border: 1px solid var(--mj-border-strong);
-		background: var(--mj-paper);
+		gap: 0.34rem;
+		padding: 0.46rem 0.98rem;
+		border-radius: 999px;
 		color: var(--mj-ink-2);
 		font-size: 0.8rem;
-		font-weight: 600;
+		font-weight: 700;
 		text-decoration: none;
-		transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-	}
-
-	.mj-archive-link:hover {
-		border-color: var(--mj-accent);
-		background: var(--mj-accent-soft);
-		color: var(--mj-accent-ink);
 	}
 
 	@media (max-width: 900px) {
@@ -1262,7 +1553,7 @@ function goPage(p: number, shouldScroll = true) {
 			display: flex;
 			flex-direction: column-reverse;
 			gap: 0.85rem;
-			padding: 1rem 1.05rem;
+			padding: 1rem 1.05rem 1rem 2.55rem;
 		}
 		.mj-post-cover {
 			width: 100%;

@@ -1,6 +1,12 @@
 <script lang="ts">
+import { onMount } from "svelte";
 import MacaronCenterFeed from "./MacaronCenterFeed.svelte";
 import MacaronPageShell from "./MacaronPageShell.svelte";
+import {
+	applyMotionPrefsToDom,
+	clearMotionPrefsFromDom,
+	readMotionPrefs,
+} from "./motionPrefs";
 import type { MacaronHomeData } from "./types";
 import ZakkaGrandHero from "./ZakkaGrandHero.svelte";
 
@@ -32,6 +38,13 @@ function handleSelectTag(tag: string | null) {
 		}
 	}
 }
+
+onMount(() => {
+	applyMotionPrefsToDom(readMotionPrefs());
+	return () => {
+		clearMotionPrefsFromDom();
+	};
+});
 </script>
 
 <MacaronPageShell {data} layout="three-col">
