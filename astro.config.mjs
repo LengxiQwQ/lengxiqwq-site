@@ -1044,8 +1044,9 @@ export default defineConfig({
 				"#floating-toc-wrapper",
 			],
 			smoothScrolling: false,
+			loadOnIdle: false,
 			cache: true,
-			preload: false,
+			preload: { hover: true, visible: false },
 			accessibility: true,
 			updateHead: {
 				awaitAssets: true,
@@ -1326,7 +1327,11 @@ export default defineConfig({
 				ignored: ["**/package/**", "**/Firefly-docs/**"],
 			},
 		},
+		optimizeDeps: {
+			include: ["marked", "@fancyapps/ui"],
+		},
 		resolve: {
+			dedupe: ["svelte"],
 			alias: {
 				"@rehype-callouts-theme": `rehype-callouts/theme/${siteConfig.post.rehypeCallouts.theme}`,
 			},

@@ -1,5 +1,12 @@
 import { tick } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
+import {
+	createMockOutgoingMessage,
+	getMockRoomSnapshot,
+	isChatMockMode,
+	MOCK_CURRENT_USER,
+	toggleMockMessageReaction,
+} from "../chatMockData";
 import { privateMusic } from "../chatPrivateMusic.svelte";
 import { disableChatPush } from "../chatPush";
 import { appendTimelineMessage } from "../chatRoomActivity";
@@ -718,6 +725,7 @@ export class ChatEngine {
 	}
 
 	runSecondaryStartup(): void {
+		if (isChatMockMode()) return;
 		if (this.secondaryStartupDone || this.isUnmounted) return;
 		this.secondaryStartupDone = true;
 		if (this.secondaryStartupTimer !== null) {
@@ -758,6 +766,7 @@ export class ChatEngine {
 	}
 
 	reportAudioState(): void {
+		if (isChatMockMode()) return;
 		const userKey = this.session.currentUser?.userKey || "spectator";
 		const muted = this.music.mobilePlaybackStatus.isMuted;
 		const privateListening =
@@ -783,6 +792,7 @@ export class ChatEngine {
 	}
 
 	reportFocusState(force = false): void {
+		if (isChatMockMode()) return;
 		if (this.session.connectionState !== "connected") {
 			this.lastReportedFocusKey = "";
 			return;
@@ -2207,8 +2217,58 @@ export class ChatEngine {
 
 	// ─── Room & Chat Actions ─────────────────────────────────────────────────
 
+	private hydrateMockRoom(roomId: string): void {
+		const { session, room, music } = this;
+		const snapshot = getMockRoomSnapshot(roomId);
+		const cached = room.roomMessageCache.get(roomId);
+		const messages = cached && cached.length > 0 ? cached : snapshot.messages;
+		room.currentRoom = roomId;
+		room.messages = messages;
+		room.cacheRoomMessages(roomId, messages);
+		room.hasMoreHistory = false;
+		room.oldestHistoryId = messages[0]?.id ?? 0;
+		room.pinnedUids = snapshot.pinnedUids;
+		room.pinnedDetails = snapshot.pinnedDetails;
+		room.seenPinnedUids = [];
+		room.roomTopic = snapshot.roomTopic;
+		room.activeThreads = snapshot.activeThreads;
+		room.onlineMembers = snapshot.onlineMembers;
+		room.roomOnlineMembers = snapshot.roomOnlineMembers;
+		room.roomMentionMembers = snapshot.mentionDirectory;
+		room.globalMemberDirectory = snapshot.mentionDirectory;
+		room.totalOnlineCount = snapshot.onlineMembers.length;
+		room.totalChatterCount = snapshot.onlineMembers.length;
+		room.recentMentions = messages.filter((msg) =>
+			isMentionedForUser(msg, session.currentUser),
+		);
+		room.recentShares = [];
+		room.readReceipts = {};
+		room.typingUsers = [];
+		room.sessionUnreadSince = 0;
+		room.serverUnreadCount = 0;
+		room.serverUnreadUserCount = 0;
+		room.isRoomReady = true;
+		room.roomInitSeq += 1;
+		music.musicState = snapshot.musicState;
+		music.musicAudience = snapshot.musicAudience;
+		music.clockOffsetMs = 0;
+	}
+
 	selectRoom(roomId: string): void {
 		const { session, room, music } = this;
+		if (isChatMockMode()) {
+			session.showInterconnect = false;
+			session.centerViewMode = "chat";
+			session.splitRoomOpen = false;
+			if (roomId !== room.currentRoom) {
+				session.closeInspector();
+				session.closeSourceModal();
+				room.cacheRoomMessages(room.currentRoom, room.messages);
+				this.hydrateMockRoom(roomId);
+			}
+			session.mobileDrawer = "none";
+			return;
+		}
 		session.showInterconnect = false;
 		session.centerViewMode = "chat";
 		session.splitRoomOpen = false;
@@ -2777,6 +2837,35 @@ export class ChatEngine {
 		replyToUid = "",
 		threadRootUid = "",
 	): boolean {
+		if (isChatMockMode()) {
+			const trimmed = content.trim();
+			if (!trimmed && attachments.length === 0) return false;
+			const replySource = replyToUid
+				? this.room.messages.find((msg) => msg.msgUid === replyToUid)
+				: undefined;
+			const nextMsg = createMockOutgoingMessage({
+				content,
+				attachments,
+				mentionEntities,
+				replyTo: replySource
+					? {
+							msgUid: replySource.msgUid,
+							userKey: replySource.userKey,
+							name: replySource.name,
+							content: replySource.content,
+							attachmentKind: getChatAttachmentKind(replySource.attachments),
+							hasImage: replySource.attachments.some(
+								(att) => att.type === "image",
+							),
+						}
+					: null,
+				threadRootUid,
+			});
+			const nextList = [...this.room.messages, nextMsg];
+			this.room.messages = nextList;
+			this.room.cacheRoomMessages(this.room.currentRoom, nextList);
+			return true;
+		}
 		if (!this.session.currentUser) {
 			this.session.showAuthModal = true;
 			return false;
@@ -2906,6 +2995,7 @@ export class ChatEngine {
 	}
 
 	markRead(timestamp: number, msgUid?: string): boolean {
+		if (isChatMockMode()) return false;
 		const { session, room } = this;
 		if (!room.isRoomReady || !Number.isFinite(timestamp) || timestamp <= 0) {
 			return false;
@@ -2957,6 +3047,7 @@ export class ChatEngine {
 		timestamp: number,
 		msgUid?: string,
 	): boolean {
+		if (isChatMockMode()) return false;
 		const { session, room } = this;
 		if (
 			!threadRootUid ||
@@ -3009,6 +3100,19 @@ export class ChatEngine {
 	}
 
 	toggleReaction(msgUid: string, key: string): void {
+		if (isChatMockMode()) {
+			const actorKey =
+				this.session.currentUser?.userKey || MOCK_CURRENT_USER.userKey;
+			const nextList = toggleMockMessageReaction(
+				this.room.messages,
+				msgUid,
+				key,
+				actorKey,
+			);
+			this.room.messages = nextList;
+			this.room.cacheRoomMessages(this.room.currentRoom, nextList);
+			return;
+		}
 		if (!this.session.currentUser) {
 			this.session.openAuthModal();
 			return;
@@ -3058,6 +3162,7 @@ export class ChatEngine {
 	}
 
 	sendTyping(typing: boolean): void {
+		if (isChatMockMode()) return;
 		if (!this.session.currentUser || this.ws?.readyState !== WebSocket.OPEN) {
 			return;
 		}
@@ -3761,6 +3866,10 @@ export class ChatEngine {
 	}
 
 	async refreshSpectatorHistory(): Promise<void> {
+		if (isChatMockMode()) {
+			this.room.spectatorHistory = [];
+			return;
+		}
 		if (
 			!this.config.normalizedChatServer ||
 			this.isUnmounted ||
@@ -3825,6 +3934,47 @@ export class ChatEngine {
 
 		window.__fireflyMusic?.stop?.();
 		session.initBaseDocumentTitle();
+
+		if (isChatMockMode()) {
+			session.currentAuth = { kind: "waline", token: "mock-preview-token" };
+			session.walineToken = "";
+			session.currentUser = { ...MOCK_CURRENT_USER };
+			session.connectionState = "connected";
+			session.isWindowFocused = true;
+			this.hasAppMounted = true;
+
+			const mockUrlParams = new URLSearchParams(window.location.search);
+			const mockParamRoom =
+				mockUrlParams.get("room")?.trim().toLowerCase() || "";
+			const initialRoomId =
+				mockParamRoom && room.rooms.some((r) => r.id === mockParamRoom)
+					? mockParamRoom
+					: room.rooms[0]?.id || "chat";
+			this.hydrateMockRoom(initialRoomId);
+			this.ensureMusicPanelLoaded();
+			void loadStickerPacks(config.stickerPackUrls, "").then((packs) => {
+				if (!this.isUnmounted) room.stickerPacks = packs;
+			});
+
+			return () => {
+				detachThemeListeners();
+				this.isUnmounted = true;
+				updatePlaybackDiagnostic(null, null, "", false);
+				room.dispose();
+				music.dispose();
+				session.dispose();
+				privateMusic.resetSessionState();
+				mobileLayoutQuery.removeEventListener(
+					"change",
+					handleMobileLayoutChange,
+				);
+				tabletLayoutQuery.removeEventListener(
+					"change",
+					handleMobileLayoutChange,
+				);
+			};
+		}
+
 		session.currentAuth = resolveInitialAuth();
 		session.walineToken =
 			session.currentAuth?.kind === "waline" ? session.currentAuth.token : "";

@@ -27,7 +27,8 @@ const wallpaperPosition = state.isFullscreenMode
 
 <!-- Wallpaper - 如果允许切换则始终渲染，否则只渲染当前模式 -->
 {(state.isWallpaperSwitchable || state.isBannerMode || state.isFullscreenMode || state.isOverlayMode) && (
-<div id="wallpaper-wrapper" class="absolute z-10 w-full overflow-hidden select-none" style={`--overlay-opacity: ${backgroundWallpaper.overlay?.opacity ?? 0.8}; --overlay-z-index: ${backgroundWallpaper.overlay?.zIndex ?? -1}; --overlay-blur: ${backgroundWallpaper.overlay?.blur ?? 3}px;`}>
+<div id="wallpaper-wrapper" data-region="stage" class="absolute z-10 w-full overflow-hidden select-none" style={`--overlay-opacity: ${backgroundWallpaper.overlay?.opacity ?? 0.8}; --overlay-z-index: ${backgroundWallpaper.overlay?.zIndex ?? -1}; --overlay-blur: ${backgroundWallpaper.overlay?.blur ?? 3}px;`}>
+    <div id="theme-stage-ornament" class="theme-ornament-slot" aria-hidden="true"></div>
 <!-- 背景图片显示 -->
     {state.hasMultipleImages ? (
     /* 轮播模式：渲染所有图片为 slide-item */
@@ -525,7 +526,12 @@ const wallpaperPosition = state.isFullscreenMode
 
             function initFirstSlideIfAllowed() {
                 if (firstSlideMaterialized) return;
-                if (document.documentElement.hasAttribute('data-chat-page')) return;
+                if (
+                    document.documentElement.hasAttribute('data-home-theme-active') ||
+                    document.documentElement.hasAttribute('data-chat-page') ||
+                    document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
+                    document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
+                ) return;
                 firstSlideMaterialized = true;
 
                 // 随机首张：只有被抽中的这一张会真的下载，其余仍留在 <template> 里
@@ -558,7 +564,11 @@ const wallpaperPosition = state.isFullscreenMode
                     var schedulePrefetch = function () {
                         var idle = window.requestIdleCallback || function (cb) { return setTimeout(cb, 1500); };
                         idle(function () {
-                            if (document.documentElement.hasAttribute('data-chat-page')) return;
+                            if (
+                                document.documentElement.hasAttribute('data-chat-page') ||
+                                document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
+                                document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
+                            ) return;
                             var vis = getVisibleSlides();
                             materializeAhead(vis, getCurrentIndex(vis));
                         });
@@ -571,13 +581,18 @@ const wallpaperPosition = state.isFullscreenMode
             initFirstSlideIfAllowed();
 
             document.addEventListener('swup:content:replace', initFirstSlideIfAllowed);
-            document.addEventListener('swup:contentReplaced', initFirstSlideIfAllowed);
+            window.addEventListener('lengxi:home-theme-change', initFirstSlideIfAllowed);
+            window.addEventListener('wallpaperModeChange', initFirstSlideIfAllowed);
 
             // 断点跨过 1024px 时，另一侧那组还没有实例化过的 active，需要补上
             if (window.matchMedia) {
                 var lgQuery = window.matchMedia('(min-width: 1024px)');
                 var onBreakpointChange = function () {
-                    if (document.documentElement.hasAttribute('data-chat-page')) return;
+                    if (
+                        document.documentElement.hasAttribute('data-chat-page') ||
+                        document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
+                        document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
+                    ) return;
                     var s = getVisibleSlides();
                     if (!s.length) return;
                     var hasActive = false;
@@ -665,7 +680,10 @@ const wallpaperPosition = state.isFullscreenMode
             }
 
             function sync() {
-                if (document.documentElement.hasAttribute('data-chat-page')) return;
+                if (
+                    document.documentElement.hasAttribute('data-home-theme-active') ||
+                    document.documentElement.hasAttribute('data-chat-page')
+                ) return;
                 var all = container.querySelectorAll('.banner-image-slot');
                 var isLg = window.matchMedia ? window.matchMedia('(min-width: 1024px)').matches : window.innerWidth >= 1024;
                 for (var i = 0; i < all.length; i++) {
@@ -679,7 +697,7 @@ const wallpaperPosition = state.isFullscreenMode
 
             sync();
             document.addEventListener('swup:content:replace', sync);
-            document.addEventListener('swup:contentReplaced', sync);
+            window.addEventListener('lengxi:home-theme-change', sync);
 
             if (window.matchMedia) {
                 var lgQuery = window.matchMedia('(min-width: 1024px)');

@@ -68,7 +68,7 @@ export function getHue(): number {
 	// 优先读取当前 DOM 树上已生效的 CSS 变量，确保首屏首帧秒开对齐
 	if (typeof window !== "undefined" && typeof document !== "undefined") {
 		const docHue = document.documentElement?.style?.getPropertyValue("--hue");
-		if (docHue && docHue.trim()) {
+		if (docHue?.trim()) {
 			const parsed = Number.parseInt(docHue.trim(), 10);
 			if (!Number.isNaN(parsed)) return parsed;
 		}
@@ -651,8 +651,21 @@ export function setWallpaperMode(mode: WALLPAPER_MODE): void {
 export function initWallpaperMode(): void {
 	// 初始化透明模式参数（透明度/模糊度/卡片透明度）
 	applyStoredOverlaySettingsToDocument();
-	const storedMode = getStoredWallpaperMode();
-	applyWallpaperModeToDocument(storedMode, false);
+	const win =
+		typeof window !== "undefined"
+			? (window as Window & {
+					__siteThemeWallpaperOverride?: {
+						mode?: WALLPAPER_MODE;
+						fullscreenLayout?: FullscreenWallpaperLayout | null;
+					} | null;
+				})
+			: null;
+	const override = win?.__siteThemeWallpaperOverride;
+	if (override?.fullscreenLayout) {
+		applyFullscreenLayoutToDocument(override.fullscreenLayout, false);
+	}
+	const effectiveMode = override?.mode || getStoredWallpaperMode();
+	applyWallpaperModeToDocument(effectiveMode, false);
 }
 
 export function getStoredWallpaperMode(): WALLPAPER_MODE {

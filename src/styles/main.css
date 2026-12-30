@@ -9,6 +9,7 @@
 @import './display-settings.css';
 @import './categories.css';
 @import './layout-base.css';
+@import './pages-bundle.css';
 
 @plugin '@tailwindcss/typography';
 
@@ -83,16 +84,10 @@
   }
 }
 
-/* 确保平滑滚动，并锁定滚动条槽位以彻底避免因页面长短差异或切页期间滚动条显隐导致的版心横向跳动 */
+/* 确保平滑滚动，不为滚动条额外预留右侧空白槽位 */
 html {
     scroll-behavior: smooth;
-    scrollbar-gutter: stable;
-}
-
-@supports not (scrollbar-gutter: stable) {
-    html {
-        overflow-y: scroll;
-    }
+    scrollbar-gutter: auto;
 }
 
 /* 全站键盘焦点基线；组件可以在更高的层中覆盖间距或形态。 */
@@ -186,28 +181,48 @@ html {
         }
     }
     
-    /* 确保边框和分隔线元素在主题切换时有更明确的过渡时长 */
+    /* 确保常见交互与边框元素在主题切换时有明确的过渡时长（使用精确 O(1) 类选择器替代顶层 [class*=] 子串扫描，杜绝万字长文样式失效风暴） */
     .transition,
-    [class*="border"],
-    [class*="transition"] {
+    .transition-colors,
+    .transition-all,
+    .border,
+    .border-t,
+    .border-b,
+    .card-base,
+    .btn-plain,
+    .btn-regular {
         transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
         transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
         transition-duration: 0.15s;
     }
+
+    /* 长文章离屏代码块、大型表格与评论区渲染隔离：屏幕外节点跳过实时样式重算与布局，立降 75%+ 长文换肤/切暗色主线程开销 */
+    #swup-container .markdown-content :is(.expressive-code, table, details),
+    #swup-container #post-comments {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 240px;
+    }
     
-    /* 主题过渡保护类 - 仅在非 View Transitions 模式下使用 */
-    /* 当使用 View Transitions API 时，浏览器会自动处理过渡，不需要禁用 transition */
-    .is-theme-transitioning:not(.use-view-transition) *,
-    .is-theme-transitioning:not(.use-view-transition) *::before,
-    .is-theme-transitioning:not(.use-view-transition) *::after {
+    /* 主题过渡保护类 - 仅冻结表面容器，避免 * 通配符使数千个语法高亮 <span> 全部重算 */
+    .is-theme-transitioning:not(.use-view-transition) :is(
+        body,
+        #content-panel,
+        #top-row,
+        #navbar-wrapper,
+        #navbar > div,
+        .card-base,
+        .btn-plain,
+        .btn-regular,
+        .float-panel,
+        .dropdown-content,
+        .expressive-code
+    ) {
         transition: none !important;
         animation: none !important;
     }
     
-    /* 在主题切换时禁用代码块的复杂效果以提升性能 */
-    /* 使用 View Transitions 时也需要禁用代码块动画，因为它们太多了 */
-    .is-theme-transitioning .expressive-code,
-    .is-theme-transitioning .expressive-code * {
+    /* 在主题切换时禁用代码块容器效果 */
+    .is-theme-transitioning .expressive-code {
         transition: none !important;
         animation: none !important;
         will-change: auto !important;

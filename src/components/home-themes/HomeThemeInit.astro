@@ -4,13 +4,20 @@ import {
 	HOME_THEME_STORAGE_KEY,
 	HOME_THEMES,
 } from "./registry";
-import { getSerializableThemeRoutes } from "./routes";
+import { getSerializableThemeRouteConfig } from "./routes";
 
-const validIds = HOME_THEMES.map((item) => item.id);
-const customThemeIds = HOME_THEMES.filter(
-	(item) => item.mode === "custom-svelte",
-).map((item) => item.id);
-const routeRules = getSerializableThemeRoutes();
+const themeMap = Object.fromEntries(
+	HOME_THEMES.map((item) => [
+		item.id,
+		{
+			mode: item.mode,
+			family: item.family,
+			skin: item.skin ?? "",
+			legacyVariant: item.legacyVariantAttr ?? "",
+		},
+	]),
+);
+const routeConfig = getSerializableThemeRouteConfig();
 ---
 
 <script
@@ -19,52 +26,89 @@ const routeRules = getSerializableThemeRoutes();
 	define:vars={{
 		storageKey: HOME_THEME_STORAGE_KEY,
 		defaultTheme: DEFAULT_HOME_THEME,
-		validIds,
-		customThemeIds,
-		routeRules,
+		themeMap,
+		routeConfig,
 	}}
 >
 	(function () {
 		var root = document.documentElement;
 		var theme = defaultTheme;
+		var queryTheme = "";
 		try {
-			var stored = localStorage.getItem(storageKey);
-			if (stored && validIds.indexOf(stored) !== -1) {
-				theme = stored;
+			var params = new URLSearchParams(window.location.search || "");
+			var candidate = params.get("theme");
+			if (candidate && Object.prototype.hasOwnProperty.call(themeMap, candidate)) {
+				queryTheme = candidate;
+				theme = candidate;
+				localStorage.setItem(storageKey, candidate);
 			}
 		} catch (_) {}
-
-		var rawPath = (window.location.pathname || "/").split(/[?#]/)[0] || "/";
-		var path = rawPath.replace(/\/+$/, "") || "/";
-		var isAdaptedRoute = false;
-		for (var i = 0; i < routeRules.length; i++) {
-			var rule = routeRules[i];
-			if (rule.exact !== undefined && path === rule.exact) {
-				isAdaptedRoute = true;
-				break;
-			}
-			if (
-				rule.prefix !== undefined &&
-				(path === rule.prefix || path.indexOf(rule.prefix + "/") === 0)
-			) {
-				isAdaptedRoute = true;
-				break;
-			}
-			if (rule.pattern) {
-				try {
-					if (new RegExp(rule.pattern).test(path)) {
-						isAdaptedRoute = true;
-						break;
-					}
-				} catch (_) {}
-			}
+		if (!queryTheme) {
+			try {
+				var stored = localStorage.getItem(storageKey);
+				if (stored && Object.prototype.hasOwnProperty.call(themeMap, stored)) {
+					theme = stored;
+				}
+			} catch (_) {}
 		}
 
+		var meta = themeMap[theme] || themeMap[defaultTheme];
+		var rawPath = (window.location.pathname || "/").split(/[?#]/)[0] || "/";
+		var path = rawPath.replace(/\/+$/, "") || "/";
+
+		function matchList(list) {
+			for (var i = 0; i < list.length; i++) {
+				var rule = list[i];
+				if (rule.exact !== undefined && path === rule.exact) return rule;
+				if (
+					rule.prefix !== undefined &&
+					(path === rule.prefix || path.indexOf(rule.prefix + "/") === 0)
+				) {
+					return rule;
+				}
+				if (rule.pattern) {
+					try {
+						if (new RegExp(rule.pattern).test(path)) return rule;
+					} catch (_) {}
+				}
+			}
+			return null;
+		}
+
+		var isExempt = Boolean(matchList(routeConfig.exemptRoutes));
+		var adaptedHit = isExempt ? null : matchList(routeConfig.adaptedRoutes);
+		var isAdaptedRoute =
+			!isExempt && (routeConfig.enableAllSubpages || Boolean(adaptedHit));
+		var isHomeRoute = path === "/" || (path !== "/404" && /^\/\d+$/.test(path));
+
+		var layoutHit = matchList(routeConfig.layoutRoutes) ||
+			(adaptedHit && adaptedHit.layout ? adaptedHit : null);
+		var resolvedLayout = (layoutHit && layoutHit.layout) || "three-col";
+
 		root.setAttribute("data-home-theme", theme);
-		if (customThemeIds.indexOf(theme) !== -1 && isAdaptedRoute) {
+		root.setAttribute("data-site-theme", theme);
+		root.setAttribute("data-theme-family", meta.family);
+		root.setAttribute("data-mj-is-home", isHomeRoute ? "true" : "false");
+		if (meta.skin) {
+			root.setAttribute("data-theme-skin", meta.skin);
+		} else {
+			root.removeAttribute("data-theme-skin");
+		}
+
+		if (meta.mode === "custom-svelte" && isAdaptedRoute) {
 			root.setAttribute("data-home-theme-active", "true");
+			root.setAttribute("data-theme-layout", resolvedLayout);
+			root.setAttribute("data-theme-chrome", "persistent");
+			if (meta.legacyVariant) {
+				root.setAttribute("data-macaron-variant", meta.legacyVariant);
+			} else {
+				root.removeAttribute("data-macaron-variant");
+			}
 		} else {
 			root.removeAttribute("data-home-theme-active");
+			root.removeAttribute("data-theme-layout");
+			root.removeAttribute("data-theme-chrome");
+			root.removeAttribute("data-macaron-variant");
 		}
 
 		try {
@@ -77,6 +121,29 @@ const routeRules = getSerializableThemeRoutes();
 				accent === "lemon"
 			) {
 				root.setAttribute("data-macaron-accent", accent);
+			}
+		} catch (_) {}
+
+		var heroWp = "sakura-slope";
+		try {
+			var savedWp = localStorage.getItem("lengxi-hero-wallpaper-v2");
+			if (
+				savedWp === "sakura-slope" ||
+				savedWp === "miku-porch" ||
+				savedWp === "love-letter" ||
+				savedWp === "macaron-room" ||
+				savedWp === "bocchi-studio"
+			) {
+				heroWp = savedWp;
+			}
+		} catch (_) {}
+		root.setAttribute("data-hero-wp", heroWp);
+
+		try {
+			if (localStorage.getItem("lengxi-zakka-sfx") === "true") {
+				root.setAttribute("data-mj-sfx", "on");
+			} else {
+				root.removeAttribute("data-mj-sfx");
 			}
 		} catch (_) {}
 	})();

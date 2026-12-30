@@ -1,0 +1,14 @@
+/* ==========================================================================
+   全站博客子页结构样式统一预收口包（置于 @layer components，确保 Tailwind 工具类拥有更高优先级）
+   首屏同步加载，彻底消除 Swup 切向任意常用页或冷门页时的按需样式延迟注入与二次布局重排 (CLS / FOUC)
+   ========================================================================== */
+
+@import "./pages/common.css" layer(components);
+@import "./pages/card-grid.css" layer(components);
+@import "./pages/media-grid.css" layer(components);
+@import "./pages/booknav.css" layer(components);
+@import "./pages/sponsor.css" layer(components);
+@import "./pages/friends.css" layer(components);
+@import "./pages/fcircle.css" layer(components);
+@import "./pages/dynamic.css" layer(components);
+@import "./pages/gallery-album.css" layer(components);

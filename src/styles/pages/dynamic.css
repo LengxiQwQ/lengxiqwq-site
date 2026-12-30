@@ -1,9 +1,11 @@
-/* 动态页专属：筛选栏、动态流与条目、图集查看器、内联评论、空态 */
+/* 动态页专属：筛选栏、动态流与条目、图集查看器、内联评论、空态
+   通过零特异性 :where(dynamic-feed, [data-page="dynamic"]) 约束泛化 .page-* 类名，杜绝全局收口后跨页污染 */
 
 dynamic-feed {
 	display: block;
 }
 
+:where(dynamic-feed, [data-page="dynamic"]) {
 .page-filter {
 	grid-column: 1 / -1;
 	display: flex;
@@ -35,7 +37,7 @@ dynamic-feed {
 	border-radius: var(--radius-large);
 	outline: none;
 	background: transparent;
-	color: rgb(0 0 0 / 90%);
+	color: var(--deep-text);
 	padding: 0.625rem 1rem 0.625rem 2.75rem;
 	font-size: 0.9rem;
 }
@@ -75,8 +77,7 @@ dynamic-feed {
 	border-radius: var(--radius-large);
 	outline: none;
 	background: var(--card-bg);
-	color: rgb(0 0 0 / 90%);
-	color-scheme: light;
+	color: var(--deep-text);
 	padding: 0.625rem 2.25rem 0.625rem 2.35rem;
 	font-size: 0.9rem;
 	cursor: pointer;
@@ -84,7 +85,7 @@ dynamic-feed {
 
 .page-year-select select option {
 	background: var(--card-bg);
-	color: rgb(0 0 0 / 90%);
+	color: var(--deep-text);
 }
 
 .page-year-select select:focus {
@@ -144,7 +145,7 @@ dynamic-feed {
 	width: fit-content;
 	max-width: 100%;
 	overflow: hidden;
-	color: rgb(0 0 0 / 90%);
+	color: var(--deep-text);
 	text-decoration: none;
 }
 
@@ -256,7 +257,7 @@ dynamic-feed {
 	max-width: 100%;
 	overflow-wrap: anywhere;
 	margin: 0.875rem 0 0 3.75rem;
-	color: rgb(0 0 0 / 90%);
+	color: var(--deep-text);
 	font-size: 0.98rem;
 	line-height: 1.75;
 }
@@ -553,19 +554,7 @@ dynamic-feed {
 	margin: 0.65rem 0 0 3.75rem;
 }
 
-/* 返回动态卡片时的柔和脉冲高亮 */
-@keyframes dynamicPulse {
-	0% {
-		box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 40%, transparent);
-	}
-	50% {
-		box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 20%, transparent);
-	}
-	100% {
-		box-shadow: 0 0 0 0 transparent;
-	}
-}
-
+/* 返回动态卡片时的柔和脉冲高亮（@keyframes 已移至文件顶层确保 CSSOM 解析生效） */
 .dynamic-highlight-pulse {
 	animation: dynamicPulse 1.8s ease-out;
 }
@@ -599,7 +588,7 @@ dynamic-feed {
 	transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-:root.dark .dynamic-empty-comments-bar {
+:root.dark & .dynamic-empty-comments-bar {
 	background: rgba(255, 255, 255, 0.025);
 }
 
@@ -654,7 +643,7 @@ dynamic-feed {
 	transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-:root.dark .dynamic-comments-preview-box {
+:root.dark & .dynamic-comments-preview-box {
 	background: rgba(255, 255, 255, 0.025);
 }
 
@@ -877,7 +866,7 @@ dynamic-feed {
 
 .page-loading {
 	display: grid;
-	min-height: 10rem;
+	min-height: 55vh;
 	margin-top: 0.875rem;
 	place-content: center;
 	justify-items: center;
@@ -896,12 +885,6 @@ dynamic-feed {
 
 .page-loading p {
 	margin: 0;
-}
-
-@keyframes page-loading-spin {
-	to {
-		transform: rotate(360deg);
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -951,37 +934,25 @@ dynamic-feed {
 	margin-top: 0.25rem;
 }
 
-:root.dark .page-author,
-:root.dark .page-content {
-	color: rgb(255 255 255 / 90%);
-}
-
-:root.dark .page-author:hover {
+:root.dark & .page-author:hover {
 	color: var(--primary);
 }
 
-:root.dark .page-search input,
-:root.dark .page-year-select select {
+:root.dark & .page-search input,
+:root.dark & .page-year-select select {
 	background: transparent;
-	color: rgb(255 255 255 / 90%);
-	color-scheme: dark;
-}
-
-:root.dark .page-year-select select option {
-	background: var(--card-bg);
-	color: rgb(255 255 255 / 90%);
 }
 
 /* 透明模式适配 */
-body.wallpaper-transparent .page-search input {
+body.wallpaper-transparent & .page-search input {
 	background: transparent;
 }
 
-body.wallpaper-transparent .page-year-select select {
+body.wallpaper-transparent & .page-year-select select {
 	background: transparent;
 }
 
-body.wallpaper-transparent .page-year-select select option {
+body.wallpaper-transparent & .page-year-select select option {
 	background: var(--card-bg);
 }
 
@@ -1058,5 +1029,24 @@ body.wallpaper-transparent .page-year-select select option {
 		width: 3.25rem;
 		height: 3.25rem;
 		flex-basis: 3.25rem;
+	}
+}
+}
+
+@keyframes dynamicPulse {
+	0% {
+		box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 40%, transparent);
+	}
+	50% {
+		box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 20%, transparent);
+	}
+	100% {
+		box-shadow: 0 0 0 0 transparent;
+	}
+}
+
+@keyframes page-loading-spin {
+	to {
+		transform: rotate(360deg);
 	}
 }

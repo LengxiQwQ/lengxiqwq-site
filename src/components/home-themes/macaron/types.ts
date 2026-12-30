@@ -257,7 +257,8 @@ export type MacaronShellLayout =
 	| "three-col"
 	| "two-col-left"
 	| "two-col-right"
-	| "single";
+	| "single"
+	| "workspace";
 
 /**
  * 轻量子页面共享外壳数据契约（推荐所有非首页子页面通过 `buildMacaronSubpageShellData()` 消费）

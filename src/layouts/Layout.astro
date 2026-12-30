@@ -16,6 +16,7 @@ import ConfigCarrier from "@components/layout/ConfigCarrier.astro";
 import DevWallpaperPreview from "@/components/dev/DevWallpaperPreview.astro";
 import HomeThemeInit from "@/components/home-themes/HomeThemeInit.astro";
 import MacaronSvgDefs from "@/components/home-themes/macaron/MacaronSvgDefs.astro";
+import { isHomeThemeRoute } from "@/components/home-themes/routes";
 import BrowserChrome from "@/components/layout/BrowserChrome.astro";
 
 import {
@@ -166,7 +167,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
 ---
 
 <!doctype html>
-<html lang={siteLang} class="bg-(--page-bg) text-[14px] md:text-[16px]" data-wallpaper-mode={backgroundWallpaper.mode} data-fullscreen-layout={fullscreenLayout} data-has-wallpaper={hasWallpaper ? "" : undefined} data-tag-style={siteConfig.tagStyle ?? "pill"} data-category-style={siteConfig.categoryStyle ?? "rectangle"} style={`--hue:${configHue}`}>
+<html lang={siteLang} class="bg-(--page-bg) text-[14px] md:text-[16px]" data-mj-is-home={isHomeThemeRoute(Astro.url.pathname) ? "true" : "false"} data-wallpaper-mode={backgroundWallpaper.mode} data-fullscreen-layout={fullscreenLayout} data-has-wallpaper={hasWallpaper ? "" : undefined} data-tag-style={siteConfig.tagStyle ?? "pill"} data-category-style={siteConfig.categoryStyle ?? "rectangle"} style={`--hue:${configHue}`}>
   <head>
     <link rel="manifest" href="/site.webmanifest" />
     <meta charset="UTF-8" />
@@ -301,6 +302,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
      siteConfig.imageOptimization.noReferrerDomains.length > 0 && (
       <script
         is:inline
+        data-swup-ignore-script
         define:vars={{
           noReferrerDomains: JSON.stringify(
             siteConfig.imageOptimization.noReferrerDomains
@@ -363,6 +365,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
     <!-- Set the theme before the page is rendered to avoid a flash -->
     <script
       is:inline
+      data-swup-ignore-script
       define:vars={{
         PAGE_WIDTH,
         configHue,
@@ -531,7 +534,12 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
           chatRoot.style.setProperty("--chat-bg-" + slot + "-blur", (blurEnabled ? blur : 0) + "px");
         });
         chatRoot.style.setProperty("--chat-hue", String(chatHueNum));
-        chatRoot.style.setProperty("--hue", String(chatHueNum));
+        if (
+          !chatRoot.hasAttribute("data-theme-skin") ||
+          chatRoot.getAttribute("data-theme-skin") === "firefly"
+        ) {
+          chatRoot.style.setProperty("--hue", String(chatHueNum));
+        }
         const browserThemeMeta = document.querySelector('meta[name="theme-color"]');
         if (browserThemeMeta && getComputedStyle(chatRoot).getPropertyValue("--chat-edge-bg")) {
           browserThemeMeta.setAttribute("content", getComputedStyle(chatRoot).backgroundColor);
@@ -626,17 +634,20 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         : cardTransparentOpacity;
       document.documentElement.style.setProperty("--card-transparent-opacity", String(resolvedCardOpacity));
 
-      // 仅在允许切换时使用设置面板保存的运行时选择；否则配置值始终生效
+      // 仅在允许切换时使用设置面板保存的运行时选择；若当前主题声明了强制壁纸策略，仅在运行时 DOM 生效而不覆写 localStorage
+      const themeWpOverride = window.__siteThemeWallpaperOverride || null;
       const storedFullscreenLayout = isFullscreenLayoutSwitchable
         ? localStorage.getItem("fullscreenLayout")
         : null;
       if (!isFullscreenLayoutSwitchable) {
         localStorage.removeItem("fullscreenLayout");
       }
-      const resolvedFullscreenLayout =
+      const userFullscreenLayout =
         storedFullscreenLayout === "hero" || storedFullscreenLayout === "classic"
           ? storedFullscreenLayout
           : fullscreenLayout;
+      const resolvedFullscreenLayout =
+        (themeWpOverride && themeWpOverride.fullscreenLayout) || userFullscreenLayout;
       document.documentElement.setAttribute(
         "data-fullscreen-layout",
         resolvedFullscreenLayout,
@@ -645,9 +656,11 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
       // 内容定位已由 --content-top 纯 CSS 决定（layout-base.css），无需 --banner-height-extend 变量/计算
 
       // 初始化壁纸模式 - 在页面渲染前同步应用（其余布局由 CSS 属性选择器接管）
-      const wallpaperMode = isWallpaperSwitchable
+      const userWallpaperMode = isWallpaperSwitchable
         ? localStorage.getItem("wallpaperMode") || defaultWallpaperMode
         : defaultWallpaperMode;
+      const wallpaperMode =
+        (themeWpOverride && themeWpOverride.mode) || userWallpaperMode;
 
       // 设置data-wallpaper-mode属性
       document.documentElement.setAttribute(
@@ -694,13 +707,14 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
       })();
     </script>
     <style
+      is:inline
+      set:html={`:root { --page-width: ${siteConfig.pageWidth ?? PAGE_WIDTH}rem; }`}
+    />
+    <style
       define:vars={{
-        // 注意：不要把 hue 放进 define:vars。Astro 会把这批变量以内联样式挂到
-        // <html>/<body> 等元素上（dev 下 body 也会被挂上），body 的 --hue 会遮蔽
-        // 运行时 setProperty 到 <html> 的主题色，导致直接用 var(--hue) 的元素
-        //（例如分类徽章背景）停留在配置默认色相。--hue 由上方内联脚本统一写入 <html>。
+        // 注意：不要把 hue 和 page-width 放进 define:vars。Astro 会把这批变量以内联样式挂到
+        // <html>/<body> 等元素上，body 内联值会遮蔽 :root 级主题预设对 --hue / --page-width 的覆写。
         configHue,
-        "page-width": `${siteConfig.pageWidth ?? PAGE_WIDTH}rem`,
         "navbar-panel-blur": `${navbarPanelBlur}px`,
         "banner-height-home": `${BANNER_HEIGHT_HOME}vh`,
         "banner-height-non-home": `max(${BANNER_HEIGHT_NON_HOME}vh, ${BANNER_HEIGHT_NON_HOME_MIN}px)`,
@@ -749,7 +763,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
     <div id="chat-ios-top-edge" aria-hidden="true" style="display: none"></div>
     <BrowserChrome />
     <!-- 首帧前按运行时壁纸模式翻转卡片透明类（布局已由 data-wallpaper-mode 属性规则接管） -->
-    <script is:inline>
+    <script is:inline data-swup-ignore-script>
       (function () {
         const wm = document.documentElement.getAttribute("data-wallpaper-mode");
         if (!wm) return;
@@ -765,7 +779,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
     <div id="progress-bar"></div>
 
     {/* 卡片样式：根据 localStorage 覆盖默认配置 */}
-    <script is:inline define:vars={{
+    <script is:inline data-swup-ignore-script define:vars={{
       defaultBorder: siteConfig.card?.border ?? true,
       defaultFollowTheme: siteConfig.card?.followTheme ?? true,
     }}>

@@ -4,7 +4,7 @@
    确保对原版流萤 classic-firefly 与未适配子页面 0 污染、0 冲突。
    ========================================================================== */
 
-html[data-home-theme][data-home-theme-active="true"] #top-row,
+html[data-home-theme][data-home-theme-active="true"]:not([data-chat-page]) #top-row,
 html[data-home-theme][data-home-theme-active="true"] #banner-wrapper,
 html[data-home-theme][data-home-theme-active="true"] #wallpaper-wrapper,
 html[data-home-theme][data-home-theme-active="true"] #overlay-wallpaper,
@@ -15,14 +15,37 @@ html[data-home-theme][data-home-theme-active="true"] #right-sidebar-static,
 html[data-home-theme][data-home-theme-active="true"] #right-sidebar-dynamic,
 html[data-home-theme][data-home-theme-active="true"] #category-bar-wrapper,
 html[data-home-theme][data-home-theme-active="true"] #mobile-bottom-sidebar,
-html[data-home-theme][data-home-theme-active="true"] .floating-controls-container,
+html[data-home-theme][data-home-theme-active="true"]:not([data-theme-chrome="persistent"]) .floating-controls-container,
+html[data-home-theme][data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container > :not(#floating-toc-wrapper),
 html[data-home-theme][data-home-theme-active="true"] #heatmap-tooltip,
-html[data-home-theme][data-home-theme-active="true"] #nav-menu-panel,
+html[data-home-theme][data-home-theme-active="true"]:not([data-chat-page]) #nav-menu-panel,
 html[data-home-theme][data-home-theme-active="true"] .site-footer,
 html[data-home-theme][data-home-theme-active="true"] #content-panel-inner > footer,
 html[data-home-theme][data-home-theme-active="true"] .classic-home-content,
-html[data-home-theme][data-home-theme-active="true"] .classic-theme-fallback,
 html[data-home-theme][data-home-theme-active="true"] .top-gradient-highlight {
+	display: none !important;
+}
+
+/* 轨道 2 子页面专属覆盖安全门控（兼容 Astro <astro-island> 包装层）：
+   只有当 ThemePageHost 真正匹配并挂载了当前主题/家族的定制视图（写入 data-subpage-override="active"）时，
+   才隐藏兄弟节点 .classic-theme-fallback —— 彻底杜绝白屏与双份叠加！ */
+html[data-home-theme][data-home-theme-active="true"]
+	:is(
+		[data-subpage-override="active"],
+		astro-island:has([data-subpage-override="active"])
+	)
+	~ .classic-theme-fallback,
+html[data-home-theme][data-home-theme-active="true"][data-subpage-override="active"]
+	.classic-theme-fallback {
+	display: none !important;
+}
+
+/* 非激活态（原版流萤 / 豁免页）：常驻壳层槽位与首页手账流彻底隐藏，对原版零干扰 */
+html:not([data-home-theme-active="true"]) .theme-chrome-only,
+html:not([data-theme-chrome="persistent"]) .theme-chrome-only,
+html:not([data-home-theme-active="true"]) #macaron-journal-root,
+html:not([data-home-theme-active="true"]) .mj-shell,
+html:not([data-home-theme-active="true"]) .mj-home-feed-host {
 	display: none !important;
 }
 
@@ -35,6 +58,7 @@ html[data-home-theme][data-home-theme-active="true"] #content-panel {
 	min-height: 100vh !important;
 	pointer-events: auto !important;
 	transform: none !important;
+	overflow: visible !important;
 }
 
 html[data-home-theme][data-home-theme-active="true"] #content-panel-inner,
@@ -49,19 +73,439 @@ html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
 	padding: 0 !important;
 	gap: 0 !important;
 	overflow: visible !important;
-	opacity: 1 !important;
 	transform: none !important;
 	animation: none !important;
 	filter: none !important;
 }
 
+/* 禁用 #main-grid 自带的 Tailwind 700ms 过渡，防止三栏切页时列宽与间距滞后抖动 */
+html[data-home-theme][data-home-theme-active="true"] #main-grid {
+	transition: none !important;
+}
+
+/* #content-wrapper 带有 .onload-animation（默认 opacity:0），关闭动画后必须保持 opacity:1，淡入淡出仅由外层 #swup-container 承担 */
+html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
+	opacity: 1 !important;
+}
+
+/* 常驻壳层模式下禁用子页内部 .onload-animation 的 translateY 弹跳，保持卡片平滑呈现 */
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #swup-container .onload-animation {
+	animation: none !important;
+	opacity: 1 !important;
+	transform: none !important;
+}
+
+/* Swup 局部热切页（零空白消失断层 + 零半透明卡顿）：
+   - 新页 HTML 与新 CSS 尚未全部就绪并替换进 DOM 前，旧内容始终保持 100% 清晰可见（opacity: 1）
+   - 新页 DOM 换入瞬间通过纯合成线程关键帧做 110ms 轻柔显现，绝不滞留半透明残影 */
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #swup-container.transition-main {
+	opacity: 1 !important;
+	transform: none !important;
+	transition: none !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"].is-rendering #swup-container > #content-wrapper {
+	animation: mjSwupContentSwap 0.11s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+
+@keyframes mjSwupContentSwap {
+	from {
+		opacity: 0.78;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-hero-top {
+	position: relative;
+	z-index: 20;
+	width: 100%;
+}
+
+html[data-home-theme-active="true"]:not([data-mj-is-home="true"]) #theme-hero-top {
+	display: none !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-hero-top:empty,
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="single"], [data-theme-layout="workspace"]) #theme-hero-top {
+	display: none !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="single"], [data-theme-layout="workspace"]) .mj-navbar-wrap {
+	border-bottom-color: var(--mj-border-strong);
+	box-shadow: var(--mj-shadow-card);
+}
+
+/* ==========================================================================
+   /chat/ 聊天室 Workspace 空间融合模式：
+   保留上方唯一常驻的自定义主题顶栏（MacaronNavbar），彻底干掉 Hero、左右双侧栏与页脚面板，
+   下部 #content-panel-inner 自动弹性占满剩余视口高度（100dvh - 顶栏高度），下拉菜单零裁剪！
+   ========================================================================== */
+html[data-home-theme-active="true"][data-theme-layout="workspace"] :is(
+	#theme-hero-top,
+	#theme-rail-left,
+	#theme-rail-right,
+	#theme-chrome-bottom,
+	.floating-controls-container
+) {
+	display: none !important;
+}
+
+/* 在 /chat/ 自定义主题模式下将原版 #top-row 设为 0 高透明隐形浮窗宿主（不使用 display: none 销毁子树），
+   仅在用户打开 #display-setting 或 #theme-mode-panel 时显式设为 visibility: visible 固定弹出，
+   确保手机端聊天室「...」菜单中的“网站外观设置”与“切换明暗模式”100% 可见可点！ */
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] body #top-row {
+	display: block !important;
+	position: fixed !important;
+	top: 0 !important;
+	left: 0 !important;
+	right: 0 !important;
+	height: 0 !important;
+	min-height: 0 !important;
+	max-height: 0 !important;
+	overflow: visible !important;
+	visibility: hidden !important;
+	pointer-events: none !important;
+	transform: none !important;
+	filter: none !important;
+	backdrop-filter: none !important;
+	z-index: 140 !important;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row :is(
+	#navbar-wrapper,
+	#navbar,
+	#navbar > div:not(#display-setting)
+) {
+	height: 0 !important;
+	min-height: 0 !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	border: 0 !important;
+	background: transparent !important;
+	box-shadow: none !important;
+	overflow: visible !important;
+	visibility: hidden !important;
+	pointer-events: none !important;
+	transform: none !important;
+	filter: none !important;
+	backdrop-filter: none !important;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row #navbar > div::before {
+	content: none !important;
+	display: none !important;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row :is(#display-setting, #theme-mode-panel):not(.float-panel-closed) {
+	display: block !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	pointer-events: auto !important;
+	position: fixed !important;
+	top: 3.75rem !important;
+	right: 0.75rem !important;
+	left: auto !important;
+	max-width: calc(100vw - 1.5rem) !important;
+	max-height: calc(100dvh - 4.75rem) !important;
+	overflow-y: auto !important;
+	transform: none !important;
+	z-index: 145 !important;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row :is(#display-setting, #theme-mode-panel).float-panel-closed {
+	visibility: hidden !important;
+	opacity: 0 !important;
+	pointer-events: none !important;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] body #content-panel {
+	position: fixed !important;
+	inset: 0 !important;
+	top: 0 !important;
+	width: 100% !important;
+	height: 100dvh !important;
+	min-height: 0 !important;
+	max-height: 100dvh !important;
+	display: flex !important;
+	flex-direction: column !important;
+	overflow: visible !important;
+	z-index: 40 !important;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #theme-chrome-top {
+	flex: 0 0 auto;
+	position: relative !important;
+	top: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	z-index: 90 !important;
+	width: 100%;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] body #content-panel > #content-panel-inner {
+	flex: 1 1 0% !important;
+	min-height: 0 !important;
+	height: auto !important;
+	width: 100% !important;
+	max-width: none !important;
+	overflow: hidden !important;
+	position: relative !important;
+}
+
+html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] :is(
+	#main-grid,
+	#content-column,
+	#swup-container,
+	#content-wrapper
+) {
+	display: block !important;
+	width: 100% !important;
+	max-width: none !important;
+	height: 100% !important;
+	min-height: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	gap: 0 !important;
+	grid-template-columns: none !important;
+	grid-template-areas: none !important;
+	align-self: stretch !important;
+}
+
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
+	html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #theme-chrome-top {
+		display: none !important;
+	}
+}
+
+/* Swup 顶部进度条在自定义主题下跟随当前主题强调色 */
+html[data-theme-family="macaron"][data-home-theme-active="true"] #progress-bar {
+	background: var(--mj-accent) !important;
+	box-shadow: 0 0 8px color-mix(in srgb, var(--mj-accent) 55%, transparent) !important;
+}
+
+/* ==========================================================================
+   同构多皮肤插槽与顶栏状态图标首帧零闪烁显隐（SSR 与客户端 hydrate DOM 100% 一致）
+   严格使用 display: none，杜绝隐藏皮肤中的读屏器播报、转盘动画空转与懒加载图片请求
+   ========================================================================== */
+html:not([data-theme-skin]) [data-skin-only]:not([data-skin-only="zakka-paper"]),
+html[data-theme-skin="zakka-paper"] [data-skin-only]:not([data-skin-only="zakka-paper"]),
+html[data-theme-skin="strawberry-lace"] [data-skin-only]:not([data-skin-only="strawberry-lace"]),
+html[data-theme-skin="ocean-soda"] [data-skin-only]:not([data-skin-only="ocean-soda"]),
+html[data-theme-skin="cyber-vapor"] [data-skin-only]:not([data-skin-only="cyber-vapor"]) {
+	display: none !important;
+}
+
+html:not([data-home-theme]) [data-theme-id-only]:not([data-theme-id-only="macaron-journal"]),
+html[data-home-theme="macaron-journal"] [data-theme-id-only]:not([data-theme-id-only="macaron-journal"]),
+html[data-home-theme="macaron-v01"] [data-theme-id-only]:not([data-theme-id-only="macaron-v01"]),
+html[data-home-theme="theme-ocean-soda"] [data-theme-id-only]:not([data-theme-id-only="theme-ocean-soda"]),
+html[data-home-theme="theme-cyber-vapor"] [data-theme-id-only]:not([data-theme-id-only="theme-cyber-vapor"]),
+html[data-home-theme="classic-firefly"] [data-theme-id-only]:not([data-theme-id-only="classic-firefly"]) {
+	display: none !important;
+}
+
+html.dark .mj-only-light,
+html:not(.dark) .mj-only-dark,
+html[data-mj-sfx="on"] .mj-only-sfx-off,
+html:not([data-mj-sfx="on"]) .mj-only-sfx-on {
+	display: none !important;
+}
+
+/* 移动端左右侧栏与页脚位于 #swup-container 下方，关闭其 CSS Scroll Anchoring，
+   防止 /dynamic/ 等异步内容撑高正文时浏览器把视口弹射到下方侧栏；
+   同时对底部复杂签名/探头角色页脚开启离屏渲染隔离，降低长文页换肤重算开销 */
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]
+	:is(#theme-rail-left, #theme-rail-right, #theme-chrome-bottom) {
+	overflow-anchor: none;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-chrome-bottom .mj-footer-zone {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 360px;
+}
+
+/* ==========================================================================
+   Swup 外常驻壳层工作区网格（当页面启用 data-theme-chrome="persistent" 时生效）
+   由 html[data-theme-layout] 驱动三栏 / 左两栏 / 右两栏 / 单栏布局，
+   始终保持唯一 #swup-container 为稳定 DOM 一等公民，切页零销毁重建。
+   ========================================================================== */
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-chrome-top {
+	position: sticky;
+	top: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	z-index: 80;
+	width: 100%;
+	min-height: var(--mj-nav-h, 66px);
+}
+
+/* 常驻子页模式下把悬浮目录上移避让右下角和纸进度书签 */
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
+	bottom: 8.5rem;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
+	display: grid !important;
+	max-width: 1460px !important;
+	margin: 1.45rem auto 0 !important;
+	padding: 0 1.1rem !important;
+	gap: 1.4rem !important;
+	align-items: stretch !important;
+	grid-template-rows: auto !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+	grid-template-columns: var(--mj-grid-cols, 280px minmax(0, 1fr) 280px) !important;
+	grid-template-areas: var(--mj-grid-areas, "rail-start main rail-end") !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
+	grid-template-columns: 280px minmax(0, 1fr) !important;
+	grid-template-areas: "rail-start main" !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
+	grid-template-columns: minmax(0, 1fr) 280px !important;
+	grid-template-areas: "main rail-end" !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="single"] #main-grid {
+	max-width: 1080px !important;
+	grid-template-columns: minmax(0, 1fr) !important;
+	grid-template-areas: "main" !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left {
+	grid-area: rail-start !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column {
+	grid-area: main !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
+	grid-area: rail-end !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left,
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column,
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
+	min-width: 0;
+	contain: style;
+	overflow: visible !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left,
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
+	align-self: stretch !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column {
+	align-self: start;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="two-col-right"], [data-theme-layout="single"]) #theme-rail-left {
+	display: none !important;
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="two-col-left"], [data-theme-layout="single"]) #theme-rail-right {
+	display: none !important;
+}
+
+@media (max-width: 1340px) {
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
+		gap: 1.1rem !important;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+		grid-template-columns: 260px minmax(0, 1fr) 260px !important;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
+		grid-template-columns: 260px minmax(0, 1fr) !important;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
+		grid-template-columns: minmax(0, 1fr) 260px !important;
+	}
+}
+
+@media (min-width: 1200px) {
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+		:is(#theme-rail-left .mj-left-rail, #theme-rail-right .mj-right-rail) {
+		position: sticky;
+		top: var(--mj-rail-sticky-top, calc(var(--mj-nav-h, 66px) + 1.1rem));
+		height: fit-content;
+	}
+}
+
+@media (max-width: 1199px) {
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+		grid-template-columns: 270px minmax(0, 1fr) !important;
+		grid-template-areas:
+			"rail-start main"
+			"rail-end rail-end" !important;
+		gap: 1.2rem !important;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: start;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+		#theme-rail-right
+		.mj-right-rail {
+		position: static;
+		top: auto;
+	}
+}
+
+@media (min-width: 960px) and (max-width: 1199px) {
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+		#theme-rail-left
+		.mj-left-rail {
+		position: sticky;
+		top: var(--mj-rail-sticky-top, calc(var(--mj-nav-h, 66px) + 1.1rem));
+		height: fit-content;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+		#theme-rail-right
+		.mj-right-rail {
+		position: static;
+		top: auto;
+	}
+}
+
+@media (max-width: 959px) {
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout]:not([data-theme-layout="workspace"]) #main-grid {
+		grid-template-columns: minmax(0, 1fr) !important;
+		grid-template-areas:
+			"main"
+			"rail-start"
+			"rail-end" !important;
+		padding: 0 0.75rem !important;
+		margin-top: 1.05rem !important;
+		gap: 1.2rem !important;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+		:is(#theme-rail-left .mj-left-rail, #theme-rail-right .mj-right-rail) {
+		position: static;
+		top: auto;
+		height: auto;
+	}
+}
+
 /* 接管全页基底：GPU 友好 20×20 点阵手账纸单层 SVG 瓦片（无横竖网格线，无 fixed 滚屏重绘） */
-html[data-home-theme^="macaron-"][data-home-theme-active="true"] {
+html[data-theme-family="macaron"][data-home-theme-active="true"] {
 	background-color: var(--mj-bg) !important;
 	background-image: none !important;
 }
 
-html[data-home-theme^="macaron-"][data-home-theme-active="true"] body {
+html[data-theme-family="macaron"][data-home-theme-active="true"] body {
 	background-color: var(--mj-bg) !important;
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.15' fill='%23ad9073' fill-opacity='0.34'/%3E%3C/svg%3E") !important;
 	background-size: 20px 20px !important;
@@ -73,23 +517,66 @@ html[data-home-theme^="macaron-"][data-home-theme-active="true"] body {
 }
 
 /* 暗色模式：深可可点阵手账纸单层瓦片 */
-html.dark[data-home-theme^="macaron-"][data-home-theme-active="true"] body {
+html.dark[data-theme-family="macaron"][data-home-theme-active="true"] body {
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.1' fill='%23ebceda' fill-opacity='0.14'/%3E%3C/svg%3E") !important;
 }
 
-/* 非激活态（classic-firefly 或未适配子页）首屏立隐，零 FOUC */
-html:not([data-home-theme-active="true"]) #macaron-journal-root,
-html:not([data-home-theme-active="true"]) .mj-shell {
-	display: none;
+/* 保留的 4 套自定义主题首帧底纸兜底（Frame 0 零白屏闪烁） */
+html[data-home-theme="macaron-v01"][data-home-theme-active="true"],
+html[data-home-theme="macaron-v01"][data-home-theme-active="true"] body { background-color: #faf2f1 !important; }
+html.dark[data-home-theme="macaron-v01"][data-home-theme-active="true"],
+html.dark[data-home-theme="macaron-v01"][data-home-theme-active="true"] body { background-color: #1c1622 !important; }
+
+html[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"],
+html[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"] body { background-color: #eff7fc !important; }
+html.dark[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"],
+html.dark[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"] body { background-color: #111b26 !important; }
+
+html[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"],
+html[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"] body { background-color: #f3f1fc !important; }
+html.dark[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"],
+html.dark[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"] body { background-color: #131024 !important; }
+
+/* 主题切换瞬间精准冻结表面与按钮容器的颜色过渡并临时关闭 SVG 毛边滤镜，避免匹配代码块数千个 <span> 造成长文章重排卡顿 */
+html.is-theme-switching :is(
+	body,
+	#content-panel,
+	#top-row,
+	#navbar-wrapper,
+	#navbar > div,
+	.card-base,
+	.mj-journal-sheet,
+	.mj-frosted-sheet,
+	.mj-navbar-wrap,
+	.mj-post-card,
+	.mj-project-card,
+	.mj-music-card,
+	.mj-footer-card,
+	.btn-plain,
+	.btn-regular,
+	.ui-btn,
+	.float-panel,
+	.dropdown-content
+) {
+	transition: none !important;
 }
 
-/* View Transitions 丝滑主题换肤过渡（仅在主动切换主题时生效） */
+html.is-theme-switching .mj-journal-sheet::before,
+html.is-theme-switching .mj-frosted-sheet::before {
+	filter: none !important;
+}
+
+html.is-theme-switching::view-transition-group(root) {
+	animation-duration: 0.18s !important;
+}
+
+/* View Transitions 丝滑主题换肤过渡（仅在跨家族切换主题时生效） */
 html.is-theme-switching::view-transition-old(root) {
-	animation: mjThemeFadeOut 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+	animation: mjThemeFadeOut 0.16s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
 }
 
 html.is-theme-switching::view-transition-new(root) {
-	animation: mjThemeFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+	animation: mjThemeFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
 }
 
 @keyframes mjThemeFadeOut {
@@ -110,46 +597,46 @@ html.is-theme-switching::view-transition-new(root) {
 	}
 }
 
-/* 浏览器原生表面融入杂货铺手账世界（仅在手账主题激活时接管） */
-html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::selection {
+/* 浏览器原生表面融入杂货铺手账世界（仅在手账家族主题激活时接管） */
+html[data-theme-family="macaron"][data-home-theme-active="true"] ::selection {
 	background: var(--mj-accent-soft);
 	color: var(--mj-accent-ink);
 }
 
-html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar {
+html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar {
 	width: 9px;
 	height: 9px;
 }
 
-html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar-track {
+html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar-track {
 	background: var(--mj-bg);
 }
 
-html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb {
+html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb {
 	background: var(--mj-border-strong);
 	border-radius: 999px;
 	border: 2px solid var(--mj-bg);
 }
 
-html[data-home-theme^="macaron-"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb:hover {
+html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb:hover {
 	background: var(--mj-accent);
 }
 
-:is(#macaron-journal-root, .mj-shell) :focus-visible {
+:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) :focus-visible {
 	outline: 2px solid var(--mj-accent);
 	outline-offset: 2px;
 }
 
-:is(#macaron-journal-root, .mj-shell) .mj-search-input:focus-visible {
+:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) .mj-search-input:focus-visible {
 	outline: none;
 }
 
-:is(#macaron-journal-root, .mj-shell) .mj-slider:focus-visible {
+:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) .mj-slider:focus-visible {
 	outline: none;
 	box-shadow: 0 0 0 2px var(--mj-accent-ring);
 }
 
-:is(#macaron-journal-root, .mj-shell) button,
-:is(#macaron-journal-root, .mj-shell) a {
+:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) button,
+:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) a {
 	font-family: inherit;
 }

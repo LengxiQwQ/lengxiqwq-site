@@ -1,7 +1,6 @@
 /* 朋友圈页面样式 */
 
-#timeline-view.hidden,
-#grid-view.hidden {
+#fcircle-root :is(#timeline-view, #grid-view).hidden {
 	display: none !important;
 }
 

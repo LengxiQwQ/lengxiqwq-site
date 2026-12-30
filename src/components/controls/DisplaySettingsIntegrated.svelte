@@ -140,14 +140,8 @@ let selectedWallpaperSrc = $state<string>("");
 let userPinnedSelection = $state<boolean>(false);
 let isSavingConfig = $state<boolean>(false);
 let saveStatusMessage = $state<string>("");
-let isMobileViewport = $state(
-	typeof window !== "undefined" ? window.innerWidth < 1024 : false,
-);
-let isChatPage = $state(
-	typeof document !== "undefined"
-		? document.documentElement.hasAttribute("data-chat-page")
-		: false,
-);
+let isMobileViewport = $state(false);
+let isChatPage = $state(false);
 const isDev = import.meta.env.DEV;
 let chatCatalog = $state<ChatWallpaperConfig>(getChatWallpaperConfig());
 let chatAppearance = $state<ChatAppearanceSettings>(getDefaultChatAppearance());

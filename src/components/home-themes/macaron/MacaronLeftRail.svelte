@@ -1,5 +1,16 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import "../skins/registerAllRetainedSkins";
+import {
+	buildHeatmapWeeks,
+	buildMonthCalendar,
+	countRecentHeatmapEntries,
+	getTodayInfo,
+} from "../services/calendarModel";
+import VhsCoverAvatarBoard from "../skins/cyber-vapor/VhsCoverAvatarBoard.svelte";
+import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
+import PortholeAvatarBoard from "../skins/ocean-soda/PortholeAvatarBoard.svelte";
+import GinghamAvatarBoard from "../skins/strawberry-lace/GinghamAvatarBoard.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import MacaronMusicPlayer from "./MacaronMusicPlayer.svelte";
 import type { MusicBridgeSnapshot } from "./musicStore.svelte";
@@ -11,11 +22,13 @@ import {
 	openDirectMail,
 	openDirectQQ,
 } from "./socialContact";
+import { stickyBottomRail } from "./stickyBottomRail";
 import type {
 	MacaronActivityEntry,
 	MacaronAnnouncementData,
 	MacaronProfileData,
 	MacaronProfileLink,
+	MacaronTrack,
 } from "./types";
 import { playZakkaSfx } from "./zakkaSfx";
 
@@ -24,6 +37,7 @@ interface Props {
 	announcement: MacaronAnnouncementData;
 	activityMap: Record<string, MacaronActivityEntry>;
 	musicState: MusicBridgeSnapshot;
+	initialPlaylist?: MacaronTrack[];
 	onCopyToast: (msg: string) => void;
 	onTogglePlay: () => void;
 	onPrevTrack: () => void;
@@ -41,6 +55,7 @@ let {
 	announcement,
 	activityMap,
 	musicState,
+	initialPlaylist = [],
 	onCopyToast,
 	onTogglePlay,
 	onPrevTrack,
@@ -78,7 +93,7 @@ let copiedSocialKey = $state<string | null>(null);
 let popoverHideTimer: ReturnType<typeof setTimeout> | null = null;
 let copiedResetTimer: ReturnType<typeof setTimeout> | null = null;
 
-// 左侧吸顶区：站点更新日历（热力 ⇄ 本月日历）
+// 左侧吸顶区：站点更新日历（热力 ⇄ 本月日历，逻辑统一由 L1 calendarModel 驱动）
 let calendarTab = $state<"heatmap" | "month">("heatmap");
 let hoveredCell = $state<{
 	date: string;
@@ -86,112 +101,11 @@ let hoveredCell = $state<{
 	titles: string[];
 } | null>(null);
 
-const heatmapWeeks = $derived.by(() => {
-	const today = new Date();
-	today.setHours(0, 0, 0, 0);
-	const totalWeeks = 15;
-	const end = new Date(today);
-	const endDay = end.getDay();
-	const start = new Date(end);
-	start.setDate(end.getDate() - (totalWeeks * 7 - 1) - (6 - endDay));
-
-	const weeks: Array<
-		Array<{
-			date: string;
-			count: number;
-			level: 0 | 1 | 2 | 3 | 4;
-			titles: string[];
-			future: boolean;
-		}>
-	> = [];
-
-	const cursor = new Date(start);
-	for (let w = 0; w < totalWeeks; w++) {
-		const col = [];
-		for (let d = 0; d < 7; d++) {
-			const y = cursor.getFullYear();
-			const m = String(cursor.getMonth() + 1).padStart(2, "0");
-			const day = String(cursor.getDate()).padStart(2, "0");
-			const key = `${y}-${m}-${day}`;
-			const entry = activityMap[key];
-			const count = entry?.count ?? 0;
-			const level: 0 | 1 | 2 | 3 | 4 =
-				count <= 0
-					? 0
-					: count === 1
-						? 1
-						: count === 2
-							? 2
-							: count === 3
-								? 3
-								: 4;
-			col.push({
-				date: key,
-				count,
-				level,
-				titles: entry?.titles ?? [],
-				future: cursor.getTime() > today.getTime(),
-			});
-			cursor.setDate(cursor.getDate() + 1);
-		}
-		weeks.push(col);
-	}
-	return weeks;
-});
-
-const monthCalendar = $derived.by(() => {
-	const now = new Date();
-	const year = now.getFullYear();
-	const month = now.getMonth();
-	const todayDate = now.getDate();
-	const firstDay = new Date(year, month, 1).getDay();
-	const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-	const cells: Array<{
-		day: number | null;
-		dateKey: string;
-		count: number;
-		isToday: boolean;
-	}> = [];
-
-	for (let i = 0; i < firstDay; i++) {
-		cells.push({ day: null, dateKey: "", count: 0, isToday: false });
-	}
-	for (let d = 1; d <= daysInMonth; d++) {
-		const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-		cells.push({
-			day: d,
-			dateKey: key,
-			count: activityMap[key]?.count ?? 0,
-			isToday: d === todayDate,
-		});
-	}
-
-	return {
-		label: `${year} 年 ${month + 1} 月`,
-		cells,
-	};
-});
-
-const todayInfo = (() => {
-	const now = new Date();
-	const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-	return {
-		day: String(now.getDate()).padStart(2, "0"),
-		ym: `${now.getFullYear()} · ${String(now.getMonth() + 1).padStart(2, "0")}月`,
-		weekday: weekdays[now.getDay()],
-	};
-})();
-
-const recentTotalEntries = $derived.by(() => {
-	let total = 0;
-	for (const week of heatmapWeeks) {
-		for (const cell of week) {
-			if (!cell.future) total += cell.count;
-		}
-	}
-	return total;
-});
+const allSkins = getAllMacaronSkins();
+const heatmapWeeks = $derived(buildHeatmapWeeks(activityMap, 15));
+const monthCalendar = $derived(buildMonthCalendar(activityMap));
+const todayInfo = getTodayInfo();
+const recentTotalEntries = $derived(countRecentHeatmapEntries(heatmapWeeks));
 
 function handleAvatarTap() {
 	if (avatarClickResetTimer) clearTimeout(avatarClickResetTimer);
@@ -309,7 +223,7 @@ onMount(() => {
 });
 </script>
 
-<aside class="mj-left-rail" aria-label="站长名片、音乐与更新日历">
+<aside class="mj-left-rail" use:stickyBottomRail aria-label="站长名片、音乐与更新日历">
 	<!-- 顶部随页面滚走区：站长草莓格纹蕾丝名片 + 常驻小站公告 -->
 	<div class="mj-left-top">
 		<!-- 1. 站长名片展板（减法精简版：奶油格纹底板 + 对角双和纸胶带 + 原木衣夹摇摆拍立得） -->
@@ -318,79 +232,106 @@ onMount(() => {
 			class:has-secret={avatarSecretActive || openSocialPopover !== null}
 			aria-label="站长名片"
 		>
-			<div class="mj-board-header">
-				<!-- 左上莓粉斜纹 + 右下薄荷斜纹两条手账和纸胶带贴纸 -->
-				<span class="mj-board-washi is-left" aria-hidden="true"></span>
-				<span class="mj-board-washi is-right" aria-hidden="true"></span>
-
-				<!-- 扁平手绘原木衣夹（居中夹住头像挂绳支点，顶角留白透气） -->
-				<span class="mj-bake-clothespin" aria-hidden="true">
-					<svg viewBox="0 0 22 30" width="17" height="23" fill="none">
-						<rect x="6" y="1.5" width="10" height="25" rx="3" fill="var(--v01-bake-wood)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.45" />
-						<line x1="11" y1="3" x2="11" y2="25" stroke="var(--v01-bake-wood-deep)" stroke-width="1.15" />
-						<rect x="4.5" y="11" width="13" height="4.2" rx="1.6" fill="var(--v01-bake-butter-soft)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.2" />
-						<circle cx="11" cy="21" r="1.4" fill="var(--v01-bake-berry)" />
-					</svg>
-				</span>
-
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div
-					class="mj-avatar-pendulum"
-					class:is-swinging={avatarSwinging}
-					onmouseenter={triggerAvatarSwing}
-					onanimationend={(e) => {
-						if (e.target === e.currentTarget) {
-							avatarSwinging = false;
-						}
-					}}
-				>
-					<svg
-						class="mj-avatar-strings"
-						viewBox="0 0 120 30"
-						aria-hidden="true"
-					>
-						<path
-							d="M 60 2 L 22 28 M 60 2 L 98 28"
-							class="mj-rope-line"
-							fill="none"
+			{#each allSkins as skin (skin.skinId)}
+				<div class="mj-skin-profile-slot" data-skin-only={skin.skinId}>
+					{#if skin.skinId === "strawberry-lace"}
+						<GinghamAvatarBoard
+							{profile}
+							{avatarSecretActive}
+							{avatarBurstKey}
+							onAvatarTap={handleAvatarTap}
 						/>
-					</svg>
+					{:else if skin.skinId === "ocean-soda"}
+						<PortholeAvatarBoard
+							{profile}
+							{avatarSecretActive}
+							{avatarBurstKey}
+							onAvatarTap={handleAvatarTap}
+						/>
+					{:else if skin.skinId === "cyber-vapor"}
+						<VhsCoverAvatarBoard
+							{profile}
+							{avatarSecretActive}
+							{avatarBurstKey}
+							onAvatarTap={handleAvatarTap}
+						/>
+					{:else}
+						<div class="mj-board-header">
+							<!-- 左上莓粉斜纹 + 右下薄荷斜纹两条手账和纸胶带贴纸 -->
+							<span class="mj-board-washi is-left" aria-hidden="true"></span>
+							<span class="mj-board-washi is-right" aria-hidden="true"></span>
 
-					<div class="mj-polaroid-avatar-wrap">
-						<button
-							type="button"
-							class="mj-polaroid-photo-btn"
-							class:is-bouncing={avatarSecretActive}
-							aria-label="点击站长头像（连续点 5 次有彩蛋）"
-							onclick={handleAvatarTap}
-						>
-							<img src={profile.avatar} alt={profile.name} width="96" height="96" loading="lazy" decoding="async" />
-						</button>
-						<span class="mj-polaroid-sign" aria-hidden="true">
-							<span>LengxiQwQ</span>
-						</span>
+							<!-- 扁平手绘原木衣夹（居中夹住头像挂绳支点，顶角留白透气） -->
+							<span class="mj-bake-clothespin" aria-hidden="true">
+								<svg viewBox="0 0 22 30" width="17" height="23" fill="none">
+									<rect x="6" y="1.5" width="10" height="25" rx="3" fill="var(--v01-bake-wood)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.45" />
+									<line x1="11" y1="3" x2="11" y2="25" stroke="var(--v01-bake-wood-deep)" stroke-width="1.15" />
+									<rect x="4.5" y="11" width="13" height="4.2" rx="1.6" fill="var(--v01-bake-butter-soft)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.2" />
+									<circle cx="11" cy="21" r="1.4" fill="var(--v01-bake-berry)" />
+								</svg>
+							</span>
 
-						{#if avatarSecretActive}
-							<div class="mj-secret-bubble" role="status">
-								被你点出小笼包彩蛋啦 OωO
-							</div>
-							{#key avatarBurstKey}
-								<div class="mj-avatar-confetti" aria-hidden="true">
-									{#each [
-										{ bx: "-46px", by: "-34px", c: "#DF7B97" },
-										{ bx: "48px", by: "-30px", c: "#63B496" },
-										{ bx: "-38px", by: "26px", c: "#E7C055" },
-										{ bx: "42px", by: "28px", c: "#6EAADC" },
-										{ bx: "0px", by: "-48px", c: "#A690DC" },
-									] as p}
-										<span style={`--bx:${p.bx}; --by:${p.by}; background:${p.c};`}></span>
-									{/each}
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<div
+								class="mj-avatar-pendulum"
+								class:is-swinging={avatarSwinging}
+								onmouseenter={triggerAvatarSwing}
+								onanimationend={(e) => {
+									if (e.target === e.currentTarget) {
+										avatarSwinging = false;
+									}
+								}}
+							>
+								<svg
+									class="mj-avatar-strings"
+									viewBox="0 0 120 30"
+									aria-hidden="true"
+								>
+									<path
+										d="M 60 2 L 22 28 M 60 2 L 98 28"
+										class="mj-rope-line"
+										fill="none"
+									/>
+								</svg>
+
+								<div class="mj-polaroid-avatar-wrap">
+									<button
+										type="button"
+										class="mj-polaroid-photo-btn"
+										class:is-bouncing={avatarSecretActive}
+										aria-label="点击站长头像（连续点 5 次有彩蛋）"
+										onclick={handleAvatarTap}
+									>
+										<img src={profile.avatar} alt={profile.name} width="96" height="96" loading="lazy" decoding="async" />
+									</button>
+									<span class="mj-polaroid-sign" aria-hidden="true">
+										<span>LengxiQwQ</span>
+									</span>
+
+									{#if avatarSecretActive}
+										<div class="mj-secret-bubble" role="status">
+											被你点出小笼包彩蛋啦 OωO
+										</div>
+										{#key avatarBurstKey}
+											<div class="mj-avatar-confetti" aria-hidden="true">
+												{#each [
+													{ bx: "-46px", by: "-34px", c: "#DF7B97" },
+													{ bx: "48px", by: "-30px", c: "#63B496" },
+													{ bx: "-38px", by: "26px", c: "#E7C055" },
+													{ bx: "42px", by: "28px", c: "#6EAADC" },
+													{ bx: "0px", by: "-48px", c: "#A690DC" },
+												] as p}
+													<span style={`--bx:${p.bx}; --by:${p.by}; background:${p.c};`}></span>
+												{/each}
+											</div>
+										{/key}
+									{/if}
 								</div>
-							{/key}
-						{/if}
-					</div>
+							</div>
+						</div>
+					{/if}
 				</div>
-			</div>
+			{/each}
 
 			<div class="mj-board-body">
 				<div class="mj-badge-name-row">
@@ -565,6 +506,7 @@ onMount(() => {
 	<div class="mj-left-sticky">
 		<MacaronMusicPlayer
 			{musicState}
+			{initialPlaylist}
 			{onTogglePlay}
 			{onPrevTrack}
 			{onNextTrack}
@@ -736,7 +678,7 @@ onMount(() => {
 		flex-direction: column;
 		gap: 1.5rem;
 		padding-top: 0.25rem;
-		height: 100%;
+		height: fit-content;
 	}
 
 	.mj-left-top {

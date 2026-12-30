@@ -1,0 +1,46 @@
+/* ==========================================================================
+   常驻壳层首帧零 FOUC 关键几何契约（SSR 第 0 字节同步生效）
+   - 非首页（data-mj-is-home !== "true"）从第 0 字节起彻底收起全屏 Hero，
+     天然 scrollY = 0 直出顶栏 + 三栏工作区，从物理上根绝子页刷新闪壁纸或乱跳。
+   - 首页（data-mj-is-home === "true"）预锁定 Hero 容器首帧几何高度与裁剪，
+     防止 Vite dev 模式下 .svelte 样式尚未注入前内部多张壁纸/贴纸纵向撑出超高坍缩。
+   ========================================================================== */
+
+html[data-home-theme-active="true"]:not([data-mj-is-home="true"]) #theme-hero-top {
+	display: none !important;
+}
+
+html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top {
+	display: block;
+	width: 100%;
+	min-height: 540px;
+	max-height: 920px;
+	overflow: hidden;
+}
+
+html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top .mj-grand-hero {
+	position: relative;
+	width: 100%;
+	height: calc(100dvh - var(--mj-nav-h, 66px));
+	min-height: 550px;
+	max-height: 920px;
+	overflow: hidden;
+}
+
+@media (max-width: 720px) {
+	html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top {
+		min-height: 500px;
+		max-height: 760px;
+	}
+
+	html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top .mj-grand-hero {
+		min-height: 500px;
+		max-height: 760px;
+	}
+}
+
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-chrome-top {
+	top: 0 !important;
+	margin-top: 0 !important;
+	padding-top: 0 !important;
+}

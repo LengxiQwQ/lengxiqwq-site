@@ -1,0 +1,451 @@
+/* ==========================================================================
+   冷汐的杂货铺 — 轨道 1 全站单源子页面统一主题皮肤 (Track 1 Subpage Skin)
+   严格限定在 html[data-theme-family="macaron"][data-home-theme-active="true"]，
+   对原版流萤 (classic-firefly) 与 /chat/ 等豁免页 0 样式渗漏！
+   全面覆盖：关于、博客列表与文章详情、标签、归档、友链、好友(朋友圈)、
+   项目、时间线、相册、404、动态、留言板、统计等全部子页面，
+   自动消费当前 10 套皮肤的 --mj-* 与 --ui-* 变量，改一处全主题同步生效。
+   ========================================================================== */
+
+html[data-theme-family="macaron"][data-home-theme-active="true"] {
+	--primary: var(--mj-accent-ink);
+	--title-active: var(--mj-accent-ink);
+	--card-bg: var(--ui-panel-bg, var(--mj-paper));
+	--card-bg-transparent: color-mix(
+		in srgb,
+		var(--ui-panel-bg, var(--mj-paper)) calc(var(--card-transparent-opacity, 0.85) * 100%),
+		transparent
+	);
+	--float-panel-bg: var(--ui-panel-bg, var(--mj-paper));
+	--deep-text: var(--mj-ink);
+	--content-meta: var(--mj-ink-2);
+	--line-divider: var(--mj-border);
+	--line-color: var(--mj-border-strong);
+	--btn-content: var(--mj-ink);
+	--btn-regular-bg: var(--mj-paper-warm);
+	--btn-regular-bg-hover: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
+	--btn-regular-bg-active: color-mix(in srgb, var(--mj-accent-soft) 88%, var(--mj-paper));
+	--btn-card-bg-hover: color-mix(in srgb, var(--mj-accent-soft) 52%, var(--mj-paper));
+	--btn-card-bg-active: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
+	--btn-plain-bg-hover: color-mix(in srgb, var(--mj-accent-soft) 56%, transparent);
+	--license-block-bg: var(--mj-paper-warm);
+	--toc-badge-bg: var(--mj-paper-warm);
+	--toc-badge-text: var(--mj-ink-2);
+	--toc-badge-hover-bg: var(--mj-accent-soft);
+	--toc-badge-hover-text: var(--mj-accent-ink);
+	--toc-badge-active-bg: var(--mj-accent);
+	--toc-badge-active-text: var(--mj-on-accent, #ffffff);
+	--radius-large: var(--mj-radius, 14px);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"] #swup-container {
+	color: var(--mj-ink);
+	font-family: var(--mj-font-body);
+}
+
+/* 1. 通用子页卡片 (.card-base) 自动切换为当前主题纸面质感 */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.card-base {
+	background-color: var(--ui-panel-bg, var(--mj-paper)) !important;
+	background-image: var(--ui-paper-grain, none);
+	background-size: 180px 180px;
+	border: 1px solid var(--mj-border) !important;
+	border-radius: var(--mj-radius, 14px);
+	box-shadow: var(--mj-shadow-paper);
+	color: var(--mj-ink);
+	backdrop-filter: none !important;
+	-webkit-backdrop-filter: none !important;
+	transition:
+		border-color 0.2s ease,
+		box-shadow 0.22s var(--ui-ease, ease),
+		background-color 0.2s ease;
+}
+
+/* 2. 子页标头 (.page-header / .page-heading / .page-icon / .page-count) */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.page-header {
+	border-bottom: 1.5px dashed var(--mj-border-strong);
+	padding-bottom: 1.05rem;
+	margin-bottom: 1.15rem;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.page-heading
+	:is(h1, h2) {
+	font-family: var(--mj-font-display);
+	color: var(--mj-ink) !important;
+	letter-spacing: 0.02em;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.page-heading
+	p {
+	color: var(--mj-ink-2) !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.page-icon {
+	background: color-mix(in srgb, var(--mj-accent-soft) 84%, var(--mj-paper)) !important;
+	border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 56%, var(--mj-border-strong));
+	color: var(--mj-accent-ink) !important;
+	border-radius: var(--ui-btn-radius, 10px);
+	box-shadow: var(--mj-shadow-sm);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.page-count {
+	padding: 0.32rem 0.68rem;
+	border-radius: var(--ui-btn-radius, 9px);
+	border: 1px dashed color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border-strong));
+	background: color-mix(in srgb, var(--mj-accent-soft) 45%, var(--mj-paper));
+	color: var(--mj-accent-ink);
+}
+
+/* 3. 搜索框、筛选按钮、分类/状态切换条（项目、相册、时间线、朋友圈、友链） */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(input[type="text"], input[type="search"], select) {
+	background-color: var(--mj-paper-inset) !important;
+	border: 1px solid var(--mj-border-strong) !important;
+	border-radius: var(--ui-btn-radius, 9px);
+	color: var(--mj-ink) !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(input[type="text"], input[type="search"], select)::placeholder {
+	color: var(--mj-ink-3) !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(input[type="text"], input[type="search"], select):focus {
+	border-color: var(--mj-accent) !important;
+	box-shadow: 0 0 0 3px var(--mj-accent-ring) !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(.category-pill, .timeline-filter-btn, .fcircle-view-btn) {
+	border-radius: var(--ui-btn-radius, 8px) !important;
+	border: 1px solid var(--mj-border) !important;
+	background-color: var(--mj-paper-warm) !important;
+	color: var(--mj-ink-2) !important;
+	transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(.category-pill, .timeline-filter-btn, .fcircle-view-btn):hover {
+	border-color: var(--mj-accent) !important;
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper)) !important;
+	color: var(--mj-accent-ink) !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.category-pill[data-soft-active] {
+	border: 1px dashed color-mix(in srgb, var(--mj-accent) 72%, var(--mj-border-strong)) !important;
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 60%, var(--mj-paper)) !important;
+	color: var(--mj-accent-ink) !important;
+	font-weight: 600;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(
+		.category-pill[data-active],
+		.category-pill.active,
+		.timeline-filter-btn[aria-selected="true"],
+		.fcircle-view-btn[aria-selected="true"]
+	) {
+	border: 1.5px dashed var(--mj-accent) !important;
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 84%, var(--mj-paper)) !important;
+	color: var(--mj-accent-ink) !important;
+	font-weight: 700;
+	opacity: 1 !important;
+}
+
+/* 4. 标签页 (/tags/) — 马卡龙和纸胶带签样式 + Top 10 排行条 */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item {
+	border-radius: var(--ui-btn-radius, 8px);
+	border: 1px dashed color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border-strong));
+	background-color: color-mix(in srgb, var(--mj-paper-warm) 80%, var(--mj-paper));
+	color: var(--mj-ink);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 2) {
+	border-color: color-mix(in srgb, var(--mj-mint) 46%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 3) {
+	border-color: color-mix(in srgb, var(--mj-sky) 46%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 4) {
+	border-color: color-mix(in srgb, var(--mj-lavender) 46%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 5) {
+	border-color: color-mix(in srgb, var(--mj-lemon) 54%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:hover {
+	border-color: var(--mj-accent);
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 78%, var(--mj-paper));
+	color: var(--mj-accent-ink);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.tag-count-badge {
+	border-radius: 5px;
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 76%, var(--mj-paper));
+	color: var(--mj-accent-ink);
+	font-family: var(--mj-font-mono);
+}
+
+/* 5. 归档页 (/archive/) — 活页手账时间轴风格 */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	archive-panel {
+	display: block;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.archive-year-block
+	+ .archive-year-block {
+	border-top: 1px dashed var(--mj-border);
+	padding-top: 0.75rem;
+	margin-top: 0.75rem;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.archive-year-block
+	a:hover {
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 56%, transparent);
+	border-radius: var(--ui-btn-radius, 8px);
+}
+
+/* 6. 友链页 (/friends/)、好友朋友圈 (/fcircle/)、项目 (/projects/)、相册 (/gallery/)、时间线 (/timeline/) 卡片统一纸品化 */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
+	background-color: var(--ui-panel-bg, var(--mj-paper)) !important;
+	border: 1px solid var(--mj-border) !important;
+	border-radius: var(--mj-radius, 14px);
+	box-shadow: var(--mj-shadow-paper);
+	color: var(--mj-ink);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card):hover {
+	border-color: color-mix(in srgb, var(--mj-accent) 52%, var(--mj-border-strong)) !important;
+	box-shadow: var(--mj-shadow-hover);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.fcircle-track {
+	background: repeating-linear-gradient(
+		to bottom,
+		var(--mj-border-strong) 0 5px,
+		transparent 5px 10px
+	) !important;
+}
+
+/* 7. Markdown 正文排版（文章详情 /posts/*、关于 /about/、项目详情、留言板、友链说明） */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content {
+	color: var(--mj-ink);
+	--primary: var(--mj-accent-ink);
+	--link-underline: color-mix(in srgb, var(--mj-accent) 45%, transparent);
+	--link-hover: var(--mj-accent-soft);
+	--blockquote-bg: var(--mj-paper-warm);
+	--blockquote-border: var(--mj-accent);
+	--inline-code-bg: var(--mj-paper-warm);
+	--inline-code-color: var(--mj-accent-ink);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	:is(h1, h2, h3, h4) {
+	font-family: var(--mj-font-display);
+	color: var(--mj-ink);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	blockquote {
+	border-left: 3px solid var(--mj-accent);
+	background-color: var(--mj-paper-warm);
+	border-radius: 0 10px 10px 0;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	hr {
+	border: none;
+	border-top: 1.5px dashed var(--mj-border-strong);
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	table {
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid var(--mj-border);
+	border-radius: 10px;
+	overflow: hidden;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	th {
+	background-color: var(--mj-paper-warm);
+	color: var(--mj-ink);
+}
+
+/* 8. Expressive Code 代码块圆角与纸边调和 */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.expressive-code
+	.frame {
+	border-radius: 12px;
+	border: 1px solid var(--mj-border-strong);
+	box-shadow: var(--mj-shadow-sm);
+}
+
+/* 9. Waline 评论区 (#post-comments / .wl-panel) 映射当前主题色板 */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(#post-comments, #waline, .wl-waline) {
+	--waline-theme-color: var(--mj-accent);
+	--waline-active-color: var(--mj-accent-ink);
+	--waline-bgcolor: var(--ui-panel-bg, var(--mj-paper));
+	--waline-bgcolor-light: var(--mj-paper-warm);
+	--waline-border-color: var(--mj-border);
+	--waline-color: var(--mj-ink);
+	--waline-info-bgcolor: var(--mj-paper-warm);
+	--waline-info-color: var(--mj-ink-2);
+}
+
+/* 10. 通用按钮、上下篇导航与 404 主按钮柔彩化（拒绝厚重纯色砖块） */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(.btn-regular, .btn-card) {
+	background-color: var(--ui-panel-bg, var(--mj-paper));
+	border: 1px solid var(--mj-border);
+	color: var(--mj-ink-2);
+	border-radius: var(--ui-btn-radius, 8px);
+	transition:
+		border-color 0.16s ease,
+		background-color 0.16s ease,
+		color 0.16s ease;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(.btn-regular, .btn-card):hover {
+	border-color: var(--mj-accent);
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
+	color: var(--mj-accent-ink);
+}
+
+/* 兼容原版页面里使用 bg-(--primary) 的实心 CTA 按钮与头部图标盒（统一使用 O(1) 转义类选择器，零 [class*=] 属性扫描开销） */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(a, button).bg-\(--primary\) {
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 86%, var(--mj-paper)) !important;
+	border: 1.5px dashed var(--mj-accent) !important;
+	color: var(--mj-accent-ink) !important;
+	border-radius: var(--ui-btn-radius, 9px) !important;
+	box-shadow: none !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(a, button).bg-\(--primary\):hover {
+	background-color: var(--mj-accent-soft) !important;
+	border-color: var(--mj-accent-ink) !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	div.bg-\(--primary\).items-center.justify-center {
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 84%, var(--mj-paper)) !important;
+	border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 56%, var(--mj-border-strong));
+	color: var(--mj-accent-ink) !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	div.bg-\(--primary\).items-center.justify-center
+	:is(svg, .text-white) {
+	color: var(--mj-accent-ink) !important;
+}
+
+/* 11. 文本与暗色模式对比度（放入 @layer components 且不加 !important，确保 Tailwind hover:text-(--primary) 悬停反馈 100% 正常生效！） */
+@layer components {
+	html[data-theme-family="macaron"][data-home-theme-active="true"]
+		#swup-container
+		:is(.text-90, .text-75) {
+		color: var(--mj-ink);
+	}
+
+	html[data-theme-family="macaron"][data-home-theme-active="true"]
+		#swup-container
+		:is(.text-60, .text-50, .text-30) {
+		color: var(--mj-ink-2);
+	}
+}
+
+/* 12. 移动端内边距收紧，保证 390px 视口下所有子页无横向溢出 */
+@media (max-width: 640px) {
+	html[data-theme-family="macaron"][data-home-theme-active="true"]
+		#swup-container
+		.card-base {
+		padding-left: 1rem !important;
+		padding-right: 1rem !important;
+	}
+
+	html[data-theme-family="macaron"][data-home-theme-active="true"]
+		#swup-container
+		.page-header {
+		padding: 1rem !important;
+		grid-template-columns: 1fr;
+	}
+
+	html[data-theme-family="macaron"][data-home-theme-active="true"]
+		#swup-container
+		.card-grid {
+		grid-template-columns: minmax(0, 1fr) !important;
+	}
+}

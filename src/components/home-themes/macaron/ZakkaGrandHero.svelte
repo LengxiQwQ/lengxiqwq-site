@@ -1,5 +1,6 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
+import { getSiteTodayDotStamp } from "../services/calendarModel";
 import {
 	CURATED_DEFAULT_INDICES,
 	CURATED_HERO_ANCHORS,
@@ -250,8 +251,20 @@ const HERO_WP_STORAGE = "lengxi-hero-wallpaper-v2";
 const HERO_STICKERS_STORAGE =
 	CURATED_STICKER_STORAGE_KEY ?? "lengxi-hero-stickers-curated-v6";
 
+function readInitialWallpaperIndex(): number {
+	if (typeof window === "undefined") return 0;
+	try {
+		const savedWp = window.localStorage.getItem(HERO_WP_STORAGE);
+		if (savedWp) {
+			const idx = HERO_WALLPAPERS.findIndex((w) => w.id === savedWp);
+			if (idx >= 0) return idx;
+		}
+	} catch {}
+	return 0;
+}
+
 let wpIndex = $state(0);
-let prevWpIndex = $state<number | null>(null);
+let leavingWpId = $state<string | null>(null);
 let wpFadeTimer: ReturnType<typeof setTimeout> | null = null;
 let heroVisible = $state(true);
 let stickers = $state<HeroSticker[]>(createDefaultHeroStickers());
@@ -292,12 +305,19 @@ let dragStartPctX = 0;
 let dragStartPctY = 0;
 let dragMoved = false;
 
-let typedSubtitle = $state("");
+const FALLBACK_HERO_SUBTITLES = [
+	"Hi，很高兴遇见你！",
+	"在技术与游戏之间反复横跳 (´• ω •`)",
+	"暂时放弃游戏主线任务，狂刷技术副本中...",
+	"Live Photo Box & Playlist Out 开发者",
+	"梦想是打造自由度拉满的开放世界游戏",
+];
 
-const todayStamp = (() => {
-	const d = new Date();
-	return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
-})();
+let typedSubtitle = $state(
+	untrack(() => subtitles[0] || FALLBACK_HERO_SUBTITLES[0]),
+);
+
+const todayStamp = getSiteTodayDotStamp();
 
 // 严格保持 CURATED_STICKERS 原始顺序
 const filteredCatalog = $derived(
@@ -324,16 +344,25 @@ function saveStickersToStorage() {
 }
 
 function selectWallpaper(idx: number) {
-	if (idx === wpIndex) return;
+	const currentId =
+		(typeof document !== "undefined" &&
+			document.documentElement.getAttribute("data-hero-wp")) ||
+		HERO_WALLPAPERS[wpIndex]?.id ||
+		HERO_WALLPAPERS[0].id;
+	const nextWp = HERO_WALLPAPERS[idx];
+	if (!nextWp || nextWp.id === currentId) return;
 	if (wpFadeTimer) clearTimeout(wpFadeTimer);
-	prevWpIndex = wpIndex;
+	leavingWpId = currentId;
 	wpIndex = idx;
+	if (typeof document !== "undefined") {
+		document.documentElement.setAttribute("data-hero-wp", nextWp.id);
+	}
 	playZakkaSfx("paper");
 	try {
-		localStorage.setItem(HERO_WP_STORAGE, HERO_WALLPAPERS[idx].id);
+		localStorage.setItem(HERO_WP_STORAGE, nextWp.id);
 	} catch {}
 	wpFadeTimer = setTimeout(() => {
-		prevWpIndex = null;
+		leavingWpId = null;
 	}, 720);
 }
 
@@ -741,13 +770,9 @@ function removeUserSticker(id: string) {
 }
 
 onMount(() => {
+	wpIndex = readInitialWallpaperIndex();
 	const freshPhrase = pickFreshShopPostalPhrase();
 	try {
-		const savedWp = localStorage.getItem(HERO_WP_STORAGE);
-		if (savedWp) {
-			const idx = HERO_WALLPAPERS.findIndex((w) => w.id === savedWp);
-			if (idx >= 0) wpIndex = idx;
-		}
 		const savedStickers = localStorage.getItem(HERO_STICKERS_STORAGE);
 		if (savedStickers) {
 			const parsed = JSON.parse(savedStickers) as HeroSticker[];
@@ -793,16 +818,7 @@ onMount(() => {
 		}
 	} catch {}
 
-	const pool =
-		subtitles.length > 0
-			? subtitles
-			: [
-					"Hi，很高兴遇见你！",
-					"在技术与游戏之间反复横跳 (´• ω •`)",
-					"暂时放弃游戏主线任务，狂刷技术副本中...",
-					"Live Photo Box & Playlist Out 开发者",
-					"梦想是打造自由度拉满的开放世界游戏",
-				];
+	const pool = subtitles.length > 0 ? subtitles : FALLBACK_HERO_SUBTITLES;
 	let idx = 0;
 	let charIdx = pool[0].length;
 	let deleting = true;
@@ -897,25 +913,20 @@ onMount(() => {
 <section
 	class="mj-grand-hero"
 	class:is-shuffling={isShuffling}
-	aria-label="冷汐的杂货铺草莓糖纸全景大壁纸橱窗"
+	aria-label="冷汐的杂货铺全景大壁纸手账扉页"
 	bind:this={stageEl}
 	onpointermove={handleStagePointerMove}
 	onpointerleave={handleStagePointerLeave}
 >
-	<!-- 1. 全宽按需挂载高清大壁纸层 -->
+	<!-- 1. 全宽按需挂载高清大壁纸层（由 html[data-hero-wp] 首帧纯 CSS 精准匹配唯一 1 张壁纸，零闪烁、零水合冲突、原版流萤零偷跑带宽） -->
 	<div class="mj-hero-bg-layer" aria-hidden="true">
-		{#each HERO_WALLPAPERS as wp, idx (wp.id)}
-			{#if idx === wpIndex || idx === prevWpIndex}
-				<img
-					src={wp.src}
-					alt=""
-					class="mj-hero-wallpaper"
-					class:is-active={idx === wpIndex}
-					style={`object-position:${wp.position || "center"}`}
-					fetchpriority={idx === wpIndex ? "high" : undefined}
-					decoding="async"
-				/>
-			{/if}
+		{#each HERO_WALLPAPERS as wp (wp.id)}
+			<div
+				class="mj-hero-wallpaper"
+				class:is-leaving={leavingWpId === wp.id}
+				data-wp-id={wp.id}
+				style={`background-position:${wp.position || "center"}`}
+			></div>
 		{/each}
 	</div>
 
@@ -1139,7 +1150,7 @@ onMount(() => {
 				<button
 					type="button"
 					class="mj-wp-dot"
-					class:is-active={idx === wpIndex}
+					data-wp-dot={wp.id}
 					style={`--dot:${wp.dot}`}
 					aria-label={`切换壁纸：${wp.label}`}
 					title={wp.label}
@@ -1288,14 +1299,49 @@ onMount(() => {
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		object-fit: cover;
+		background-size: cover;
+		background-repeat: no-repeat;
 		opacity: 0;
+		z-index: 1;
 		transition: opacity 0.65s ease;
 		pointer-events: none;
 	}
 
-	.mj-hero-wallpaper.is-active {
+	.mj-hero-wallpaper.is-leaving {
+		opacity: 0;
+		z-index: 1;
+	}
+
+	:global(html[data-home-theme-active="true"]:not([data-hero-wp])) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
+	:global(html[data-home-theme-active="true"][data-hero-wp="sakura-slope"]) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
+	.mj-hero-wallpaper.is-leaving[data-wp-id="sakura-slope"] {
+		background-image: url("/wallpapers/backup/clannad-nagisa.webp");
+	}
+	:global(html[data-home-theme-active="true"][data-hero-wp="miku-porch"]) .mj-hero-wallpaper[data-wp-id="miku-porch"],
+	.mj-hero-wallpaper.is-leaving[data-wp-id="miku-porch"] {
+		background-image: url("/wallpapers/backup/miku-garden-porch.webp");
+	}
+	:global(html[data-home-theme-active="true"][data-hero-wp="love-letter"]) .mj-hero-wallpaper[data-wp-id="love-letter"],
+	.mj-hero-wallpaper.is-leaving[data-wp-id="love-letter"] {
+		background-image: url("/wallpapers/backup/miku-love-letter.webp");
+	}
+	:global(html[data-home-theme-active="true"][data-hero-wp="macaron-room"]) .mj-hero-wallpaper[data-wp-id="macaron-room"],
+	.mj-hero-wallpaper.is-leaving[data-wp-id="macaron-room"] {
+		background-image: url("/wallpapers/desktop/inugami-korone.webp");
+	}
+	:global(html[data-home-theme-active="true"][data-hero-wp="bocchi-studio"]) .mj-hero-wallpaper[data-wp-id="bocchi-studio"],
+	.mj-hero-wallpaper.is-leaving[data-wp-id="bocchi-studio"] {
+		background-image: url("/wallpapers/chat/center/center-bocchi-kita.webp");
+	}
+
+	:global(html[data-home-theme-active="true"]:not([data-hero-wp])) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
+	:global(html[data-home-theme-active="true"][data-hero-wp="sakura-slope"]) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
+	:global(html[data-home-theme-active="true"][data-hero-wp="miku-porch"]) .mj-hero-wallpaper[data-wp-id="miku-porch"],
+	:global(html[data-home-theme-active="true"][data-hero-wp="love-letter"]) .mj-hero-wallpaper[data-wp-id="love-letter"],
+	:global(html[data-home-theme-active="true"][data-hero-wp="macaron-room"]) .mj-hero-wallpaper[data-wp-id="macaron-room"],
+	:global(html[data-home-theme-active="true"][data-hero-wp="bocchi-studio"]) .mj-hero-wallpaper[data-wp-id="bocchi-studio"] {
 		opacity: 1;
+		z-index: 2;
 	}
 
 	.mj-hero-atmosphere {
@@ -2062,7 +2108,13 @@ onMount(() => {
 		transform: scale(1.12);
 	}
 
-	.mj-wp-dot.is-active {
+	.mj-wp-dot.is-active,
+	:global(html:not([data-hero-wp])) .mj-wp-dot[data-wp-dot="sakura-slope"],
+	:global(html[data-hero-wp="sakura-slope"]) .mj-wp-dot[data-wp-dot="sakura-slope"],
+	:global(html[data-hero-wp="miku-porch"]) .mj-wp-dot[data-wp-dot="miku-porch"],
+	:global(html[data-hero-wp="love-letter"]) .mj-wp-dot[data-wp-dot="love-letter"],
+	:global(html[data-hero-wp="macaron-room"]) .mj-wp-dot[data-wp-dot="macaron-room"],
+	:global(html[data-hero-wp="bocchi-studio"]) .mj-wp-dot[data-wp-dot="bocchi-studio"] {
 		transform: scale(1.04);
 		box-shadow:
 			0 0 0 1.5px var(--mj-paper),

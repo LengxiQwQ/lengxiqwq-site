@@ -1,25 +1,30 @@
 <script lang="ts">
 import { onMount, type Snippet, untrack } from "svelte";
-import { DARK_MODE, LIGHT_MODE } from "@/constants/constants";
-import { setTheme } from "@/utils/setting-utils";
+import { hydrateShellData } from "../services/shellDataStore.svelte";
+import {
+	changeThemeAccent,
+	closeThemeSearch,
+	getSharedMusicBridge,
+	openThemeSearch,
+	retainThemeRuntime,
+	scrollToThemeDesk,
+	scrollToThemeTop,
+	showThemeToast,
+	themeRuntime,
+	toggleThemeDarkMode,
+	toggleThemeSfx,
+} from "../services/themeRuntime.svelte";
 import MacaronFooter from "./MacaronFooter.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import MacaronLeftRail from "./MacaronLeftRail.svelte";
 import MacaronNavbar from "./MacaronNavbar.svelte";
 import MacaronRightRail from "./MacaronRightRail.svelte";
 import MacaronSearchModal from "./MacaronSearchModal.svelte";
-import { createMusicBridge } from "./musicStore.svelte";
 import type {
 	MacaronAccentKey,
 	MacaronBaseShellData,
 	MacaronShellLayout,
 } from "./types";
-import { VARIANT_ID } from "./variantAssets";
-import {
-	loadZakkaSfxEnabled,
-	playZakkaSfx,
-	setZakkaSfxEnabled,
-} from "./zakkaSfx";
 
 export interface MacaronShellContext {
 	showToast: (msg: string) => void;
@@ -66,124 +71,42 @@ let {
 	rightRail,
 }: Props = $props();
 
-let isDark = $state(false);
-let sfxEnabled = $state(false);
-let activeAccent = $state<MacaronAccentKey>("strawberry");
-let searchOpen = $state(false);
-let toastMessage = $state<string | null>(null);
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-let runtimePath = $state("/");
-
 // 右下角和纸进度书签状态
 let showBookmark = $state(false);
 let scrollPct = $state(0);
 
-const music = createMusicBridge(untrack(() => data.playlist));
+// 使用全站共享音乐桥接 + 将客户端外壳数据注水至 shellDataStore 供后续子页零请求复用
+const music = getSharedMusicBridge();
+hydrateShellData(untrack(() => data));
 
 const showLeft = $derived(layout === "three-col" || layout === "two-col-left");
 const showRight = $derived(
 	layout === "three-col" || layout === "two-col-right",
 );
-const resolvedPath = $derived(currentPath ?? runtimePath);
+const resolvedPath = $derived(currentPath ?? themeRuntime.currentPath);
 const hasHero = $derived(Boolean(hero));
 
-function showToast(msg: string) {
-	if (toastTimer) clearTimeout(toastTimer);
-	toastMessage = msg;
-	toastTimer = setTimeout(() => {
-		toastMessage = null;
-	}, 2900);
-}
-
-function toggleDarkMode() {
-	const nextDark = !isDark;
-	isDark = nextDark;
-	setTheme(nextDark ? DARK_MODE : LIGHT_MODE);
-}
-
-function toggleSfx() {
-	const next = !sfxEnabled;
-	sfxEnabled = next;
-	setZakkaSfxEnabled(next);
-	showToast(next ? "轻音效已开启 ♪" : "已静音");
-}
-
-function handleChangeAccent(accent: MacaronAccentKey) {
-	activeAccent = accent;
-	if (typeof document !== "undefined") {
-		document.documentElement.setAttribute("data-macaron-accent", accent);
-	}
-	try {
-		localStorage.setItem("lengxi-macaron-accent", accent);
-	} catch {}
-}
-
-function scrollToDesk() {
-	playZakkaSfx("paper");
-	const desk = document.getElementById("mj-zakka-desk");
-	if (desk) {
-		desk.scrollIntoView({ behavior: "smooth", block: "start" });
-	}
-}
-
-function scrollToTop() {
-	playZakkaSfx("chime");
-	window.scrollTo({ top: 0, behavior: "smooth" });
-}
-
 const shellContext: MacaronShellContext = {
-	showToast,
-	openSearch: () => {
-		searchOpen = true;
-	},
-	scrollToDesk,
-	scrollToTop,
+	showToast: showThemeToast,
+	openSearch: openThemeSearch,
+	scrollToDesk: scrollToThemeDesk,
+	scrollToTop: scrollToThemeTop,
 	get sfxEnabled() {
-		return sfxEnabled;
+		return themeRuntime.sfxEnabled;
 	},
-	toggleSfx,
+	toggleSfx: toggleThemeSfx,
 	get isDark() {
-		return isDark;
+		return themeRuntime.isDark;
 	},
-	toggleDarkMode,
+	toggleDarkMode: toggleThemeDarkMode,
 	get activeAccent() {
-		return activeAccent;
+		return themeRuntime.activeAccent;
 	},
-	changeAccent: handleChangeAccent,
+	changeAccent: changeThemeAccent,
 };
 
 onMount(() => {
-	document.documentElement.setAttribute("data-macaron-variant", VARIANT_ID);
-	sfxEnabled = loadZakkaSfxEnabled();
-	runtimePath = window.location.pathname || "/";
-
-	const syncDark = () => {
-		isDark = document.documentElement.classList.contains("dark");
-	};
-	syncDark();
-
-	const syncPath = () => {
-		runtimePath = window.location.pathname || "/";
-	};
-
-	const savedAccent = document.documentElement.getAttribute(
-		"data-macaron-accent",
-	);
-	if (
-		savedAccent === "strawberry" ||
-		savedAccent === "mint" ||
-		savedAccent === "sky" ||
-		savedAccent === "lavender" ||
-		savedAccent === "lemon"
-	) {
-		activeAccent = savedAccent;
-	}
-
-	const observer = new MutationObserver(syncDark);
-	observer.observe(document.documentElement, {
-		attributes: true,
-		attributeFilter: ["class"],
-	});
+	const releaseRuntime = retainThemeRuntime(data.playlist);
 
 	// 缓存页面总可滚高度（严禁在 scroll 回调内同步读取 scrollHeight 触发布局回流）
 	let cachedMaxScroll = 1;
@@ -227,47 +150,27 @@ onMount(() => {
 			: null;
 	resizeObserver?.observe(document.documentElement);
 
-	const onGlobalKey = (e: KeyboardEvent) => {
-		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-			if (!document.documentElement.hasAttribute("data-home-theme-active")) {
-				return;
-			}
-			e.preventDefault();
-			searchOpen = !searchOpen;
-		}
-	};
-
 	measureScrollBounds();
 	syncScrollState();
-	const cleanupMusic = music.mount();
 	window.addEventListener("scroll", onScroll, { passive: true });
 	window.addEventListener("resize", measureScrollBounds, { passive: true });
-	window.addEventListener("theme-change", syncDark);
-	document.addEventListener("swup:content:replace", syncPath);
-	document.addEventListener("keydown", onGlobalKey);
 
 	return () => {
-		if (
-			document.documentElement.getAttribute("data-macaron-variant") ===
-			VARIANT_ID
-		) {
-			document.documentElement.removeAttribute("data-macaron-variant");
-		}
-		observer.disconnect();
+		releaseRuntime();
 		resizeObserver?.disconnect();
 		if (scrollRaf) cancelAnimationFrame(scrollRaf);
-		cleanupMusic();
 		window.removeEventListener("scroll", onScroll);
 		window.removeEventListener("resize", measureScrollBounds);
-		window.removeEventListener("theme-change", syncDark);
-		document.removeEventListener("swup:content:replace", syncPath);
-		document.removeEventListener("keydown", onGlobalKey);
-		if (toastTimer) clearTimeout(toastTimer);
 	};
 });
 </script>
 
-<div id="macaron-journal-root" class="mj-shell" data-macaron-variant={VARIANT_ID}>
+<div
+	id="macaron-journal-root"
+	class="mj-shell"
+	data-theme-family="macaron"
+	data-theme-skin={themeRuntime.skin}
+>
 	<!-- 1. 可选首屏 Hero 插槽（首页挂载 ZakkaGrandHero；子页面可省略或传自定义扉页） -->
 	{#if hero}
 		{@render hero(shellContext)}
@@ -281,15 +184,15 @@ onMount(() => {
 		siteSwitcher={data.siteSwitcher}
 		currentPath={resolvedPath}
 		{hasHero}
-		{isDark}
+		isDark={themeRuntime.isDark}
 		isPlayingMusic={music.state.isPlaying}
-		{sfxEnabled}
-		{activeAccent}
-		onOpenSearch={() => (searchOpen = true)}
+		sfxEnabled={themeRuntime.sfxEnabled}
+		activeAccent={themeRuntime.activeAccent}
+		onOpenSearch={openThemeSearch}
 		onToggleMusic={() => music.togglePlay()}
-		onToggleDark={toggleDarkMode}
-		onToggleSfx={toggleSfx}
-		onChangeAccent={handleChangeAccent}
+		onToggleDark={toggleThemeDarkMode}
+		onToggleSfx={toggleThemeSfx}
+		onChangeAccent={changeThemeAccent}
 	/>
 
 	<!-- 3. 杂货铺手账桌面 -->
@@ -307,7 +210,7 @@ onMount(() => {
 						announcement={data.announcement}
 						activityMap={data.activityMap}
 						musicState={music.state}
-						onCopyToast={showToast}
+						onCopyToast={showThemeToast}
 						onTogglePlay={() => music.togglePlay()}
 						onPrevTrack={() => music.playPrev()}
 						onNextTrack={() => music.playNext()}
@@ -342,7 +245,7 @@ onMount(() => {
 						authorName={data.profile.name}
 						playlist={music.state.playlist}
 						onSelectTrack={(idx) => music.playTrackEnsure(idx)}
-						onToast={showToast}
+						onToast={showThemeToast}
 					/>
 				{/if}
 			</div>
@@ -362,7 +265,7 @@ onMount(() => {
 				class="mj-bm-btn is-top"
 				aria-label={hasHero ? "回到顶部欣赏大壁纸" : "回到页面顶部"}
 				title={hasHero ? "回到大壁纸" : "回到顶部"}
-				onclick={scrollToTop}
+				onclick={scrollToThemeTop}
 			>
 				<MacaronIcon name="arrow-up" size={14} />
 				<span class="mj-bm-pct mj-tabular">{scrollPct}%</span>
@@ -376,16 +279,16 @@ onMount(() => {
 
 	<!-- 全站搜索手账弹窗 -->
 	<MacaronSearchModal
-		open={searchOpen}
+		open={themeRuntime.searchOpen}
 		posts={data.posts ?? []}
 		projects={data.projects ?? []}
-		onClose={() => (searchOpen = false)}
+		onClose={closeThemeSearch}
 	/>
 
 	<!-- 杂货铺彩蛋与操作提示条 -->
-	{#if toastMessage}
+	{#if themeRuntime.toastMessage}
 		<div class="mj-toast" role="status" aria-live="polite">
-			{toastMessage}
+			{themeRuntime.toastMessage}
 		</div>
 	{/if}
 </div>
@@ -446,8 +349,8 @@ onMount(() => {
 		align-items: center;
 		gap: 0.24rem;
 		padding: 0.36rem 0.36rem 0.84rem;
-		background-color: var(--mj-paper);
-		background-image: var(--v01-paper-grain);
+		background-color: var(--ui-panel-bg, var(--mj-paper));
+		background-image: var(--ui-paper-grain, none);
 		background-size: 180px 180px;
 		border: 1px solid var(--mj-border-strong);
 		border-radius: 11px 11px 3px 3px;
@@ -514,7 +417,7 @@ onMount(() => {
 		text-decoration: none;
 		box-shadow: none;
 		cursor: pointer;
-		transition: background-color 0.18s ease, color 0.18s ease, transform 0.22s var(--v01-ease);
+		transition: background-color 0.18s ease, color 0.18s ease, transform 0.22s var(--ui-ease, var(--mj-ease-paper));
 	}
 
 	.mj-bm-btn:hover,
@@ -555,8 +458,8 @@ onMount(() => {
 		padding: 0.56rem 1.08rem;
 		border-radius: 10px;
 		border: 1px solid var(--mj-border-strong);
-		background-color: var(--mj-paper);
-		background-image: var(--v01-paper-grain);
+		background-color: var(--ui-panel-bg, var(--mj-paper));
+		background-image: var(--ui-paper-grain, none);
 		background-size: 180px 180px;
 		color: var(--mj-ink);
 		font-size: 0.84rem;

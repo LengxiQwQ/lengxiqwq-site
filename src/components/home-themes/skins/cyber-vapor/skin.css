@@ -1,0 +1,910 @@
+/* ==========================================================================
+   Cyber Vapor Skin — 「霓虹磁带音像店」(City Pop Vapor Tape Store)
+   themeId: "theme-cyber-vapor" | skinId: "cyber-vapor"
+   1980s 东京 City Pop 唱片与 VHS 音像精品店：
+   - 亮色：淡熏衣草海报纸 + 霓虹品红 / 冰川青 / 电光紫三色磁带条 + 清晰点阵扫描格
+   - 暗色：涩谷深夜靛紫霓虹音像店 + 清晰平面细霓虹边线（零浑浊毛玻璃）
+   - 全量严格限定于 data-theme-skin="cyber-vapor" 与 data-chat-page 作用域，对其他主题零渗漏
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 亮色模式核心色板与 --ui-* 控件契约
+   -------------------------------------------------------------------------- */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"],
+html[data-home-theme="theme-cyber-vapor"] {
+	/* 基底纸张与层次 */
+	--mj-bg: #f3f1fc;
+	--mj-paper: #fefdff;
+	--mj-paper-warm: #ebe7fa;
+	--mj-paper-inset: #e2dcf7;
+	--mj-kraft: #e7e1f8;
+	--mj-kraft-border: #c5b8eb;
+	--mj-surface-tint: #f0ecfb;
+	--mj-grid-line: rgba(114, 85, 220, 0.11);
+	--mj-dot: rgba(114, 85, 220, 0.28);
+
+	/* 墨色层级（全部满足 WCAG AA >= 4.5:1） */
+	--mj-ink: #221d3b;
+	--mj-ink-2: #4e4675;
+	--mj-ink-3: #6e6694;
+
+	/* 几何边线与柔和靛紫影 */
+	--mj-border: #d2c8f0;
+	--mj-border-strong: #b4a4e3;
+	--mj-stitch: rgba(139, 118, 206, 0.62);
+	--mj-stitch-card: color-mix(in srgb, var(--mj-border-strong) 78%, var(--mj-accent) 22%);
+	--mj-stitch-soft: color-mix(in srgb, var(--mj-border-strong) 56%, transparent);
+	--mj-stitch-accent: color-mix(in srgb, var(--mj-accent) 58%, var(--mj-border-strong));
+	--mj-stitch-mint: color-mix(in srgb, var(--mj-mint) 54%, var(--mj-border-strong));
+	--mj-stitch-sky: color-mix(in srgb, var(--mj-sky) 56%, var(--mj-border-strong));
+	--mj-stitch-lemon: color-mix(in srgb, var(--mj-lemon) 64%, var(--mj-border-strong));
+	--mj-stitch-lavender: color-mix(in srgb, var(--mj-lavender) 56%, var(--mj-border-strong));
+
+	--mj-shadow-sm:
+		0 2px 5px rgba(34, 29, 59, 0.06),
+		0 1px 2px rgba(34, 29, 59, 0.04);
+	--mj-shadow-card:
+		0 2px 6px rgba(34, 29, 59, 0.06),
+		0 10px 24px -12px rgba(58, 43, 118, 0.14);
+	--mj-shadow-paper:
+		0 1px 3px rgba(34, 29, 59, 0.05),
+		0 6px 16px -6px rgba(58, 43, 118, 0.1);
+	--mj-shadow-hover:
+		0 6px 16px -4px rgba(58, 43, 118, 0.12),
+		0 18px 34px -12px rgba(156, 30, 91, 0.12);
+	--mj-shadow-float:
+		0 14px 36px -10px rgba(34, 29, 59, 0.22),
+		0 3px 10px rgba(34, 29, 59, 0.09);
+
+	/* 招牌 City Pop 双色与辅助色板 */
+	--cv-magenta: #d93e88;
+	--cv-magenta-ink: #9c1e5b;
+	--cv-magenta-soft: #fde4f1;
+	--cv-magenta-tint: #fef3f8;
+
+	--cv-cyan: #219fb5;
+	--cv-cyan-ink: #136b7c;
+	--cv-cyan-soft: #def6fa;
+	--cv-cyan-tint: #effbfd;
+
+	--cv-violet: #7255dc;
+	--cv-violet-ink: #5035b5;
+	--cv-violet-soft: #ece6ff;
+	--cv-violet-tint: #f5f2ff;
+
+	--cv-amber: #eba038;
+	--cv-amber-ink: #824f08;
+	--cv-amber-soft: #fef0d5;
+	--cv-amber-note: #fef4dc;
+
+	--cv-mint: #26a69a;
+	--cv-mint-ink: #146d64;
+	--cv-mint-soft: #ddf5f2;
+	--cv-mint-tint: #eefaf8;
+
+	/* 映射到马卡龙五色体系，保障全站 5 套强调色一键切换且对比度达标 */
+	--mj-pink: var(--cv-magenta);
+	--mj-pink-ink: var(--cv-magenta-ink);
+	--mj-pink-soft: var(--cv-magenta-soft);
+	--mj-pink-tint: var(--cv-magenta-tint);
+
+	--mj-mint: var(--cv-mint);
+	--mj-mint-ink: var(--cv-mint-ink);
+	--mj-mint-soft: var(--cv-mint-soft);
+	--mj-mint-tint: var(--cv-mint-tint);
+
+	--mj-sky: var(--cv-cyan);
+	--mj-sky-ink: var(--cv-cyan-ink);
+	--mj-sky-soft: var(--cv-cyan-soft);
+	--mj-sky-tint: var(--cv-cyan-tint);
+
+	--mj-lemon: var(--cv-amber);
+	--mj-lemon-ink: var(--cv-amber-ink);
+	--mj-lemon-soft: var(--cv-amber-soft);
+	--mj-lemon-note: var(--cv-amber-note);
+	--mj-lemon-line: rgba(180, 128, 42, 0.24);
+
+	--mj-lavender: var(--cv-violet);
+	--mj-lavender-ink: var(--cv-violet-ink);
+	--mj-lavender-soft: var(--cv-violet-soft);
+	--mj-lavender-tint: var(--cv-violet-tint);
+
+	--mj-seal: #d93e88;
+	--mj-seal-ink: #9c1e5b;
+	--mj-seal-solid: #b3266b;
+	--mj-on-seal: #fefdff;
+
+	/* 默认主强调色：Synth Magenta + Glacier Cyan 双色搭档 */
+	--mj-accent: var(--cv-magenta);
+	--mj-accent-solid: #b3266b;
+	--mj-on-accent: #fefdff;
+	--mj-accent-ink: var(--cv-magenta-ink);
+	--mj-accent-soft: var(--cv-magenta-soft);
+	--mj-accent-ring: rgba(217, 62, 136, 0.26);
+	--cv-duotone-partner: var(--cv-cyan);
+
+	/* 局部插槽与音像店工艺变量 */
+	--cv-sleeve-bg: #ebe7fa;
+	--cv-deck-bg: #f4f1fd;
+	--cv-deck-well: #e7e2f8;
+	--cv-tape-ribbon: #4e4675;
+	--cv-bell-dome: #f3eefe;
+	--cv-bell-base: #e2dcf7;
+	--cv-bell-stroke: #4e4675;
+	--cv-sleeve-grid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M0 19.5h20M19.5 0v20' fill='none' stroke='%237255dc' stroke-opacity='0.09' stroke-width='0.75'/%3E%3Ccircle cx='19.5' cy='19.5' r='1' fill='%23219fb5' fill-opacity='0.22'/%3E%3C/svg%3E");
+	--cv-poster-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.014'/%3E%3C/svg%3E");
+	--cv-vhs-ribbon: linear-gradient(
+		90deg,
+		var(--cv-magenta) 0 33.3%,
+		var(--cv-violet) 33.3% 66.6%,
+		var(--cv-cyan) 66.6% 100%
+	);
+
+	/* 锐利合成器锯齿波形下划线（随 5 色强调色联动） */
+	--cv-wave-magenta: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%23d93e88' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%2326a69a' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-cyan: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%23219fb5' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-violet: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%237255dc' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-amber: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%23eba038' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+	/* 统一几何圆角与 --ui-* 控件契约 */
+	--mj-radius: 10px;
+	--mj-radius-sm: 7px;
+	--ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--ui-spring: cubic-bezier(0.3, 1.32, 0.56, 1);
+	--ui-paper-grain: var(--cv-poster-grain);
+	--ui-linen-weave: var(--cv-sleeve-grid);
+	--ui-wave-accent: var(--cv-wave-magenta);
+	--v01-wave-accent: var(--cv-wave-magenta);
+	--ui-btn-radius: 7px;
+	--ui-soft-btn-radius: 7px;
+	--ui-btn-border-width: 1.5px;
+	--ui-btn-border-style: solid;
+	--ui-btn-hover-border-style: dashed;
+	--ui-btn-border: color-mix(in srgb, var(--cv-violet) 32%, var(--mj-border-strong));
+	--ui-btn-bg: var(--mj-paper);
+	--ui-btn-hover-mix: 76%;
+	--ui-btn-hover-ring: 0 0 0 2px color-mix(in srgb, var(--cv-duotone-partner) 30%, transparent);
+	--ui-panel-bg: var(--mj-paper);
+	--ui-panel-radius: 10px;
+	--ui-panel-stitch: color-mix(in srgb, var(--cv-cyan) 44%, var(--mj-border-strong));
+
+	/* 同步覆盖共享壳层中的 --v01-* 暖棕装饰变量，让侧栏日历/便利贴/小票彻底融入霓虹音像店 */
+	--v01-paper-grain: var(--cv-poster-grain);
+	--v01-linen-weave: var(--cv-sleeve-grid);
+	--v01-lace-outer: color-mix(in srgb, var(--cv-magenta) 54%, var(--mj-border-strong));
+	--v01-lace-inner: color-mix(in srgb, var(--cv-cyan) 42%, var(--mj-border));
+	--v01-lace-cocoa: rgba(114, 85, 220, 0.24);
+	--v01-stitch-fine: color-mix(in srgb, var(--cv-cyan) 42%, var(--mj-border-strong));
+	--v01-blossom-petal: var(--cv-magenta-soft);
+	--v01-blossom-stroke: var(--cv-magenta);
+	--v01-blossom-center: var(--cv-amber);
+	--v01-leaf-fill: var(--cv-cyan-soft);
+	--v01-leaf-stroke: var(--cv-cyan);
+	--v01-ribbon-fill: var(--cv-magenta-soft);
+	--v01-ribbon-stroke: var(--cv-magenta);
+	--v01-coil-pink: var(--cv-magenta);
+	--v01-coil-mint: var(--cv-cyan);
+	--v01-vermilion: var(--cv-magenta);
+	--v01-margin-line: color-mix(in srgb, var(--cv-magenta) 34%, transparent);
+	--v01-hole-fill: var(--mj-bg);
+	--v01-hole-ring: var(--mj-border-strong);
+	--v01-wood-cup: #e7e1f8;
+	--v01-wood-cup-deep: #d8cff2;
+	--v01-wood-stroke: #7255dc;
+	--v01-bake-caramel: var(--cv-violet);
+	--v01-bake-berry: var(--cv-magenta);
+	--v01-bake-berry-soft: var(--cv-magenta-soft);
+	--v01-bake-berry-ink: var(--cv-magenta-ink);
+	--v01-bake-butter: var(--cv-cyan);
+	--v01-bake-butter-soft: var(--cv-cyan-soft);
+	--v01-bake-butter-ink: var(--cv-cyan-ink);
+	--v01-herb-brass: var(--cv-violet);
+	--v01-herb-sage: var(--cv-cyan);
+	--v01-herb-sage-soft: var(--cv-cyan-soft);
+	--v01-herb-sage-ink: var(--cv-cyan-ink);
+	--v01-herb-petal: var(--cv-magenta);
+	--v01-herb-petal-soft: var(--cv-magenta-soft);
+	--v01-herb-linen: var(--mj-paper-warm);
+	--v01-herb-border: rgba(114, 85, 220, 0.36);
+	--v01-patch-pink: var(--cv-magenta-soft);
+	--v01-patch-mint: var(--cv-cyan-soft);
+	--v01-patch-lemon: var(--cv-amber-soft);
+	--v01-patch-sky: var(--cv-violet-soft);
+}
+
+/* 5 色马卡龙强调色联动（亮色模式） */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="mint"],
+html[data-home-theme="theme-cyber-vapor"][data-macaron-accent="mint"] {
+	--mj-accent: var(--cv-mint);
+	--mj-accent-solid: #167c72;
+	--mj-on-accent: #fefdff;
+	--mj-accent-ink: var(--cv-mint-ink);
+	--mj-accent-soft: var(--cv-mint-soft);
+	--mj-accent-ring: rgba(38, 166, 154, 0.28);
+	--cv-duotone-partner: var(--cv-magenta);
+	--ui-wave-accent: var(--cv-wave-mint);
+	--v01-wave-accent: var(--cv-wave-mint);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="sky"],
+html[data-home-theme="theme-cyber-vapor"][data-macaron-accent="sky"] {
+	--mj-accent: var(--cv-cyan);
+	--mj-accent-solid: #15778a;
+	--mj-on-accent: #fefdff;
+	--mj-accent-ink: var(--cv-cyan-ink);
+	--mj-accent-soft: var(--cv-cyan-soft);
+	--mj-accent-ring: rgba(33, 159, 181, 0.28);
+	--cv-duotone-partner: var(--cv-magenta);
+	--ui-wave-accent: var(--cv-wave-cyan);
+	--v01-wave-accent: var(--cv-wave-cyan);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="lavender"],
+html[data-home-theme="theme-cyber-vapor"][data-macaron-accent="lavender"] {
+	--mj-accent: var(--cv-violet);
+	--mj-accent-solid: #583cc4;
+	--mj-on-accent: #fefdff;
+	--mj-accent-ink: var(--cv-violet-ink);
+	--mj-accent-soft: var(--cv-violet-soft);
+	--mj-accent-ring: rgba(114, 85, 220, 0.28);
+	--cv-duotone-partner: var(--cv-cyan);
+	--ui-wave-accent: var(--cv-wave-violet);
+	--v01-wave-accent: var(--cv-wave-violet);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="lemon"],
+html[data-home-theme="theme-cyber-vapor"][data-macaron-accent="lemon"] {
+	--mj-accent: var(--cv-amber);
+	--mj-accent-solid: #eba038;
+	--mj-on-accent: #221d3b;
+	--mj-accent-ink: var(--cv-amber-ink);
+	--mj-accent-soft: var(--cv-amber-soft);
+	--mj-accent-ring: rgba(235, 160, 56, 0.3);
+	--cv-duotone-partner: var(--cv-violet);
+	--ui-wave-accent: var(--cv-wave-amber);
+	--v01-wave-accent: var(--cv-wave-amber);
+}
+
+/* --------------------------------------------------------------------------
+   2. 暗色模式：涩谷深夜霓虹音像店（清晰平面细霓虹边线，WCAG AA >= 4.5:1）
+   -------------------------------------------------------------------------- */
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"],
+html.dark[data-home-theme="theme-cyber-vapor"] {
+	--mj-bg: #131024;
+	--mj-paper: #1c1833;
+	--mj-paper-warm: #241f40;
+	--mj-paper-inset: #161229;
+	--mj-kraft: #241e3d;
+	--mj-kraft-border: #40376b;
+	--mj-surface-tint: #231e3d;
+	--mj-grid-line: rgba(176, 156, 255, 0.08);
+	--mj-dot: rgba(92, 225, 245, 0.16);
+
+	--mj-ink: #f4f1ff;
+	--mj-ink-2: #c6bfe8;
+	--mj-ink-3: #9e95cc;
+
+	--mj-border: #332c57;
+	--mj-border-strong: #4d437d;
+	--mj-stitch: rgba(176, 156, 255, 0.3);
+	--mj-stitch-card: color-mix(in srgb, var(--mj-border-strong) 76%, var(--mj-accent) 24%);
+	--mj-stitch-soft: rgba(176, 156, 255, 0.22);
+	--mj-stitch-accent: color-mix(in srgb, var(--mj-accent) 56%, #4d437d);
+
+	--mj-shadow-sm: 0 2px 8px rgba(5, 3, 14, 0.42);
+	--mj-shadow-card:
+		0 4px 12px rgba(5, 3, 14, 0.44),
+		0 14px 28px -12px rgba(5, 3, 14, 0.56);
+	--mj-shadow-paper:
+		0 3px 10px rgba(5, 3, 14, 0.38),
+		0 10px 24px -10px rgba(5, 3, 14, 0.48);
+	--mj-shadow-hover:
+		0 0 0 1px color-mix(in srgb, var(--cv-cyan) 42%, transparent),
+		0 10px 26px -10px rgba(5, 3, 14, 0.62);
+	--mj-shadow-float: 0 18px 46px -8px rgba(3, 2, 12, 0.78);
+
+	--cv-magenta: #ff70b8;
+	--cv-magenta-ink: #ff99cc;
+	--cv-magenta-soft: rgba(255, 112, 184, 0.17);
+	--cv-magenta-tint: rgba(255, 112, 184, 0.09);
+
+	--cv-cyan: #5ce1f5;
+	--cv-cyan-ink: #92edfb;
+	--cv-cyan-soft: rgba(92, 225, 245, 0.16);
+	--cv-cyan-tint: rgba(92, 225, 245, 0.08);
+
+	--cv-violet: #b09cff;
+	--cv-violet-ink: #cdc0ff;
+	--cv-violet-soft: rgba(176, 156, 255, 0.17);
+	--cv-violet-tint: rgba(176, 156, 255, 0.09);
+
+	--cv-amber: #ffbe5c;
+	--cv-amber-ink: #ffd791;
+	--cv-amber-soft: rgba(255, 190, 92, 0.17);
+	--cv-amber-note: #2a223b;
+
+	--cv-mint: #5fe0c8;
+	--cv-mint-ink: #92f0de;
+	--cv-mint-soft: rgba(95, 224, 200, 0.16);
+	--cv-mint-tint: rgba(95, 224, 200, 0.08);
+
+	--mj-lemon-line: rgba(255, 190, 92, 0.16);
+	--mj-seal: #ff70b8;
+	--mj-seal-ink: #ff99cc;
+	--mj-seal-solid: #ff70b8;
+	--mj-on-seal: #131024;
+
+	--mj-accent: var(--cv-magenta);
+	--mj-accent-solid: var(--cv-magenta);
+	--mj-on-accent: #131024;
+	--mj-accent-ink: var(--cv-magenta-ink);
+	--mj-accent-soft: var(--cv-magenta-soft);
+	--mj-accent-ring: rgba(255, 112, 184, 0.3);
+
+	--cv-sleeve-bg: #221c3b;
+	--cv-deck-bg: #18142d;
+	--cv-deck-well: #120e24;
+	--cv-tape-ribbon: #b09cff;
+	--cv-bell-dome: #282147;
+	--cv-bell-base: #1f1a38;
+	--cv-bell-stroke: #c6bfe8;
+	--cv-sleeve-grid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M0 19.5h20M19.5 0v20' fill='none' stroke='%23b09cff' stroke-opacity='0.09' stroke-width='0.75'/%3E%3Ccircle cx='19.5' cy='19.5' r='1' fill='%235ce1f5' fill-opacity='0.24'/%3E%3C/svg%3E");
+
+	--cv-wave-magenta: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%23ff70b8' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%235fe0c8' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-cyan: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%235ce1f5' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-violet: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%23b09cff' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--cv-wave-amber: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='6' viewBox='0 0 18 6'%3E%3Cpath d='M0 4.6 L4.5 1.4 L9 4.6 L13.5 1.4 L18 4.6' fill='none' stroke='%23ffbe5c' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+	--ui-btn-border: color-mix(in srgb, var(--cv-violet) 42%, #4d437d);
+	--ui-btn-hover-ring: 0 0 0 2px color-mix(in srgb, var(--cv-duotone-partner) 34%, transparent);
+	--ui-panel-stitch: color-mix(in srgb, var(--cv-cyan) 36%, #4d437d);
+
+	--v01-lace-outer: color-mix(in srgb, var(--cv-magenta) 52%, #4d437d);
+	--v01-lace-inner: color-mix(in srgb, var(--cv-cyan) 34%, #332c57);
+	--v01-wood-cup: #262044;
+	--v01-wood-cup-deep: #1e1937;
+	--v01-wood-stroke: #b09cff;
+	--v01-herb-border: rgba(176, 156, 255, 0.34);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="mint"],
+html.dark[data-home-theme="theme-cyber-vapor"][data-macaron-accent="mint"] {
+	--mj-accent: var(--cv-mint);
+	--mj-accent-solid: var(--cv-mint);
+	--mj-on-accent: #131024;
+	--mj-accent-ink: var(--cv-mint-ink);
+	--mj-accent-soft: var(--cv-mint-soft);
+	--mj-accent-ring: rgba(95, 224, 200, 0.3);
+	--cv-duotone-partner: var(--cv-magenta);
+	--ui-wave-accent: var(--cv-wave-mint);
+	--v01-wave-accent: var(--cv-wave-mint);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="sky"],
+html.dark[data-home-theme="theme-cyber-vapor"][data-macaron-accent="sky"] {
+	--mj-accent: var(--cv-cyan);
+	--mj-accent-solid: var(--cv-cyan);
+	--mj-on-accent: #131024;
+	--mj-accent-ink: var(--cv-cyan-ink);
+	--mj-accent-soft: var(--cv-cyan-soft);
+	--mj-accent-ring: rgba(92, 225, 245, 0.3);
+	--cv-duotone-partner: var(--cv-magenta);
+	--ui-wave-accent: var(--cv-wave-cyan);
+	--v01-wave-accent: var(--cv-wave-cyan);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="lavender"],
+html.dark[data-home-theme="theme-cyber-vapor"][data-macaron-accent="lavender"] {
+	--mj-accent: var(--cv-violet);
+	--mj-accent-solid: var(--cv-violet);
+	--mj-on-accent: #131024;
+	--mj-accent-ink: var(--cv-violet-ink);
+	--mj-accent-soft: var(--cv-violet-soft);
+	--mj-accent-ring: rgba(176, 156, 255, 0.32);
+	--cv-duotone-partner: var(--cv-cyan);
+	--ui-wave-accent: var(--cv-wave-violet);
+	--v01-wave-accent: var(--cv-wave-violet);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-macaron-accent="lemon"],
+html.dark[data-home-theme="theme-cyber-vapor"][data-macaron-accent="lemon"] {
+	--mj-accent: var(--cv-amber);
+	--mj-accent-solid: var(--cv-amber);
+	--mj-on-accent: #131024;
+	--mj-accent-ink: var(--cv-amber-ink);
+	--mj-accent-soft: var(--cv-amber-soft);
+	--mj-accent-ring: rgba(255, 190, 92, 0.32);
+	--cv-duotone-partner: var(--cv-violet);
+	--ui-wave-accent: var(--cv-wave-amber);
+	--v01-wave-accent: var(--cv-wave-amber);
+}
+
+/* --------------------------------------------------------------------------
+   3. 几何扫描点阵底纸（严禁 background-attachment: fixed）
+   -------------------------------------------------------------------------- */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"] body {
+	background-color: var(--mj-bg) !important;
+	background-image:
+		var(--cv-poster-grain),
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M0 23.5h24M23.5 0v24' fill='none' stroke='%237255dc' stroke-opacity='0.075' stroke-width='0.75'/%3E%3Ccircle cx='12' cy='12' r='1.05' fill='%23d93e88' fill-opacity='0.22'/%3E%3Ccircle cx='23.5' cy='23.5' r='1.1' fill='%23219fb5' fill-opacity='0.24'/%3E%3C/svg%3E") !important;
+	background-size: 180px 180px, 24px 24px !important;
+	background-repeat: repeat, repeat !important;
+	background-attachment: scroll, scroll !important;
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"] body {
+	background-color: var(--mj-bg) !important;
+	background-image:
+		var(--cv-poster-grain),
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M0 23.5h24M23.5 0v24' fill='none' stroke='%23b09cff' stroke-opacity='0.085' stroke-width='0.75'/%3E%3Ccircle cx='12' cy='12' r='1.05' fill='%23ff70b8' fill-opacity='0.18'/%3E%3Ccircle cx='23.5' cy='23.5' r='1.1' fill='%235ce1f5' fill-opacity='0.2'/%3E%3C/svg%3E") !important;
+}
+
+/* --------------------------------------------------------------------------
+   4. 导航栏、页脚、章节标题与共享卡片的 VHS 双色彩带工艺
+   -------------------------------------------------------------------------- */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-navbar-wrap {
+	border-bottom: 1px solid var(--mj-border);
+}
+
+/* 导航栏底部 3px 平面三色 VHS 磁带饰条 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-navbar-wrap::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -2px;
+	height: 2.5px;
+	background: var(--cv-vhs-ribbon);
+	opacity: 0.84;
+	pointer-events: none;
+}
+
+/* 页脚音像封底卡片顶部 3px 三色 VHS 脊条 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-footer-card {
+	border-radius: 10px;
+	border-color: var(--mj-border-strong);
+	overflow: hidden;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-footer-card::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 3.5px;
+	background: linear-gradient(
+		90deg,
+		var(--cv-magenta) 0 28%,
+		var(--cv-violet) 28% 56%,
+		var(--cv-cyan) 56% 84%,
+		var(--cv-amber) 84% 100%
+	);
+	pointer-events: none;
+}
+
+/* 章节标头：几何品红/青双色斜纹底带 + 清晰虚线 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-divider-tag::after {
+	height: 0.4rem;
+	bottom: 0.06rem;
+	border-radius: 2px;
+	background-color: color-mix(in srgb, var(--mj-accent) 18%, transparent);
+	background-image: repeating-linear-gradient(
+		-45deg,
+		color-mix(in srgb, var(--cv-duotone-partner) 18%, transparent) 0 3px,
+		transparent 3px 9px
+	);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-divider-line {
+	border-top: 1.5px dashed color-mix(in srgb, var(--cv-violet) 44%, var(--mj-border-strong));
+	opacity: 0.72;
+}
+
+/* 音乐卡片与侧栏卡片几何利落化 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"]
+	:is(.mj-shop-badge, .mj-music-card, .mj-desk-calendar, .mj-omikuji-box, .mj-badges-ribbon) {
+	border-radius: 10px;
+	border-color: var(--mj-border);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"]
+	:is(.mj-shop-badge, .mj-music-card, .mj-desk-calendar, .mj-omikuji-box, .mj-badges-ribbon):hover {
+	border-color: color-mix(in srgb, var(--cv-cyan) 58%, var(--cv-magenta));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-music-card .mj-slider-fill {
+	background-color: var(--mj-accent);
+	background-image: linear-gradient(
+		90deg,
+		var(--mj-accent) 0 calc(100% - 10px),
+		var(--cv-duotone-partner) calc(100% - 10px) 100%
+	);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-play-fab {
+	border-color: var(--cv-magenta);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--cv-cyan) 24%, transparent);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-journal-sheet {
+	border-radius: 9px;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-journal-sheet::before {
+	border-radius: 9px;
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mj-border-strong) 72%, transparent);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-journal-sheet::before {
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cv-violet) 38%, #332c57);
+}
+
+/* --------------------------------------------------------------------------
+   5. 全站子页面专属音像店视觉皮肤（#swup-container）
+   覆盖：关于、文章列表/详情、标签、归档、友链、朋友圈、项目、相册、时间线、动态、留言板、404
+   -------------------------------------------------------------------------- */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.card-base {
+	border-radius: 10px;
+	border: 1px solid var(--mj-border) !important;
+	background-image: var(--cv-poster-grain);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.card-base {
+	border-color: var(--mj-border) !important;
+	box-shadow:
+		inset 0 1px 0 color-mix(in srgb, var(--cv-violet) 26%, transparent),
+		var(--mj-shadow-paper);
+}
+
+/* VHS 侧脊风格子页标头 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.page-header {
+	position: relative;
+	padding-left: 1rem;
+	border-bottom: 1.5px dashed color-mix(in srgb, var(--cv-violet) 46%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.page-header::before {
+	content: "";
+	position: absolute;
+	top: 0.15rem;
+	bottom: 1.05rem;
+	left: 0;
+	width: 4px;
+	border-radius: 2px;
+	background: linear-gradient(
+		to bottom,
+		var(--cv-magenta) 0 34%,
+		var(--cv-violet) 34% 67%,
+		var(--cv-cyan) 67% 100%
+	);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.page-icon {
+	border-radius: 7px;
+	border: 1.5px solid var(--cv-magenta);
+	background: var(--cv-magenta-soft) !important;
+	color: var(--cv-magenta-ink) !important;
+	box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--cv-cyan) 42%, transparent);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.page-count {
+	border-radius: 6px;
+	border: 1.5px dashed var(--cv-cyan);
+	background: var(--cv-cyan-soft);
+	color: var(--cv-cyan-ink);
+	font-family: var(--mj-font-mono);
+	font-weight: 700;
+}
+
+/* 品红 / 冰川青双色标签边框体系 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item {
+	border-radius: 6px;
+	border: 1.25px solid color-mix(in srgb, var(--cv-magenta) 46%, var(--mj-border-strong));
+	background-color: var(--mj-paper-warm);
+	color: var(--mj-ink);
+	transition:
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease,
+		box-shadow 0.18s ease;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(even) {
+	border-color: color-mix(in srgb, var(--cv-cyan) 50%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(3n) {
+	border-color: color-mix(in srgb, var(--cv-violet) 48%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:hover {
+	border-color: var(--cv-magenta);
+	background-color: var(--cv-magenta-soft);
+	color: var(--cv-magenta-ink);
+	box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--cv-cyan) 42%, transparent);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(even):hover {
+	border-color: var(--cv-cyan);
+	background-color: var(--cv-cyan-soft);
+	color: var(--cv-cyan-ink);
+	box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--cv-magenta) 38%, transparent);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.tag-count-badge {
+	border-radius: 4px;
+	background-color: var(--cv-cyan-soft);
+	color: var(--cv-cyan-ink);
+}
+
+/* 收藏级唱片/项目/相册封套框卡片 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
+	position: relative;
+	border-radius: 10px;
+	border: 1px solid var(--mj-border) !important;
+	background-image: var(--cv-poster-grain);
+	overflow: hidden;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	:is(.project-card, .album-card, .friend-card)::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 3px;
+	background: var(--cv-vhs-ribbon);
+	opacity: 0.56;
+	transition: opacity 0.2s ease;
+	pointer-events: none;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	:is(.project-card, .album-card, .friend-card):hover::before {
+	opacity: 1;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card):hover {
+	border-color: var(--cv-cyan) !important;
+	box-shadow:
+		0 0 0 1px color-mix(in srgb, var(--cv-magenta) 34%, transparent),
+		var(--mj-shadow-hover);
+}
+
+/* 筛选条与分类胶囊 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	:is(
+		.category-pill[data-active],
+		.category-pill.active,
+		.timeline-filter-btn[aria-selected="true"],
+		.fcircle-view-btn[aria-selected="true"]
+	) {
+	border: 1.5px solid var(--cv-magenta) !important;
+	background-color: var(--cv-magenta-soft) !important;
+	color: var(--cv-magenta-ink) !important;
+	box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--cv-cyan) 40%, transparent);
+}
+
+/* 归档目录与朋友圈时间轴 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.archive-year-block
+	+ .archive-year-block {
+	border-top: 1.5px dashed color-mix(in srgb, var(--cv-violet) 42%, var(--mj-border));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.fcircle-track {
+	background: repeating-linear-gradient(
+		to bottom,
+		var(--cv-cyan) 0 5px,
+		transparent 5px 10px
+	) !important;
+}
+
+/* 正文引用块与代码块音像封套风 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	blockquote {
+	border-left: 3.5px solid var(--cv-cyan);
+	background-color: var(--mj-paper-warm);
+	border-radius: 0 8px 8px 0;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
+	#swup-container
+	.expressive-code
+	.frame {
+	border-radius: 9px;
+	border: 1px solid var(--mj-border-strong);
+}
+
+/* --------------------------------------------------------------------------
+   6. 聊天室专属皮肤：霓虹音像茶室（亮色海报纸 + 暗色涩谷霓虹夜）
+   -------------------------------------------------------------------------- */
+:root[data-chat-page][data-theme-skin="cyber-vapor"] #chat-page,
+:root[data-chat-page][data-theme-skin="cyber-vapor"] #chat-modal-layer,
+:root[data-chat-page][data-theme-skin="cyber-vapor"] {
+	--skin-surface: #fefdff;
+	--chat-edge-bg: #f3f1fc;
+	--chat-navbar-bg: #fefdff;
+	--skin-rail: #ebe7fa;
+	--skin-canvas: #f3f1fc;
+	--skin-line: #d2c8f0;
+	--skin-line-soft: #e2dcf7;
+	--skin-text: #221d3b;
+	--skin-text-dim: #4e4675;
+	--skin-text-mute: #6e6694;
+	--skin-accent: #b3266b;
+	--skin-accent-soft: #fde4f1;
+	--skin-on-accent: #fefdff;
+	--skin-bubble: #fefdff;
+	--skin-bubble-self: #fde4f1;
+	--skin-bubble-self-text: #221d3b;
+	--skin-input-bg: #faf8ff;
+	--skin-bubble-radius: 12px;
+	--chat-bubble-shadow:
+		0 0 0 1px rgba(114, 85, 220, 0.22),
+		0 3px 10px -2px rgba(34, 29, 59, 0.09);
+	--chat-bubble-tail-shadow-fill: rgba(114, 85, 220, 0.14);
+	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgba(34, 29, 59, 0.12));
+
+	--cv-chat-cyan: #219fb5;
+	--cv-chat-magenta: #d93e88;
+	--cv-chat-violet: #7255dc;
+	--cv-chat-bubble-stroke: rgba(114, 85, 220, 0.34);
+	--cv-chat-self-stroke: rgba(217, 62, 136, 0.42);
+
+	--chat-stats-c2: #219fb5;
+	--chat-stats-c3: #7255dc;
+	--chat-stats-c4: #eba038;
+}
+
+/* 聊天室暗色模式：涩谷深夜 City Pop 音像茶室 */
+:root[data-chat-page][data-theme-skin="cyber-vapor"]:is(
+		.dark:not([data-chat-scheme="light"]),
+		[data-chat-scheme="dark"]
+	)
+	#chat-page,
+:root[data-chat-page][data-theme-skin="cyber-vapor"]:is(
+		.dark:not([data-chat-scheme="light"]),
+		[data-chat-scheme="dark"]
+	)
+	#chat-modal-layer,
+:root[data-chat-page][data-theme-skin="cyber-vapor"]:is(
+		.dark:not([data-chat-scheme="light"]),
+		[data-chat-scheme="dark"]
+	) {
+	--skin-surface: #1c1833;
+	--chat-edge-bg: #131024;
+	--chat-navbar-bg: #1a1630;
+	--skin-rail: #17132b;
+	--skin-canvas: #131024;
+	--skin-line: #332c57;
+	--skin-line-soft: #272145;
+	--skin-text: #f4f1ff;
+	--skin-text-dim: #c6bfe8;
+	--skin-text-mute: #9e95cc;
+	--skin-accent: #ff70b8;
+	--skin-accent-soft: rgba(255, 112, 184, 0.18);
+	--skin-on-accent: #131024;
+	--skin-bubble: #231e3d;
+	--skin-bubble-self: #44214d;
+	--skin-bubble-self-text: #f8f4ff;
+	--skin-input-bg: #221d3d;
+	--chat-bubble-shadow:
+		0 0 0 1px rgba(92, 225, 245, 0.24),
+		0 4px 14px -2px rgba(4, 2, 14, 0.46);
+	--chat-bubble-tail-shadow-fill: rgba(4, 2, 14, 0.36);
+	--chat-bubble-drop-shadow: drop-shadow(0 2.5px 7px rgba(4, 2, 14, 0.44));
+
+	--cv-chat-cyan: #5ce1f5;
+	--cv-chat-magenta: #ff70b8;
+	--cv-chat-violet: #b09cff;
+	--cv-chat-bubble-stroke: rgba(92, 225, 245, 0.32);
+	--cv-chat-self-stroke: rgba(255, 112, 184, 0.46);
+
+	--chat-stats-c2: #5ce1f5;
+	--chat-stats-c3: #b09cff;
+	--chat-stats-c4: #ffbe5c;
+}
+
+/* 聊天室顶部导航与房间头双色 VHS 细饰线 */
+:root[data-chat-page][data-theme-skin="cyber-vapor"] #top-row #navbar > div {
+	border-bottom: 1.5px solid var(--skin-line) !important;
+	box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--cv-chat-magenta) 52%, transparent) !important;
+}
+
+:root[data-chat-page][data-theme-skin="cyber-vapor"] .chat-panel-center .chat-window-header {
+	background: var(--skin-surface) !important;
+	-webkit-backdrop-filter: none !important;
+	backdrop-filter: none !important;
+	border-bottom: 1px solid var(--skin-line) !important;
+	box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--cv-chat-cyan) 44%, transparent);
+}
+
+/* 聊天室中央工作区：轻盈透视扫描点阵底纹（不影响壁纸与文字可读性） */
+:root[data-chat-page][data-theme-skin="cyber-vapor"]
+	.chat-center-workspace
+	> .chat-panel-bg-layer
+	> .chat-panel-bg-scrim {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M0 23.5h24M23.5 0v24' fill='none' stroke='%237255dc' stroke-opacity='0.065' stroke-width='0.75'/%3E%3Ccircle cx='12' cy='12' r='0.95' fill='%23219fb5' fill-opacity='0.16'/%3E%3C/svg%3E");
+	background-size: 24px 24px;
+	background-repeat: repeat;
+}
+
+:root[data-chat-page][data-theme-skin="cyber-vapor"]:is(
+		.dark:not([data-chat-scheme="light"]),
+		[data-chat-scheme="dark"]
+	)
+	.chat-center-workspace
+	> .chat-panel-bg-layer
+	> .chat-panel-bg-scrim {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M0 23.5h24M23.5 0v24' fill='none' stroke='%23b09cff' stroke-opacity='0.08' stroke-width='0.75'/%3E%3Ccircle cx='12' cy='12' r='0.95' fill='%235ce1f5' fill-opacity='0.18'/%3E%3C/svg%3E");
+}
+
+/* 聊天室消息气泡：清透海报白他人气泡 + 霓虹紫/青细描边；淡品红/深梅紫本人气泡 */
+:root[data-chat-page][data-theme-skin="cyber-vapor"] .chat-bubble-other .chat-bubble-shape {
+	stroke: var(--cv-chat-bubble-stroke);
+	stroke-width: 1.4;
+	paint-order: stroke;
+}
+
+:root[data-chat-page][data-theme-skin="cyber-vapor"] .chat-bubble-self .chat-bubble-shape {
+	stroke: var(--cv-chat-self-stroke);
+	stroke-width: 1.4;
+	paint-order: stroke;
+}
+
+:root[data-chat-page][data-theme-skin="cyber-vapor"] .chat-bubble-self:not(.chat-bubble-svg-ready) {
+	box-shadow:
+		0 0 0 1px var(--cv-chat-self-stroke),
+		0 3px 10px -2px rgba(34, 29, 59, 0.1);
+}
+
+:root[data-chat-page][data-theme-skin="cyber-vapor"] .chat-input-dock {
+	background: var(--skin-input-bg);
+	border-top: 1px solid var(--skin-line);
+}
+
+:root[data-chat-page][data-theme-skin="cyber-vapor"] .chat-input-dock:focus-within {
+	border-top-color: var(--cv-chat-cyan);
+	box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--cv-chat-magenta) 36%, transparent);
+}

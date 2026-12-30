@@ -1,0 +1,368 @@
+/* ==========================================================================
+   Zakka Paper Skin — 「马卡龙手账杂货铺」(macaron-journal / zakka-paper)
+   严格限定在 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"] #swup-container
+   为全站子页面提供和纸胶带角标、燕麦点阵手账纸纹理、活页留白装帧与亮暗双模精致打磨，
+   对原版流萤 (classic-firefly) 与其他主题皮肤 0 样式渗漏。
+   ========================================================================== */
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container {
+	--zp-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1' fill='%23ad9276' fill-opacity='0.22'/%3E%3C/svg%3E");
+	--zp-rule-line: rgba(182, 156, 128, 0.22);
+	--zp-margin-guide: color-mix(in srgb, var(--mj-accent) 26%, transparent);
+	--zp-tape-bg: repeating-linear-gradient(
+		-45deg,
+		color-mix(in srgb, var(--mj-accent) 44%, #fffdf8) 0 5px,
+		color-mix(in srgb, var(--mj-accent-soft) 86%, #fffdf8) 5px 10px
+	);
+	--zp-note-bg: color-mix(in srgb, var(--mj-lemon-note) 42%, var(--mj-paper));
+	--zp-note-rule: rgba(196, 165, 96, 0.22);
+	--zp-kraft-pill: color-mix(in srgb, var(--mj-kraft) 64%, var(--mj-paper));
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container {
+	--zp-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='0.95' fill='%23ebceda' fill-opacity='0.095'/%3E%3C/svg%3E");
+	--zp-rule-line: rgba(214, 188, 200, 0.11);
+	--zp-margin-guide: color-mix(in srgb, var(--mj-accent) 28%, transparent);
+	--zp-tape-bg: repeating-linear-gradient(
+		-45deg,
+		color-mix(in srgb, var(--mj-accent) 36%, #2b2333) 0 5px,
+		color-mix(in srgb, var(--mj-paper-warm) 88%, #241f2b) 5px 10px
+	);
+	--zp-note-bg: color-mix(in srgb, var(--mj-lemon-note) 72%, var(--mj-paper));
+	--zp-note-rule: rgba(242, 210, 119, 0.11);
+	--zp-kraft-pill: color-mix(in srgb, var(--mj-kraft) 78%, var(--mj-paper));
+}
+
+/* 1. 通用子页卡片：燕麦哑光棉纸 + 轻柔 20×20 手账点阵底纹 */
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.card-base {
+	background-color: var(--mj-paper) !important;
+	background-image: var(--zp-dot-pattern);
+	background-size: 20px 20px;
+	background-repeat: repeat;
+	border-color: var(--mj-border) !important;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.72),
+		var(--mj-shadow-paper);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.card-base {
+	box-shadow:
+		inset 0 1px 0 rgba(255, 244, 240, 0.05),
+		var(--mj-shadow-paper);
+}
+
+/* 2. 子页标头 (.page-header)：右上角手撕斜纹和纸胶带角标 + 手工虚线页眉分割 */
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.page-header {
+	position: relative;
+	border-bottom: 1.5px dashed color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border-strong));
+	background-image: linear-gradient(
+		to bottom,
+		color-mix(in srgb, var(--mj-paper-warm) 52%, transparent),
+		transparent 86%
+	);
+	border-radius: calc(var(--mj-radius, 14px) - 2px) calc(var(--mj-radius, 14px) - 2px) 0 0;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.page-header::after {
+	content: "";
+	position: absolute;
+	top: -9px;
+	right: 20px;
+	width: 68px;
+	height: 18px;
+	background: var(--zp-tape-bg);
+	opacity: 0.9;
+	pointer-events: none;
+	z-index: 4;
+	transform: rotate(3.2deg);
+	box-shadow: 0 2px 5px rgba(72, 50, 38, 0.1);
+	clip-path: polygon(
+		3% 0%, 97% 0%,
+		100% 24%, 98% 50%, 100% 76%, 97% 100%,
+		3% 100%,
+		0% 76%, 2% 50%, 0% 24%
+	);
+	-webkit-mask-image: linear-gradient(
+		90deg,
+		rgba(0, 0, 0, 0.42) 0%,
+		#000 7%,
+		#000 93%,
+		rgba(0, 0, 0, 0.42) 100%
+	);
+	mask-image: linear-gradient(
+		90deg,
+		rgba(0, 0, 0, 0.42) 0%,
+		#000 7%,
+		#000 93%,
+		rgba(0, 0, 0, 0.42) 100%
+	);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.page-header::after {
+	opacity: 0.68;
+	box-shadow: 0 3px 8px rgba(4, 2, 10, 0.38);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.page-icon {
+	background-color: var(--zp-kraft-pill) !important;
+	border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 54%, var(--mj-kraft-border));
+	color: var(--mj-accent-ink) !important;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.page-count {
+	background-color: var(--zp-kraft-pill);
+	border: 1px dashed color-mix(in srgb, var(--mj-accent) 44%, var(--mj-kraft-border));
+	font-family: var(--mj-font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
+/* 3. 正文 / 关于页 (/posts/*, /about/)：左侧双线手账留白边线 + 轻彩铅章节底纹 + 便签横线引用块 */
+@media (min-width: 768px) {
+	html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+		#swup-container
+		.card-base:has(.markdown-content) {
+		position: relative;
+		background-image:
+			linear-gradient(
+				to right,
+				transparent 22px,
+				var(--zp-margin-guide) 22px 23px,
+				transparent 23px 26px,
+				var(--zp-margin-guide) 26px 27px,
+				transparent 27px
+			),
+			var(--zp-dot-pattern);
+		background-size: 100% 100%, 20px 20px;
+		background-repeat: no-repeat, repeat;
+	}
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	h2 {
+	display: inline-block;
+	padding-inline: 0.2rem 0.35rem;
+	background: linear-gradient(
+		to bottom,
+		transparent 64%,
+		var(--mj-marker) 64% 94%,
+		transparent 94%
+	);
+	border-radius: 3px;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	blockquote {
+	background-color: var(--zp-note-bg);
+	background-image: repeating-linear-gradient(
+		to bottom,
+		transparent 0 calc(1.75em - 1px),
+		var(--zp-note-rule) calc(1.75em - 1px) 1.75em
+	);
+	line-height: 1.75;
+	border-left: 3px solid var(--mj-accent);
+	border-top: 1px dashed color-mix(in srgb, var(--mj-border-strong) 72%, transparent);
+	border-right: 1px dashed color-mix(in srgb, var(--mj-border-strong) 72%, transparent);
+	border-bottom: 1px dashed color-mix(in srgb, var(--mj-border-strong) 72%, transparent);
+	border-radius: 4px 10px 10px 4px;
+	color: var(--mj-ink);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	:not(pre) > code {
+	background-color: var(--zp-kraft-pill);
+	border: 1px solid var(--mj-border);
+	border-radius: 5px;
+	color: var(--mj-accent-ink);
+	font-family: var(--mj-font-mono);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	a {
+	text-decoration-style: dashed;
+	text-underline-offset: 3px;
+}
+
+/* 4. 归档页 (/archive/)：手账目录索引横线与年份牛皮纸页签 */
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.archive-year-block {
+	position: relative;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.archive-year-block
+	a {
+	border-bottom: 1px dotted var(--zp-rule-line);
+	transition:
+		background-color 0.18s var(--mj-ease-paper),
+		border-color 0.18s ease,
+		padding-left 0.18s var(--mj-ease-paper);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.archive-year-block
+	a:hover {
+	border-bottom-color: color-mix(in srgb, var(--mj-accent) 48%, transparent);
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 52%, transparent);
+}
+
+/* 5. 标签页 (/tags/)：五色马卡龙和纸索引签 */
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item {
+	position: relative;
+	padding-left: 0.78rem;
+	box-shadow: var(--mj-shadow-sm);
+	transition:
+		transform 0.18s var(--mj-ease-paper),
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		box-shadow 0.2s var(--mj-ease-paper);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item::before {
+	content: "";
+	position: absolute;
+	left: 4px;
+	top: 50%;
+	width: 3px;
+	height: 52%;
+	transform: translateY(-50%);
+	border-radius: 999px;
+	background: var(--mj-accent);
+	opacity: 0.76;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 2)::before {
+	background: var(--mj-mint);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 3)::before {
+	background: var(--mj-sky);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 4)::before {
+	background: var(--mj-lavender);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(5n + 5)::before {
+	background: var(--mj-lemon);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:hover {
+	transform: translateY(-1.5px);
+	box-shadow: var(--mj-shadow-paper);
+}
+
+/* 6. 友链 (/friends/)、朋友圈 (/fcircle/)、项目 (/projects/)、时间线 (/timeline/)、相册 (/gallery/) 纸品卡片精修 */
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
+	background-color: var(--mj-paper) !important;
+	background-image: linear-gradient(
+		to bottom,
+		color-mix(in srgb, var(--mj-paper-warm) 36%, transparent),
+		transparent 38%
+	);
+	border-color: var(--mj-border) !important;
+	transition:
+		transform 0.2s var(--mj-ease-paper),
+		border-color 0.2s ease,
+		box-shadow 0.22s var(--mj-ease-paper);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card):hover {
+	transform: translateY(-2px);
+	border-color: color-mix(in srgb, var(--mj-accent) 48%, var(--mj-kraft-border)) !important;
+	box-shadow: var(--mj-shadow-hover);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.album-card
+	img {
+	border-bottom: 1px solid var(--mj-border);
+}
+
+/* 7. 404 与子页主按钮：手工印章虚线柔彩底（使用精确转义类选择器，杜绝 [class*=] 触发 Blink 全子树样式失效） */
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	a.bg-\(--primary\) {
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 88%, var(--mj-paper)) !important;
+	border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 72%, var(--mj-kraft-border)) !important;
+	color: var(--mj-accent-ink) !important;
+}
+
+/* 8. 代码块与评论面板：牛皮纸细框收敛 */
+html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+	#swup-container
+	.expressive-code
+	.frame {
+	border-color: color-mix(in srgb, var(--mj-kraft-border) 86%, var(--mj-border));
+}
+
+/* 9. 移动端安全收窄胶带装饰，杜绝 390px 横向溢出 */
+@media (max-width: 640px) {
+	html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+		#swup-container
+		.page-header::after {
+		top: -7px;
+		right: 12px;
+		width: 52px;
+		height: 15px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+		#swup-container
+		:is(.tag-item, .friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
+		transition: none;
+	}
+
+	html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
+		#swup-container
+		:is(.tag-item, .friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card):hover {
+		transform: none;
+	}
+}

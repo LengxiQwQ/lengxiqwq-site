@@ -1,0 +1,275 @@
+/* ==========================================================================
+   冷汐的杂货铺 — 跨主题共享 UI 控件原语（单一事实源）
+   修改这里的 --ui-btn-* / .ui-btn / .ui-icon-btn，全站所有主题的按钮立即同步生效；
+   各皮肤（zakka-paper / strawberry-lace / 未来新主题）只需覆写少量 --ui-* 变量即可换装。
+   ========================================================================== */
+
+/* 1. 全站统一语义按钮原语 (.ui-btn)
+   变体：data-variant="stitched" | "soft" | "ghost" | "seal"
+   尺寸：data-size="xs" | "sm" | "md"
+   色调：data-tone="accent" | "mint" | "sky" | "lemon" | "lavender" */
+:where(.ui-btn),
+:where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn) {
+	--btn-accent: var(--mj-accent, #df7b97);
+	--btn-ink: var(--mj-accent-ink, #a94060);
+	--btn-soft: var(--mj-accent-soft, #fdebf0);
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.32rem;
+	border-radius: var(--ui-btn-radius, 8px);
+	border: var(--ui-btn-border-width, 1.5px) var(--ui-btn-border-style, dashed) var(--ui-btn-border, var(--mj-stitch-card, #d5c3ae));
+	background-color: var(--ui-btn-bg, var(--mj-paper, #fffdf8));
+	background-image: none;
+	color: var(--ui-btn-color, var(--mj-ink-2, #62544f));
+	box-shadow: none;
+	font-family: inherit;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		transform var(--ui-btn-dur, 0.18s) var(--ui-ease, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		border-color 0.16s ease,
+		background-color 0.16s ease,
+		color 0.16s ease,
+		box-shadow 0.2s ease;
+}
+
+/* 5 色马卡龙色调快捷绑定 */
+:where(.ui-btn[data-tone="mint"]) {
+	--btn-accent: var(--mj-mint);
+	--btn-ink: var(--mj-mint-ink);
+	--btn-soft: var(--mj-mint-soft);
+}
+:where(.ui-btn[data-tone="sky"]) {
+	--btn-accent: var(--mj-sky);
+	--btn-ink: var(--mj-sky-ink);
+	--btn-soft: var(--mj-sky-soft);
+}
+:where(.ui-btn[data-tone="lemon"]) {
+	--btn-accent: var(--mj-lemon);
+	--btn-ink: var(--mj-lemon-ink);
+	--btn-soft: var(--mj-lemon-soft);
+}
+:where(.ui-btn[data-tone="lavender"]) {
+	--btn-accent: var(--mj-lavender);
+	--btn-ink: var(--mj-lavender-ink);
+	--btn-soft: var(--mj-lavender-soft);
+}
+
+/* 尺寸规格 */
+:where(.ui-btn[data-size="xs"]) {
+	height: 1.68rem;
+	padding: 0 0.5rem;
+	font-size: 0.72rem;
+	font-weight: 700;
+}
+:where(.ui-btn[data-size="sm"]) {
+	height: 1.96rem;
+	padding: 0 0.68rem;
+	font-size: 0.78rem;
+	font-weight: 700;
+}
+:where(.ui-btn[data-size="md"]) {
+	height: 2.24rem;
+	padding: 0 0.86rem;
+	font-size: 0.84rem;
+	font-weight: 700;
+}
+
+/* 变体：stitched（招牌虚线手账钮，默认） */
+:where(.ui-btn[data-variant="stitched"]),
+:where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed) {
+	border-width: var(--ui-btn-border-width, 1.5px);
+	border-style: var(--ui-btn-border-style, dashed);
+	border-color: var(--ui-btn-border, var(--mj-stitch-card, #d5c3ae));
+}
+
+:where(.ui-btn[data-variant="stitched"]:hover:not(:disabled)),
+:where(.ui-btn[data-variant="stitched"]:focus-visible:not(:disabled)),
+:where(.ui-btn[data-variant="stitched"].is-open),
+:where(.ui-btn[data-variant="stitched"].is-active),
+:where(.ui-btn[data-variant="stitched"].is-playing),
+:where([data-theme-family="macaron"]) :where(
+	.v01-lace-btn,
+	.av01-lace-btn,
+	.mj-btn-dashed
+):is(:hover:not(:disabled), :focus-visible:not(:disabled), .is-open, .is-active, .is-playing) {
+	border-style: var(--ui-btn-hover-border-style, dashed);
+	border-color: var(--btn-accent);
+	background-color: color-mix(in srgb, var(--btn-soft) var(--ui-btn-hover-mix, 72%), var(--ui-btn-bg, var(--mj-paper, #fffdf8)));
+	color: var(--btn-ink);
+	box-shadow: var(--ui-btn-hover-ring, none);
+}
+
+/* 变体：soft（无虚线清爽棉纸次级钮） */
+:where(.ui-btn[data-variant="soft"]),
+:where([data-theme-family="macaron"]) :where(.mj-soft-btn, .av01-soft-btn) {
+	border-radius: var(--ui-soft-btn-radius, 8px);
+	border: 1px solid var(--mj-border, #e5d8c8);
+	background-color: var(--ui-btn-bg, var(--mj-paper, #fffdf8));
+}
+
+/* 变体：ghost（透明轻悬停钮） */
+:where(.ui-btn[data-variant="ghost"]),
+:where([data-theme-family="macaron"]) :where(.mj-soft-btn.is-ghost, .av01-soft-btn.is-ghost) {
+	border-radius: var(--ui-soft-btn-radius, 8px);
+	border: 1px solid transparent;
+	background-color: transparent;
+}
+
+:where(.ui-btn[data-variant="soft"]:hover:not(:disabled)),
+:where(.ui-btn[data-variant="soft"]:focus-visible:not(:disabled)),
+:where(.ui-btn[data-variant="soft"].is-open),
+:where(.ui-btn[data-variant="soft"].is-active),
+:where(.ui-btn[data-variant="soft"].is-current),
+:where(.ui-btn[data-variant="soft"].is-selected),
+:where(.ui-btn[data-variant="ghost"]:hover:not(:disabled)),
+:where(.ui-btn[data-variant="ghost"]:focus-visible:not(:disabled)),
+:where(.ui-btn[data-variant="ghost"].is-open),
+:where(.ui-btn[data-variant="ghost"].is-active),
+:where([data-theme-family="macaron"]) :where(.mj-soft-btn, .av01-soft-btn):is(
+	:hover:not(:disabled),
+	:focus-visible:not(:disabled),
+	.is-open,
+	.is-active,
+	.is-current,
+	.is-selected,
+	.is-playing
+) {
+	border-color: color-mix(in srgb, var(--btn-accent) 44%, transparent);
+	background-color: color-mix(in srgb, var(--btn-soft) 78%, var(--ui-btn-bg, var(--mj-paper, #fffdf8)));
+	color: var(--btn-ink);
+	box-shadow: none;
+}
+
+/* 变体：seal（手账朱红印章钮） */
+:where(.ui-btn[data-variant="seal"]) {
+	border-radius: 6px;
+	border: 1.5px dashed var(--mj-seal, #d65b6c);
+	background-color: color-mix(in srgb, var(--mj-pink-soft, #fdebf0) 58%, var(--ui-btn-bg, var(--mj-paper, #fffdf8)));
+	color: var(--mj-seal-ink, #b63f51);
+	font-family: var(--mj-font-display, inherit);
+}
+:where(.ui-btn[data-variant="seal"]:hover:not(:disabled)),
+:where(.ui-btn[data-variant="seal"]:focus-visible:not(:disabled)) {
+	border-color: var(--mj-seal, #d65b6c);
+	background-color: var(--mj-pink-soft, #fdebf0);
+	color: var(--mj-seal-ink, #b63f51);
+}
+
+/* 统一微缩按压手感（零位移防抖动） */
+:where(.ui-btn:hover:not(:disabled)),
+:where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):hover:not(:disabled) {
+	transform: scale(var(--ui-btn-hover-scale, 1.025));
+}
+
+:where(.ui-btn:active:not(:disabled)),
+:where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):active:not(:disabled) {
+	transform: scale(0.965);
+	box-shadow: none;
+}
+
+:where(.ui-btn:disabled),
+:where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):disabled {
+	opacity: 0.36;
+	cursor: not-allowed;
+	transform: none;
+}
+
+/* 2. 全站统一正圆图标按钮原语 (.ui-icon-btn) */
+:where(.ui-icon-btn) {
+	--btn-accent: var(--mj-accent, #df7b97);
+	--btn-ink: var(--mj-accent-ink, #a94060);
+	--btn-soft: var(--mj-accent-soft, #fdebf0);
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--ui-icon-btn-size, 2.24rem);
+	height: var(--ui-icon-btn-size, 2.24rem);
+	padding: 0;
+	border-radius: 999px;
+	border: 1.5px dashed var(--ui-btn-border, var(--mj-stitch-card, #d5c3ae));
+	background-color: var(--ui-btn-bg, var(--mj-paper, #fffdf8));
+	color: var(--mj-ink-2, #62544f);
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		transform var(--ui-btn-dur, 0.18s) var(--ui-ease, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		border-color 0.16s ease,
+		background-color 0.16s ease,
+		color 0.16s ease,
+		box-shadow 0.2s ease;
+}
+
+:where(.ui-icon-btn[data-size="sm"]) {
+	--ui-icon-btn-size: 1.88rem;
+}
+
+:where(.ui-icon-btn[data-variant="soft-circle"]) {
+	border: 1px solid var(--mj-border, #e5d8c8);
+}
+
+:where(.ui-icon-btn[data-variant="ghost"]) {
+	border: 1px solid transparent;
+	background-color: transparent;
+}
+
+:where(.ui-icon-btn:hover:not(:disabled)),
+:where(.ui-icon-btn:focus-visible:not(:disabled)),
+:where(.ui-icon-btn.is-active),
+:where(.ui-icon-btn.is-open) {
+	border-color: var(--btn-accent);
+	background-color: color-mix(in srgb, var(--btn-soft) 72%, var(--ui-btn-bg, var(--mj-paper, #fffdf8)));
+	color: var(--btn-ink);
+	box-shadow: var(--ui-btn-hover-ring, none);
+}
+
+:where(.ui-icon-btn[data-variant="dashed-circle"]:hover:not(:disabled)),
+:where(.ui-icon-btn[data-variant="dashed-circle"]:focus-visible:not(:disabled)),
+:where(.ui-icon-btn[data-variant="dashed-circle"].is-open) {
+	border-style: dotted;
+	border-width: 2px;
+}
+
+:where(.ui-icon-btn:hover:not(:disabled)) {
+	transform: scale(1.04);
+}
+
+:where(.ui-icon-btn:active:not(:disabled)) {
+	transform: scale(0.95);
+}
+
+:where(.ui-icon-btn:disabled) {
+	opacity: 0.36;
+	cursor: not-allowed;
+	transform: none;
+}
+
+/* 3. 统一手账浮层下拉纸面 (.ui-dropdown-surface) */
+:where(.ui-dropdown-surface) {
+	position: relative;
+	padding: 0.68rem 0.76rem 0.72rem;
+	border-radius: var(--ui-panel-radius, 13px);
+	border: 1px solid var(--mj-border-strong, #d5c3ae);
+	background-color: var(--ui-panel-bg, var(--mj-paper, #fffdf8));
+	background-image: var(--ui-linen-weave, none);
+	background-size: 18px 18px;
+	color: var(--mj-ink, #382e2b);
+}
+
+:where(.ui-dropdown-surface)::before {
+	content: "";
+	position: absolute;
+	inset: 5px;
+	border-radius: calc(var(--ui-panel-radius, 13px) - 4px);
+	border: 1px dashed var(--ui-panel-stitch, color-mix(in srgb, var(--mj-accent, #df7b97) 26%, var(--mj-border-strong, #d5c3ae)));
+	pointer-events: none;
+	z-index: 0;
+}
+
+/* 减弱小物件微缩放偏好联动 */
+html[data-mj-mini-scale="off"] :is(.ui-btn, .ui-icon-btn):hover {
+	transform: none !important;
+}

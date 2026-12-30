@@ -1,20 +1,19 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { untrack } from "svelte";
+import { hydrateShellData } from "../services/shellDataStore.svelte";
+import { openThemeSearch } from "../services/themeRuntime.svelte";
 import MacaronCenterFeed from "./MacaronCenterFeed.svelte";
-import MacaronPageShell from "./MacaronPageShell.svelte";
-import {
-	applyMotionPrefsToDom,
-	clearMotionPrefsFromDom,
-	readMotionPrefs,
-} from "./motionPrefs";
 import type { MacaronHomeData } from "./types";
-import ZakkaGrandHero from "./ZakkaGrandHero.svelte";
 
 interface Props {
 	data: MacaronHomeData;
 }
 
 let { data }: Props = $props();
+
+// 首页 SSR 数据立即可同步注水至全站常驻外壳仓库，
+// 让 Swup 外的 Hero / Navbar / LeftRail / RightRail / Footer 首屏零等待复用且切页不重载！
+hydrateShellData(untrack(() => data));
 
 let selectedCategory = $state<string | null>(null);
 let selectedTag = $state<string | null>(null);
@@ -38,39 +37,18 @@ function handleSelectTag(tag: string | null) {
 		}
 	}
 }
-
-onMount(() => {
-	applyMotionPrefsToDom(readMotionPrefs());
-	return () => {
-		clearMotionPrefsFromDom();
-	};
-});
 </script>
 
-<MacaronPageShell {data} layout="three-col">
-	{#snippet hero(shell)}
-		<ZakkaGrandHero
-			siteTitle={data.siteTitle}
-			subtitles={data.subtitles}
-			avatar={data.profile.avatar}
-			ownerName={data.profile.name}
-			socialLinks={data.profile.links}
-			onCopyToast={shell.showToast}
-			onScrollToDesk={shell.scrollToDesk}
-		/>
-	{/snippet}
-
-	{#snippet children(shell)}
-		<MacaronCenterFeed
-			projects={data.projects}
-			posts={data.posts}
-			categories={data.categories}
-			{selectedCategory}
-			{selectedTag}
-			initialPage={data.initialPage}
-			onSelectCategory={handleSelectCategory}
-			onSelectTag={handleSelectTag}
-			onOpenSearch={shell.openSearch}
-		/>
-	{/snippet}
-</MacaronPageShell>
+<div id="mj-zakka-desk" class="mj-home-feed-host">
+	<MacaronCenterFeed
+		projects={data.projects}
+		posts={data.posts}
+		categories={data.categories}
+		{selectedCategory}
+		{selectedTag}
+		initialPage={data.initialPage}
+		onSelectCategory={handleSelectCategory}
+		onSelectTag={handleSelectTag}
+		onOpenSearch={openThemeSearch}
+	/>
+</div>

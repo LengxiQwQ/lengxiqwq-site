@@ -613,7 +613,7 @@ function goPage(p: number, shouldScroll = true) {
 		right: 0;
 		bottom: 0;
 		height: 6px;
-		background-image: var(--v01-wave-accent);
+		background-image: var(--ui-wave-accent, var(--v01-wave-accent));
 		background-repeat: repeat-x;
 		background-size: 18px 6px;
 		clip-path: inset(0 100% 0 0);
@@ -1203,7 +1203,7 @@ function goPage(p: number, shouldScroll = true) {
 				var(--mj-sheet-bg, var(--mj-paper)),
 				var(--mj-sheet-bg, var(--mj-paper))
 			),
-			var(--v01-wave-accent);
+			var(--ui-wave-accent, var(--v01-wave-accent));
 		background-repeat: no-repeat, repeat-x;
 		background-position: right 100%, left 100%;
 		background-size: 100% 6px, 18px 6px;

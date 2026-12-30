@@ -1,8 +1,13 @@
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
-import { installChatKeyboardViewport } from "./chatViewport";
+import {
+	applyHomeThemeToDocument,
+	getStoredHomeTheme,
+} from "@/components/home-themes/state";
 import type { ChatRoomMeta, InterconnectSite } from "@/types/chatConfig";
+import { isChatMockMode } from "./chatMockData";
 import { privateMusic } from "./chatPrivateMusic.svelte";
+import { installChatKeyboardViewport } from "./chatViewport";
 import { updatePlaybackDiagnostic } from "./musicTrace";
 import type { ChatMusicTrack } from "./musicTypes";
 import { normalizeServerUrl } from "./services/format";
@@ -47,15 +52,17 @@ const {
 	siteAvatar = "",
 }: Props = $props();
 
+const mockMode = isChatMockMode();
+
 const config: ChatRuntimeConfig = {
 	get chatServerUrl() {
-		return chatServerUrl;
+		return mockMode ? "" : chatServerUrl;
 	},
 	get normalizedChatServer() {
-		return normalizeServerUrl(chatServerUrl);
+		return mockMode ? "" : normalizeServerUrl(chatServerUrl);
 	},
 	get walineServerUrl() {
-		return walineServerUrl;
+		return mockMode ? "" : walineServerUrl;
 	},
 	get playlistOutApiUrl() {
 		return playlistOutApiUrl;
@@ -252,18 +259,25 @@ $effect(() => {
 
 $effect(() => {
 	const userKey = session.currentUser?.userKey;
-	if (!engine.hasAppMounted || !userKey) return;
+	if (mockMode || !engine.hasAppMounted || !userKey) return;
 	untrack(() => {
 		session.syncPushForUser(config.normalizedChatServer, userKey);
 	});
 });
 
 onMount(() => {
+	applyHomeThemeToDocument(getStoredHomeTheme());
+
 	// 弹窗、灯箱关闭时可能以脚本恢复焦点，沿用触发操作的输入方式。
 	const root = document.documentElement;
 	const onPointer = () => root.toggleAttribute("data-chat-pointer", true);
 	const onKeyboard = (event: KeyboardEvent) => {
-		if (!event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+		if (
+			!event.isComposing &&
+			!event.metaKey &&
+			!event.ctrlKey &&
+			!event.altKey
+		) {
 			root.removeAttribute("data-chat-pointer");
 		}
 	};

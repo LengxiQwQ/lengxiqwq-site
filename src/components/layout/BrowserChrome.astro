@@ -45,18 +45,35 @@
     const observer = new MutationObserver((changes) => {
         const darkState = document.documentElement.classList.contains("dark");
         const hueValue = document.documentElement.style.getPropertyValue("--hue");
-        const chatChanged = changes.some(({ attributeName }) =>
-            attributeName === "data-chat-page" || attributeName === "data-chat-theme"
+        const themeAttrChanged = changes.some(({ attributeName }) =>
+            attributeName === "data-chat-page" ||
+            attributeName === "data-chat-theme" ||
+            attributeName === "data-site-theme" ||
+            attributeName === "data-theme-skin" ||
+            attributeName === "data-route-mode" ||
+            attributeName === "data-macaron-accent"
         );
-        if (!chatChanged && darkState === lastDarkState && hueValue === lastHueValue) return;
+        if (!themeAttrChanged && darkState === lastDarkState && hueValue === lastHueValue) return;
         lastDarkState = darkState;
         lastHueValue = hueValue;
         // MutationObserver 已合并同一轮的修改，在浏览器绘制新背景前同步边缘色。
         syncBrowserTheme();
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-chat-page", "data-chat-theme"] });
+    observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: [
+            "class",
+            "style",
+            "data-chat-page",
+            "data-chat-theme",
+            "data-site-theme",
+            "data-theme-skin",
+            "data-route-mode",
+            "data-macaron-accent",
+        ],
+    });
     document.addEventListener("astro:page-load", syncBrowserTheme);
-    document.addEventListener("swup:contentReplaced", syncBrowserTheme);
+    document.addEventListener("swup:content:replace", syncBrowserTheme);
     window.addEventListener("pageshow", syncBrowserTheme);
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden) syncBrowserTheme();

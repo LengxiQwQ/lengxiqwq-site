@@ -1,11 +1,18 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import "../skins/registerAllRetainedSkins";
+import SynthCassetteStage from "../skins/cyber-vapor/SynthCassetteStage.svelte";
+import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
+import CassetteSodaStage from "../skins/ocean-soda/CassetteSodaStage.svelte";
+import MusicBoxStage from "../skins/strawberry-lace/MusicBoxStage.svelte";
 import MacaronIcon, { type MacaronIconName } from "./MacaronIcon.svelte";
 import type { MusicBridgeSnapshot } from "./musicStore.svelte";
+import type { MacaronTrack } from "./types";
 import { playZakkaSfx } from "./zakkaSfx";
 
 interface Props {
 	musicState: MusicBridgeSnapshot;
+	initialPlaylist?: MacaronTrack[];
 	onTogglePlay: () => void;
 	onPrevTrack: () => void;
 	onNextTrack: () => void;
@@ -19,6 +26,7 @@ interface Props {
 
 let {
 	musicState,
+	initialPlaylist = [],
 	onTogglePlay,
 	onPrevTrack,
 	onNextTrack,
@@ -41,8 +49,13 @@ let lrcScrollEl: HTMLDivElement | null = $state(null);
 let progressEl: HTMLDivElement | null = $state(null);
 let volEl: HTMLDivElement | null = $state(null);
 
+const allSkins = getAllMacaronSkins();
+const effectivePlaylist = $derived(
+	musicState.playlist.length > 0 ? musicState.playlist : initialPlaylist,
+);
+
 const currentTrack = $derived(
-	musicState.playlist[musicState.currentIndex] ?? musicState.playlist[0],
+	effectivePlaylist[musicState.currentIndex] ?? effectivePlaylist[0],
 );
 
 const displayProgress = $derived(
@@ -72,7 +85,7 @@ const playModeIcon = $derived<MacaronIconName>(
 );
 
 const trackCounter = $derived(
-	`${String(musicState.currentIndex + 1).padStart(2, "0")} / ${String(Math.max(1, musicState.playlist.length)).padStart(2, "0")}`,
+	`${String(musicState.currentIndex + 1).padStart(2, "0")} / ${String(Math.max(1, effectivePlaylist.length)).padStart(2, "0")}`,
 );
 
 const playModeLabel = $derived(
@@ -223,9 +236,11 @@ onMount(() => {
 
 {#if currentTrack}
 	<section class="mj-music-card" aria-label="杂货铺音乐盒">
-		<!-- 顶部极简标题栏（无多余蝴蝶结） + 清爽圆角矩形歌词开关 -->
+		<!-- 顶部标题栏 + 歌词开关（文案随皮肤首帧零闪烁切换） -->
 		<div class="mj-music-lid">
-			<span class="mj-music-heading">杂货铺音乐盒</span>
+			{#each allSkins as skin (skin.skinId)}
+				<span class="mj-music-heading" data-skin-only={skin.skinId}>{skin.musicHeading ?? "杂货铺音乐盒"}</span>
+			{/each}
 			<button
 				type="button"
 				class="mj-lrc-toggle"
@@ -240,59 +255,92 @@ onMount(() => {
 		</div>
 
 		<div class="mj-music-inner">
-			<!-- 奶油迷你黑胶唱机舞台：无外圈虚线、大封面细黑胶环、细黑胶色圆孔 + 精准落针唱臂 -->
-			<div class="mj-stage-vinyl">
-				<div class="mj-vinyl-unit">
-					<div class="mj-vinyl-platter">
-						<div class="mj-vinyl-grooves" class:is-spinning={musicState.isPlaying}>
-							<div class="mj-vinyl-center-art">
-								<img
-									src={currentTrack.cover}
-									alt={`${currentTrack.name} - ${currentTrack.artist}`}
-									width="46"
-									height="46"
-									loading="eager"
-									decoding="async"
-								/>
+			{#each allSkins as skin (skin.skinId)}
+				<div class="mj-skin-player-stage" data-skin-only={skin.skinId}>
+					{#if skin.skinId === "strawberry-lace"}
+						<MusicBoxStage
+							{currentTrack}
+							{musicState}
+							{isDraggingProgress}
+							{displayCurrentTime}
+							{trackCounter}
+							onTogglePlay={handlePlayClick}
+						/>
+					{:else if skin.skinId === "ocean-soda"}
+						<CassetteSodaStage
+							{currentTrack}
+							{musicState}
+							{isDraggingProgress}
+							{displayCurrentTime}
+							{trackCounter}
+							onTogglePlay={handlePlayClick}
+						/>
+					{:else if skin.skinId === "cyber-vapor"}
+						<SynthCassetteStage
+							{currentTrack}
+							{musicState}
+							{isDraggingProgress}
+							{displayCurrentTime}
+							{trackCounter}
+							onTogglePlay={handlePlayClick}
+						/>
+					{:else}
+						<!-- 奶油迷你黑胶唱机舞台：无外圈虚线、大封面细黑胶环、细黑胶色圆孔 + 精准落针唱臂 -->
+						<div class="mj-stage-vinyl">
+							<div class="mj-vinyl-unit">
+								<div class="mj-vinyl-platter">
+									<div class="mj-vinyl-grooves" class:is-spinning={musicState.isPlaying}>
+										<div class="mj-vinyl-center-art">
+											<img
+												src={currentTrack.cover}
+												alt={`${currentTrack.name} - ${currentTrack.artist}`}
+												width="46"
+												height="46"
+												loading="lazy"
+												decoding="async"
+											/>
+										</div>
+										<span class="mj-vinyl-spindle" aria-hidden="true"></span>
+									</div>
+								</div>
+
+								<!-- 唱臂轴心坐落于转盘右上角，暂停停靠盘缘外，播放精准压在细黑胶环上 -->
+								<svg
+									class="mj-vinyl-arm"
+									class:is-playing={musicState.isPlaying}
+									viewBox="0 0 38 62"
+									width="34"
+									height="56"
+									aria-hidden="true"
+								>
+									<circle cx="27" cy="9" r="5" fill="var(--mj-paper)" stroke="var(--mj-border-strong)" stroke-width="1.35" />
+									<circle cx="27" cy="9" r="2" fill="var(--mj-ink-3)" />
+									<path d="M27 13.5 L23.5 39.5 L12.5 50.5" fill="none" stroke="var(--mj-ink-2)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+									<rect x="8.5" y="48.2" width="7.6" height="4.4" rx="1.4" transform="rotate(-44 12.2 50.4)" fill="var(--mj-accent)" stroke="var(--mj-accent-ink)" stroke-width="0.9" />
+								</svg>
 							</div>
-							<span class="mj-vinyl-spindle" aria-hidden="true"></span>
+
+							<div class="mj-track-plate">
+								<div class="mj-music-title" title={currentTrack.name}>
+									{musicState.error || currentTrack.name}
+								</div>
+								<div class="mj-music-artist" title={currentTrack.artist}>
+									{currentTrack.artist}
+								</div>
+								<div class="mj-time-readout mj-tabular" aria-live="polite">
+									{#if musicState.duration > 0 || isDraggingProgress}
+										<span>{displayCurrentTime}</span>
+										<span class="mj-time-slash">/</span>
+										<span>{musicState.durationStr}</span>
+									{:else}
+										<span>{trackCounter}</span>
+									{/if}
+								</div>
+							</div>
 						</div>
-					</div>
-
-					<!-- 唱臂轴心坐落于转盘右上角，暂停停靠盘缘外，播放精准压在细黑胶环上 -->
-					<svg
-						class="mj-vinyl-arm"
-						class:is-playing={musicState.isPlaying}
-						viewBox="0 0 38 62"
-						width="34"
-						height="56"
-						aria-hidden="true"
-					>
-						<circle cx="27" cy="9" r="5" fill="var(--mj-paper)" stroke="var(--mj-border-strong)" stroke-width="1.35" />
-						<circle cx="27" cy="9" r="2" fill="var(--mj-ink-3)" />
-						<path d="M27 13.5 L23.5 39.5 L12.5 50.5" fill="none" stroke="var(--mj-ink-2)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-						<rect x="8.5" y="48.2" width="7.6" height="4.4" rx="1.4" transform="rotate(-44 12.2 50.4)" fill="var(--mj-accent)" stroke="var(--mj-accent-ink)" stroke-width="0.9" />
-					</svg>
+					{/if}
 				</div>
-
-				<div class="mj-track-plate">
-					<div class="mj-music-title" title={currentTrack.name}>
-						{musicState.error || currentTrack.name}
-					</div>
-					<div class="mj-music-artist" title={currentTrack.artist}>
-						{currentTrack.artist}
-					</div>
-					<div class="mj-time-readout mj-tabular" aria-live="polite">
-						{#if musicState.duration > 0 || isDraggingProgress}
-							<span>{displayCurrentTime}</span>
-							<span class="mj-time-slash">/</span>
-							<span>{musicState.durationStr}</span>
-						{:else}
-							<span>{trackCounter}</span>
-						{/if}
-					</div>
-				</div>
-			</div>
+			{/each}
 
 			<!-- 进度条与音量行 -->
 			<div class="mj-cassette-meters">
@@ -490,7 +538,7 @@ onMount(() => {
 				<div class="mj-drawer-inner">
 					<div class="mj-drawer-divider"></div>
 					<div class="mj-playlist-viewport" role="listbox" tabindex="-1" aria-label="播放列表">
-						{#each musicState.playlist as song, i (song.url)}
+						{#each effectivePlaylist as song, i (song.url)}
 							{@const isCurrent = i === musicState.currentIndex}
 							<button
 								type="button"

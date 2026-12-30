@@ -437,7 +437,7 @@ html[data-wallpaper-mode="fullscreen"] body.is-home:not(.sticky-navbar):not(.dyn
    首页随滚动从 0 缓缓升到配置值，非首页固定为配置值（均复用 overlay 的 blur 配置）。
    非首页的 filter fallback 到 --overlay-blur，避免壁纸显示后等 JS 设置 --fullscreen-blur 才模糊 */
 #wallpaper-wrapper.wallpaper-fullscreen img,
-#wallpaper-wrapper.wallpaper-fullscreen img[class*="object-cover"] {
+#wallpaper-wrapper.wallpaper-fullscreen img.object-cover {
     width: 100% !important;
     height: 100% !important;
     object-fit: cover !important;
@@ -453,7 +453,7 @@ html[data-wallpaper-mode="fullscreen"] body.is-home #wallpaper-wrapper img {
     filter: blur(var(--fullscreen-blur, 0px)) !important;
 }
 body.is-home #wallpaper-wrapper.wallpaper-fullscreen img,
-body.is-home #wallpaper-wrapper.wallpaper-fullscreen img[class*="object-cover"] {
+body.is-home #wallpaper-wrapper.wallpaper-fullscreen img.object-cover {
     filter: blur(var(--fullscreen-blur, 0px)) !important;
 }
 

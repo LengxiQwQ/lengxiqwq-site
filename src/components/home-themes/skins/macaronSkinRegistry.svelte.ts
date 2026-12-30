@@ -1,0 +1,126 @@
+import type { MusicBridgeSnapshot } from "../macaron/musicStore.svelte";
+import type { MacaronProfileData, MacaronTrack } from "../macaron/types";
+import {
+	BRAND_LOGO_LOCKUP,
+	type FooterMascotItem,
+} from "../macaron/variantAssets";
+import type { ThemeSkinId } from "../registry";
+import { ATELIER_V01_FOOTER_PEEKERS } from "./strawberry-lace/assets";
+
+export interface ProfileBoardSlotProps {
+	profile: MacaronProfileData;
+	avatarSecretActive: boolean;
+	avatarBurstKey: number;
+	onAvatarTap: () => void;
+}
+
+export interface PlayerStageSlotProps {
+	currentTrack: MacaronTrack;
+	musicState: MusicBridgeSnapshot;
+	isDraggingProgress: boolean;
+	displayCurrentTime: string;
+	trackCounter: string;
+	onTogglePlay: () => void;
+}
+
+export interface MacaronSkinConfig {
+	skinId: ThemeSkinId;
+	/** 导航栏招牌徽章图（缺省使用默认融合招牌） */
+	brandLogoSrc?: string;
+	/** 导航栏品牌使用紧凑圆形徽章 + 文字标题（如草莓店员徽章）还是宽幅锁标 */
+	brandMode?: "lockup" | "badge-title";
+	/** 导航栏招牌旁的小型手工徽标文案 */
+	navbarBadgeText?: string;
+	/** 聊天室皮肤展示名称 */
+	chatThemeName?: string;
+	/** 音乐盒标题文案 */
+	musicHeading?: string;
+	/** 页脚印章文案 */
+	footerSealLabel?: string;
+	/** 专属页脚探头角色池（缺省则从 23 位通用角色池随机抽选 6 位） */
+	footerMascots?: readonly FooterMascotItem[];
+	/** 是否显示顶部和纸胶带 / 扇贝蕾丝装饰 */
+	showFooterScallop?: boolean;
+}
+
+const STRAWBERRY_MASCOTS: readonly FooterMascotItem[] =
+	ATELIER_V01_FOOTER_PEEKERS.map((item) => ({
+		id: item.id,
+		name: item.name,
+		anime: item.anime,
+		src: item.src,
+		edgeOffsetPct: 6.2,
+		morning: item.morning,
+		afternoon: item.afternoon,
+		evening: item.evening,
+		night: item.night,
+	}));
+
+const DEFAULT_ZAKKA_SKIN: MacaronSkinConfig = {
+	skinId: "zakka-paper",
+	brandLogoSrc: BRAND_LOGO_LOCKUP.src,
+	brandMode: "lockup",
+	navbarBadgeText: "手账铺",
+	chatThemeName: "燕麦手账茶室",
+	musicHeading: "杂货铺音乐盒",
+	footerSealLabel: "手账封底",
+	showFooterScallop: false,
+};
+
+/**
+ * 4 套保留皮肤纯静态元数据定义表：
+ * 不在 .svelte.ts 注册表中缓存或经 $state 代理包装任何 Svelte 组件构造函数，
+ * 各皮肤专属插槽组件由父级 .svelte 组件直接静态导入，彻底根除 Vite Dev SSR HMR 后 ssr_context 实例分裂报错。
+ */
+const STATIC_RETAINED_SKINS: Record<string, MacaronSkinConfig> = {
+	"zakka-paper": DEFAULT_ZAKKA_SKIN,
+	"strawberry-lace": {
+		...DEFAULT_ZAKKA_SKIN,
+		skinId: "strawberry-lace",
+		navbarBadgeText: "草莓糖纸",
+		chatThemeName: "草莓蕾丝茶室",
+		musicHeading: "草莓蕾丝八音盒",
+		footerSealLabel: "草莓糖纸封底",
+		footerMascots: STRAWBERRY_MASCOTS,
+		showFooterScallop: true,
+	},
+	"ocean-soda": {
+		...DEFAULT_ZAKKA_SKIN,
+		skinId: "ocean-soda",
+		navbarBadgeText: "海盐汽水",
+		chatThemeName: "海盐汽水茶室",
+		musicHeading: "汽水随身听",
+		footerSealLabel: "海风封底",
+		showFooterScallop: false,
+	},
+	"cyber-vapor": {
+		...DEFAULT_ZAKKA_SKIN,
+		skinId: "cyber-vapor",
+		navbarBadgeText: "VHS",
+		chatThemeName: "霓虹音像茶室",
+		musicHeading: "HI-FI 磁带机",
+		footerSealLabel: "音像封底",
+		showFooterScallop: false,
+	},
+};
+
+export const RETAINED_MACARON_SKIN_IDS = [
+	"zakka-paper",
+	"strawberry-lace",
+	"ocean-soda",
+	"cyber-vapor",
+] as const;
+
+export function hasRegisteredMacaronSkin(skinId: ThemeSkinId): boolean {
+	return Object.hasOwn(STATIC_RETAINED_SKINS, skinId);
+}
+
+export function getMacaronSkinConfig(skinId: ThemeSkinId): MacaronSkinConfig {
+	return STATIC_RETAINED_SKINS[skinId] ?? DEFAULT_ZAKKA_SKIN;
+}
+
+export function getAllMacaronSkins(): MacaronSkinConfig[] {
+	return RETAINED_MACARON_SKIN_IDS.map(
+		(id) => STATIC_RETAINED_SKINS[id] ?? { ...DEFAULT_ZAKKA_SKIN, skinId: id },
+	);
+}

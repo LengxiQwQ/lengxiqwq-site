@@ -9,8 +9,6 @@ import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import "@/styles/markdown.css";
 import "@/styles/markdown-extend.styl";
-import "@/styles/pages/common.css";
-import "@/styles/pages/dynamic.css";
 import "@fancyapps/ui/dist/fancybox/fancybox.css";
 import "@/styles/fancybox-custom.css";
 import { formatDynamicDate } from "@/utils/date-utils";
@@ -52,7 +50,7 @@ const currentUrl = url(`/dynamic/${slug}/`);
 ---
 
 <MainGridLayout title={pageTitle} description={pageDescription}>
-	<section class="page-shell" aria-labelledby="dynamic-detail-title">
+	<section class="page-shell" data-page="dynamic" aria-labelledby="dynamic-detail-title">
 		<header class="page-header card-base">
 			<div class="page-heading">
 				<a

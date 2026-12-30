@@ -1,25 +1,44 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
+import "../skins/registerAllRetainedSkins";
+import { getSiteCurrentYear } from "../services/calendarModel";
+import { themeRuntime } from "../services/themeRuntime.svelte";
+import NeonPulseBellSvg from "../skins/cyber-vapor/NeonPulseBellSvg.svelte";
+import {
+	getAllMacaronSkins,
+	getMacaronSkinConfig,
+} from "../skins/macaronSkinRegistry.svelte";
+import RamuneBellSvg from "../skins/ocean-soda/RamuneBellSvg.svelte";
+import StrawberryBellSvg from "../skins/strawberry-lace/StrawberryBellSvg.svelte";
 import MacaronFooterSignature from "./MacaronFooterSignature.svelte";
 import type { MacaronFriendItem } from "./types";
-import {
-	FOOTER_MASCOTS,
-	type FooterMascotItem,
-	pickRandomFooterMascots,
-} from "./variantAssets";
+import { FOOTER_MASCOTS, type FooterMascotItem } from "./variantAssets";
 import { playZakkaSfx } from "./zakkaSfx";
 
 interface Props {
 	siteTitle: string;
-	friends: MacaronFriendItem[];
+	friends?: MacaronFriendItem[];
 }
 
-let { siteTitle, friends: _friends }: Props = $props();
+let { siteTitle, friends: _friends = [] }: Props = $props();
 
 const FOOTER_SLOT_COUNT = 6;
+const allSkins = getAllMacaronSkins();
+const defaultMascots: readonly FooterMascotItem[] = FOOTER_MASCOTS.slice(
+	0,
+	FOOTER_SLOT_COUNT,
+);
+const strawberryMascots: readonly FooterMascotItem[] =
+	getMacaronSkinConfig("strawberry-lace").footerMascots?.slice(
+		0,
+		FOOTER_SLOT_COUNT,
+	) ?? defaultMascots;
 
-// 客户端挂载时立即从 25 位不重复角色池中随机抽 6 位上岗，避免 SSR 固定名单闪现
-let displayedMascots = $state<FooterMascotItem[]>([]);
+const mascotPools = [
+	{ key: "default", items: defaultMascots },
+	{ key: "strawberry", items: strawberryMascots },
+] as const;
+
 let activeMascotId = $state<string | null>(null);
 let activeGreeting = $state("");
 let summonedAll = $state(false);
@@ -32,25 +51,33 @@ function dismissBubble() {
 	activeMascotId = null;
 }
 
-function rerollMascots() {
-	displayedMascots = pickRandomFooterMascots(FOOTER_SLOT_COUNT);
-	summonedAll = false;
-	activeMascotId = null;
-	activeGreeting = "";
-	bellSpeakCursor = -1;
+function getActiveMascotList(): readonly FooterMascotItem[] {
+	return themeRuntime.skin === "strawberry-lace"
+		? strawberryMascots
+		: defaultMascots;
 }
 
+let prevObservedSkin: string | null = null;
+
+$effect(() => {
+	const currentSkin = themeRuntime.skin;
+	if (typeof window === "undefined") return;
+	if (prevObservedSkin === null) {
+		prevObservedSkin = currentSkin;
+		return;
+	}
+	if (currentSkin !== prevObservedSkin) {
+		prevObservedSkin = currentSkin;
+		untrack(() => {
+			summonedAll = false;
+			activeMascotId = null;
+			activeGreeting = "";
+			bellSpeakCursor = -1;
+		});
+	}
+});
+
 onMount(() => {
-	rerollMascots();
-	let lastRoute = window.location.pathname + window.location.search;
-
-	const handleRouteChange = () => {
-		const nextRoute = window.location.pathname + window.location.search;
-		if (nextRoute === lastRoute) return;
-		lastRoute = nextRoute;
-		rerollMascots();
-	};
-
 	const onDocPointerDown = (e: PointerEvent) => {
 		if (!activeMascotId) return;
 		const target = e.target as Node | null;
@@ -63,23 +90,10 @@ onMount(() => {
 		}
 	};
 
-	type SwupLike = {
-		hooks?: {
-			on?: (event: string, fn: () => void) => void;
-			off?: (event: string, fn: () => void) => void;
-		};
-	};
-	const swup = (window as Window & { swup?: SwupLike }).swup;
-	swup?.hooks?.on?.("page:view", handleRouteChange);
-	document.addEventListener("astro:page-load", handleRouteChange);
-	window.addEventListener("popstate", handleRouteChange);
 	document.addEventListener("pointerdown", onDocPointerDown);
 	document.addEventListener("keydown", onDocKeyDown);
 
 	return () => {
-		swup?.hooks?.off?.("page:view", handleRouteChange);
-		document.removeEventListener("astro:page-load", handleRouteChange);
-		window.removeEventListener("popstate", handleRouteChange);
 		document.removeEventListener("pointerdown", onDocPointerDown);
 		document.removeEventListener("keydown", onDocKeyDown);
 		if (bellTimer) clearTimeout(bellTimer);
@@ -108,10 +122,7 @@ function handleMascotClick(mascot: FooterMascotItem, idx: number) {
 
 // 杂货铺桌沿小按铃：首次按铃全员从页脚背后跃起，把小手搭在卡片顶边上常驻露面；继续按铃挨个轮流发言！
 function pressCounterBell() {
-	const activeList =
-		displayedMascots.length > 0
-			? displayedMascots
-			: FOOTER_MASCOTS.slice(0, FOOTER_SLOT_COUNT);
+	const activeList = getActiveMascotList();
 	if (activeList.length === 0) return;
 
 	if (bellTimer) clearTimeout(bellTimer);
@@ -151,7 +162,7 @@ const footerLinks = [
 	{ label: "关于冷汐", href: "/about/" },
 ];
 
-const currentYear = new Date().getFullYear();
+const currentYear = getSiteCurrentYear();
 </script>
 
 <footer class="mj-footer-zone">
@@ -162,40 +173,44 @@ const currentYear = new Date().getFullYear();
 		class:is-summoned={summonedAll}
 		aria-label="躲在页脚背后的 6 位探头小店员"
 	>
-		{#each displayedMascots as mascot, idx (mascot.id)}
-			{@const isSpeaking = activeMascotId === mascot.id}
-			{@const isPopped = summonedAll || isSpeaking}
-			<div
-				class="mj-peek-slot"
-				style={`--wave-delay:${idx * 68}ms; --peek-edge-drop:${mascot.edgeOffsetPct}%`}
-			>
-				{#if isSpeaking}
-					<div class="mj-peek-bubble" role="status">
-						<span class="mj-peek-speaker">
-							{mascot.name}
-							<small>{mascot.anime}</small>
-						</span>
-						<span>{activeGreeting}</span>
+		{#each mascotPools as pool (pool.key)}
+			<div class="mj-peek-group" data-for-skin={pool.key}>
+				{#each pool.items as mascot, idx (mascot.id)}
+					{@const isSpeaking = activeMascotId === mascot.id}
+					{@const isPopped = summonedAll || isSpeaking}
+					<div
+						class="mj-peek-slot"
+						style={`--wave-delay:${idx * 68}ms; --peek-edge-drop:${mascot.edgeOffsetPct}%`}
+					>
+						{#if isSpeaking}
+							<div class="mj-peek-bubble" role="status">
+								<span class="mj-peek-speaker">
+									{mascot.name}
+									<small>{mascot.anime}</small>
+								</span>
+								<span>{activeGreeting}</span>
+							</div>
+						{/if}
+						<button
+							type="button"
+							class="mj-peek-btn"
+							class:is-popped={isPopped}
+							class:is-speaking={isSpeaking}
+							aria-expanded={isPopped}
+							aria-label={`点击让躲在页脚后的${mascot.name}探头打招呼`}
+							onclick={() => handleMascotClick(mascot, idx)}
+						>
+							<img
+								src={mascot.src}
+								alt={mascot.name}
+								width="104"
+								height="96"
+								loading="lazy"
+								decoding="async"
+							/>
+						</button>
 					</div>
-				{/if}
-				<button
-					type="button"
-					class="mj-peek-btn"
-					class:is-popped={isPopped}
-					class:is-speaking={isSpeaking}
-					aria-expanded={isPopped}
-					aria-label={`点击让躲在页脚后的${mascot.name}探头打招呼`}
-					onclick={() => handleMascotClick(mascot, idx)}
-				>
-					<img
-						src={mascot.src}
-						alt={mascot.name}
-						width="104"
-						height="96"
-						loading="lazy"
-						decoding="async"
-					/>
-				</button>
+				{/each}
 			</div>
 		{/each}
 
@@ -209,86 +224,104 @@ const currentYear = new Date().getFullYear();
 				onclick={pressCounterBell}
 			>
 				<span class="mj-bell-tip" aria-hidden="true">{summonedAll ? "下一位~" : "呼叫店员"}</span>
-				<svg class="mj-bell-svg" viewBox="0 0 48 38" width="46" height="36" aria-hidden="true">
-					<g class="mj-bell-waves">
-						<path d="M8.5 11.5c-2.2 2.2-2.6 4.8-2 7.2M5.2 9.2c-2.6 2.8-3 6.2-2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-						<path d="M39.5 11.5c2.2 2.2 2.6 4.8 2 7.2M42.8 9.2c2.6 2.8 3 6.2 2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-					</g>
-					<g class="mj-bell-plunger">
-						<line x1="24" y1="7" x2="24" y2="12.5" stroke="var(--mj-bell-stroke)" stroke-width="2" stroke-linecap="round" />
-						<rect x="18" y="4.2" width="12" height="3.8" rx="1.9" fill="var(--mj-accent)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
-					</g>
-					<path
-						d="M10.5 27c0-7.6 6-13 13.5-13s13.5 5.4 13.5 13Z"
-						fill="var(--mj-bell-dome)"
-						stroke="var(--mj-bell-stroke)"
-						stroke-width="1.7"
-						stroke-linejoin="round"
-					/>
-					<path
-						d="M16.2 21.8a8.2 8.2 0 0 1 5.6-4.7"
-						fill="none"
-						stroke="var(--mj-bell-shine)"
-						stroke-width="1.8"
-						stroke-linecap="round"
-					/>
-					<rect x="8.5" y="27" width="31" height="3.2" rx="1.4" fill="var(--mj-bell-rim)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
-					<rect x="6" y="30.2" width="36" height="4" rx="2" fill="var(--mj-bell-base)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
-				</svg>
+				{#each allSkins as skin (skin.skinId)}
+					<span class="mj-bell-skin-wrap" data-skin-only={skin.skinId}>
+						{#if skin.skinId === "strawberry-lace"}
+							<StrawberryBellSvg />
+						{:else if skin.skinId === "ocean-soda"}
+							<RamuneBellSvg />
+						{:else if skin.skinId === "cyber-vapor"}
+							<NeonPulseBellSvg />
+						{:else}
+							<svg class="mj-bell-svg" viewBox="0 0 48 38" width="46" height="36" aria-hidden="true">
+								<g class="mj-bell-waves">
+									<path d="M8.5 11.5c-2.2 2.2-2.6 4.8-2 7.2M5.2 9.2c-2.6 2.8-3 6.2-2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+									<path d="M39.5 11.5c2.2 2.2 2.6 4.8 2 7.2M42.8 9.2c2.6 2.8 3 6.2 2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+								</g>
+								<g class="mj-bell-plunger">
+									<line x1="24" y1="7" x2="24" y2="12.5" stroke="var(--mj-bell-stroke)" stroke-width="2" stroke-linecap="round" />
+									<rect x="18" y="4.2" width="12" height="3.8" rx="1.9" fill="var(--mj-accent)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+								</g>
+								<path
+									d="M10.5 27c0-7.6 6-13 13.5-13s13.5 5.4 13.5 13Z"
+									fill="var(--mj-bell-dome)"
+									stroke="var(--mj-bell-stroke)"
+									stroke-width="1.7"
+									stroke-linejoin="round"
+								/>
+								<path
+									d="M16.2 21.8a8.2 8.2 0 0 1 5.6-4.7"
+									fill="none"
+									stroke="var(--mj-bell-shine)"
+									stroke-width="1.8"
+									stroke-linecap="round"
+								/>
+								<rect x="8.5" y="27" width="31" height="3.2" rx="1.4" fill="var(--mj-bell-rim)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+								<rect x="6" y="30.2" width="36" height="4" rx="2" fill="var(--mj-bell-base)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+							</svg>
+						{/if}
+					</span>
+				{/each}
 			</button>
 		</div>
 	</div>
 
-	<!-- 统一手缝虚线杂货铺手账封底卡片 -->
-	<div class="mj-card mj-footer-card">
-		<div class="mj-footer-top">
-			<a href="/console/" class="mj-footer-brand-link">
-				<span class="mj-footer-title">{siteTitle}</span>
-				<span class="mj-seal-chip is-dashed mj-footer-seal">手账封底</span>
-				<span class="mj-footer-sep" aria-hidden="true">/</span>
-				<strong class="mj-footer-owner">LengxiQwQ</strong>
-			</a>
-			<nav class="mj-footer-nav" aria-label="页脚快捷链接">
-				{#each footerLinks as item (item.href)}
-					<a href={item.href} class="mj-footer-link">
-						<span>{item.label}</span>
-					</a>
-				{/each}
-			</nav>
+	<!-- 统一手缝虚线杂货铺手账封底卡片（外层无堆叠上下文包装，确保 C2 右上角骑边主题邮戳不被 cyber-vapor 的 overflow:hidden 裁切） -->
+	<div class="mj-footer-card-wrap">
+		<div class="mj-footer-corner-seal">
+			{#each allSkins as skin (skin.skinId)}
+				<span class="mj-seal-chip is-dashed mj-footer-seal" data-skin-only={skin.skinId}>{skin.footerSealLabel ?? "手账封底"}</span>
+			{/each}
 		</div>
 
-		<!-- 滚到底部自动起笔的 LengxiQwQ 100 款动态手写签名展台 -->
-		<MacaronFooterSignature />
-
-		<!-- 底部左右对称版权与致谢信息 -->
-		<div class="mj-footer-bottom">
-			<div class="mj-colophon-group">
-				<span>&copy; {currentYear} LengxiQwQ. All Rights Reserved.</span>
-				<span class="mj-col-sep" aria-hidden="true">·</span>
-				<a href="/rss.xml" target="_blank" rel="noopener noreferrer" class="mj-col-link">RSS</a>
-				<span class="mj-col-sep" aria-hidden="true">·</span>
-				<a href="/atom.xml" target="_blank" rel="noopener noreferrer" class="mj-col-link">Atom</a>
-				<span class="mj-col-sep" aria-hidden="true">·</span>
-				<a href="/sitemap-index.xml" target="_blank" rel="noopener noreferrer" class="mj-col-link">Sitemap</a>
+		<div class="mj-card mj-footer-card">
+			<div class="mj-footer-top">
+				<div class="mj-footer-brand-group">
+					<a href="/console/" class="mj-footer-brand-link">
+						<span class="mj-footer-title">{siteTitle}</span>
+					</a>
+					<span class="mj-footer-sep" aria-hidden="true">/</span>
+					<MacaronFooterSignature />
+				</div>
+				<nav class="mj-footer-nav" aria-label="页脚快捷链接">
+					{#each footerLinks as item (item.href)}
+						<a href={item.href} class="mj-footer-link">
+							<span>{item.label}</span>
+						</a>
+					{/each}
+				</nav>
 			</div>
 
-			<div class="mj-colophon-group is-right">
-				<span>Powered by</span>
-				<a href="https://astro.build" target="_blank" rel="noopener noreferrer" class="mj-col-link">Astro</a>
-				<span aria-hidden="true">&amp;</span>
-				<a href="https://github.com/CuteLeaf/Firefly" target="_blank" rel="noopener noreferrer" class="mj-col-link">Firefly</a>
-				<span class="mj-col-sep" aria-hidden="true">·</span>
-				<span class="mj-made-with">
-					Customized &amp; Maintained with
-					<svg class="mj-love-heart" viewBox="0 0 24 24" width="14" height="14" aria-label="爱心">
-						<path
-							d="M12 20.5s-7.8-4.9-7.8-10.6a4.5 4.5 0 0 1 7.8-3 4.5 4.5 0 0 1 7.8 3c0 5.7-7.8 10.6-7.8 10.6Z"
-							fill="currentColor"
-						/>
-					</svg>
-					by
-					<a href="https://github.com/LengxiQwQ" target="_blank" rel="noopener noreferrer" class="mj-col-link">LengxiQwQ</a>
-				</span>
+			<!-- 底部左右对称版权与致谢信息 -->
+			<div class="mj-footer-bottom">
+				<div class="mj-colophon-group">
+					<span>&copy; {currentYear} LengxiQwQ. All Rights Reserved.</span>
+					<span class="mj-col-sep" aria-hidden="true">·</span>
+					<a href="/rss.xml" target="_blank" rel="noopener noreferrer" class="mj-col-link">RSS</a>
+					<span class="mj-col-sep" aria-hidden="true">·</span>
+					<a href="/atom.xml" target="_blank" rel="noopener noreferrer" class="mj-col-link">Atom</a>
+					<span class="mj-col-sep" aria-hidden="true">·</span>
+					<a href="/sitemap-index.xml" target="_blank" rel="noopener noreferrer" class="mj-col-link">Sitemap</a>
+				</div>
+
+				<div class="mj-colophon-group is-right">
+					<span>Powered by</span>
+					<a href="https://astro.build" target="_blank" rel="noopener noreferrer" class="mj-col-link">Astro</a>
+					<span aria-hidden="true">&amp;</span>
+					<a href="https://github.com/CuteLeaf/Firefly" target="_blank" rel="noopener noreferrer" class="mj-col-link">Firefly</a>
+					<span class="mj-col-sep" aria-hidden="true">·</span>
+					<span class="mj-made-with">
+						Customized &amp; Maintained with
+						<svg class="mj-love-heart" viewBox="0 0 24 24" width="14" height="14" aria-label="爱心">
+							<path
+								d="M12 20.5s-7.8-4.9-7.8-10.6a4.5 4.5 0 0 1 7.8-3 4.5 4.5 0 0 1 7.8 3c0 5.7-7.8 10.6-7.8 10.6Z"
+								fill="currentColor"
+							/>
+						</svg>
+						by
+						<a href="https://github.com/LengxiQwQ" target="_blank" rel="noopener noreferrer" class="mj-col-link">LengxiQwQ</a>
+					</span>
+				</div>
 			</div>
 		</div>
 	</div>
@@ -320,6 +353,19 @@ const currentYear = new Date().getFullYear();
 		margin-bottom: 0;
 		position: relative;
 		z-index: auto;
+	}
+
+	.mj-peek-group {
+		display: contents;
+	}
+
+	:global(html[data-theme-skin="strawberry-lace"]) .mj-peek-group[data-for-skin="default"],
+	:global(html:not([data-theme-skin="strawberry-lace"])) .mj-peek-group[data-for-skin="strawberry"] {
+		display: none !important;
+	}
+
+	.mj-bell-skin-wrap {
+		display: inline-flex;
 	}
 
 	.mj-peek-slot {
@@ -451,32 +497,32 @@ const currentYear = new Date().getFullYear();
 	.mj-counter-bell:hover { transform: scale(1.08); }
 	.mj-counter-bell:active { transform: scale(0.95); }
 
-	.mj-bell-svg {
+	.mj-counter-bell :global(.mj-bell-svg) {
 		display: block;
 		filter: var(--mj-sticker-shadow);
 	}
 
-	.mj-bell-plunger {
+	.mj-counter-bell :global(.mj-bell-plunger) {
 		transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 		transform-origin: center bottom;
 	}
 
-	.mj-counter-bell:hover .mj-bell-plunger { transform: translateY(-1px); }
+	.mj-counter-bell:hover :global(.mj-bell-plunger) { transform: translateY(-1px); }
 
-	.mj-counter-bell:active .mj-bell-plunger,
-	.mj-counter-bell.is-ringing .mj-bell-plunger {
+	.mj-counter-bell:active :global(.mj-bell-plunger),
+	.mj-counter-bell.is-ringing :global(.mj-bell-plunger) {
 		transform: translateY(3.2px);
 	}
 
-	.mj-bell-waves {
+	.mj-counter-bell :global(.mj-bell-waves) {
 		opacity: 0;
 		transform-origin: center;
 		transition: opacity 0.16s ease;
 	}
 
-	.mj-counter-bell:hover .mj-bell-waves { opacity: 0.62; }
+	.mj-counter-bell:hover :global(.mj-bell-waves) { opacity: 0.62; }
 
-	.mj-counter-bell.is-ringing .mj-bell-waves {
+	.mj-counter-bell.is-ringing :global(.mj-bell-waves) {
 		opacity: 1;
 		animation: mjBellWaveFlash 0.5s ease;
 	}
@@ -536,22 +582,22 @@ const currentYear = new Date().getFullYear();
 		animation: mjBubblePop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
-	.mj-peek-slot:first-child .mj-peek-bubble {
+	.mj-peek-group > .mj-peek-slot:first-child .mj-peek-bubble {
 		left: 0;
 		transform: none;
 		animation-name: mjBubblePopEdge;
 	}
 
-	.mj-peek-slot:first-child .mj-peek-bubble::after { left: 50px; }
+	.mj-peek-group > .mj-peek-slot:first-child .mj-peek-bubble::after { left: 50px; }
 
-	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble {
+	.mj-peek-group > .mj-peek-slot:nth-of-type(6) .mj-peek-bubble {
 		left: auto;
 		right: 0;
 		transform: none;
 		animation-name: mjBubblePopEdge;
 	}
 
-	.mj-peek-slot:nth-of-type(6) .mj-peek-bubble::after { left: auto; right: 50px; }
+	.mj-peek-group > .mj-peek-slot:nth-of-type(6) .mj-peek-bubble::after { left: auto; right: 50px; }
 
 	@keyframes mjBubblePopEdge {
 		from { opacity: 0; transform: translateY(6px) scale(0.94); }
@@ -587,11 +633,29 @@ const currentYear = new Date().getFullYear();
 		to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 	}
 
+	/* 外层定位容器不创建堆叠上下文（z-index: auto），让探头店员(z:2/10)与封底卡(z:8)继续精准交错，同时承载右上角骑边主题邮戳 */
+	.mj-footer-card-wrap {
+		position: relative;
+		z-index: auto;
+	}
+
+	/* C2 · 封底卡片右上角骑边主题邮戳（不挤占文字行、不被 cyber-vapor overflow:hidden 裁切） */
+	.mj-footer-corner-seal {
+		position: absolute;
+		top: 0;
+		right: 1.55rem;
+		transform: translateY(-50%);
+		z-index: 9;
+		display: inline-flex;
+		align-items: center;
+		pointer-events: none;
+	}
+
 	/* 清爽哑光杂货铺手账封底卡片（不透明层 z-index: 8 稳稳遮挡后方缩藏的角色，呼出后店员跃至 z-index: 10 把小手搭在顶边上） */
 	.mj-footer-card {
 		position: relative;
 		z-index: 8;
-		padding: 1.38rem 1.8rem 1.3rem;
+		padding: 1.32rem 1.8rem 1.24rem;
 		border-radius: 14px;
 		border: 1px solid var(--mj-border);
 		background-color: var(--mj-paper);
@@ -606,14 +670,20 @@ const currentYear = new Date().getFullYear();
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.85rem 1rem;
-		padding-bottom: 0.96rem;
+		padding-bottom: 1.05rem;
 		border-bottom: 1px solid var(--mj-border);
+	}
+
+	.mj-footer-brand-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		line-height: 1.25;
 	}
 
 	.mj-footer-brand-link {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.46rem;
 		color: var(--mj-ink);
 		text-decoration: none;
 		transition: color 0.16s ease;
@@ -622,8 +692,10 @@ const currentYear = new Date().getFullYear();
 	.mj-footer-brand-link:hover { color: var(--mj-accent-ink); }
 
 	.mj-footer-seal {
-		font-size: 0.64rem;
-		padding: 0.06rem 0.4rem;
+		font-size: 0.66rem;
+		padding: 0.1rem 0.5rem;
+		background-color: var(--mj-paper);
+		box-shadow: 0 1px 4px color-mix(in srgb, var(--mj-ink) 7%, transparent);
 	}
 
 	.mj-footer-title {
@@ -632,13 +704,10 @@ const currentYear = new Date().getFullYear();
 		font-weight: 700;
 	}
 
-	.mj-footer-sep { color: var(--mj-ink-3); }
-
-	.mj-footer-owner {
-		font-family: var(--mj-font-mono);
-		font-size: 0.82rem;
-		font-weight: 700;
-		color: var(--mj-ink-2);
+	.mj-footer-sep {
+		color: var(--mj-ink-3);
+		font-size: 0.9rem;
+		opacity: 0.68;
 	}
 
 	.mj-footer-nav {
@@ -746,8 +815,8 @@ const currentYear = new Date().getFullYear();
 			max-width: 82px;
 		}
 		.mj-peek-slot { position: static; }
-		.mj-peek-slot:first-child .mj-peek-bubble,
-		.mj-peek-slot:nth-of-type(6) .mj-peek-bubble,
+		.mj-peek-group > .mj-peek-slot:first-child .mj-peek-bubble,
+		.mj-peek-group > .mj-peek-slot:nth-of-type(6) .mj-peek-bubble,
 		.mj-peek-bubble {
 			left: 50%;
 			right: auto;
@@ -756,10 +825,13 @@ const currentYear = new Date().getFullYear();
 			animation-name: mjBubblePop;
 		}
 		.mj-peek-bubble::after { display: none; }
-		.mj-peek-slot:nth-child(5),
-		.mj-peek-slot:nth-child(6) { display: none; }
+		.mj-peek-group > .mj-peek-slot:nth-child(5),
+		.mj-peek-group > .mj-peek-slot:nth-child(6) { display: none; }
 		.mj-counter-bell-slot { margin-bottom: -3px; }
-		.mj-bell-svg { width: 38px; height: 30px; }
-		.mj-footer-card { padding: 1.05rem 1.05rem 1.2rem; }
+		.mj-counter-bell :global(.mj-bell-svg) { width: 38px; height: 30px; }
+		.mj-footer-corner-seal {
+			right: 0.95rem;
+		}
+		.mj-footer-card { padding: 1.15rem 1.05rem 1.2rem; }
 	}
 </style>

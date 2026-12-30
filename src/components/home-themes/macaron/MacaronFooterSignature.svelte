@@ -1,36 +1,119 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
-import MacaronIcon from "./MacaronIcon.svelte";
-import { SIGNATURE_PACKS, SIGNATURE_PRESETS } from "./signatures";
-import type { FooterSignaturePreset } from "./signatures/types";
 import { playZakkaSfx } from "./zakkaSfx";
 
-const SIG_STORAGE_KEY = "lengxi-macaron-footer-sig-id-v1";
+interface SignatureStroke {
+	d: string;
+	width?: number;
+	opacity?: number;
+	pauseBefore?: number;
+	speed?: number;
+	isHeart?: boolean;
+}
 
-let currentIndex = $state(0);
+/**
+ * 精修定稿版 LengxiQwQ 一笔手写签名（#07 蕾丝细丝 + #11 温和鹅蛋椭圆双 Q）：
+ * - 字母主体（L e n g x i Q w Q）稳落内置虚线基线 y = 70.6
+ * - 小写 g 下延回环越过基线延伸至 y ≈ 94，内联排版通过精确下挂偏移对齐左侧中文站名基线
+ * - 末笔 i 上方独立缓速勾勒空心红心
+ */
+const SIGNATURE_VIEWBOX = "12 20 336 82";
+const SIGNATURE_STROKE_WIDTH = 2.04;
+const SIGNATURE_DURATION_MS = 1980;
+
+const SIGNATURE_STROKES: readonly SignatureStroke[] = [
+	{
+		d: [
+			"M 45.2 43.2",
+			"C 51.5 36.7, 58.0 30.6, 54.8 29.0",
+			"C 51.1 27.8, 46.6 36.3, 44.6 47.2",
+			"C 42.8 56.1, 40.8 64.6, 39.7 68.8",
+			"C 38.3 71.7, 34.3 70.9, 36.1 67.5",
+			"C 37.9 64.3, 42.6 68.6, 49.0 70.0",
+			"C 55.0 71.1, 61.5 67.4, 66.8 62.7",
+			"C 73.8 58.2, 79.0 54.2, 76.5 52.7",
+			"C 73.2 51.0, 66.7 56.0, 65.2 63.2",
+			"C 63.8 70.2, 69.0 72.1, 76.3 68.8",
+			"C 80.3 66.6, 83.9 60.0, 87.1 53.7",
+			"C 85.4 59.7, 83.8 65.8, 82.8 70.4",
+			"C 85.7 62.4, 91.4 53.9, 96.5 53.7",
+			"C 101.0 53.7, 100.3 60.4, 97.1 69.2",
+			"C 96.3 71.6, 101.1 71.0, 106.3 65.7",
+			"C 115.1 59.7, 119.7 54.4, 122.1 54.4",
+			"C 117.6 51.2, 107.2 55.7, 106.0 63.2",
+			"C 104.9 70.1, 112.3 71.8, 117.7 66.1",
+			"C 119.7 62.8, 121.4 58.1, 122.4 54.4",
+			"C 119.4 65.6, 115.0 80.8, 110.6 90.6",
+			"C 106.8 97.6, 94.8 96.2, 100.8 85.0",
+			"C 106.1 75.0, 122.2 69.4, 129.4 62.9",
+			"C 133.1 59.7, 136.2 55.7, 137.9 53.7",
+			"C 140.7 59.1, 144.9 64.8, 148.0 69.8",
+			"C 151.2 71.2, 153.6 63.8, 158.0 53.7",
+			"C 156.4 59.7, 154.9 65.8, 154.1 69.8",
+			"C 155.4 72.2, 172.0 71.8, 190.0 70.0",
+			"C 204.0 69.0, 212.0 58.0, 211.0 46.0",
+			"C 210.0 35.0, 201.0 31.0, 192.0 33.0",
+			"C 181.0 36.0, 176.0 48.0, 178.0 61.0",
+			"C 180.0 68.0, 185.0 71.0, 192.0 70.0",
+			"C 199.5 68.4, 203.0 61.8, 198.6 60.2",
+			"C 194.2 58.8, 195.8 66.4, 203.8 70.8",
+			"C 209.2 73.6, 215.2 70.6, 218.8 64.6",
+			"C 221.0 60.4, 222.6 56.4, 223.6 53.6",
+			"C 222.7 61.8, 223.5 70.2, 227.9 69.8",
+			"C 231.8 69.8, 233.2 61.8, 235.9 54.6",
+			"C 235.2 61.8, 236.2 70.2, 240.4 69.8",
+			"C 244.3 69.8, 245.7 61.8, 248.5 54.3",
+			"C 247.5 63.1, 250.0 70.6, 259.2 70.6",
+			"C 265.0 70.6, 271.2 70.5, 276.0 70.0",
+			"C 290.0 69.0, 298.0 58.0, 297.0 46.0",
+			"C 296.0 35.0, 287.0 31.0, 278.0 33.0",
+			"C 267.0 36.0, 262.0 48.0, 264.0 61.0",
+			"C 266.0 68.0, 271.0 71.0, 278.0 70.0",
+			"C 285.5 68.4, 289.0 61.8, 284.6 60.2",
+			"C 280.4 58.8, 281.8 66.8, 290.8 70.8",
+			"C 300.2 73.6, 307.8 67.6, 306.0 62.2",
+			"C 304.4 57.8, 299.4 62.0, 301.4 67.4",
+			"C 303.8 72.8, 311.0 72.4, 319.2 66.0",
+		].join(" "),
+		width: 1,
+		pauseBefore: 0,
+		speed: 0.95,
+	},
+	{
+		d: "M 134.5 70.0 C 140.2 64.6, 146.0 58.9, 151.6 52.8",
+		width: 0.9,
+		pauseBefore: 50,
+		speed: 1.35,
+	},
+	{
+		d: "M 160.6 42.2 C 159.9 38.5, 156.8 38.4, 156.3 42.0 C 156.0 44.2, 158.7 45.5, 159.9 47.1 C 161.6 45.9, 164.5 45.4, 164.8 43.2 C 165.3 39.6, 162.3 38.8, 160.6 42.2",
+		width: 1.02,
+		pauseBefore: 78,
+		speed: 0.9,
+		isHeart: true,
+	},
+];
+
 let isWriting = $state(false);
 let hasPlayedOnce = $state(false);
-let containerEl: HTMLDivElement | null = $state(null);
+let triggerEl: HTMLButtonElement | null = $state(null);
 let svgEl: SVGSVGElement | null = $state(null);
 
 // 实时笔尖柔光追踪坐标（SVG viewBox 坐标系）
 let nibVisible = $state(false);
 let nibX = $state(0);
 let nibY = $state(0);
-let nibIsAccent = $state(false);
+let nibIsHeart = $state(false);
 
 let rafId = 0;
 let playGeneration = 0;
 
-const activePreset = $derived<FooterSignaturePreset>(
-	SIGNATURE_PRESETS[currentIndex] ?? SIGNATURE_PRESETS[0],
-);
-
-const totalCount = SIGNATURE_PRESETS.length;
-
 function easeCalligraphy(t: number): number {
-	// 平滑拟人运笔缓动：起笔轻柔加速、行笔饱满、收锋自然放缓
 	return t < 0.5 ? 2.4 * t * t * (1 - 0.35 * t) : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+function easeHeart(t: number): number {
+	return 0.5 - 0.5 * Math.cos(Math.PI * t);
 }
 
 function clamp01(v: number): number {
@@ -77,13 +160,8 @@ async function playSignatureAnimation() {
 		return;
 	}
 
-	const preset = activePreset;
-	const accentSet = new Set(preset.accentStrokeIndices ?? []);
-	const heartSet = new Set(preset.heartStrokeIndices ?? []);
-
-	// 测量每一笔真实曲线长度，按长度与速度倍率精确分配拟人书写时间轴
 	const items = paths.map((el, idx) => {
-		const stroke = preset.strokes[idx];
+		const stroke = SIGNATURE_STROKES[idx];
 		let len = 0;
 		try {
 			len = el.getTotalLength();
@@ -93,34 +171,39 @@ async function playSignatureAnimation() {
 		const safeLen = Math.max(len, 1);
 		const speed = Math.max(0.4, stroke?.speed ?? 1);
 		const pauseBefore = idx === 0 ? 55 : Math.max(0, stroke?.pauseBefore ?? 50);
-		const weight = safeLen / speed;
 		return {
 			el,
 			len: safeLen,
 			pauseBefore,
-			weight,
+			weight: safeLen / speed,
 			baseOpacity: stroke?.opacity ?? 1,
-			isAccent: accentSet.has(idx),
-			isHeart: heartSet.has(idx),
+			isHeart: Boolean(stroke?.isHeart),
 			startMs: 0,
 			durMs: 120,
 		};
 	});
 
-	const totalWeight = items.reduce((acc, it) => acc + it.weight, 0) || 1;
-	const totalPauses = items.reduce((acc, it) => acc + it.pauseBefore, 0);
-	const drawBudget = Math.max(920, preset.durationMs - totalPauses * 0.5);
+	const bodyWeight =
+		items.reduce((acc, it) => acc + (it.isHeart ? 0 : it.weight), 0) || 1;
+	const bodyPauses = items.reduce(
+		(acc, it) => acc + (it.isHeart ? 0 : it.pauseBefore),
+		0,
+	);
+	const bodyBudget = Math.max(920, SIGNATURE_DURATION_MS - bodyPauses * 0.5);
 
 	let cursorMs = 0;
 	for (const it of items) {
-		cursorMs += it.pauseBefore;
+		const pause = it.isHeart ? Math.max(135, it.pauseBefore) : it.pauseBefore;
+		cursorMs += pause;
 		it.startMs = cursorMs;
-		// 末笔小红爱心给予优雅从容的 220~280ms 细描时长，x 交叉撇干脆利落
-		const rawDur = (it.weight / totalWeight) * drawBudget;
-		it.durMs = it.isHeart ? Math.max(220, rawDur) : Math.max(80, rawDur);
+
+		if (it.isHeart) {
+			it.durMs = Math.round(Math.max(580, Math.min(740, it.len * 20)));
+		} else {
+			it.durMs = Math.max(85, (it.weight / bodyWeight) * bodyBudget);
+		}
 		cursorMs += it.durMs;
 
-		// 初始隐藏所有笔迹准备起笔
 		it.el.style.strokeDasharray = `${it.len + 1.5} ${it.len + 2}`;
 		it.el.style.strokeDashoffset = `${it.len + 1.5}`;
 		it.el.style.opacity = "0";
@@ -143,7 +226,7 @@ async function playSignatureAnimation() {
 				continue;
 			}
 			const localT = clamp01((elapsed - it.startMs) / it.durMs);
-			const eased = easeCalligraphy(localT);
+			const eased = it.isHeart ? easeHeart(localT) : easeCalligraphy(localT);
 			const drawnLen = it.len * eased;
 			it.el.style.strokeDashoffset = `${Math.max(0, it.len - drawnLen)}`;
 			it.el.style.opacity = String(it.baseOpacity);
@@ -153,7 +236,7 @@ async function playSignatureAnimation() {
 					const pt = it.el.getPointAtLength(drawnLen);
 					nibX = pt.x;
 					nibY = pt.y;
-					nibIsAccent = it.isAccent || it.isHeart;
+					nibIsHeart = it.isHeart;
 					activeNib = true;
 				} catch {}
 			}
@@ -178,234 +261,145 @@ async function playSignatureAnimation() {
 	rafId = requestAnimationFrame(step);
 }
 
-function persistSelection(idx: number) {
-	const item = SIGNATURE_PRESETS[idx];
-	if (!item) return;
-	try {
-		localStorage.setItem(SIG_STORAGE_KEY, item.id);
-	} catch {}
-}
-
-function goSignature(nextIdx: number) {
-	const normalized = ((nextIdx % totalCount) + totalCount) % totalCount;
-	currentIndex = normalized;
-	persistSelection(normalized);
-	playZakkaSfx("paper");
-	void playSignatureAnimation();
-}
-
-function prevSignature() {
-	goSignature(currentIndex - 1);
-}
-
-function nextSignature() {
-	goSignature(currentIndex + 1);
-}
-
 function replaySignature() {
 	playZakkaSfx("paper");
 	void playSignatureAnimation();
 }
 
-function jumpToPack(packId: string) {
-	const idx = SIGNATURE_PRESETS.findIndex((s) => s.packId === packId);
-	if (idx >= 0) {
-		goSignature(idx);
-	}
-}
-
 onMount(() => {
-	try {
-		const savedId = localStorage.getItem(SIG_STORAGE_KEY);
-		if (savedId) {
-			const foundIdx = SIGNATURE_PRESETS.findIndex((s) => s.id === savedId);
-			if (foundIdx >= 0) currentIndex = foundIdx;
-		}
-	} catch {}
+	let playObserver: IntersectionObserver | null = null;
 
-	// 初始先隐藏笔迹，待页面滚到底部进入视口时优雅起笔书写
-	let observer: IntersectionObserver | null = null;
-	if (containerEl && typeof IntersectionObserver !== "undefined") {
-		observer = new IntersectionObserver(
+	if (triggerEl && typeof IntersectionObserver !== "undefined") {
+		playObserver = new IntersectionObserver(
 			(entries) => {
-				const entry = entries[0];
-				if (entry?.isIntersecting && !hasPlayedOnce) {
+				if (entries[0]?.isIntersecting && !hasPlayedOnce) {
 					void playSignatureAnimation();
-					observer?.disconnect();
-					observer = null;
+					playObserver?.disconnect();
+					playObserver = null;
 				}
 			},
-			{ threshold: 0.28 },
+			{ threshold: 0.2 },
 		);
-		observer.observe(containerEl);
+		playObserver.observe(triggerEl);
 	} else {
 		void playSignatureAnimation();
 	}
 
 	return () => {
 		cancelAnimation();
-		observer?.disconnect();
+		playObserver?.disconnect();
 	};
 });
 </script>
 
-{#if activePreset}
-	<div bind:this={containerEl} class="mj-sig-band" aria-label="LengxiQwQ 手写签名展台">
-		<!-- 左侧：手账纸面动态书写签名舞台（点击签名本身也可随时重播） -->
-		<button
-			type="button"
-			class="mj-sig-stage"
-			class:is-writing={isWriting}
-			aria-label={`点击重播手写签名：${activePreset.packName} · ${activePreset.name}`}
-			onclick={replaySignature}
-		>
-			<span class="mj-sig-baseline" aria-hidden="true"></span>
-			{#key activePreset.id}
-				<svg
-					bind:this={svgEl}
-					class="mj-sig-svg"
-					viewBox={activePreset.viewBox}
-					style={`--sig-tilt:${activePreset.tiltDeg ?? 0}deg`}
-					fill="none"
-					role="img"
-					aria-label="LengxiQwQ 手写签名"
-				>
-					{#each activePreset.strokes as stroke, sIdx (sIdx)}
-						{@const isAccent = activePreset.accentStrokeIndices?.includes(sIdx) ?? false}
-						{@const isHeart = activePreset.heartStrokeIndices?.includes(sIdx) ?? false}
-						<path
-							data-sig-stroke={sIdx}
-							data-sig-heart={isHeart ? "true" : undefined}
-							d={stroke.d}
-							class="mj-sig-path"
-							class:is-accent={isAccent}
-							class:is-heart={isHeart}
-							class:is-idle-hidden={!hasPlayedOnce}
-							stroke-width={(activePreset.strokeWidth * (stroke.width ?? 1)).toFixed(2)}
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						/>
-					{/each}
+<button
+	bind:this={triggerEl}
+	type="button"
+	class="mj-sig-inline"
+	class:is-writing={isWriting}
+	aria-label="点击重播 LengxiQwQ 手写签名"
+	onclick={replaySignature}
+>
+	<svg
+		bind:this={svgEl}
+		class="mj-sig-svg"
+		viewBox={SIGNATURE_VIEWBOX}
+		fill="none"
+		role="img"
+		aria-label="LengxiQwQ 手写签名"
+	>
+		<!-- 与签名坐标锁死同步的极淡底虚线，全尺寸零空隙贴齐，g 下延自然越线 -->
+		<line
+			class="mj-sig-baseline"
+			x1="22"
+			y1="70.6"
+			x2="336"
+			y2="70.6"
+			stroke-width="1.15"
+			stroke-dasharray="3.6 3.6"
+			aria-hidden="true"
+		/>
 
-					{#if nibVisible}
-						<g class="mj-sig-nib" class:is-accent={nibIsAccent} aria-hidden="true">
-							<circle cx={nibX} cy={nibY} r="5.4" class="mj-nib-halo" />
-							<circle cx={nibX} cy={nibY} r="2.2" class="mj-nib-core" />
-						</g>
-					{/if}
-				</svg>
-			{/key}
-		</button>
+		{#each SIGNATURE_STROKES as stroke, sIdx (sIdx)}
+			<path
+				data-sig-stroke={sIdx}
+				data-sig-heart={stroke.isHeart ? "true" : undefined}
+				d={stroke.d}
+				class="mj-sig-path"
+				class:is-heart={stroke.isHeart}
+				class:is-idle-hidden={!hasPlayedOnce}
+				stroke-width={(SIGNATURE_STROKE_WIDTH * (stroke.width ?? 1)).toFixed(2)}
+				stroke-linecap="round"
+				stroke-linejoin="round"
+			/>
+		{/each}
 
-		<!-- 右侧：当前签名信息 + 上一个 / 重播 / 下一个切换与 10 流派快跳 -->
-		<div class="mj-sig-panel">
-			<div class="mj-sig-meta">
-				<span class="mj-sig-counter mj-tabular">
-					{String(currentIndex + 1).padStart(2, "0")} / {totalCount}
-				</span>
-				<span class="mj-sig-pack-chip">{activePreset.packName}</span>
-				<strong class="mj-sig-name">{activePreset.name}</strong>
-			</div>
-			<p class="mj-sig-vibe">{activePreset.vibe}</p>
-
-			<div class="mj-sig-actions">
-				<button type="button" class="mj-sig-btn" onclick={prevSignature}>
-					<MacaronIcon name="chevron-left" size={13} />
-					<span>上一个</span>
-				</button>
-				<button
-					type="button"
-					class="mj-sig-btn is-replay"
-					aria-label="重播当前签名动画"
-					onclick={replaySignature}
-				>
-					<MacaronIcon name="reset" size={13} />
-					<span>重播</span>
-				</button>
-				<button type="button" class="mj-sig-btn is-next" onclick={nextSignature}>
-					<span>下一个</span>
-					<MacaronIcon name="chevron-right" size={13} />
-				</button>
-			</div>
-
-			<div class="mj-sig-packs" role="tablist" aria-label="按流派快跳签名">
-				{#each SIGNATURE_PACKS as pack (pack.id)}
-					<button
-						type="button"
-						role="tab"
-						class="mj-sig-pack-btn"
-						class:is-active={activePreset.packId === pack.id}
-						aria-selected={activePreset.packId === pack.id}
-						onclick={() => jumpToPack(pack.id)}
-					>
-						<span class="mj-tabular">{pack.id}</span>
-						<span>{pack.name}</span>
-					</button>
-				{/each}
-			</div>
-		</div>
-	</div>
-{/if}
+		{#if nibVisible}
+			<g class="mj-sig-nib" class:is-heart={nibIsHeart} aria-hidden="true">
+				<circle cx={nibX} cy={nibY} r="5.6" class="mj-nib-halo" />
+				<circle cx={nibX} cy={nibY} r="2.4" class="mj-nib-core" />
+			</g>
+		{/if}
+	</svg>
+</button>
 
 <style>
-	.mj-sig-band {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 1.15rem 1.8rem;
-		padding: 0.92rem 0 0.96rem;
-		border-bottom: 1px dashed var(--mj-border);
-	}
-
-	.mj-sig-stage {
+	/*
+	 * 亚像素基线锁定（viewBox="12 20 336 82"，签名基线 y = 70.6）：
+	 * - 按钮自身保持与左侧 1.06rem 中文站名一致的 22px 行盒高度，避免把整行压歪；
+	 * - SVG 绝对定位并将 top 偏移至基线落点（y_vb=70.6 精确对齐中文底线 ~19.2px）：
+	 *   L/Q 顶高与汉字上沿齐平，L e n x i Q w Q 稳落同一条基线，仅 g 下延环自然垂落出基线下方。
+	 */
+	.mj-sig-inline {
+		--sig-w: 144px;
+		--sig-h: calc(var(--sig-w) * 82 / 336);
 		position: relative;
-		flex: 0 1 360px;
-		min-width: 240px;
-		height: 98px;
-		padding: 0.25rem 0.6rem;
+		display: inline-block;
+		width: var(--sig-w);
+		height: 22px;
+		padding: 0;
+		margin: 0 0 0 -1px;
 		border: none;
-		border-radius: 10px;
 		background: transparent;
-		display: flex;
-		align-items: center;
-		justify-content: center;
 		cursor: pointer;
-		transition: background-color 0.2s ease;
+		flex-shrink: 0;
+		overflow: visible;
 	}
 
-	.mj-sig-stage:hover,
-	.mj-sig-stage:focus-visible {
-		background-color: color-mix(in srgb, var(--mj-paper-warm) 56%, transparent);
-	}
-
-	/* 极淡手账签名底虚线，像纸页落款横线 */
-	.mj-sig-baseline {
+	.mj-sig-inline::before {
+		content: "";
 		position: absolute;
-		left: 1.1rem;
-		right: 1.1rem;
-		bottom: 24px;
-		border-bottom: 1px dashed color-mix(in srgb, var(--mj-border-strong) 48%, transparent);
+		inset: -4px -6px -8px -6px;
+		border-radius: 7px;
+		background: transparent;
+		transition: background-color 0.2s ease;
 		pointer-events: none;
 	}
 
+	.mj-sig-inline:hover::before,
+	.mj-sig-inline:focus-visible::before {
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 56%, transparent);
+	}
+
 	.mj-sig-svg {
-		position: relative;
-		z-index: 1;
+		position: absolute;
+		left: 0;
+		top: calc(17.8px - var(--sig-h) * 0.6171);
+		display: block;
 		width: 100%;
-		height: 100%;
-		max-width: 344px;
+		height: var(--sig-h);
 		overflow: visible;
-		transform: rotate(var(--sig-tilt, 0deg));
-		filter: drop-shadow(0 1px 0 rgba(72, 46, 36, 0.08));
+		filter: drop-shadow(0 0.5px 0 rgba(72, 46, 36, 0.08));
+	}
+
+	.mj-sig-baseline {
+		stroke: color-mix(in srgb, var(--mj-border-strong) 52%, transparent);
+		pointer-events: none;
 	}
 
 	.mj-sig-path {
 		stroke: color-mix(in srgb, var(--mj-ink) 88%, var(--mj-accent-ink));
 		transition: stroke 0.22s ease;
-	}
-
-	.mj-sig-path.is-accent {
-		stroke: var(--mj-accent);
 	}
 
 	/* 末笔 i 上方的专属空心手绘红心（纯正朱红线条手写感，零实心块） */
@@ -432,173 +426,20 @@ onMount(() => {
 	}
 
 	.mj-nib-core {
-		fill: var(--mj-accent);
-	}
-
-	.mj-sig-nib:not(.is-accent) .mj-nib-core {
 		fill: var(--mj-accent-ink);
 	}
 
-	/* 右侧控制区 */
-	.mj-sig-panel {
-		flex: 1 1 320px;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-		gap: 0.36rem;
+	.mj-sig-nib.is-heart .mj-nib-halo {
+		fill: rgba(228, 85, 109, 0.24);
 	}
 
-	.mj-sig-meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 0.42rem;
+	.mj-sig-nib.is-heart .mj-nib-core {
+		fill: #e4556d;
 	}
 
-	.mj-sig-counter {
-		font-family: var(--mj-font-mono);
-		font-size: 0.72rem;
-		font-weight: 700;
-		color: var(--mj-ink-3);
-	}
-
-	.mj-sig-pack-chip {
-		padding: 0.08rem 0.44rem;
-		border-radius: 6px;
-		border: 1px dashed color-mix(in srgb, var(--mj-accent) 52%, var(--mj-border-strong));
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
-		color: var(--mj-accent-ink);
-		font-size: 0.68rem;
-		font-weight: 700;
-	}
-
-	.mj-sig-name {
-		font-family: var(--mj-font-display);
-		font-size: 0.88rem;
-		font-weight: 700;
-		color: var(--mj-ink);
-	}
-
-	.mj-sig-vibe {
-		margin: 0;
-		font-size: 0.73rem;
-		color: var(--mj-ink-3);
-		text-align: right;
-		line-height: 1.45;
-	}
-
-	.mj-sig-actions {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.38rem;
-		margin-top: 0.08rem;
-	}
-
-	.mj-sig-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.22rem;
-		height: 1.84rem;
-		padding: 0 0.62rem;
-		border-radius: 7px;
-		border: 1.5px dashed var(--mj-stitch-card);
-		background-color: var(--mj-paper);
-		color: var(--mj-ink-2);
-		font-family: var(--mj-font-body);
-		font-size: 0.74rem;
-		font-weight: 700;
-		cursor: pointer;
-		transition:
-			border-color 0.16s ease,
-			background-color 0.16s ease,
-			color 0.16s ease,
-			transform 0.14s var(--v01-ease);
-	}
-
-	.mj-sig-btn:hover,
-	.mj-sig-btn:focus-visible {
-		border-color: var(--mj-accent);
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
-		color: var(--mj-accent-ink);
-	}
-
-	.mj-sig-btn.is-next {
-		border-color: color-mix(in srgb, var(--mj-accent) 62%, var(--mj-border-strong));
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
-		color: var(--mj-accent-ink);
-	}
-
-	.mj-sig-btn.is-next:hover,
-	.mj-sig-btn.is-next:focus-visible {
-		border-color: var(--mj-accent);
-		background-color: var(--mj-accent-soft);
-	}
-
-	.mj-sig-btn:active {
-		transform: translateY(1px) scale(0.95);
-	}
-
-	.mj-sig-packs {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: 0.24rem;
-		margin-top: 0.14rem;
-	}
-
-	.mj-sig-pack-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.22rem;
-		height: 1.44rem;
-		padding: 0 0.42rem;
-		border-radius: 5px;
-		border: 1px dashed transparent;
-		background: transparent;
-		color: var(--mj-ink-3);
-		font-size: 0.66rem;
-		font-weight: 600;
-		cursor: pointer;
-		transition:
-			color 0.15s ease,
-			background-color 0.15s ease,
-			border-color 0.15s ease;
-	}
-
-	.mj-sig-pack-btn:hover {
-		color: var(--mj-accent-ink);
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 52%, var(--mj-paper));
-	}
-
-	.mj-sig-pack-btn.is-active {
-		border-color: color-mix(in srgb, var(--mj-accent) 56%, var(--mj-border-strong));
-		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
-		color: var(--mj-accent-ink);
-		font-weight: 700;
-	}
-
-	@media (max-width: 820px) {
-		.mj-sig-band {
-			flex-direction: column;
-			align-items: center;
-			gap: 0.72rem;
-		}
-		.mj-sig-stage {
-			width: 100%;
-			max-width: 340px;
-			height: 90px;
-		}
-		.mj-sig-panel {
-			align-items: center;
-		}
-		.mj-sig-meta,
-		.mj-sig-packs {
-			justify-content: center;
-		}
-		.mj-sig-vibe {
-			text-align: center;
+	@media (max-width: 680px) {
+		.mj-sig-inline {
+			--sig-w: 126px;
 		}
 	}
 </style>

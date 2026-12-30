@@ -60,7 +60,8 @@ async function fetchRemotePostsIndex(): Promise<MacaronPost[]> {
 </script>
 
 <script lang="ts">
-import { tick } from "svelte";
+import { tick, untrack } from "svelte";
+import { shellDataStore } from "../services/shellDataStore.svelte";
 import { CURATED_SEARCH_EMPTY_STICKER } from "./curatedStickers";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronProject } from "./types";
@@ -80,17 +81,27 @@ let inputEl: HTMLInputElement | null = $state(null);
 let dialogEl: HTMLDivElement | null = $state(null);
 let listEl: HTMLDivElement | null = $state(null);
 let previousActiveEl: HTMLElement | null = null;
+let skipFocusRestore = false;
 
-// 子页面未内联全量 posts 时，首次打开搜索框按需懒加载 /api/allPostMeta.json
+// 子页面未内联全量 posts 时，优先复用 shellDataStore（首页已注水），否则首次打开按需懒加载 /api/allPostMeta.json
 let remotePosts = $state<MacaronPost[]>(cachedRemotePosts ?? []);
 let remoteStatus = $state<"idle" | "loading" | "ready" | "error">(
 	cachedRemotePosts ? "ready" : "idle",
 );
 
-const effectivePosts = $derived(posts.length > 0 ? posts : remotePosts);
+const effectivePosts = $derived(
+	posts.length > 0
+		? posts
+		: shellDataStore.data?.posts?.length
+			? shellDataStore.data.posts
+			: remotePosts,
+);
+const effectiveProjects = $derived(
+	projects.length > 0 ? projects : (shellDataStore.data?.projects ?? []),
+);
 
 function ensureRemotePosts(forceRetry = false) {
-	if (posts.length > 0) return;
+	if (posts.length > 0 || shellDataStore.data?.posts?.length) return;
 	if (!forceRetry && (remoteStatus === "loading" || remoteStatus === "ready")) {
 		return;
 	}
@@ -103,6 +114,15 @@ function ensureRemotePosts(forceRetry = false) {
 		.catch(() => {
 			remoteStatus = "error";
 		});
+}
+
+function closeForNavigation() {
+	skipFocusRestore = true;
+	previousActiveEl = null;
+	if (typeof document !== "undefined") {
+		document.documentElement.style.overflow = "";
+	}
+	onClose();
 }
 
 const QUICK_ROUTES = [
@@ -166,7 +186,7 @@ const results = $derived.by<SearchResultItem[]>(() => {
 			kind: p.category || "文章",
 			meta: p.published,
 		}));
-		const topProjects = projects.slice(0, 2).map((pr) => ({
+		const topProjects = effectiveProjects.slice(0, 2).map((pr) => ({
 			id: `proj-${pr.id}`,
 			title: pr.title,
 			desc: pr.description,
@@ -186,7 +206,7 @@ const results = $derived.by<SearchResultItem[]>(() => {
 		return [...topProjects, ...topPosts];
 	}
 
-	const matchedProjects = projects
+	const matchedProjects = effectiveProjects
 		.filter((pr) => {
 			const hay =
 				`${pr.title} ${pr.description} ${pr.tags.join(" ")}`.toLowerCase();
@@ -232,7 +252,8 @@ const results = $derived.by<SearchResultItem[]>(() => {
 $effect(() => {
 	if (typeof document === "undefined") return;
 	if (open) {
-		ensureRemotePosts();
+		skipFocusRestore = false;
+		untrack(() => ensureRemotePosts());
 		previousActiveEl = document.activeElement as HTMLElement | null;
 		const prevOverflow = document.documentElement.style.overflow;
 		document.documentElement.style.overflow = "hidden";
@@ -243,10 +264,15 @@ $effect(() => {
 		};
 	}
 	query = "";
-	if (previousActiveEl && typeof previousActiveEl.focus === "function") {
-		previousActiveEl.focus();
-		previousActiveEl = null;
+	if (
+		!skipFocusRestore &&
+		previousActiveEl &&
+		typeof previousActiveEl.focus === "function"
+	) {
+		previousActiveEl.focus({ preventScroll: true });
 	}
+	skipFocusRestore = false;
+	previousActiveEl = null;
 });
 
 $effect(() => {
@@ -296,14 +322,15 @@ function handleKeydown(e: KeyboardEvent) {
 		}
 	} else if (e.key === "Enter" && results[activeIndex]) {
 		e.preventDefault();
-		const activeLink = listEl?.querySelector<HTMLAnchorElement>(
-			`a[data-result-index="${activeIndex}"]`,
-		);
-		if (activeLink) {
-			activeLink.click();
+		const activeHref = results[activeIndex].url;
+		const swup = (
+			window as Window & { swup?: { navigate?: (url: string) => void } }
+		).swup;
+		closeForNavigation();
+		if (swup?.navigate) {
+			swup.navigate(activeHref);
 		} else {
-			window.location.href = results[activeIndex].url;
-			onClose();
+			window.location.href = activeHref;
 		}
 	}
 }
@@ -311,19 +338,29 @@ function handleKeydown(e: KeyboardEvent) {
 $effect(() => {
 	if (!open || typeof document === "undefined") return;
 	document.addEventListener("keydown", handleKeydown);
-	return () => document.removeEventListener("keydown", handleKeydown);
+	document.addEventListener("swup:content:replace", closeForNavigation);
+	return () => {
+		document.removeEventListener("keydown", handleKeydown);
+		document.removeEventListener("swup:content:replace", closeForNavigation);
+	};
 });
 </script>
 
 {#if open}
-	<div class="mj-search-overlay" role="presentation" onclick={onClose}>
+	<div
+		class="mj-search-overlay"
+		role="presentation"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) onClose();
+		}}
+	>
 		<div
 			bind:this={dialogEl}
 			class="mj-search-dialog"
 			role="dialog"
 			aria-modal="true"
 			aria-label="站内搜索"
-			onclick={(e) => e.stopPropagation()}
+			tabindex="-1"
 		>
 			<div class="mj-search-scallop" aria-hidden="true"></div>
 			<div class="mj-search-input-row">
@@ -351,16 +388,16 @@ $effect(() => {
 						<MacaronIcon name="close" size={14} />
 					</button>
 				{/if}
-				<button type="button" class="mj-soft-btn mj-esc-btn" onclick={onClose}>ESC</button>
+				<button type="button" class="ui-btn mj-esc-btn" data-variant="soft" onclick={onClose}>ESC</button>
 			</div>
 
 			<div class="mj-search-body">
 				<div class="mj-search-meta">
 					<span class="mj-search-status">
 						<span>{query.trim() ? `找到 ${results.length} 条结果` : "推荐阅读"}</span>
-						{#if posts.length === 0 && remoteStatus === "loading"}
+						{#if effectivePosts.length === 0 && remoteStatus === "loading"}
 							<span class="mj-search-hint">· 正在加载文章索引…</span>
-						{:else if posts.length === 0 && remoteStatus === "error"}
+						{:else if effectivePosts.length === 0 && remoteStatus === "error"}
 							<button
 								type="button"
 								class="mj-search-retry"
@@ -370,7 +407,11 @@ $effect(() => {
 							</button>
 						{/if}
 					</span>
-					<a href="/search/" class="mj-full-search-link" onclick={onClose}>
+					<a
+						href="/search/"
+						class="mj-full-search-link"
+						onclick={() => setTimeout(closeForNavigation, 0)}
+					>
 						全文搜索
 						<MacaronIcon name="arrow-right" size={13} />
 					</a>
@@ -400,7 +441,7 @@ $effect(() => {
 								role="option"
 								aria-selected={i === activeIndex}
 								onmouseenter={() => (activeIndex = i)}
-								onclick={onClose}
+								onclick={() => setTimeout(closeForNavigation, 0)}
 							>
 								<div class="mj-search-item-top">
 									<span class="mj-kind-pill" class:is-proj={item.kind === "项目"}>{item.kind}</span>
@@ -442,12 +483,12 @@ $effect(() => {
 		border-radius: 0 0 18px 18px;
 		border: 1px solid var(--mj-border-strong);
 		border-top: none;
-		background-color: var(--mj-paper);
-		background-image: var(--v01-paper-grain);
+		background-color: var(--ui-panel-bg, var(--mj-paper));
+		background-image: var(--ui-paper-grain, none);
 		background-size: 180px 180px;
 		box-shadow: var(--mj-shadow-float);
 		overflow: visible;
-		animation: mjModalIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+		animation: mjModalIn 0.24s var(--ui-ease, cubic-bezier(0.22, 1, 0.36, 1));
 	}
 
 	.mj-search-scallop {
@@ -456,7 +497,7 @@ $effect(() => {
 		left: -1px;
 		right: -1px;
 		height: 11px;
-		background-image: var(--v01-lace-scallop-top);
+		background-image: var(--ui-scallop-top, none);
 		background-repeat: repeat-x;
 		background-size: 20px 11px;
 		pointer-events: none;
@@ -561,7 +602,7 @@ $effect(() => {
 		transition:
 			background-color 0.18s ease,
 			color 0.18s ease,
-			transform 0.2s var(--v01-ease);
+			transform 0.2s var(--ui-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
 	}
 
 	.mj-clear-btn:hover,

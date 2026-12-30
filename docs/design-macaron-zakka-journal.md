@@ -70,13 +70,14 @@
 
 ## 4. 布局结构与交互原则
 
-### 4.1 主页空间节奏
-1. **首屏全宽大壁纸 Hero**：整幅高清二次元壁纸铺满视口，中央放置干净实色点阵手工毛边扉页卡（顶部柠檬斜胶带 + 头像 + 站点名 + 稳固不缩窄的单行打字机 + 5 个极简荧光笔快捷入口 + 底部 5 条斜纹燕尾书签丝带），四周点缀可拖拽/对话/打乱/归位/贴新的模切白边角色贴纸。
-2. **全屏通栏柜台导航栏**：有 Hero 时停靠 Hero 底边、向下滚动无缝吸顶；无 Hero 子页面默认顶部常驻。保留完整 7 组导航图标、多站点切换、**纯图标搜索键**（`Ctrl+K` 快捷键仍生效）、音乐、轻音效、亮暗、5 色调色盘与双主题切换器。
-3. **手账桌面工作区（`MacaronPageShell` 支持 4 种布局）**：
-   - `three-col`（首页默认）：左 280px（钉挂头像站长名片 + 常驻柠檬公告 + Sticky 音乐播放器 & 双线圈更新台历）· 中主栏（精选项目 + 文章随笔）· 右 280px（锯齿热敏统计小票 + 牛皮纸御神签袋 + 横线动态便签 + 四色评论纸条 + 软木点纹友链板 + 旅途三联拍立得）。
-   - `two-col-left` / `two-col-right` / `single`：供文章详情、归档、项目、友链、相册、动态、留言板、关于等子页面按需选用。
-4. **互动店员页脚**：6 只探头 Q 版店员 + 桌沿小按铃 + 左右对称完整页脚信息（`/console/` 品牌入口、版权、RSS/Atom/Sitemap、`Powered by Astro & Firefly` 与 `Customized & Maintained with ♥ by LengxiQwQ`）。
+### 4.1 全站空间节奏（首页 / 28+ 子页面 / 聊天室三态合一）
+1. **首屏全宽大壁纸 Hero（仅首页 `/` 及分页展示）**：由 SSR `<html data-mj-is-home="true">` 与 `shell-critical.css` 纯 CSS 控制。首页整幅高清二次元壁纸铺满视口，中央放置干净实色点阵手工毛边扉页卡（顶部柠檬斜胶带 + 头像 + 站点名 + 单行打字机 + 5 个荧光笔快捷入口 + 底部 5 条斜纹燕尾书签丝带），四周点缀 56 枚在盘去重模切白边角色贴纸与互动朱红邮戳。**所有非首页子页（`data-mj-is-home="false"`）从 SSR 第 0 字节起不渲染上方全屏 Hero，天然在 `scrollY = 0` 直出顶栏 + 三栏工作区，彻底杜绝刷新闪壁纸或 JS 滚屏跳转**。
+2. **全屏通栏柜台导航栏（全站 & `/chat/` 唯一常驻实例）**：`top: 0` 严丝合缝实底贴顶（吸顶哨兵 `position: absolute; height: 0` 不占文档流）；左侧宽幅招牌 Logo（`--brand-y: -1.5px` 视觉居中，右侧不加赘述风格文字徽标）+ 分店菜单，中间完整分组导航，右侧纯图标搜索键（`Ctrl+K`）、音乐、轻音效、亮暗、5 色调色盘与全站 5 主题切换器。
+3. **手账桌面工作区（由 `html[data-theme-layout]` 与 Named CSS Grid Areas 驱动）**：
+   - `three-col`（首页与除 `/404/`、`/chat/` 外的全部 28+ 常用/冷门博客页默认）：左 280px（站长名片/各皮肤专属顶板 + 常驻柠檬公告 + 专属唱机/八音盒/汽水磁带机/合成器 + 双线圈台历）· 中主栏（唯一 `#swup-container`）· 右 280px（热敏统计小票 + 御神签袋 + 横线动态便签 + 评论纸条 + 友链板 + 拍立得相册）。**桌面端左右双侧栏内置 `stickyBottomRail` 原生合成线程底边智能吸附**：往下滚时侧栏先滚完自身卡片，到底后自动吸附在屏幕底边陪读中间长文与长评论，待中间内容滚完后随页脚升起同步平滑滚走；平板（`960px–1199px`）左+主并排且左栏锁底、右栏全宽下折；手机（`<= 959px`）严格按 `"main" / "rail-start" / "rail-end"` 将正文置顶第一屏。
+   - `single`（`/404/`）：仅保留常驻顶栏与页脚，隐藏 Hero 与左右双侧栏。
+   - `workspace`（`/chat/` 聊天室）：桌面端仅保留顶部唯一常驻的主题顶栏，彻底隐藏 Hero、双侧栏与底部页脚面板，下方聊天工作台弹性占满 `100dvh - 顶栏高度` 且顶栏下拉菜单零裁剪；手机端收起外层顶栏保护软键盘视口，主题切换弹窗通过 `body` Portal 居中弹出。
+4. **互动店员页脚**：6 只探头 Q 版店员 + 桌沿小按铃 + 100 款一笔红心手写签名 + 左右对称完整页脚信息。
 
 ### 4.2 交互手感与细节规范
 - **社交图标**：按钮纯扁平无 3D 硬影、悬停不歪头不上下乱跳；Email / QQ 悬停弹出带 `200ms` 离开宽限期与隐形防掉焦桥梁的卡片，支持划选、一键复制与直连。
@@ -94,131 +95,93 @@
 5. **禁止「AI 味」文案与假状态灯**：严禁假实时绿点状态徽章、无意义英文眉标（`EST. 2026` 等）、标题前小圆点、以及用系统原生 Emoji 充当 UI 功能图标。
 6. **禁止横线错位与多余分隔线**：公告与动态正文横线须与 `line-height` 1:1 严格对齐；最新动态条目之间禁止再加虚线分隔。
 7. **禁止破坏实用功能与完整性**：公告不可关闭；导航栏完整保留图标；精选项目完整展示双段 GitHub Star；文章列表封面统一固定高度；禁止 `background-attachment: fixed` 与滚屏回调内同步读取 `scrollHeight`。
-8. **禁止工程复制粘贴与破坏单一事实源（新子页开发铁律）**：
+8. **禁止工程复制粘贴、私自硬编码与破坏单一事实源（全站多主题开发铁律）**：
    - **严禁**在子页面里重新写 `<filter id="mj-paper-edge">`（全局已在 `Layout.astro` 挂载唯一一份）；
-   - **严禁**在子页面私有 `<style>` 里复制粘贴毛边纸、荧光笔、虚线按钮、标题扫光、和纸胶带标签或朱红印章的 CSS（必须直接复用 `primitives.css` 共享类）；
-   - **严禁**绕过 `MacaronPageShell.svelte` 自己重造一套导航栏、页脚、搜索弹窗或音乐桥接；
-   - **严禁**在 `routes.ts` 之外硬编码“哪些路径启用手账主题”；
-   - **严禁**让几十上百个文章详情页直接调用全量 `buildMacaronHomeData()` 把全站文章塞进每页 HTML（子页面必须使用轻量 `buildMacaronSubpageShellData()`）。
+   - **严禁**在子页面私有 `<style>` 里复制粘贴毛边纸、荧光笔、虚线按钮、标题扫光、和纸胶带标签或朱红印章的 CSS（必须直接复用 `primitives.css` / `kit.css` 共享类）；
+   - **严禁**在具体页面内重新包裹 `MacaronPageShell.svelte` 或重写导航栏、侧栏、页脚、搜索弹窗（外层已由 `MainGridLayout.astro` 的 5 个 SSR 同构 `ThemeChromeSlot.svelte` 全局常驻托管）；
+   - **严禁**在非首页强行展开全屏 Hero 再用 `opacity: 0` 遮罩、定时器或 `window.scrollTo(0, heroH)` 硬编码跳转；
+   - **严禁**在 `{#if}` 条件渲染的下拉菜单、移动端抽屉、搜索弹窗内的 `<a href>` 上同步执行关闭卸载（必须 `setTimeout(..., 0)` 延后一拍，否则 `<a>` 提前脱离 DOM 会导致 Swup 4 事件委托失效退回整页重载）；
+   - **严禁**在全站任何 CSS 中编写 `[class*="..."]` 子串属性选择器或 `html.is-theme-switching *` 通配符（在万字代码长文上会触发 Blink 全树样式失效造成 1.4s 卡顿），严禁开启 `html { scrollbar-gutter: stable }` 在右侧预留空白槽缝。
 
 ---
 
-## 6. 工程架构地图、公共原语速查与新子页面接入 SOP
+## 6. 工程架构地图、公共原语速查、扩展与排障 SOP
 
-> **核心原则**：高内聚、低耦合、单一事实源。调整 Token、纸边、阴影、荧光笔、按钮、导航或页脚，**只改公共层 1 处，全站自动同步**，且始终保证与原版 `classic-firefly` 主题零冲突一键秒切。
+> **核心原则**：高内聚、低耦合、单一事实源。调整 Token、纸边、阴影、荧光笔、按钮、导航或页脚，**只改公共层 1 处，全站 28+ 博客页与聊天室自动同步**，且始终保证 5 套主题（手账 / 草莓 / 汽水 / 霓虹 / 原版流萤）零冲突一键秒切。
 
-### 6.1 模块目录地图
+### 6.1 四层解耦架构地图（L0 宿主引擎 / L1 跨岛单例服务 / L2 Kit / L3 皮肤包）
 
 ```text
-src/styles/home-themes/
-├── macaron-journal.css          # 唯一外部入口（Layout.astro 引用，按序 @import 下方三层）
-├── tokens.css                   # 亮/暗 × 5 色 Design Token、手绘圆角、斜纹、荧光笔浓度、阴影
-├── isolation.css                # 多主题隔离（隐藏 .classic-home-content / .classic-theme-fallback）、点阵底纸、View Transitions
-└── primitives.css               # 全站共享手账 UI 原语类与通用动效关键帧
+src/styles/
+├── pages-bundle.css             # 9 个博客子页结构 CSS 首屏静态收口（@layer components，杜绝切冷门页样式延迟 FOUC）
+└── home-themes/
+    ├── macaron-journal.css      # 唯一主题样式总入口（Layout.astro 静态引入，按序 @import 下方七层 + 4 套保留皮肤 CSS）
+    ├── shell-critical.css       # 首帧零 FOUC 关键几何契约（data-mj-is-home 控制非首页 0 字节隐藏 Hero、顶栏 0px 贴顶）
+    ├── tokens.css               # 亮/暗 × 5 色 Design Token、圆角、斜纹、荧光笔浓度、暖影
+    ├── isolation.css            # 主题隔离、Named Grid Areas (--mj-grid-areas) 三端响应式网格、/chat/ workspace 融合
+    ├── primitives.css           # 通用纸页/胶带/标头/荧光笔/和纸标签/红印章原语与关键帧
+    ├── kit.css                  # 【单一按钮与控件真源】.ui-btn / .ui-icon-btn / .ui-dropdown-surface
+    ├── flagship.css             # Macaron 家族默认 --ui-* 与工艺变量基线
+    └── subpage-skin.css         # 全站 28+ 子页单源通用皮肤（根级桥接流萤 variables.styl + .card-base / 正文 / 代码块 / Waline）
 
 src/components/home-themes/
-├── routes.ts                    # 【单一路由真源】渐进式适配路由白名单（供 Init / state / Swup / Switcher 共享）
-├── registry.ts                  # 多主题注册表 + 懒加载 + preloadThemeComponent 预热
-├── state.ts                     # 主题状态读写、View Transitions 秒切与路由同步
-├── contract.ts                  # HomePageData / ShellPageData / SubpageShellData 契约导出
-├── HomeThemeInit.astro          # 首屏防闪烁内联脚本（通过 define:vars 直接消费 routes.ts 与 registry.ts）
-├── HomeThemeHost.svelte         # 首页专用主题宿主（带默认主题 SSR 预注册 + flushSync 秒切）
-├── ThemePageHost.svelte         # 【通用子页宿主】任意子页面复用的双主题挂载/卸载宿主
-├── SiteStyleSwitcher.svelte     # 全站双主题切换器（悬停预热分包，支持原版与手账双态）
-└── macaron/
-    ├── MacaronSvgDefs.astro     # 全局唯一 #mj-paper-edge 手工毛边 SVG 滤镜（挂载于 Layout.astro Swup 容器外）
-    ├── MacaronPageShell.svelte  # 【全站共享手账外壳】导航/页脚/搜索/音乐/书签/Toast/4种布局 + 4个 Snippet 插槽
-    ├── MacaronJournalHome.svelte# 首页极简组装器（向 MacaronPageShell 传入 Hero + CenterFeed）
-    ├── buildShellData.ts        # 全站外壳数据（buildMacaronShellData 含生产构建缓存 + 轻量 buildMacaronSubpageShellData）
-    ├── buildHomeData.ts         # 首页数据（复用 buildMacaronShellData）
-    ├── socialContact.ts         # 统一社交图标映射、剪贴板复制、邮箱解码与 QQ 唤起工具
-    ├── types.ts                 # MacaronBaseShellData / MacaronShellData / MacaronHomeData 等类型定义
-    ├── musicStore.svelte.ts     # 全局音乐播放状态桥接
-    ├── zakkaSfx.ts              # WebAudio 惰性初始化杂货铺轻音效
-    ├── MacaronIcon.svelte       # 全站统一 1.85px 圆角线性 SVG 图标集
-    ├── MacaronNavbar.svelte     # 全屏通栏柜台导航（支持 currentPath 子页高亮与 hasHero 常驻态）
-    ├── MacaronFooter.svelte     # 6 只探头店员 + 小按铃页脚
-    ├── MacaronLeftRail.svelte   # 左侧栏（仅头像局部钉挂名片 + 柠檬公告 + Sticky 播放器与双线圈台历）
-    ├── MacaronRightRail.svelte  # 右侧栏（热敏小票 + 牛皮纸幸运签 + 横线动态 + 评论纸条 + 软木友链 + 拍立得）
-    ├── MacaronMusicPlayer.svelte# 音乐播放器（含无底色滚动双语歌词与播放列表）
-    ├── MacaronSearchModal.svelte# 全站搜索弹窗（子页缺省 posts 时自动懒拉取 /api/allPostMeta.json 并缓存）
-    ├── MacaronCenterFeed.svelte # 首页精选项目与文章随笔流
-    └── ZakkaGrandHero.svelte    # 首页全景大壁纸与手工毛边扉页
+├── routes.ts                    # 【单一路由真源】ENABLE_ALL_NON_EXEMPT_SUBPAGES 全站接管 + /chat/ workspace + /404/ single
+├── registry.ts                  # 5 套主题注册表（支持同族 skin 扩展与异构 family 扩展）
+├── state.ts                     # 主题状态读写、data-mj-is-home 同步与 <20ms 轻量原地无卸载换肤
+├── HomeThemeInit.astro          # <head> Frame-0 同步锁定 data-home-theme / skin / layout / data-mj-is-home
+├── HomeThemeHost.svelte         # 首页专属主体宿主（渲染 MacaronCenterFeed，原版流萤下切换为 .classic-home-content）
+├── ThemeChromeSlot.svelte       # 【Swup 外 5 大常驻槽位】MainGridLayout SSR 同步注水直出，切页 100% 常驻不卸载
+├── SiteStyleSwitcher.svelte     # 全站主题切换器（移动端 <=640px 自动 Portal 至 body 防裁剪）
+├── services/                    # L1 无头业务引擎（浏览器端统一挂载 globalThis[Symbol.for(...)] 防 Vite 多模块分裂）
+│   ├── themeRuntime.svelte.ts   # 跨岛唯一运行时单例（暗色/音效/强调色/搜索/Toast/音乐桥接）
+│   ├── shellDataStore.svelte.ts # 外壳数据跨岛唯一仓库（SSR 注水 + 豁免页按需回退）
+│   ├── liveWidgetsStore.svelte.ts # Waline 最新评论 + Worker 访客统计会话缓存
+│   ├── calendarModel.ts         # 更新热力图与月历纯函数计算
+│   └── omikujiPool.ts           # 每日幸运签数据池
+├── kit/                         # L2 共享 UI 控件库（ThemeButton / ThemeIconButton / ThemeCard / ThemeSectionHeader 等）
+├── skins/                       # L3 静态确定性皮肤层（零业务逻辑复制）
+│   ├── macaronSkinRegistry.svelte.ts # 4 套保留皮肤源头静态确定性表 + globalThis 单例（杜绝水合退化）
+│   ├── zakka-paper/             # 默认马卡龙手账杂货铺皮肤（skin.css + index.ts）
+│   ├── strawberry-lace/         # 草莓蕾丝糖纸皮肤（skin.css + GinghamAvatarBoard + MusicBoxStage + 6 探头角色）
+│   ├── ocean-soda/              # 海盐汽水玻璃珠皮肤（skin.css + PortholeAvatarBoard + CassetteSodaStage）
+│   └── cyber-vapor/             # 霓虹磁带音像店皮肤（skin.css + VhsCoverAvatarBoard + SynthCassetteStage）
+└── macaron/                     # 共享壳层组件（MacaronNavbar / ZakkaGrandHero / MacaronLeftRail / MacaronRightRail / stickyBottomRail.ts / MacaronFooter + 100 款一笔红心签名）
 ```
 
-### 6.2 公共原子原语速查表（`primitives.css`，新页面直接挂 class）
+### 6.2 公共原子原语速查表（`kit.css` + `primitives.css`，改一处全站全主题同步）
 
-| 原语类名 | 用途与行为 | 可用修饰符 / 自定义 CSS 变量 |
+| 原语类名 / 组件 | 用途与行为 | 可用修饰符 / 自定义 CSS 变量 |
 | :--- | :--- | :--- |
-| `.mj-journal-sheet` | 手工毛边纸页（常态浅影，悬停深影） | `.is-static`（禁用悬停深影，如筛选条）；`--mj-sheet-bg` |
+| `ThemeButton` / `.ui-btn` | **全站统一按钮底座**（改 `kit.css` 一处，全主题按钮同步生效） | `data-variant="stitched\|soft\|ghost\|seal"`、`data-size="xs\|sm\|md"`、`data-tone`；皮肤覆写 `--ui-btn-*` |
+| `ThemeIconButton` / `.ui-icon-btn` | 全站统一正圆图标按钮（强制 `aria-label`） | `data-variant="dashed-circle\|soft-circle\|ghost"`、`data-size="sm\|md"` |
+| `.mj-journal-sheet` | 手工毛边纸页（常态浅影，悬停深影） | `.is-static`（禁用悬停深影）；`--mj-sheet-bg` |
 | `.mj-card` / `.mj-card-stitched` | 常规手账圆角纸卡 / 内虚线车缝纸卡 | 适用于页脚、普通工具面板 |
 | `.mj-tape` | 锯齿半透明手撕和纸胶带 | `.mj-tape-{pink,mint,sky,lemon,lavender}` |
-| `.mj-notebook-divider` / `.mj-rail-divider` | 彩铅荧光笔章节标头（主栏版 / 侧栏紧凑版）+ 虚线 + 更多链接 | 子元素 `.mj-divider-tag`（`.tone-{mint,sky,lemon,lavender}`）、`.mj-divider-line`、`.mj-divider-more` |
-| `.mj-hl-stroke` | 居中向两侧展开的斜纹荧光笔（导航与主入口） | `.is-active` / `.is-open`；`--mj-hl-bg` / `--mj-hl-tilt` / `--mj-hl-h` / `--mj-hl-left` / `--mj-hl-right` |
-| `.mj-btn-dashed` | 2px 虚线手绘微弧按钮（仅用于导航/Hero 附近） | 默认长方形 `0deg`；加 `.is-square` 支持 `--btn-tilt` 微倾且悬停回正；`--btn-fill` / `--btn-hover-ink` |
-| `.mj-marker-title` | 标题淡彩荧光笔逐行扫过（卡片悬停联动） | `.is-warm`（置顶暖柠底纹）；`--mj-marker-color` / `--mj-marker-pos` / `--mj-marker-h` |
+| `ThemeSectionHeader` / `.mj-notebook-divider` | 彩铅荧光笔章节标头（主栏版 / 侧栏紧凑版）+ 虚线 + 更多链接 | `.tone-{mint,sky,lemon,lavender}` |
+| `.mj-hl-stroke` | 居中向两侧展开的斜纹荧光笔（导航与主入口） | `.is-active` / `.is-open`；`--mj-hl-*` |
+| `.mj-marker-title` | 标题淡彩荧光笔逐行扫过（卡片悬停联动） | `.is-warm`（置顶暖柠底纹） |
 | `.mj-washi-tag` | 5 色自动轮换马卡龙斜纹和纸小胶带标签 | `.tone-{pink,mint,sky,lemon,lavender}`、`.is-selected` |
 | `.mj-seal-chip` | 手账朱红印章微标 | `.is-dashed`（虚线章）、`.is-filled`（淡粉填底章） |
 
-### 6.3 新增手账子页面标准 3 步接入 SOP
+### 6.3 维护、新增页面、扩展主题与常见问题排障 SOP
 
-以把 `/projects/`（或 `/archive/`、`/friends/`、`/posts/[...slug]`）重构为手账风格为例，**严格按以下 3 步执行**：
+#### A. 新增一个博客子页面（开箱即用，0 行主题硬编码）
+1. 直接在 `src/pages/` 编写标准 `<MainGridLayout>` 页面，正文卡片与标头使用项目标准类（`.card-base`、`.page-header`、`.page-heading`、`.page-icon`、`.markdown-content`）；
+2. 若该页有专属结构 CSS，放入 `src/styles/pages/<name>.css`（加好该页根容器作用域防跨页污染，注意 `@keyframes` 必须写在顶层不可嵌套进 `:where()`），并在 `src/styles/pages-bundle.css` 中 `@import` 1 行；
+3. **完成**！`routes.ts` 已全局接管所有非豁免路由，新页面自动享有常驻顶栏、双侧栏底边吸附、页脚以及全部 5 套主题的零闪烁 Swup 切页。
 
-1. **第 1 步：在 [routes.ts](file:///d:/Projects/lengxiqwq-site/src/components/home-themes/routes.ts) 登记路由（1 行）**
-   ```ts
-   // CUSTOM_THEME_ROUTES 追加一行（首屏防闪烁 Init、state、Swup、Switcher 自动全部联动）：
-   { id: "projects", prefix: "/projects" },
-   ```
-2. **第 2 步：在 `src/components/home-themes/macaron/pages/` 新建子页面组件**
-   ```svelte
-   <script lang="ts">
-   import MacaronPageShell from "../MacaronPageShell.svelte";
-   import type { MacaronBaseShellData, MacaronProject } from "../types";
+#### B. 新增第 N 套常规风格主题（同骨架换视觉风格）
+1. 在 `src/components/home-themes/skins/<new-skin>/` 新建 `skin.css`（覆写 `--mj-*` 与 `--ui-*` 变量，严禁写 `[class*="..."]`）与可选的 0~3 个专属手工插槽（名片顶板 / 播放器舞台 / 页脚铃铛）；
+2. 在 `macaronSkinRegistry.svelte.ts` 的 `STATIC_RETAINED_SKINS` 登记纯静态元数据（注意不要在 `.svelte.ts` 中导入 `.svelte` 组件，专属插槽组件直接在 `MacaronLeftRail.svelte` / `MacaronMusicPlayer.svelte` / `MacaronFooter.svelte` 静态 `import` 并按 `skin.skinId` 分发），在 `registry.ts` 的 `HOME_THEMES` 追加 1 条记录，并在 `macaron-journal.css` 静态 `@import` 该 `skin.css`（同时在 `isolation.css` 的 `[data-skin-only]` / `[data-theme-id-only]` 补 1 行显隐选择器）；
+3. 如需聊天室内部定制配色，在 `src/styles/pages/chat/theme-skins.css` 增加 `:root[data-chat-page][data-theme-skin="<new-skin>"]` 变量块即可。
 
-   interface Props {
-     data: MacaronBaseShellData;
-     projects: MacaronProject[];
-   }
-   let { data, projects }: Props = $props();
-   </script>
+#### C. 新增界面顺序完全不同的「电影感 / 异构布局」主题
+- **轻中度空间重排（不改组件，只改栏位顺序/比例）**：`isolation.css` 中的 `#main-grid` 已全面采用 Named CSS Grid Areas（`rail-start`、`main`、`rail-end`）。只需按 `html[data-theme-skin="<id>"]` 或新增 `data-theme-layout` 覆写 `--mj-grid-cols` 与 `--mj-grid-areas`（例如 `"main main" "rail-start rail-end"` 宽银幕主栏置顶 + 双侧栏下置），0 行 DOM 改动即可重组空间架构（注意保留 `<= 1199px` 平板与 `<= 959px` 手机断点的响应式回退）。
+- **完全异构交互壳层**：在 `registry.ts` 注册独立 `family`（如 `family: "cinematic"`），在 `ThemeChromeSlot.svelte` / `HomeThemeHost.svelte` 按 `family` 分发即可，Swup `#swup-container` 与原版流萤依旧零冲突共存。
 
-   <!-- 按页面性质选用 layout="three-col" | "two-col-left" | "two-col-right" | "single" -->
-   <MacaronPageShell {data} layout="two-col-left" currentPath="/projects/">
-     {#snippet children()}
-       <section class="mj-projects-page">
-         <div class="mj-notebook-divider">
-           <h1 class="mj-divider-tag">自制项目</h1>
-           <span class="mj-divider-line" aria-hidden="true"></span>
-         </div>
-         <!-- 直接复用 .mj-journal-sheet / .mj-marker-title / .mj-washi-tag / .mj-seal-chip -->
-       </section>
-     {/snippet}
-   </MacaronPageShell>
-   ```
-3. **第 3 步：在目标 `.astro` 页面用 `ThemePageHost` 双模挂载 + 轻量外壳数据**
-   ```astro
-   ---
-   import ThemePageHost from "@/components/home-themes/ThemePageHost.svelte";
-   import MacaronProjectsPage from "@/components/home-themes/macaron/pages/MacaronProjectsPage.svelte";
-   import { buildMacaronSubpageShellData } from "@/components/home-themes/macaron/buildShellData";
-
-   // 使用轻量版 buildMacaronSubpageShellData，避免把全站 posts 重复序列化进每个子页 HTML
-   const shellData = await buildMacaronSubpageShellData({ includeRightRailData: false });
-   ---
-
-   <MainGridLayout title="项目">
-     <ThemePageHost
-       client:load
-       pageId="projects"
-       component={MacaronProjectsPage}
-       componentProps={{ data: shellData, projects }}
-     />
-
-     <!-- 原版流萤页面内容包进 .classic-theme-fallback，双主题一键切换零冲突 -->
-     <div class="classic-theme-fallback">
-       <!-- 原版页面内容保持原样 -->
-     </div>
-   </MainGridLayout>
-   ```
-
-> **提示**：如该页面为极低频或重交互页，也可不直接传 `component`，改传 `loader={() => import("@/components/home-themes/macaron/pages/...")}` 做按需拆包加载。
+#### D. 后续遇到常见操作异常时的快速排障手册
+1. **点某个新菜单/弹窗链接突然变成整页重新加载**：检查该 `<a href>` 是否在 `{#if}` 块里且 `onclick` 同步把状态设为了 `false`/`null` —— 改为 `setTimeout(..., 0)` 延后关闭即可恢复 Swup 拦截。
+2. **新增的衍生皮肤在刷新后退化成默认手账或报 Svelte `hydration_attribute_changed`**：检查是否只做了动态副作用 `registerMacaronSkin` 而未写入 `macaronSkinRegistry.svelte.ts` 的 `STATIC_RETAINED_SKINS` 源头静态表，或检查新增贴纸路径在 `public/` 下是否真实存在。
+3. **长文章页切主题变慢**：全局搜索新增 CSS 是否误写了 `[class*="..."]` 或 `*` 通配选择器，替换为精确类名即可恢复毫秒级响应。
+4. **侧栏不吸附或平板/手机端侧栏跑到正文上面**：检查内层 `.mj-left-rail` / `.mj-right-rail` 是否被误设了 `height: 100%`（应为 `height: fit-content`），以及 `#main-grid` 子项是否被误加了 `grid-column/row: auto !important` 覆盖了 `grid-area`。
+5. **改完某组件样式后 Dev 报 `Cannot read properties of null (reading 'function')` (`server/dev.js`)**：检查是否把 `.svelte` 组件构造函数放进了 `.svelte.ts` 模块或 `$state` 对象里动态传递（HMR 时会造成新旧 `svelte/internal/server` 的 `ssr_context` 实例分裂），改为在父 `.svelte` 文件顶部直接静态 `import` 子组件即可彻底杜绝。

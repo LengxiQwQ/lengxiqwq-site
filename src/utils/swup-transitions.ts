@@ -23,7 +23,11 @@ import {
 	updateMainGridCols,
 	updateSidebarComponentsVisibility,
 } from "@/utils/grid-layout-utils";
-import { scrollFunction } from "@/utils/scroll-utils";
+import {
+	revealClassicNavbarAndSyncScroll,
+	scrollFunction,
+	syncLastScrollTop,
+} from "@/utils/scroll-utils";
 import {
 	getDefaultHue,
 	getPresetHueForWallpaper,
@@ -303,7 +307,9 @@ function transitionChatPageWithWallpaper(visitToUrl?: string): void {
 
 	if (wasChatPage === isChatPage) {
 		document.body.classList.toggle("is-home", targetIsHome);
-		syncChatPageRuntimeState(isChatPage);
+		if (isChatPage) {
+			syncChatPageRuntimeState(true);
+		}
 		return;
 	}
 
@@ -404,6 +410,22 @@ function transitionChatPageWithWallpaper(visitToUrl?: string): void {
 	}, 250);
 }
 
+function resolveLiveHashTarget(
+	hash?: string,
+	rawUrl?: string,
+): HTMLElement | null {
+	const rawHash =
+		hash ||
+		(rawUrl?.includes("#") ? `#${rawUrl.split("#").slice(1).join("#")}` : "");
+	const id = rawHash.replace(/^#/, "").trim();
+	if (!id) return null;
+	try {
+		return document.getElementById(decodeURIComponent(id));
+	} catch {
+		return document.getElementById(id);
+	}
+}
+
 /**
  * Swup 页面切换编排（从 Layout.astro 迁出）。
  * 注册 link:click / content:replace / visit:start / page:view / visit:end 钩子。
@@ -450,14 +472,69 @@ function registerSwupHooks(): void {
 	);
 	window.swup.hooks.on(
 		"content:replace",
-		(visit?: { to?: { url?: string } }) => {
-			syncHomeThemeForRoute(visit?.to?.url || window.location.pathname);
+		(visit?: {
+			to?: { url?: string; hash?: string };
+			history?: { popstate?: boolean };
+		}) => {
+			const rootEl = document.documentElement;
+			const wasCustomActive = rootEl.hasAttribute("data-home-theme-active");
+			const wasChatPage = rootEl.hasAttribute("data-chat-page");
+
+			const targetUrl = visit?.to?.url || window.location.pathname;
+			const isPopState = Boolean(visit?.history?.popstate);
+
+			// 先执行聊天室运行时与原版壁纸幕布切换（保证 classic-firefly 下可采到旧壁纸 FIRST 快照），再同步主题路由布局
 			transitionChatPageWithWallpaper(visit?.to?.url);
+			syncHomeThemeForRoute(targetUrl);
+
+			const nowCustomActive = rootEl.hasAttribute("data-home-theme-active");
+			const nowChatPage = rootEl.hasAttribute("data-chat-page");
+			const classicIsHome = !nowChatPage && pathsEqual(targetUrl, url("/"));
+
+			// 补齐浏览器前进/后退（popstate 跳过 link:click 与 animation:out:start）下的原版顶栏与 body.is-home 同步
+			document.body.classList.toggle("is-home", classicIsHome);
+			const classicNavbarWrapper = document.getElementById("navbar-wrapper");
+			classicNavbarWrapper?.classList.remove("navbar-hidden");
+			document.body.classList.remove("dynamic-navbar-hidden");
+			syncLastScrollTop();
+
+			const navbar = document.getElementById("navbar");
+			if (navbar) {
+				navbar.setAttribute("data-is-home", String(classicIsHome));
+			}
+
+			if (
+				!nowCustomActive &&
+				((isPopState && wasChatPage !== nowChatPage) ||
+					(!isPopState && wasCustomActive))
+			) {
+				window.scrollTo({ top: 0, behavior: "instant" });
+			}
+
+			// 自定义主题切页滚屏编排：syncHomeThemeForRoute 已即时切换 data-mj-is-home
+			// （非首页收起 #theme-hero-top、首页展开 #theme-hero-top），所有页面初始位置天然均为 scrollY = 0
+			if (nowCustomActive) {
+				const hasHash = Boolean(visit?.to?.hash || targetUrl?.includes("#"));
+				const liveHashTarget = hasHash
+					? resolveLiveHashTarget(visit?.to?.hash, targetUrl)
+					: null;
+				const hasLiveHashAnchor = Boolean(liveHashTarget);
+
+				if (isPopState) {
+					if (wasChatPage !== nowChatPage) {
+						window.scrollTo({ top: 0, behavior: "instant" });
+					}
+				} else if (hasLiveHashAnchor && liveHashTarget) {
+					liveHashTarget.scrollIntoView({
+						behavior: "instant",
+						block: "start",
+					});
+				} else if (!hasLiveHashAnchor) {
+					window.scrollTo({ top: 0, behavior: "instant" });
+				}
+			}
 
 			initializeFloatingPanels();
-
-			// 侧边栏组件可见性由 page:view 统一更新（含 refreshSidebarStickyState 的
-			// offsetHeight 布局读取），content:replace 不重复执行，避免每趟切页强制布局两次
 
 			// 只处理katex元素的容器，使用浏览器原生滚动条
 			scheduleContentOverflowEnhancements();
@@ -467,16 +544,132 @@ function registerSwupHooks(): void {
 				initIconLoader();
 			});
 
-			// 重新初始化semifull模式的滚动检测
-			// （全屏模式跳过：导航栏状态由 updateNavbarTransparency 统一管理，
-			//   避免切换页面时 initSemifullScrollDetection 重置 scrolled 导致背景闪烁）
-			const navbar = document.getElementById("navbar");
-			if (navbar) {
+			// 重新初始化原版流萤 semifull 模式的滚动检测
+			if (navbar && !nowCustomActive) {
 				const transparentMode = navbar.getAttribute("data-transparent-mode");
 				const navWallpaperMode = document.documentElement.getAttribute(
 					"data-wallpaper-mode",
 				);
 
+				if (
+					transparentMode === "semifull" &&
+					navWallpaperMode !== "fullscreen"
+				) {
+					if (typeof window.initSemifullScrollDetection === "function") {
+						window.initSemifullScrollDetection();
+					}
+				}
+			}
+		},
+	);
+
+	window.swup.hooks.on(
+		"visit:start",
+		(visit: {
+			to: { url: string };
+			animation?: { wait?: boolean };
+			scroll?: { reset?: boolean };
+		}) => {
+			// 新页 HTML 未拉取完之前绝不隐藏当前页面（Swup 4 官方 wait 选项，顶部进度条照常即时反馈）
+			if (visit.animation) {
+				visit.animation.wait = true;
+			}
+			// 自定义主题下由 content:replace 在 syncHomeThemeForRoute 切换 data-mj-is-home 后统一归零或恢复历史位置
+			const customOnSource = document.documentElement.hasAttribute(
+				"data-home-theme-active",
+			);
+			const customOnTarget =
+				getStoredHomeTheme() !== "classic-firefly" &&
+				isCustomThemeRoute(visit.to?.url || "/");
+			if ((customOnSource || customOnTarget) && visit.scroll) {
+				visit.scroll.reset = false;
+			}
+			document.documentElement.style.removeProperty(
+				"--measured-scrollbar-gutter",
+			);
+			const navbarWrapper = document.getElementById("navbar-wrapper");
+			navbarWrapper?.classList.remove("navbar-hidden");
+			document.body.classList.remove("dynamic-navbar-hidden");
+			// Start progress bar（WAAPI 合成线程动画，不强制回流）
+			startProgressBar();
+		},
+	);
+	window.swup.hooks.on(
+		"animation:out:start",
+		(visit: { to: { url: string } }) => {
+			const isCustomActive = document.documentElement.hasAttribute(
+				"data-home-theme-active",
+			);
+			const fromChatPage =
+				document.documentElement.hasAttribute("data-chat-page");
+			const toChatPage = pathsEqual(visit.to.url, url("/chat/"));
+
+			// 自定义主题博客页间切页保留当前滚动位置交由 content:replace 平滑衔接，避免提前回顶闪出全屏 Hero
+			if (isCustomActive && !fromChatPage && !toChatPage) {
+				return;
+			}
+
+			const bodyElement = document.querySelector("body") as HTMLElement;
+			const isHomePage = pathsEqual(visit.to.url, url("/"));
+
+			// 仅在新页 HTML 已拉取就绪（animation:out:start）时才执行回顶与 FLIP，
+			// 避免慢速页面（如 /fcircle/）拉取期间提前跳顶
+			if (window.innerWidth >= 768 || fromChatPage || toChatPage) {
+				window.scrollTo({ top: 0, behavior: "instant" });
+			}
+
+			// 更新首页状态（body.is-home 驱动 CSS --content-top 等）；
+			// 进出聊天室时延后至 content:replace 与 data-chat-page 原子同步，避免提前触发横幅/边距二次跳变
+			const wasHome = bodyElement.classList.contains("is-home");
+			const contentPanel = document.querySelector(
+				".content-panel",
+			) as HTMLElement | null;
+			// FLIP 只在 is-home 状态变化（首页↔非首页）时才有意义；进出独立全屏聊天室跳过内容面板 FLIP，避免垂直错位
+			if (
+				isHomePage !== wasHome &&
+				!fromChatPage &&
+				!toChatPage &&
+				contentPanel
+			) {
+				const oldTop = contentPanel.getBoundingClientRect().top; // 类切换前读
+				bodyElement.classList.toggle("is-home", isHomePage);
+				const newTop = contentPanel.getBoundingClientRect().top; // 类切换后读
+				const delta = oldTop - newTop;
+				// 全屏首页↔非首页 delta ≈ 92vh，总是超过 0.75 视口，此前被跳过导致内容区瞬间跳变；
+				// 现在放行，改用与移动端横幅模式完全一致的标准 FLIP（强制回流提交 invert + CSS 过渡），
+				// 让内容区整屏丝滑上移/下移（非全屏仍受 0.75 视口阈值保护）
+				const isFullscreen =
+					document.documentElement.getAttribute("data-wallpaper-mode") ===
+					"fullscreen";
+				if (
+					delta !== 0 &&
+					(isFullscreen || Math.abs(delta) <= window.innerHeight * 0.75)
+				) {
+					// 标准 FLIP：禁用过渡→设 invert transform→回流提交→启用过渡→移除 transform（触发合成动画）
+					// 不再设置 will-change:transform——它把整个 .content-panel（含全页文字）预先且持续地提升为
+					// 独立合成层，软导航结束后的旧光栅贴图因该提示而保留，导致残留发糊（#615）。
+					// transform 过渡本身会在动画期间由浏览器自动提升到合成层（compositor 驱动，丝滑不减），
+					// 动画结束后自动降级并按普通路径重光栅，文字恢复清晰。
+					contentPanel.style.transition = "none";
+					contentPanel.style.transform = `translateY(${delta}px)`;
+					void contentPanel.offsetWidth;
+					contentPanel.style.transition = "";
+					contentPanel.style.transform = "";
+				}
+			}
+
+			// Control navbar transparency based on page
+			const navbar = document.getElementById("navbar");
+			if (navbar) {
+				navbar.setAttribute("data-is-home", isHomePage.toString());
+
+				// 重新初始化semifull模式的滚动检测
+				// （全屏模式跳过：导航栏状态由 updateNavbarTransparency 统一管理，
+				//   避免切换页面时 initSemifullScrollDetection 重置 scrolled 导致背景闪烁）
+				const transparentMode = navbar.getAttribute("data-transparent-mode");
+				const navWallpaperMode = document.documentElement.getAttribute(
+					"data-wallpaper-mode",
+				);
 				if (
 					transparentMode === "semifull" &&
 					navWallpaperMode !== "fullscreen"
@@ -487,137 +680,56 @@ function registerSwupHooks(): void {
 					}
 				}
 			}
-		},
-	);
-	window.swup.hooks.on("visit:start", (visit: { to: { url: string } }) => {
-		// Start progress bar（WAAPI 合成线程动画，不强制回流）
-		startProgressBar();
 
-		const bodyElement = document.querySelector("body") as HTMLElement;
-		const isHomePage = pathsEqual(visit.to.url, url("/"));
-		const fromChatPage =
-			document.documentElement.hasAttribute("data-chat-page");
-		const toChatPage = pathsEqual(visit.to.url, url("/chat/"));
-		const fromCustomHome = document.documentElement.hasAttribute(
-			"data-home-theme-active",
-		);
-		const toCustomHome =
-			getStoredHomeTheme() !== "classic-firefly" &&
-			isCustomThemeRoute(visit.to.url);
-
-		// 先回顶，让后续 FLIP 在 scroll=0 的坐标系内计算：
-		// 若在切页后才回顶，FLIP 的 invert 是按切页前滚动位置校准的，scroll 一复位就会导致
-		// 内容区从视口上方之外（滚动较深时 top<0）开始、再落回，表现为“冲过头再回落”。
-		// 必须用 instant：html 上有 scroll-behavior:smooth（main.css），behavior:"auto" 会被当作平滑滚动，
-		// 在 FLIP 期间与内容位移叠加、同样造成“顶到最顶部再回落”。
-		// 移动端（<768）仅在进出聊天室时即时回顶以保证全屏壁纸坐标对齐，其余切页仍由 swup 默认滚动接管
-		if (window.innerWidth >= 768 || fromChatPage || toChatPage) {
-			window.scrollTo({ top: 0, behavior: "instant" });
-		}
-
-		// 更新首页状态（body.is-home 驱动 CSS --content-top 等）；
-		// 进出聊天室时延后至 content:replace 与 data-chat-page 原子同步，避免提前触发横幅/边距二次跳变
-		const wasHome = bodyElement.classList.contains("is-home");
-		const contentPanel = document.querySelector(
-			".content-panel",
-		) as HTMLElement | null;
-		// FLIP 只在 is-home 状态变化（首页↔非首页）时才有意义；进出独立全屏聊天室或自定义主题首页跳过内容面板 FLIP，避免垂直错位
-		if (
-			isHomePage !== wasHome &&
-			!fromChatPage &&
-			!toChatPage &&
-			!fromCustomHome &&
-			!toCustomHome &&
-			contentPanel
-		) {
-			const oldTop = contentPanel.getBoundingClientRect().top; // 类切换前读
-			bodyElement.classList.toggle("is-home", isHomePage);
-			const newTop = contentPanel.getBoundingClientRect().top; // 类切换后读
-			const delta = oldTop - newTop;
-			// 全屏首页↔非首页 delta ≈ 92vh，总是超过 0.75 视口，此前被跳过导致内容区瞬间跳变；
-			// 现在放行，改用与移动端横幅模式完全一致的标准 FLIP（强制回流提交 invert + CSS 过渡），
-			// 让内容区整屏丝滑上移/下移（非全屏仍受 0.75 视口阈值保护）
-			const isFullscreen =
-				document.documentElement.getAttribute("data-wallpaper-mode") ===
-				"fullscreen";
-			if (
-				delta !== 0 &&
-				(isFullscreen || Math.abs(delta) <= window.innerHeight * 0.75)
-			) {
-				// 标准 FLIP：禁用过渡→设 invert transform→回流提交→启用过渡→移除 transform（触发合成动画）
-				// 不再设置 will-change:transform——它把整个 .content-panel（含全页文字）预先且持续地提升为
-				// 独立合成层，软导航结束后的旧光栅贴图因该提示而保留，导致残留发糊（#615）。
-				// transform 过渡本身会在动画期间由浏览器自动提升到合成层（compositor 驱动，丝滑不减），
-				// 动画结束后自动降级并按普通路径重光栅，文字恢复清晰。
-				contentPanel.style.transition = "none";
-				contentPanel.style.transform = `translateY(${delta}px)`;
-				void contentPanel.offsetWidth;
-				contentPanel.style.transition = "";
-				contentPanel.style.transform = "";
-			}
-		}
-
-		// Control navbar transparency based on page
-		const navbar = document.getElementById("navbar");
-		if (navbar) {
-			navbar.setAttribute("data-is-home", isHomePage.toString());
-
-			// 重新初始化semifull模式的滚动检测
-			// （全屏模式跳过：导航栏状态由 updateNavbarTransparency 统一管理，
-			//   避免切换页面时 initSemifullScrollDetection 重置 scrolled 导致背景闪烁）
-			const transparentMode = navbar.getAttribute("data-transparent-mode");
-			const navWallpaperMode = document.documentElement.getAttribute(
-				"data-wallpaper-mode",
-			);
-			if (transparentMode === "semifull" && navWallpaperMode !== "fullscreen") {
-				// 重新调用初始化函数来重新绑定滚动事件
-				if (typeof window.initSemifullScrollDetection === "function") {
-					window.initSemifullScrollDetection();
-				}
-			}
-		}
-
-		// 在移动端禁用文章列表容器的过渡动画，防止与主内容区位置变化冲突
-		if (window.innerWidth < 1024) {
-			const postListContainer = document.getElementById("post-list-container");
-			if (postListContainer) {
-				postListContainer.style.transition = "none";
-			}
-		}
-	});
-	window.swup.hooks.on("page:view", () => {
-		// 更新网格列数和侧边栏组件可见性
-		updateMainGridCols();
-		updateSidebarComponentsVisibility();
-
-		// 过渡结束后再量一次，避免顶部组件未就绪时读到 offsetHeight=0 而误删 mb-4
-		// (sticky 与 top 组件之间间距只在 refreshSidebarStickyState 里恢复，延迟补偿一次更稳)
-		window.setTimeout(() => updateSidebarComponentsVisibility(), 300);
-
-		// 页面切换完成后，同步全屏模式的标题视差位移（Swup 已替换容器内容）
-		updateFullscreenTitleParallax();
-		syncFullscreenOverlays();
-		syncFullscreenBlur();
-		// 页面切换后同步首页标题显隐（body.is-home 已更新，按新页面重算 hidden 类）
-		syncBannerHomeTextVisibility();
-		// 页面切换后按新页面刷新导航栏透明状态（全屏首页动态透明 / 非首页完全透明）
-		updateNavbarTransparency(
-			document.documentElement.getAttribute(
-				"data-wallpaper-mode",
-			) as WALLPAPER_MODE,
-		);
-
-		// 在移动端恢复文章列表容器的过渡动画（在主内容区位置动画完成后）
-		const isMobile = window.innerWidth < 1024;
-		if (isMobile) {
-			setTimeout(() => {
+			// 在移动端禁用文章列表容器的过渡动画，防止与主内容区位置变化冲突
+			if (window.innerWidth < 1024) {
 				const postListContainer = document.getElementById(
 					"post-list-container",
 				);
 				if (postListContainer) {
-					postListContainer.style.transition = "";
+					postListContainer.style.transition = "none";
 				}
-			}, 600); // 等待主内容区动画完成（0.4s + 0.1s delay + 100ms buffer）
+			}
+		},
+	);
+	window.swup.hooks.on("page:view", () => {
+		const isCustomActive = document.documentElement.hasAttribute(
+			"data-home-theme-active",
+		);
+		if (!isCustomActive) {
+			// 更新网格列数和侧边栏组件可见性
+			updateMainGridCols();
+			updateSidebarComponentsVisibility();
+
+			// 过渡结束后再量一次，避免顶部组件未就绪时读到 offsetHeight=0 而误删 mb-4
+			// (sticky 与 top 组件之间间距只在 refreshSidebarStickyState 里恢复，延迟补偿一次更稳)
+			window.setTimeout(() => updateSidebarComponentsVisibility(), 300);
+
+			// 页面切换完成后，同步全屏模式的标题视差位移（Swup 已替换容器内容）
+			updateFullscreenTitleParallax();
+			syncFullscreenOverlays();
+			syncFullscreenBlur();
+			// 页面切换后同步首页标题显隐（body.is-home 已更新，按新页面重算 hidden 类）
+			syncBannerHomeTextVisibility();
+			// 页面切换后按新页面刷新导航栏透明状态（全屏首页动态透明 / 非首页完全透明）
+			updateNavbarTransparency(
+				document.documentElement.getAttribute(
+					"data-wallpaper-mode",
+				) as WALLPAPER_MODE,
+			);
+
+			// 在移动端恢复文章列表容器的过渡动画（在主内容区位置动画完成后）
+			const isMobile = window.innerWidth < 1024;
+			if (isMobile) {
+				setTimeout(() => {
+					const postListContainer = document.getElementById(
+						"post-list-container",
+					);
+					if (postListContainer) {
+						postListContainer.style.transition = "";
+					}
+				}, 600); // 等待主内容区动画完成（0.4s + 0.1s delay + 100ms buffer）
+			}
 		}
 
 		// 同步主题状态 - 解决从首页进入文章页面时代码块渲染问题
@@ -671,10 +783,11 @@ function registerSwupHooks(): void {
 		finishProgressBar();
 
 		setTimeout(() => {
-			// Just make the transition looks better
 			// 移除页面切换保护，恢复过渡动画
 			document.documentElement.classList.remove("is-page-transitioning");
-			scrollFunction();
+			if (!document.documentElement.hasAttribute("data-home-theme-active")) {
+				scrollFunction();
+			}
 		}, 200);
 	});
 }
@@ -684,18 +797,17 @@ export function setupSwupTransitions(): void {
 	if (typeof window !== "undefined") {
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, (e) => {
 			const detail = (e as CustomEvent<{ themeId?: string }>).detail;
-			if (detail?.themeId !== "classic-firefly") return;
-			// 切回原版流萤时重置可能残留的滚动锁与导航隐藏态，保证原版布局零污染恢复
 			document.documentElement.style.overflow = "";
 			document.documentElement.classList.remove("is-page-transitioning");
-			const navbar = document.getElementById("navbar-wrapper");
-			navbar?.classList.remove("navbar-hidden");
-			document.body.classList.remove("dynamic-navbar-hidden");
+			if (detail?.themeId !== "classic-firefly") return;
+			revealClassicNavbarAndSyncScroll();
 			document.body.classList.toggle(
 				"is-home",
-				pathsEqual(window.location.pathname, url("/")),
+				!document.documentElement.hasAttribute("data-chat-page") &&
+					pathsEqual(window.location.pathname, url("/")),
 			);
 			requestAnimationFrame(() => {
+				revealClassicNavbarAndSyncScroll();
 				updateMainGridCols();
 				updateSidebarComponentsVisibility();
 				updateFullscreenTitleParallax();
@@ -707,6 +819,7 @@ export function setupSwupTransitions(): void {
 						"data-wallpaper-mode",
 					) as WALLPAPER_MODE,
 				);
+				syncLastScrollTop();
 				scrollFunction();
 				if (typeof window.initSemifullScrollDetection === "function") {
 					window.initSemifullScrollDetection();

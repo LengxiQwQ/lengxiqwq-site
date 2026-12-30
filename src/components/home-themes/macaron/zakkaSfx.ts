@@ -44,6 +44,13 @@ export function loadZakkaSfxEnabled(): boolean {
 
 export function setZakkaSfxEnabled(next: boolean): void {
 	enabled = next;
+	if (typeof document !== "undefined") {
+		if (next) {
+			document.documentElement.setAttribute("data-mj-sfx", "on");
+		} else {
+			document.documentElement.removeAttribute("data-mj-sfx");
+		}
+	}
 	if (typeof window !== "undefined") {
 		try {
 			window.localStorage.setItem(SFX_STORAGE_KEY, String(next));

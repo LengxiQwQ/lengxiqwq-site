@@ -12,7 +12,7 @@ import { hasAdaptedSubpages, isCustomThemeRoute } from "./routes";
 import { getStoredHomeTheme, switchHomeThemeSmoothly } from "./state";
 
 interface Props {
-	variant?: "classic" | "macaron";
+	variant?: "classic" | "macaron" | "chat";
 	placement?: "down" | "up";
 }
 
@@ -21,9 +21,27 @@ let { variant = "macaron", placement = "down" }: Props = $props();
 let activeTheme = $state<HomeThemeId>(DEFAULT_HOME_THEME);
 let isOpen = $state(false);
 let effectivePlacement = $state<"down" | "up">("down");
+let mobileTopPx = $state(56);
+let mobileBottomPx = $state(56);
 let switchingTo = $state<HomeThemeId | null>(null);
 let onAdaptedRoute = $state(true);
 let rootEl: HTMLDivElement | null = $state(null);
+let popoverEl: HTMLDivElement | null = $state(null);
+
+function portalOnMobile(node: HTMLDivElement) {
+	let portaled = false;
+	if (typeof window !== "undefined" && window.innerWidth <= 640) {
+		document.body.appendChild(node);
+		portaled = true;
+	}
+	return {
+		destroy() {
+			if (portaled && node.parentNode === document.body) {
+				node.remove();
+			}
+		},
+	};
+}
 
 const currentMeta = $derived(getHomeThemeMeta(activeTheme));
 const adaptedSubpagesExist = hasAdaptedSubpages();
@@ -62,13 +80,30 @@ async function selectTheme(id: HomeThemeId) {
 	switchingTo = id;
 	isOpen = false;
 	activeTheme = id;
-	await switchHomeThemeSmoothly(id);
-	switchingTo = null;
+	try {
+		await switchHomeThemeSmoothly(id);
+	} finally {
+		switchingTo = null;
+	}
+	const meta = getHomeThemeMeta(id);
+	const isChatRoute =
+		typeof window !== "undefined" &&
+		(document.documentElement.hasAttribute("data-chat-page") ||
+			window.location.pathname.startsWith("/chat"));
 	if (
 		typeof window !== "undefined" &&
+		meta.mode === "custom-svelte" &&
+		!isChatRoute &&
 		!isCustomThemeRoute(window.location.pathname)
 	) {
-		window.location.href = "/";
+		const swup = (
+			window as Window & { swup?: { navigate?: (url: string) => void } }
+		).swup;
+		if (swup?.navigate) {
+			swup.navigate("/");
+		} else {
+			window.location.href = "/";
+		}
 	}
 }
 
@@ -77,6 +112,14 @@ function toggleMenu() {
 	if (next) {
 		preloadOtherThemes();
 		effectivePlacement = computeSafePlacement();
+		if (rootEl && typeof window !== "undefined") {
+			const rect = rootEl.getBoundingClientRect();
+			mobileTopPx = Math.max(8, Math.round(rect.bottom + 8));
+			mobileBottomPx = Math.max(
+				8,
+				Math.round(window.innerHeight - rect.top + 8),
+			);
+		}
 		if (typeof window !== "undefined") {
 			window.dispatchEvent(new CustomEvent("mj:style-switcher-open"));
 		}
@@ -102,7 +145,8 @@ onMount(() => {
 
 	const handleOutside = (e: PointerEvent) => {
 		if (!isOpen || !rootEl) return;
-		if (!rootEl.contains(e.target as Node)) {
+		const target = e.target as Node;
+		if (!rootEl.contains(target) && !popoverEl?.contains(target)) {
 			isOpen = false;
 		}
 	};
@@ -129,28 +173,37 @@ onMount(() => {
 });
 </script>
 
-<div class="site-style-switcher" class:is-classic={variant === "classic"} class:is-macaron={variant === "macaron"} bind:this={rootEl}>
+<div class="site-style-switcher" class:is-classic={variant === "classic"} class:is-macaron={variant === "macaron"} class:is-chat={variant === "chat"} bind:this={rootEl}>
 	<button
 		type="button"
 		class={variant === "classic"
 			? "btn-plain scale-animation rounded-lg h-11 w-11 flex items-center justify-center active:scale-90"
-			: "v01-lace-btn mj-v01-switcher-btn"}
+			: variant === "chat"
+				? "chat-style-switcher-btn"
+				: "ui-btn mj-v01-switcher-btn"}
+		data-variant={variant === "macaron" ? "stitched" : undefined}
 		class:is-open={isOpen}
 		aria-haspopup="menu"
 		aria-expanded={isOpen}
 		aria-label="切换站点主题风格"
-		title={variant === "classic" ? `主题风格：${currentMeta.name}` : undefined}
+		title={variant === "classic" ? "切换站点主题风格" : undefined}
 		disabled={switchingTo !== null}
 		onmouseenter={preloadOtherThemes}
 		onfocus={preloadOtherThemes}
 		onclick={toggleMenu}
 	>
-		<span class="switcher-dots" aria-hidden="true">
-			<span style={`background:${currentMeta.swatches[1]}`}></span>
-			<span style={`background:${currentMeta.swatches[2]}`}></span>
-		</span>
+		{#each HOME_THEMES as themeOpt (themeOpt.id)}
+			<span class="switcher-btn-face" data-theme-id-only={themeOpt.id}>
+				<span class="switcher-dots" aria-hidden="true">
+					<span style={`background:${themeOpt.swatches[1]}`}></span>
+					<span style={`background:${themeOpt.swatches[2]}`}></span>
+				</span>
+				{#if variant !== "classic"}
+					<span class="switcher-label">{themeOpt.shortName}</span>
+				{/if}
+			</span>
+		{/each}
 		{#if variant !== "classic"}
-			<span class="switcher-label">{currentMeta.shortName}</span>
 			<svg class="switcher-chevron" class:open={isOpen} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 				<path d="m6 9 6 6 6-6" />
 			</svg>
@@ -159,18 +212,22 @@ onMount(() => {
 
 	{#if isOpen}
 		<div
+			bind:this={popoverEl}
+			use:portalOnMobile
 			class="switcher-popover"
+			class:is-chat-popover={variant === "chat"}
 			class:open-up={effectivePlacement === "up"}
+			style={`--mobile-pop-top:${mobileTopPx}px;--mobile-pop-bottom:${mobileBottomPx}px`}
 			role="menu"
 			aria-label="选择主题风格"
 		>
-			{#if variant !== "classic"}
+			{#if variant === "macaron"}
 				<span class="mj-tape mj-tape-sky switcher-washi" aria-hidden="true"></span>
 			{/if}
 
 			<div class="switcher-body">
 				<div class="switcher-header">
-					<span class="switcher-title">{adaptedSubpagesExist ? "糖纸主题切换" : "主页主题切换"}</span>
+					<span class="switcher-title">{variant === "chat" ? "全站主题联动切换" : adaptedSubpagesExist ? "全站主题切换" : "主页主题切换"}</span>
 					<span class="switcher-count">{HOME_THEMES.length} 套可用</span>
 				</div>
 				<div class="switcher-list">
@@ -211,10 +268,10 @@ onMount(() => {
 					{/each}
 				</div>
 				<div class="switcher-footer">
-					{#if onAdaptedRoute}
-						{adaptedSubpagesExist
-							? "已适配页面同步切换，其余页面保持原版结构"
-							: "仅切换主页外观，子页面保持原版结构"}
+					{#if variant === "chat"}
+						切换后聊天室与全站页面实时同步换肤
+					{:else if onAdaptedRoute}
+						全站 5 套主题原地无缝热切换，不重置阅读位置
 					{:else}
 						选择新主题将返回主页立即生效
 					{/if}
@@ -237,39 +294,23 @@ onMount(() => {
 		height: 0.68rem;
 	}
 
-	/* 圆角矩形虚线主题切换键（兼容基线与全部 10 套工坊变体，不依赖 --v01-* 全局变量） */
+	/* 圆角矩形虚线主题切换键（消费全站统一 --ui-* / --mj-* 语义变量，所有皮肤 100% 兼容） */
 	.mj-v01-switcher-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
 		gap: 0.44rem;
 		height: 2.2rem;
 		padding: 0 0.76rem;
-		border-radius: 9px;
-		border: 1.5px dashed var(--mj-stitch-card, var(--mj-border-strong, #d5c3ae));
-		background-color: var(--mj-paper, #fffdf8);
-		color: var(--mj-ink-2, #62544f);
 		font-size: 0.8rem;
 		font-weight: 700;
-		box-shadow: none;
-		cursor: pointer;
-		transition:
-			transform 0.18s var(--v01-ease, cubic-bezier(0.25, 0.1, 0.25, 1)),
-			border-color 0.16s ease,
-			background-color 0.16s ease,
-			color 0.16s ease;
 	}
 
-	.mj-v01-switcher-btn:hover:not(:disabled),
-	.mj-v01-switcher-btn:focus-visible:not(:disabled),
-	.mj-v01-switcher-btn.is-open {
-		border-color: var(--mj-accent, #df7b97);
-		background-color: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 70%, var(--mj-paper, #fffdf8));
-		color: var(--mj-accent-ink, #a94060);
+	.switcher-btn-face {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.42rem;
 	}
 
-	.mj-v01-switcher-btn:hover:not(:disabled) {
-		transform: scale(1.025);
+	.is-chat .switcher-btn-face {
+		gap: 0.36rem;
 	}
 
 	.switcher-dots {
@@ -303,19 +344,61 @@ onMount(() => {
 		width: 0.9rem;
 		height: 0.9rem;
 		opacity: 0.72;
-		transition: transform 0.22s var(--v01-spring, cubic-bezier(0.25, 0.1, 0.25, 1));
+		transition: transform 0.22s var(--ui-spring, cubic-bezier(0.25, 0.1, 0.25, 1));
 	}
 
 	.switcher-chevron.open {
 		transform: rotate(180deg);
 	}
 
-	/* 和纸胶带缝线手账主题面板（与导航其余下拉菜单同源，告别平庸纯色覆盖） */
+	/* 聊天室顶栏紧凑换肤按钮 */
+	.chat-style-switcher-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.36rem;
+		height: 2rem;
+		padding: 0 0.62rem;
+		border-radius: 999px;
+		border: 1px solid var(--skin-line, var(--mj-border-strong));
+		background: var(--skin-surface, var(--mj-paper));
+		color: var(--skin-text, var(--mj-ink));
+		font-size: 0.75rem;
+		font-weight: 600;
+		cursor: pointer;
+		transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+	}
+
+	.chat-style-switcher-btn:hover,
+	.chat-style-switcher-btn.is-open {
+		border-color: var(--skin-accent, var(--mj-accent));
+		background: var(--skin-accent-soft, var(--mj-accent-soft));
+		color: var(--skin-accent, var(--mj-accent-ink));
+	}
+
+	.is-chat .switcher-popover,
+	.switcher-popover.is-chat-popover {
+		padding: 0;
+		z-index: 160;
+	}
+
+	.is-chat .switcher-body,
+	.switcher-popover.is-chat-popover .switcher-body {
+		background: var(--skin-surface, var(--mj-paper));
+		border-color: var(--skin-line, var(--mj-border-strong));
+		color: var(--skin-text, var(--mj-ink));
+	}
+
+	.is-chat .switcher-body::before,
+	.switcher-popover.is-chat-popover .switcher-body::before {
+		display: none;
+	}
+
+	/* 和纸胶带缝线手账主题面板（5 套主题单列精致排布，无需滚动即可总览） */
 	.switcher-popover {
 		position: absolute;
 		top: calc(100% + 0.72rem);
 		right: 0;
-		width: 18.8rem;
+		width: min(21.5rem, calc(100vw - 1.5rem));
 		padding-top: 6px;
 		background: transparent;
 		color: var(--mj-ink, #382e2b);
@@ -341,10 +424,10 @@ onMount(() => {
 	.switcher-body {
 		position: relative;
 		padding: 0.68rem 0.76rem 0.72rem;
-		border-radius: 13px;
+		border-radius: var(--ui-panel-radius, 13px);
 		border: 1px solid var(--mj-border-strong, #d5c3ae);
-		background-color: var(--mj-paper, #fffdf8);
-		background-image: var(--v01-linen-weave, none);
+		background-color: var(--ui-panel-bg, var(--mj-paper, #fffdf8));
+		background-image: var(--ui-linen-weave, none);
 		background-size: 18px 18px;
 	}
 
@@ -352,8 +435,8 @@ onMount(() => {
 		content: "";
 		position: absolute;
 		inset: 5px;
-		border-radius: 9px;
-		border: 1px dashed color-mix(in srgb, var(--mj-accent, #df7b97) 26%, var(--mj-border-strong, #d5c3ae));
+		border-radius: calc(var(--ui-panel-radius, 13px) - 4px);
+		border: 1px dashed var(--ui-panel-stitch, color-mix(in srgb, var(--mj-accent, #df7b97) 26%, var(--mj-border-strong, #d5c3ae)));
 		pointer-events: none;
 		z-index: 0;
 	}
@@ -429,10 +512,16 @@ onMount(() => {
 		z-index: 1;
 		display: flex;
 		flex-direction: column;
-		gap: 0.38rem;
-		max-height: min(56vh, 380px);
+		gap: 0.36rem;
+		max-height: min(68vh, 460px);
 		overflow-y: auto;
 		padding-right: 2px;
+	}
+
+	@media (max-width: 640px) {
+		.switcher-popover {
+			width: min(20rem, calc(100vw - 1.25rem));
+		}
 	}
 
 	.switcher-option {
@@ -449,7 +538,7 @@ onMount(() => {
 		transition:
 			border-color 0.18s ease,
 			background-color 0.18s ease,
-			transform 0.22s var(--v01-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+			transform 0.22s var(--ui-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
 	}
 
 	.switcher-option::before {
@@ -569,6 +658,20 @@ onMount(() => {
 	@media (max-width: 640px) {
 		.is-classic .switcher-label {
 			display: none;
+		}
+
+		.switcher-popover {
+			position: fixed;
+			top: var(--mobile-pop-top, 4rem);
+			left: 0.75rem;
+			right: 0.75rem;
+			width: auto;
+			z-index: 180;
+		}
+
+		.switcher-popover.open-up {
+			top: auto;
+			bottom: var(--mobile-pop-bottom, 4rem);
 		}
 	}
 </style>

@@ -1,91 +1,149 @@
 <script lang="ts">
 import { type Component, flushSync, onMount, untrack } from "svelte";
 import {
-	DEFAULT_HOME_THEME,
 	getHomeThemeMeta,
 	HOME_THEME_CHANGE_EVENT,
 	type HomeThemeId,
+	type ThemeFamilyId,
 } from "./registry";
 import { isCustomThemeRoute } from "./routes";
 import { getStoredHomeTheme } from "./state";
 
 /**
- * 全站通用的子页面双主题挂载宿主
+ * 全站通用的子页面轨道 2（专属定制视图）多主题宿主
  *
- * 解决未来每个子页面（/projects/、/posts/*、/archive/、/friends/、/gallery/ 等）
- * 重复编写「监听 HOME_THEME_CHANGE_EVENT + 按路由门控 + flushSync 卸载释放资源」样板代码的问题。
- *
- * 接入方式：
- * 1. 在 `routes.ts` 登记该页面路由；
- * 2. 在对应 `.astro` 页面中挂载 `<ThemePageHost client:load component={MacaronXxxPage} componentProps={{ data: shellData, ... }} />`
- *    （亦支持仅传 `loader` 按需懒拆包）；
- * 3. 原版流萤页面内容包在 `<div class="classic-theme-fallback">...</div>` 中，即自动实现双主题零冲突秒切。
+ * 核心安全保障（彻底杜绝多主题子页白屏）：
+ * 1. 支持按精确 `themeId` → `family`（如 "macaron" 同时服务基线手账、草莓蕾丝及未来同族皮肤）匹配视图；
+ * 2. 只有当目标视图真正命中并成功加载挂载后，才在宿主节点写入 `data-subpage-override="active"` 来隐藏
+ *    兄弟节点 `.classic-theme-fallback`；
+ * 3. 若未来新增的异构主题尚未给该页写轨道 2 视图，原版单源内容（叠加轨道 1 皮肤）自动保持可见，永不白屏！
  */
 // biome-ignore lint/suspicious/noExplicitAny: 通用宿主需适配任意 props 结构的子页面组件
 type AnyPageComponent = Component<any>;
+type ViewLoader = () => Promise<{ default: AnyPageComponent }>;
 
 interface Props {
-	/** 归属的自定义主题 ID（默认 "macaron-journal"） */
-	themeId?: HomeThemeId;
-	/** 同步预传入的目标页面组件（适合首屏零白屏 SSR） */
+	/** 推荐：按主题 ID 或家族 ID（如 "macaron"）映射异步视图加载器 */
+	views?: Partial<Record<ThemeFamilyId | HomeThemeId, ViewLoader>>;
+	/** 兼容旧版：限定单个主题 ID 或家族 ID（默认匹配整个 "macaron" 家族） */
+	themeId?: HomeThemeId | ThemeFamilyId;
+	/** 兼容旧版：同步预传入的目标页面组件 */
 	component?: AnyPageComponent;
-	/** 可选异步拆包加载器（仅在用户激活该主题时拉取 chunk） */
-	loader?: () => Promise<{ default: AnyPageComponent }>;
-	/** 透传给目标手账页面组件的 props 对象 */
+	/** 兼容旧版：单个异步拆包加载器 */
+	loader?: ViewLoader;
+	/** 透传给目标子页面组件的 props 对象 */
 	componentProps?: Record<string, unknown>;
-	/** 调试与日志标识（如 "projects"、"post-detail"） */
+	/** 调试与日志标识（如 "projects"、"friends"） */
 	pageId?: string;
 }
 
 let {
-	themeId = DEFAULT_HOME_THEME,
+	views,
+	themeId = "macaron",
 	component,
 	loader,
 	componentProps = {},
 	pageId = "page",
 }: Props = $props();
 
-let loadedComponent = $state<AnyPageComponent | null>(
+const loadedCache = new Map<string, AnyPageComponent>();
+
+let hostEl: HTMLDivElement | null = $state(null);
+let ActiveComponent = $state<AnyPageComponent | null>(
 	untrack(() => component ?? null),
 );
-let shouldMount = $state(untrack(() => Boolean(component)));
+let shouldMount = $state(false);
+let activeRequestId = 0;
+
+$effect(() => {
+	const island = hostEl?.closest("astro-island");
+	if (!island) return;
+	const active = shouldMount && Boolean(ActiveComponent);
+	if (active) {
+		island.setAttribute("data-subpage-override", "active");
+	} else {
+		island.removeAttribute("data-subpage-override");
+	}
+	return () => {
+		island.removeAttribute("data-subpage-override");
+	};
+});
+
+function resolveTarget(
+	nextThemeId: HomeThemeId,
+): { key: string; syncComp?: AnyPageComponent; load?: ViewLoader } | null {
+	const meta = getHomeThemeMeta(nextThemeId);
+	if (meta.mode !== "custom-svelte") return null;
+
+	// 1. 新版 views 映射：优先精确 themeId，其次按 family 匹配（一次覆盖全部同族皮肤）
+	if (views) {
+		const exactLoader = views[nextThemeId];
+		if (exactLoader) return { key: nextThemeId, load: exactLoader };
+		const familyLoader = views[meta.family];
+		if (familyLoader) return { key: meta.family, load: familyLoader };
+		return null;
+	}
+
+	// 2. 兼容旧版单 component/loader 用法（同时支持传 themeId 或 family）
+	const matchedLegacy = nextThemeId === themeId || meta.family === themeId;
+	if (!matchedLegacy) return null;
+
+	if (component) return { key: `sync:${themeId}`, syncComp: component };
+	if (loader) return { key: `loader:${themeId}`, load: loader };
+	return null;
+}
 
 async function syncActiveState(nextThemeId: HomeThemeId, syncFlush = false) {
-	const meta = getHomeThemeMeta(nextThemeId);
+	const reqId = ++activeRequestId;
 	const onAdaptedRoute =
 		typeof window === "undefined"
 			? true
 			: isCustomThemeRoute(window.location.pathname);
-	const nextActive =
-		meta.mode === "custom-svelte" && nextThemeId === themeId && onAdaptedRoute;
 
-	if (!nextActive) {
-		if (syncFlush) {
-			flushSync(() => {
-				shouldMount = false;
-			});
-		} else {
+	const target = onAdaptedRoute ? resolveTarget(nextThemeId) : null;
+
+	if (!target) {
+		const commitOff = () => {
 			shouldMount = false;
+			ActiveComponent = null;
+		};
+		if (syncFlush) {
+			flushSync(commitOff);
+		} else {
+			commitOff();
 		}
 		return;
 	}
 
-	if (!loadedComponent && loader) {
+	let resolvedComp: AnyPageComponent | null =
+		target.syncComp ?? loadedCache.get(target.key) ?? null;
+
+	if (!resolvedComp && target.load) {
 		try {
-			const mod = await loader();
-			loadedComponent = mod.default;
+			const mod = await target.load();
+			if (reqId !== activeRequestId) return;
+			resolvedComp = mod.default;
+			loadedCache.set(target.key, resolvedComp);
 		} catch (err) {
-			console.error(`[ThemePageHost:${pageId}] Failed to load component:`, err);
+			console.error(`[ThemePageHost:${pageId}] Failed to load view:`, err);
+			if (reqId === activeRequestId) {
+				shouldMount = false;
+				ActiveComponent = null;
+			}
 			return;
 		}
 	}
 
-	if (syncFlush) {
-		flushSync(() => {
-			shouldMount = true;
-		});
-	} else {
+	if (reqId !== activeRequestId || !resolvedComp) return;
+
+	const commitOn = () => {
+		ActiveComponent = resolvedComp;
 		shouldMount = true;
+	};
+	if (syncFlush) {
+		flushSync(commitOn);
+	} else {
+		commitOn();
 	}
 }
 
@@ -98,14 +156,27 @@ onMount(() => {
 		void syncActiveState(nextId, true);
 	};
 
+	const onSwupReplace = () => {
+		void syncActiveState(getStoredHomeTheme(), false);
+	};
+
 	window.addEventListener(HOME_THEME_CHANGE_EVENT, onThemeChange);
+	document.addEventListener("swup:content:replace", onSwupReplace);
 	return () => {
+		activeRequestId += 1;
 		window.removeEventListener(HOME_THEME_CHANGE_EVENT, onThemeChange);
+		document.removeEventListener("swup:content:replace", onSwupReplace);
 	};
 });
 </script>
 
-{#if shouldMount && loadedComponent}
-	{@const ActivePage = loadedComponent}
-	<ActivePage {...componentProps} />
-{/if}
+<div
+	bind:this={hostEl}
+	class="theme-page-host"
+	data-page-id={pageId}
+	data-subpage-override={shouldMount && ActiveComponent ? "active" : undefined}
+>
+	{#if shouldMount && ActiveComponent}
+		<ActiveComponent {...componentProps} />
+	{/if}
+</div>

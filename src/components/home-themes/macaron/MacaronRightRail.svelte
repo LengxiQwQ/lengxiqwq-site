@@ -1,14 +1,25 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import type { CommentConfig } from "@/types/commentConfig";
-import { getWorkerApiUrl } from "@/utils/api-config";
 import { getDiceBearGlassAvatar } from "@/utils/avatar-utils";
 import { formatRelativeTime } from "@/utils/date-utils";
+import type { RecentCommentEntry } from "@/utils/recent-comments-adapter";
 import {
-	fetchRecentComments,
-	type RecentCommentEntry,
-} from "@/utils/recent-comments-adapter";
+	getSiteRunningDays,
+	getSiteTodayDotStamp,
+} from "../services/calendarModel";
+import {
+	ensureRecentCommentsLoaded,
+	ensureVisitorStatsLoaded,
+	liveWidgetsState,
+} from "../services/liveWidgetsStore.svelte";
+import {
+	type OmikujiEntry,
+	pickRandomOmikuji,
+	ZAKKA_GIFTS,
+} from "../services/omikujiPool";
 import MacaronIcon from "./MacaronIcon.svelte";
+import { stickyBottomRail } from "./stickyBottomRail";
 import type {
 	MacaronAlbumPreview,
 	MacaronDynamicItem,
@@ -42,96 +53,26 @@ let {
 	onToast,
 }: Props = $props();
 
-// 1. 热敏小票互动盖章 & 随机杂货铺赠品彩蛋
-const ZAKKA_GIFTS = [
-	"冰镇波子汽水 ×1",
-	"草莓奶油布丁 ×1",
-	"无 Bug 护身符 ×1",
-	"热腾腾小笼包 ×1",
-	"蕾丝和纸胶带 ×1",
-	"糖纸贴纸礼袋 ×1",
-	"手冲伯爵热茶 ×1",
-];
-
+// 1. 热敏小票互动盖章 & 随机杂货铺赠品彩蛋（数据与缓存由 L1 liveWidgetsStore + omikujiPool 统一提供）
 const SEAL_ANGLES = [-9, -5, -13, -7, -11] as const;
 let giftIndex = $state(0);
-let todayVisitors = $state<number | null>(null);
-let todayPageviews = $state<number | null>(null);
-let visitorsLoading = $state(true);
+const todayVisitors = $derived(liveWidgetsState.todayVisitors);
+const todayPageviews = $derived(liveWidgetsState.todayPageviews);
+const visitorsLoading = $derived(liveWidgetsState.visitorsLoading);
 let stampRippleKey = $state(0);
 let stampPressing = $state(false);
 let stampAngleIdx = $state(0);
 let stampTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 2. 杂货铺每日幸运签袋（Omikuji）
-interface OmikujiEntry {
-	rank: string;
-	tone: "pink" | "mint" | "lemon" | "lavender";
-	poem: string;
-	good: string;
-	avoid: string;
-	trackIdx: number;
-}
-
-const OMIKUJI_POOL: OmikujiEntry[] = [
-	{
-		rank: "大吉",
-		tone: "pink",
-		poem: "晴风拂过杂货铺门帘，今日灵感如波子汽水般咕噜冒泡。",
-		good: "写新功能 · 逛独立博客",
-		avoid: "忘记 Ctrl+S",
-		trackIdx: 0,
-	},
-	{
-		rank: "超吉",
-		tone: "lemon",
-		poem: "推门便逢好天气，折腾已久的小难题今天会迎刃而解！",
-		good: "打包发布 · 奖励草莓布丁",
-		avoid: "过度重构",
-		trackIdx: 1,
-	},
-	{
-		rank: "中吉",
-		tone: "mint",
-		poem: "午后热茶与轻音乐相伴，慢慢来反而比着急走得更远。",
-		good: "茶室听歌 · 整理书签",
-		avoid: "熬夜调样式",
-		trackIdx: 2,
-	},
-	{
-		rank: "微甜吉",
-		tone: "lavender",
-		poem: "生活里藏着一颗草莓糖，仔细翻找就能遇见温柔小确幸。",
-		good: "给友邻留言 · 拍张照片",
-		avoid: "空腹写代码",
-		trackIdx: 3,
-	},
-	{
-		rank: "大吉",
-		tone: "mint",
-		poem: "微风与猫耳同时上线，今天的每一次提交都会一路绿灯。",
-		good: "尝试新点子 · 喝杯奶茶",
-		avoid: "不备份就删库",
-		trackIdx: 4,
-	},
-	{
-		rank: "小吉",
-		tone: "pink",
-		poem: "把今天的心情折进糖纸手账页，哪怕平淡也值得被认真收藏。",
-		good: "听吉他弹唱 · 早睡半小时",
-		avoid: "内耗纠结",
-		trackIdx: 5,
-	},
-];
-
 let shakingOmikuji = $state(false);
 let currentOmikuji = $state<OmikujiEntry | null>(null);
 let omikujiTimer: ReturnType<typeof setTimeout> | null = null;
 
-// 3. Waline 真实留言
-let comments = $state<RecentCommentEntry[]>([]);
-let commentsLoading = $state(true);
-let commentsError = $state(false);
+// 3. Waline 真实留言（全会话单例缓存，切页/切主题 0 重复请求）
+const comments = $derived(liveWidgetsState.comments);
+const commentsLoading = $derived(liveWidgetsState.commentsLoading);
+const commentsError = $derived(liveWidgetsState.commentsError);
 
 // 4. 友情链接随机抽选 6 位（双列邻里名牌墙，完整展示头像、站名与简介）
 const FRIEND_SHOWCASE_LIMIT = 6;
@@ -162,23 +103,13 @@ function visitRandomFriend() {
 	window.open(chosen.siteurl, "_blank", "noopener,noreferrer");
 }
 
-const todayKey = (() => {
-	const d = new Date();
-	return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
-})();
+const todayKey = getSiteTodayDotStamp();
 
 const receiptSerial = $derived(
 	`${(stats.siteStartDate || "2026-09-19").replace(/-/g, "")}-${String(stats.postCount).padStart(4, "0")}-${stats.totalWords}`,
 );
 
-const runningDays = $derived.by(() => {
-	const start = new Date(stats.siteStartDate || "2026-09-19");
-	const now = new Date();
-	const diff = Math.floor(
-		(now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24),
-	);
-	return Math.max(1, diff + 1);
-});
+const runningDays = $derived(getSiteRunningDays(stats.siteStartDate));
 
 const formattedTotalWords = $derived.by(() => {
 	if (stats.totalWords >= 1000) {
@@ -222,8 +153,7 @@ function drawOmikuji() {
 	playZakkaSfx("shake");
 	if (omikujiTimer) clearTimeout(omikujiTimer);
 	omikujiTimer = setTimeout(() => {
-		const nextIdx = Math.floor(Math.random() * OMIKUJI_POOL.length);
-		currentOmikuji = OMIKUJI_POOL[nextIdx];
+		currentOmikuji = pickRandomOmikuji(currentOmikuji);
 		shakingOmikuji = false;
 		omikujiTimer = null;
 		playZakkaSfx("chime");
@@ -272,88 +202,17 @@ onMount(() => {
 		shuffledFriends = pickRandomFriends(friends);
 	}
 
-	let disposed = false;
-
-	const STATS_CACHE_KEY = "lengxi-receipt-today-stats";
-	const STATS_CACHE_TTL = 5 * 60 * 1000;
-	let loadedFromCache = false;
-	try {
-		const cachedRaw = sessionStorage.getItem(STATS_CACHE_KEY);
-		if (cachedRaw) {
-			const cached = JSON.parse(cachedRaw) as {
-				uv?: number;
-				pv?: number;
-				ts?: number;
-			};
-			if (
-				typeof cached.uv === "number" &&
-				typeof cached.ts === "number" &&
-				Date.now() - cached.ts < STATS_CACHE_TTL
-			) {
-				todayVisitors = cached.uv;
-				todayPageviews = typeof cached.pv === "number" ? cached.pv : null;
-				visitorsLoading = false;
-				loadedFromCache = true;
-			}
-		}
-	} catch {}
-
-	if (!loadedFromCache) {
-		const workerApiUrl = getWorkerApiUrl();
-		void fetch(`${workerApiUrl}/api/stats/summary`, {
-			signal: AbortSignal.timeout(5500),
-		})
-			.then((res) => (res.ok ? res.json() : null))
-			.then((json) => {
-				if (disposed || !json) return;
-				const d = json.data || json;
-				let uv: number | null = null;
-				let pv: number | null = null;
-				if (typeof d.last24hUv === "number") {
-					uv = d.last24hUv;
-					pv = typeof d.last24hPv === "number" ? d.last24hPv : null;
-				} else if (Array.isArray(d.chart) && d.chart.length > 0) {
-					const latest = d.chart[d.chart.length - 1];
-					if (typeof latest?.uv === "number") uv = latest.uv;
-					if (typeof latest?.pv === "number") pv = latest.pv;
-				}
-				if (uv !== null) {
-					todayVisitors = uv;
-					todayPageviews = pv;
-					try {
-						sessionStorage.setItem(
-							STATS_CACHE_KEY,
-							JSON.stringify({ uv, pv, ts: Date.now() }),
-						);
-					} catch {}
-				}
-			})
-			.catch(() => {})
-			.finally(() => {
-				if (!disposed) visitorsLoading = false;
-			});
-	}
-
-	void fetchRecentComments(commentConfig, 4, authorName, true)
-		.then((res) => {
-			if (!disposed) comments = res;
-		})
-		.catch(() => {
-			if (!disposed) commentsError = true;
-		})
-		.finally(() => {
-			if (!disposed) commentsLoading = false;
-		});
+	ensureVisitorStatsLoaded();
+	ensureRecentCommentsLoaded(commentConfig, authorName);
 
 	return () => {
-		disposed = true;
 		if (omikujiTimer) clearTimeout(omikujiTimer);
 		if (stampTimer) clearTimeout(stampTimer);
 	};
 });
 </script>
 
-<aside class="mj-right-rail" aria-label="杂货铺收银台单据、动态、幸运签与评论墙">
+<aside class="mj-right-rail" use:stickyBottomRail aria-label="杂货铺收银台单据、动态、幸运签与评论墙">
 	<!-- 1. 热敏小发票（融合 V05 三色小糖球店头标志 + 微点棉纸纹理 + 朱红访客章） -->
 	<section class="mj-thermal-receipt" aria-label="杂货铺站点统计小票">
 		<div class="mj-receipt-top">
@@ -370,7 +229,13 @@ onMount(() => {
 				<circle cx="80.8" cy="7.9" r="0.85" fill="#fffdf8" opacity="0.72" />
 			</svg>
 			<div class="mj-receipt-shop">冷汐的杂货铺</div>
-			<div class="mj-receipt-sub mj-tabular">甜点手账盘点 · {todayKey}</div>
+			<div class="mj-receipt-sub mj-tabular">
+				<span data-skin-only="zakka-paper">手账杂货铺盘点</span>
+				<span data-skin-only="strawberry-lace">草莓糖纸铺盘点</span>
+				<span data-skin-only="ocean-soda">海盐汽水铺盘点</span>
+				<span data-skin-only="cyber-vapor">霓虹音像店盘点</span>
+				<span> · {todayKey}</span>
+			</div>
 		</div>
 
 		<div class="mj-receipt-dash" aria-hidden="true"></div>
@@ -771,6 +636,7 @@ onMount(() => {
 		flex-direction: column;
 		gap: 1.38rem;
 		padding-top: 0.45rem;
+		height: fit-content;
 	}
 
 	/* 1. 草莓微点奶油热敏小发票（默认沉稳不动，顺从全局大卡片缩放开关） */

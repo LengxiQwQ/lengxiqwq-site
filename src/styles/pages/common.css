@@ -66,7 +66,7 @@
 
 .page-heading h2 {
 	margin: 0;
-	color: rgb(0 0 0 / 90%);
+	color: var(--deep-text);
 	font-size: 1.5rem;
 	font-weight: 700;
 	line-height: 1.25;
@@ -90,10 +90,6 @@
 
 .page-heading .page-updated span {
 	display: block;
-}
-
-:root.dark .page-heading h2 {
-	color: rgb(255 255 255 / 90%);
 }
 
 @media (max-width: 640px) {

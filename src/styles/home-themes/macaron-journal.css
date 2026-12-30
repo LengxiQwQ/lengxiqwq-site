@@ -3,21 +3,28 @@
    单一事实源：Token / 多主题隔离 / 手账 UI 原语 / 全站统一零位移中心缩放手感
    ========================================================================== */
 
+@import "./shell-critical.css";
 @import "./tokens.css";
 @import "./isolation.css";
 @import "./primitives.css";
+@import "./kit.css";
 @import "./flagship.css";
+@import "./subpage-skin.css";
+@import "../../components/home-themes/skins/zakka-paper/skin.css";
+@import "../../components/home-themes/skins/strawberry-lace/skin.css";
+@import "../../components/home-themes/skins/ocean-soda/skin.css";
+@import "../../components/home-themes/skins/cyber-vapor/skin.css";
 
 /* ==========================================================================
    全站统一零位移中心缩放系统（单一事实源）
-   - 所有卡片统一采用中心缩放 scale(1.01)（零 translateY，彻底杜绝边沿悬停上下抖动）
-   - 紧凑利落的 0.2s cubic-bezier(0.25, 0.1, 0.25, 1) 曲线，消除 0.44s 拖尾滞后清晰感
-   - 所有阴影均采用原生可平滑插值的 box-shadow / 单层 drop-shadow，零滤镜生硬跳变
+   - 统一覆盖所有马卡龙家族主题（macaron-journal / macaron-v01 / 未来衍生皮肤）
+   - 所有卡片统一零 translateY，彻底杜绝边沿悬停上下抖动与子像素文字发糊
+   - 紧凑利落的 0.2s cubic-bezier(0.25, 0.1, 0.25, 1) 曲线
    由 html[data-mj-card-scale] / [data-mj-card-shadow] / [data-mj-mini-scale] 实时驱动
    ========================================================================== */
 
 /* 0. 全站大卡片统一缓动节拍 */
-#macaron-journal-root
+:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
 		.mj-project-card,
 		.mj-post-card,
@@ -39,8 +46,8 @@
 		border-color 0.18s ease !important;
 }
 
-/* 1. 全站文字大卡片悬停保持几何零缩放（彻底杜绝 Chromium 子像素文字位移与清晰度跳变，悬停反馈交由柔和阴影、边框与封面/标题细节呈现） */
-#macaron-journal-root
+/* 1. 全站文字大卡片悬停保持几何零缩放（彻底杜绝 Chromium 子像素文字位移与清晰度跳变） */
+:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
 		.mj-project-card,
 		.mj-post-card,
@@ -57,9 +64,9 @@
 	transform: none !important;
 }
 
-/* 2. 全站卡片悬停阴影统一平滑展开（裁切型纸片：小票/折角公告/折角动态统一走单层 drop-shadow，避免盒影遮蔽真实折角切口） */
+/* 2. 全站卡片悬停阴影统一平滑展开 */
 html:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
 		.mj-project-card,
 		.mj-post-card,
@@ -72,21 +79,20 @@ html:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
 	box-shadow: var(--mj-shadow-hover) !important;
 }
 
-/* 热敏小票与真实折角便签保持严格单层 drop-shadow，确保 CSS 平滑插值零跳变且阴影紧贴 45° 折角切边 */
 html:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(.mj-thermal-receipt, .mj-postit-note, .mj-memopad):hover {
 	filter: drop-shadow(0 10px 20px rgba(84, 58, 42, 0.13)) !important;
 }
 
 html.dark:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(.mj-thermal-receipt, .mj-postit-note, .mj-memopad):hover {
 	filter: drop-shadow(0 12px 24px rgba(4, 2, 10, 0.6)) !important;
 }
 
 html[data-mj-card-shadow="subtle"]
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
 		.mj-project-card,
 		.mj-post-card,
@@ -100,13 +106,13 @@ html[data-mj-card-shadow="subtle"]
 }
 
 html[data-mj-card-shadow="subtle"]
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(.mj-thermal-receipt, .mj-postit-note, .mj-memopad):hover {
 	filter: drop-shadow(0 7px 14px rgba(84, 58, 42, 0.12)) !important;
 }
 
 html[data-mj-card-shadow="off"]
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
 		.mj-project-card,
 		.mj-post-card,
@@ -120,14 +126,14 @@ html[data-mj-card-shadow="off"]
 }
 
 html[data-mj-card-shadow="off"]
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(.mj-thermal-receipt, .mj-postit-note, .mj-memopad):hover {
 	filter: drop-shadow(0 3px 8px rgba(84, 58, 42, 0.08)) !important;
 }
 
-/* 3. 小卡片与小物件统一中心微缩放（同样零 translateY 防边沿抖动） */
+/* 3. 小卡片与小物件统一中心微缩放（零 translateY 防边沿抖动） */
 html:not([data-mj-mini-scale="off"])
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(.mj-polaroid-print, .mj-tin-badge, .mj-note-slip) {
 	transform-origin: center center;
 	transition:
@@ -138,32 +144,37 @@ html:not([data-mj-mini-scale="off"])
 }
 
 html:not([data-mj-mini-scale="off"])
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	.mj-polaroid-print:hover {
 	transform: scale(1.025);
 }
 
 html:not([data-mj-mini-scale="off"])
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	.mj-tin-badge:hover {
 	transform: scale(1.06);
 }
 
-/* 留言布条含多行文字：保持零缩放杜绝文字位移，悬停由边框、底色与四孔纽扣旋转呈现 */
-#macaron-journal-root .mj-note-slip:hover {
+/* 留言布条含多行文字：保持零缩放杜绝文字位移 */
+:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
+	.mj-note-slip:hover {
 	transform: none !important;
 }
 
 html[data-mj-mini-scale="off"]
-	#macaron-journal-root
+	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
 		.mj-polaroid-print,
 		.mj-tin-badge,
 		.mj-note-slip,
 		.mj-washi-tag,
+		.ui-btn,
+		.ui-icon-btn,
 		.mj-btn-dashed,
 		.v01-lace-btn,
+		.av01-lace-btn,
 		.mj-soft-btn,
+		.av01-soft-btn,
 		.mj-page-btn,
 		.mj-filter-pill,
 		.mj-mini-action,

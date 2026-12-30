@@ -848,9 +848,10 @@ export const CURATED_HERO_STAMPS: readonly CuratedHeroStampItem[] = [
 	},
 ] as const;
 
-export const CURATED_STAMP_BY_ID = new Map<string, CuratedHeroStampItem>(
-	CURATED_HERO_STAMPS.map((item) => [item.id, item]),
-);
+export const CURATED_STAMP_BY_ID: ReadonlyMap<string, CuratedHeroStampItem> =
+	new Map<string, CuratedHeroStampItem>(
+		CURATED_HERO_STAMPS.map((item) => [item.id, item]),
+	);
 
 const TICKET_STAMPS = CURATED_HERO_STAMPS.filter((s) => s.group === "ticket");
 const SEAL_STAMPS = CURATED_HERO_STAMPS.filter((s) => s.group === "seal");
@@ -906,17 +907,19 @@ export function pickUniqueHeroStampPair(
 	];
 }
 
-export const CURATED_ALLOWED_SRCS = new Set<string>(
+export const CURATED_ALLOWED_SRCS: ReadonlySet<string> = new Set<string>(
 	CURATED_STICKERS.map((item) => item.src),
 );
 
-export const CURATED_BY_SRC = new Map<string, CuratedStickerItem>(
-	CURATED_STICKERS.map((item) => [item.src, item]),
-);
+export const CURATED_BY_SRC: ReadonlyMap<string, CuratedStickerItem> = new Map<
+	string,
+	CuratedStickerItem
+>(CURATED_STICKERS.map((item) => [item.src, item]));
 
-export const CURATED_BY_ID = new Map<string, CuratedStickerItem>(
-	CURATED_STICKERS.map((item) => [item.id, item]),
-);
+export const CURATED_BY_ID: ReadonlyMap<string, CuratedStickerItem> = new Map<
+	string,
+	CuratedStickerItem
+>(CURATED_STICKERS.map((item) => [item.id, item]));
 
 /**
  * 首屏舒朗不杂乱的 6 枚精选角色锚点（避让中央扉页与右侧壁纸人物面部/衣身，配左侧「冷汐的杂货铺」圆形邮戳）
@@ -962,7 +965,8 @@ const STICKERS_BY_CHARACTER: ReadonlyMap<
 	return map;
 })();
 
-export const CURATED_UNIQUE_CHARACTER_COUNT = STICKERS_BY_CHARACTER.size;
+export const CURATED_UNIQUE_CHARACTER_COUNT: number =
+	STICKERS_BY_CHARACTER.size;
 
 export function resolveCharacterKey(item: {
 	characterKey?: string;
@@ -993,7 +997,7 @@ export function resolveCharacterKey(item: {
  * 3. 数学保证返回数组中任意两枚的 characterKey 绝对互不相同！
  */
 export function pickUniqueCharacterBatch(
-	count = CURATED_HERO_ANCHORS.length,
+	count: number = CURATED_HERO_ANCHORS.length,
 	prevCharacterKeys?: Iterable<string>,
 	prevIds?: Iterable<string>,
 ): CuratedStickerItem[] {

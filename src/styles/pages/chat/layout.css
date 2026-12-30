@@ -53,7 +53,7 @@ html[data-chat-page] #nav-menu-panel.float-panel-closed {
    下继承 layout-base / layout-styles 的 min-height: calc(100vh - 5.5rem) 把底部 dock 推出视口 */
 html[data-chat-page] body #content-panel {
 	position: fixed !important;
-	top: 4.5rem !important;
+	top: var(--site-topbar-h, 4.5rem) !important;
 	left: 0 !important;
 	right: 0 !important;
 	bottom: 0 !important;
@@ -132,7 +132,8 @@ html[data-chat-page] #left-sidebar,
 html[data-chat-page] #right-sidebar,
 html[data-chat-page] #mobile-bottom-sidebar,
 html[data-chat-page] #category-bar-wrapper,
-html[data-chat-page] #footer,
+html[data-chat-page] .site-footer,
+html[data-chat-page] [data-region="footer"],
 html[data-chat-page] .floating-controls-container,
 html[data-chat-page] #spine-model-container,
 html[data-chat-page] #l2d-widget-container,
@@ -154,7 +155,7 @@ html[data-chat-page] body #top-row {
 	top: 0 !important;
 	left: 0 !important;
 	right: 0 !important;
-	height: 4.5rem !important;
+	height: var(--site-topbar-h, 4.5rem) !important;
 	width: 100% !important;
 	max-width: none !important;
 	padding: 0 !important;
@@ -170,8 +171,8 @@ html[data-chat-page] body #top-row #navbar-wrapper {
 }
 
 html[data-chat-page] #top-row #navbar > div {
-	height: 4.5rem !important;
-	padding-inline: 1.25rem !important;
+	height: var(--site-topbar-h, 4.5rem) !important;
+	padding-inline: 1rem !important;
 	background: var(--chat-navbar-bg) !important;
 	border: 0 !important;
 	border-bottom: 1px solid var(--skin-line-soft) !important;
@@ -182,10 +183,6 @@ html[data-chat-page] #top-row #navbar > div {
 
 html[data-chat-page] #navbar > div::before {
 	content: none;
-}
-
-html[data-chat-page] #navbar > div > div {
-	max-width: none !important;
 }
 
 html[data-chat-page] #navbar-wrapper,

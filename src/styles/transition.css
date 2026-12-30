@@ -79,19 +79,13 @@ html.is-animating .transition-swup-fade {
 
 /* --------------------------------------------------------------------------
    3. Onload Animations
+   首屏刷新各分区同步直出（零错峰弹入、零纵向位移跳动），仅保留 Swup 切页时的 .transition-main / .transition-leaving 过渡
    -------------------------------------------------------------------------- */
 
 .onload-animation {
-    opacity: 0;
-    animation: fade-in-up 120ms ease-out forwards;
+    opacity: 1;
+    animation: none;
 }
-
-/* 渐进式动画延迟 */
-.onload-animation:nth-child(1) { animation-delay: 0ms; }
-.onload-animation:nth-child(2) { animation-delay: 30ms; }
-.onload-animation:nth-child(3) { animation-delay: 60ms; }
-.onload-animation:nth-child(4) { animation-delay: 90ms; }
-.onload-animation:nth-child(5) { animation-delay: 120ms; }
 
 /* --------------------------------------------------------------------------
    4. Navigation Progress Bar

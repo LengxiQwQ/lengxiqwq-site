@@ -283,52 +283,8 @@ html.dark .mj-tape {
 	clip-path: inset(0% 0% 0% 0%);
 }
 
-/* 6. 全站统一圆角矩形手账虚线按钮原语（去胶囊、零阴影、统一柔和柔彩微缩手感） */
-.mj-btn-dashed {
-	--btn-tilt: 0deg;
-	--btn-accent: var(--mj-accent);
-	--btn-ink: var(--mj-accent-ink);
-	--btn-soft: var(--mj-accent-soft);
-	position: relative;
-	z-index: 1;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	border-radius: 8px;
-	border: 1.5px dashed var(--mj-stitch-card);
-	background-color: var(--mj-paper);
-	color: var(--mj-ink-2);
-	box-shadow: none;
-	cursor: pointer;
-	transition:
-		transform 0.22s var(--mj-ease-paper),
-		border-color 0.18s ease,
-		background-color 0.18s ease,
-		color 0.18s ease;
-}
-
-.mj-btn-dashed:hover:not(:disabled),
-.mj-btn-dashed:focus-visible:not(:disabled),
-.mj-btn-dashed.is-open,
-.mj-btn-dashed.is-active {
-	border-style: dashed;
-	border-color: var(--btn-accent);
-	background-color: color-mix(in srgb, var(--btn-soft) 68%, var(--mj-paper));
-	color: var(--btn-ink);
-	transform: scale(1.025);
-	box-shadow: none;
-}
-
-.mj-btn-dashed:active:not(:disabled) {
-	transform: scale(0.97);
-	box-shadow: none;
-}
-
-.mj-btn-dashed:disabled {
-	opacity: 0.36;
-	cursor: not-allowed;
-}
-
+/* 6. 全站统一按钮与图标按钮原语已收口至 src/styles/home-themes/kit.css（.ui-btn / .ui-icon-btn）
+   此处仅保留 .mj-btn-dashed.is-square 历史兼容规则。 */
 .mj-btn-dashed.is-square {
 	width: 2.24rem;
 	height: 2.24rem;
@@ -552,9 +508,9 @@ html.dark .mj-tape {
 
 /* 11. 减弱动效无障碍保护 */
 @media (prefers-reduced-motion: reduce) {
-	:is(#macaron-journal-root, .mj-shell) *,
-	:is(#macaron-journal-root, .mj-shell) *::before,
-	:is(#macaron-journal-root, .mj-shell) *::after {
+	:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) *,
+	:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) *::before,
+	:is(#macaron-journal-root, .mj-shell, .theme-chrome-only) *::after {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;

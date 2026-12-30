@@ -582,6 +582,7 @@ export async function buildMacaronSubpageShellData(
 		siteTitle: full.siteTitle,
 		siteLogo: full.siteLogo,
 		siteDescription: full.siteDescription,
+		subtitles: full.subtitles,
 		navLinks: full.navLinks,
 		siteSwitcher: full.siteSwitcher,
 		profile: full.profile,

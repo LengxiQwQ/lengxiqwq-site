@@ -32,8 +32,17 @@
 	--chat-bubble-tail-shadow-fill: rgb(15 23 42 / 0.11);
 	--chat-bubble-drop-shadow: drop-shadow(0 2.5px 6px rgb(15 23 42 / 0.13));
 	--skin-on-accent: oklch(0.992 0.003 var(--skin-hue));
+	--chat-divider-color: var(--skin-line);
+	--chat-meta-color: var(--skin-text-mute);
+	--chat-accent-text: var(--skin-accent);
+	--chat-modal-filter: blur(5px) brightness(0.84);
+	--chat-modal-shade: rgb(15 23 42 / 0.45);
+}
 
-	/* 映射全局语义变量到 Telegram 皮肤体系 */
+/* 聊天室容器内部及原版流萤皮肤下的全局语义变量映射（避免具名主题皮肤在 :root 上的顶栏令牌被聊天默认灰覆盖） */
+:root[data-chat-page] :is(#chat-page, #chat-modal-layer),
+:root[data-chat-page][data-theme-skin="firefly"],
+:root[data-chat-page]:not([data-theme-skin]) {
 	--deep-text: var(--skin-text);
 	--card-bg: var(--skin-surface);
 	--muted: color-mix(in srgb, var(--skin-text) 8%, var(--skin-canvas));
@@ -47,11 +56,6 @@
 	--btn-plain-bg-active: color-mix(in srgb, var(--skin-text) 9%, transparent);
 	--line-divider: var(--skin-line);
 	--float-panel-bg: var(--skin-surface);
-	--chat-divider-color: var(--skin-line);
-	--chat-meta-color: var(--skin-text-mute);
-	--chat-accent-text: var(--skin-accent);
-	--chat-modal-filter: blur(5px) brightness(0.84);
-	--chat-modal-shade: rgb(15 23 42 / 0.45);
 }
 
 /* 深色模式：石墨暗夜工作台底色 */

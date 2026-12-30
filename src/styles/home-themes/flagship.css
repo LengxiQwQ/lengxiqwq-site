@@ -1,11 +1,30 @@
 /* ==========================================================================
-   Variant v01 — 「柔毛糖纸 · 杂货铺统一手账」(Unified Stitched Macaron Journal)
-   以「柔毛手工棉纸 × 统一手缝虚线 × 杂货铺立体小物」为核心工艺语法，
-   兼容全部 5 套马卡龙强调色与暗色台灯模式，零僵尸变量、零彩色脏阴影。
+   Macaron Family Baseline Craft Tokens (原 Variant v01 工艺层收口升级)
+   统一挂载到 [data-theme-family="macaron"]，同时保留 [data-macaron-variant="v01"] 兼容别名。
+   所有 --ui-* 语义工艺变量在此提供基线默认值，具体皮肤（如 strawberry-lace）只需按需覆写差异。
    ========================================================================== */
 
-html[data-macaron-variant="v01"],
-[data-macaron-variant="v01"] {
+html[data-theme-family="macaron"],
+html[data-macaron-variant="v01"] {
+	/* 跨主题统一 UI 控件与工艺语义变量（单一事实源） */
+	--ui-ease: var(--v01-ease);
+	--ui-spring: var(--v01-spring);
+	--ui-paper-grain: var(--v01-paper-grain);
+	--ui-linen-weave: var(--v01-linen-weave);
+	--ui-scallop-top: var(--v01-lace-scallop-top);
+	--ui-wave-accent: var(--v01-wave-accent);
+	--ui-btn-radius: 8px;
+	--ui-soft-btn-radius: 8px;
+	--ui-btn-border-width: 1.5px;
+	--ui-btn-border-style: dashed;
+	--ui-btn-border: var(--mj-stitch-card);
+	--ui-btn-bg: var(--mj-paper);
+	--ui-btn-hover-ring: none;
+	--ui-btn-hover-mix: 68%;
+	--ui-panel-bg: var(--mj-paper);
+	--ui-panel-radius: 13px;
+	--ui-panel-stitch: color-mix(in srgb, var(--mj-accent) 26%, var(--mj-border-strong));
+
 	/* 统一手缝虚线色板（自动跟随当前马卡龙主强调色，克制温润不发刺） */
 	--v01-lace-outer: var(--mj-stitch-accent);
 	--v01-lace-inner: var(--mj-stitch-soft);
@@ -96,28 +115,28 @@ html[data-macaron-variant="v01"],
 	--v01-spring: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="mint"],
-html[data-macaron-accent="mint"] [data-macaron-variant="v01"] {
+html[data-theme-family="macaron"][data-macaron-accent="mint"],
+html[data-macaron-variant="v01"][data-macaron-accent="mint"] {
 	--v01-wave-accent: var(--v01-wave-mint);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="sky"],
-html[data-macaron-accent="sky"] [data-macaron-variant="v01"] {
+html[data-theme-family="macaron"][data-macaron-accent="sky"],
+html[data-macaron-variant="v01"][data-macaron-accent="sky"] {
 	--v01-wave-accent: var(--v01-wave-sky);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="lavender"],
-html[data-macaron-accent="lavender"] [data-macaron-variant="v01"] {
+html[data-theme-family="macaron"][data-macaron-accent="lavender"],
+html[data-macaron-variant="v01"][data-macaron-accent="lavender"] {
 	--v01-wave-accent: var(--v01-wave-lavender);
 }
 
-html[data-macaron-variant="v01"][data-macaron-accent="lemon"],
-html[data-macaron-accent="lemon"] [data-macaron-variant="v01"] {
+html[data-theme-family="macaron"][data-macaron-accent="lemon"],
+html[data-macaron-variant="v01"][data-macaron-accent="lemon"] {
 	--v01-wave-accent: var(--v01-wave-lemon);
 }
 
-html.dark[data-macaron-variant="v01"],
-html.dark [data-macaron-variant="v01"] {
+html.dark[data-theme-family="macaron"],
+html.dark[data-macaron-variant="v01"] {
 	--v01-lace-outer: var(--mj-stitch-accent);
 	--v01-lace-inner: var(--mj-stitch-soft);
 	--v01-lace-cocoa: rgba(232, 206, 218, 0.16);
@@ -190,39 +209,37 @@ html.dark [data-macaron-variant="v01"] {
 }
 
 /* 干净的燕麦奶油 20×20 纯点阵底纸 + 极轻棉纸微纤维 */
-html[data-home-theme="macaron-journal"][data-home-theme-active="true"][data-macaron-variant="v01"]
-	body {
+html[data-theme-family="macaron"][data-home-theme-active="true"] body {
 	background-image:
-		var(--v01-paper-grain),
+		var(--ui-paper-grain, var(--v01-paper-grain)),
 		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.1' fill='%23ad9073' fill-opacity='0.28'/%3E%3C/svg%3E") !important;
 	background-size: 180px 180px, 20px 20px !important;
 	background-repeat: repeat, repeat !important;
 	background-attachment: scroll, scroll !important;
 }
 
-html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"][data-macaron-variant="v01"]
-	body {
+html.dark[data-theme-family="macaron"][data-home-theme-active="true"] body {
 	background-image:
-		var(--v01-paper-grain),
+		var(--ui-paper-grain, var(--v01-paper-grain)),
 		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.05' fill='%23ebceda' fill-opacity='0.12'/%3E%3C/svg%3E") !important;
 }
 
 /* 柔毛手工纸页与通用手账卡片共享温润棉纸微纤维 */
-[data-macaron-variant="v01"] .mj-journal-sheet::before {
+[data-theme-family="macaron"] .mj-journal-sheet::before {
 	background-color: var(--mj-sheet-bg, var(--mj-paper));
-	background-image: var(--v01-paper-grain);
+	background-image: var(--ui-paper-grain, var(--v01-paper-grain));
 	background-size: 180px 180px;
 }
 
-[data-macaron-variant="v01"] .mj-card {
+[data-theme-family="macaron"] .mj-card {
 	background-color: var(--mj-paper);
-	background-image: var(--v01-paper-grain);
+	background-image: var(--ui-paper-grain, var(--v01-paper-grain));
 	background-size: 180px 180px;
 	border: 1px solid var(--mj-border);
 }
 
 /* 章节虚线分割（克制纤细的水平分割线） */
-[data-macaron-variant="v01"] .mj-divider-line {
+[data-theme-family="macaron"] .mj-divider-line {
 	height: 1px;
 	margin-bottom: 0.36rem;
 	border-top: 1px dashed var(--mj-border-strong);
@@ -230,11 +247,11 @@ html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"][data
 	opacity: 0.55;
 }
 
-[data-macaron-variant="v01"] .mj-divider-tag {
+[data-theme-family="macaron"] .mj-divider-tag {
 	padding: 0 0.44rem 0.14rem;
 }
 
-[data-macaron-variant="v01"] .mj-divider-tag::after {
+[data-theme-family="macaron"] .mj-divider-tag::after {
 	height: 0.42rem;
 	bottom: 0.08rem;
 	border-radius: 3px;
@@ -242,144 +259,28 @@ html.dark[data-home-theme="macaron-journal"][data-home-theme-active="true"][data
 	background-image: none;
 	border-bottom: none;
 	opacity: 0.92;
-	transition: height 0.24s var(--v01-ease), opacity 0.2s ease;
+	transition: height 0.24s var(--ui-ease, var(--v01-ease)), opacity 0.2s ease;
 }
 
-[data-macaron-variant="v01"] .mj-divider-tag.tone-mint::after {
+[data-theme-family="macaron"] .mj-divider-tag.tone-mint::after {
 	background-color: color-mix(in srgb, var(--mj-mint) 18%, transparent);
 }
 
-[data-macaron-variant="v01"] .mj-divider-tag.tone-sky::after {
+[data-theme-family="macaron"] .mj-divider-tag.tone-sky::after {
 	background-color: color-mix(in srgb, var(--mj-sky) 18%, transparent);
 }
 
-[data-macaron-variant="v01"] .mj-divider-tag.tone-lemon::after {
+[data-theme-family="macaron"] .mj-divider-tag.tone-lemon::after {
 	background-color: color-mix(in srgb, var(--mj-lemon) 22%, transparent);
 }
 
-[data-macaron-variant="v01"] .mj-divider-tag.tone-lavender::after {
+[data-theme-family="macaron"] .mj-divider-tag.tone-lavender::after {
 	background-color: color-mix(in srgb, var(--mj-lavender) 18%, transparent);
 }
 
-[data-macaron-variant="v01"] .mj-divider-tag:hover::after {
+[data-theme-family="macaron"] .mj-divider-tag:hover::after {
 	height: 0.5rem;
 	opacity: 1;
 }
 
-/* ==========================================================================
-   全站统一圆角矩形按钮底座（彻底去胶囊、零阴影、统一微缩手感）
-   - .v01-lace-btn：手账招牌虚线圆角矩形按钮（Hero、导航工具键、公告/小票/幸运签/项目/归档）
-   - .mj-soft-btn：全站切换键、翻页键与次级工具的清爽圆角矩形无虚线标准
-   ========================================================================== */
-:where([data-macaron-variant="v01"]) :where(.v01-lace-btn) {
-	--btn-accent: var(--mj-accent);
-	--btn-ink: var(--mj-accent-ink);
-	--btn-soft: var(--mj-accent-soft);
-	position: relative;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	border-radius: 8px;
-	background-color: var(--mj-paper);
-	background-image: none;
-	border: 1.5px dashed var(--mj-stitch-card);
-	color: var(--mj-ink-2);
-	box-shadow: none;
-	text-decoration: none;
-	cursor: pointer;
-	transition:
-		transform 0.18s var(--v01-ease),
-		border-color 0.16s ease,
-		background-color 0.16s ease,
-		color 0.16s ease;
-}
-
-:where([data-macaron-variant="v01"])
-	:where(
-		.v01-lace-btn:hover:not(:disabled),
-		.v01-lace-btn:focus-visible:not(:disabled),
-		.v01-lace-btn.is-open,
-		.v01-lace-btn.is-active,
-		.v01-lace-btn.is-playing
-	) {
-	border-style: dashed;
-	border-color: var(--btn-accent);
-	background-color: color-mix(in srgb, var(--btn-soft) 68%, var(--mj-paper));
-	background-image: none;
-	color: var(--btn-ink);
-	box-shadow: none;
-}
-
-:where([data-macaron-variant="v01"]) :where(.v01-lace-btn:hover:not(:disabled)) {
-	transform: scale(1.025);
-}
-
-:where([data-macaron-variant="v01"]) :where(.v01-lace-btn:active:not(:disabled)) {
-	transform: scale(0.97);
-	box-shadow: none;
-}
-
-:where([data-macaron-variant="v01"]) :where(.v01-lace-btn:disabled) {
-	opacity: 0.36;
-	cursor: not-allowed;
-	transform: none;
-}
-
-/* 清爽无虚线圆角矩形柔彩按钮标准（切换键、翻页键、导航项、次级按钮通用；零位移防抖动） */
-:where([data-macaron-variant="v01"]) :where(.mj-soft-btn) {
-	--btn-accent: var(--mj-accent);
-	--btn-ink: var(--mj-accent-ink);
-	--btn-soft: var(--mj-accent-soft);
-	position: relative;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	border-radius: 8px;
-	background-color: var(--mj-paper);
-	border: 1px solid var(--mj-border);
-	color: var(--mj-ink-2);
-	box-shadow: none;
-	text-decoration: none;
-	cursor: pointer;
-	transition:
-		transform 0.18s var(--v01-ease),
-		border-color 0.16s ease,
-		background-color 0.16s ease,
-		color 0.16s ease;
-}
-
-:where([data-macaron-variant="v01"]) :where(.mj-soft-btn.is-ghost) {
-	background-color: transparent;
-	border-color: transparent;
-}
-
-:where([data-macaron-variant="v01"])
-	:where(
-		.mj-soft-btn:hover:not(:disabled),
-		.mj-soft-btn:focus-visible:not(:disabled),
-		.mj-soft-btn.is-open,
-		.mj-soft-btn.is-active,
-		.mj-soft-btn.is-current,
-		.mj-soft-btn.is-selected,
-		.mj-soft-btn.is-playing
-	) {
-	border-color: color-mix(in srgb, var(--btn-accent) 42%, transparent);
-	background-color: color-mix(in srgb, var(--btn-soft) 78%, var(--mj-paper));
-	color: var(--btn-ink);
-	box-shadow: none;
-}
-
-:where([data-macaron-variant="v01"]) :where(.mj-soft-btn:hover:not(:disabled)) {
-	transform: scale(1.025);
-}
-
-:where([data-macaron-variant="v01"]) :where(.mj-soft-btn:active:not(:disabled)) {
-	transform: scale(0.97);
-	box-shadow: none;
-}
-
-:where([data-macaron-variant="v01"]) :where(.mj-soft-btn:disabled) {
-	opacity: 0.36;
-	cursor: not-allowed;
-	transform: none;
-}
+/* 按钮底座已统一收敛至 src/styles/home-themes/kit.css（单一事实源） */

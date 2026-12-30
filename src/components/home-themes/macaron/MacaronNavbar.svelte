@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import "../skins/registerAllRetainedSkins";
 import { normalizeThemePathname } from "../routes";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
@@ -18,6 +19,7 @@ interface Props {
 	siteSwitcher: MacaronSiteSwitcherItem[];
 	currentPath?: string;
 	hasHero?: boolean;
+	initialPinned?: boolean;
 	isDark: boolean;
 	isPlayingMusic: boolean;
 	sfxEnabled: boolean;
@@ -36,9 +38,10 @@ let {
 	siteSwitcher,
 	currentPath = "/",
 	hasHero = true,
-	isDark,
+	initialPinned,
+	isDark: _isDark,
 	isPlayingMusic,
-	sfxEnabled,
+	sfxEnabled: _sfxEnabled,
 	activeAccent,
 	onOpenSearch,
 	onToggleMusic,
@@ -63,22 +66,38 @@ let openDropdown = $state<string | null>(null);
 let siteMenuOpen = $state(false);
 let paletteOpen = $state(false);
 let mobileDrawerOpen = $state(false);
-let isPinned = $state(untrack(() => !hasHero));
+let isPinned = $state(untrack(() => initialPinned ?? !hasHero));
 let menuPlacement = $state<"up" | "down">(
-	untrack(() => (hasHero ? "up" : "down")),
+	untrack(() => ((initialPinned ?? !hasHero) ? "down" : "up")),
 );
 let sentinelEl: HTMLDivElement | null = $state(null);
 let headerEl: HTMLElement | null = $state(null);
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let navCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let scrollSyncRaf = 0;
 let lastHoverOpenedName: string | null = null;
 let lastHoverOpenedAt = 0;
+
+function clearNavCloseTimer() {
+	if (navCloseTimer) {
+		clearTimeout(navCloseTimer);
+		navCloseTimer = null;
+	}
+}
+
+function closeDrawerForNavigation() {
+	if (typeof document !== "undefined") {
+		document.documentElement.style.overflow = "";
+	}
+	mobileDrawerOpen = false;
+}
 
 function isNavUrlActive(linkUrl: string, external?: boolean): boolean {
 	if (external || !linkUrl || linkUrl === "#") return false;
 	const current = normalizeThemePathname(currentPath);
 	const target = normalizeThemePathname(linkUrl);
 	if (target === "/") {
-		return current === "/" || /^\/\d+$/.test(current);
+		return current === "/" || (current !== "/404" && /^\/\d+$/.test(current));
 	}
 	return current === target || current.startsWith(`${target}/`);
 }
@@ -113,9 +132,27 @@ function notifyCloseStyleSwitcher() {
 
 function closeAllMenus() {
 	clearHoverCloseTimer();
+	clearNavCloseTimer();
 	openDropdown = null;
 	siteMenuOpen = false;
 	paletteOpen = false;
+}
+
+function handleNavLinkClick() {
+	clearNavCloseTimer();
+	navCloseTimer = setTimeout(() => {
+		navCloseTimer = null;
+		closeAllMenus();
+	}, 0);
+}
+
+function handleDrawerLinkClick() {
+	clearNavCloseTimer();
+	navCloseTimer = setTimeout(() => {
+		navCloseTimer = null;
+		closeAllMenus();
+		closeDrawerForNavigation();
+	}, 0);
 }
 
 function handleGroupMouseEnter(name: string) {
@@ -186,30 +223,43 @@ $effect(() => {
 	};
 });
 
-onMount(() => {
-	let observer: IntersectionObserver | null = null;
-	if (sentinelEl && typeof IntersectionObserver !== "undefined") {
-		observer = new IntersectionObserver(
-			(entries) => {
-				const entry = entries[0];
-				isPinned = !entry.isIntersecting && entry.boundingClientRect.top <= 1;
-				updateMenuPlacement();
-			},
-			{ threshold: [0, 1] },
-		);
-		observer.observe(sentinelEl);
+function syncPinAndPlacement() {
+	scrollSyncRaf = 0;
+	if (!headerEl || typeof window === "undefined") return;
+	const rect = headerEl.getBoundingClientRect();
+	const nextPinned = !hasHero || rect.top <= 2;
+	if (nextPinned !== isPinned) isPinned = nextPinned;
+	const spaceBelow = window.innerHeight - rect.bottom;
+	const spaceAbove = rect.top;
+	const nextPlacement: "up" | "down" =
+		spaceBelow < 340 && spaceAbove > spaceBelow ? "up" : "down";
+	if (nextPlacement !== menuPlacement) {
+		menuPlacement = nextPlacement;
 	}
+}
 
-	let placementRaf = 0;
-	const schedulePlacementSync = () => {
-		if (!openDropdown && !siteMenuOpen && !paletteOpen) return;
-		if (placementRaf) return;
-		placementRaf = requestAnimationFrame(() => {
-			placementRaf = 0;
-			updateMenuPlacement();
-		});
-	};
+function schedulePlacementSync() {
+	if (typeof window === "undefined" || scrollSyncRaf) return;
+	scrollSyncRaf = requestAnimationFrame(syncPinAndPlacement);
+}
 
+$effect(() => {
+	// 路由或首屏 Hero 状态切换时，自动收起展开菜单并以 rAF 异步同步吸顶与弹出方向（零同步 reflow 闪烁）
+	void currentPath;
+	const heroActive = hasHero;
+	untrack(() => {
+		closeAllMenus();
+		mobileDrawerOpen = false;
+		if (!heroActive) {
+			isPinned = true;
+			menuPlacement = "down";
+		} else {
+			schedulePlacementSync();
+		}
+	});
+});
+
+onMount(() => {
 	const onStyleSwitcherOpen = () => {
 		closeAllMenus();
 	};
@@ -229,22 +279,34 @@ onMount(() => {
 		}
 	};
 
-	updateMenuPlacement();
+	const onSwupContentReplace = () => {
+		closeAllMenus();
+		if (mobileDrawerOpen) {
+			closeDrawerForNavigation();
+		}
+	};
+
+	syncPinAndPlacement();
 	window.addEventListener("scroll", schedulePlacementSync, { passive: true });
 	window.addEventListener("resize", schedulePlacementSync, { passive: true });
 	window.addEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
 	document.addEventListener("pointerdown", onPointerDown);
 	document.addEventListener("keydown", onKeyDown);
+	document.addEventListener("swup:content:replace", onSwupContentReplace);
 
 	return () => {
 		clearHoverCloseTimer();
-		if (placementRaf) cancelAnimationFrame(placementRaf);
-		observer?.disconnect();
+		clearNavCloseTimer();
+		if (scrollSyncRaf) {
+			cancelAnimationFrame(scrollSyncRaf);
+			scrollSyncRaf = 0;
+		}
 		window.removeEventListener("scroll", schedulePlacementSync);
 		window.removeEventListener("resize", schedulePlacementSync);
 		window.removeEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
 		document.removeEventListener("pointerdown", onPointerDown);
 		document.removeEventListener("keydown", onKeyDown);
+		document.removeEventListener("swup:content:replace", onSwupContentReplace);
 	};
 });
 </script>
@@ -309,7 +371,7 @@ onMount(() => {
 											class="mj-menu-item"
 											class:is-current={!item.external && item.url === "/"}
 											role="menuitem"
-											onclick={closeAllMenus}
+											onclick={handleNavLinkClick}
 										>
 											<span class="mj-menu-label">
 												<span class="mj-menu-text">{item.title}</span>
@@ -335,6 +397,7 @@ onMount(() => {
 				{#if link.children && link.children.length > 0}
 					<div
 						class="mj-nav-group"
+						role="none"
 						onmouseenter={() => handleGroupMouseEnter(link.name)}
 						onmouseleave={() => handleGroupMouseLeave(link.name)}
 					>
@@ -374,7 +437,7 @@ onMount(() => {
 												class="mj-menu-item"
 												class:is-current={current}
 												role="menuitem"
-												onclick={closeAllMenus}
+												onclick={handleNavLinkClick}
 											>
 												<span class="mj-menu-label">
 													{#if child.icon}
@@ -402,6 +465,7 @@ onMount(() => {
 						class="mj-nav-link"
 						class:is-active={isNavUrlActive(link.url, link.external)}
 						role="menuitem"
+						onclick={handleNavLinkClick}
 					>
 						{#if link.icon}
 							<span class="mj-nav-ico"><MacaronIcon name={link.icon} size={15} /></span>
@@ -445,23 +509,24 @@ onMount(() => {
 			<button
 				type="button"
 				class="mj-tool-btn mj-sfx-btn"
-				class:is-playing={sfxEnabled}
-				aria-label={sfxEnabled ? "关闭杂货铺轻音效" : "开启杂货铺风铃与盖章轻音效"}
+				aria-label="切换杂货铺风铃与盖章轻音效"
 				onclick={onToggleSfx}
 			>
-				<MacaronIcon name={sfxEnabled ? "bell" : "bell-off"} size={15} />
+				<span class="mj-only-sfx-on" style="display:inline-flex"><MacaronIcon name="bell" size={15} /></span>
+				<span class="mj-only-sfx-off" style="display:inline-flex"><MacaronIcon name="bell-off" size={15} /></span>
 			</button>
 
 			<button
 				type="button"
 				class="mj-tool-btn mj-theme-mode-btn"
-				aria-label={isDark ? "切换到奶油亮色手账" : "切换到台灯暗夜手账"}
+				aria-label="切换亮色或暗夜手账模式"
 				onclick={() => {
 					playZakkaSfx("paper");
 					onToggleDark();
 				}}
 			>
-				<MacaronIcon name={isDark ? "sun" : "moon"} size={16} />
+				<span class="mj-only-dark" style="display:inline-flex"><MacaronIcon name="sun" size={16} /></span>
+				<span class="mj-only-light" style="display:inline-flex"><MacaronIcon name="moon" size={16} /></span>
 			</button>
 
 			<div class="mj-palette-wrap">
@@ -533,28 +598,31 @@ onMount(() => {
 
 <!-- 移动端抽屉导航 -->
 {#if mobileDrawerOpen}
-	<div class="mj-drawer-backdrop" role="presentation" onclick={() => (mobileDrawerOpen = false)}>
+	<div
+		class="mj-drawer-backdrop"
+		role="presentation"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) mobileDrawerOpen = false;
+		}}
+	>
 		<div
 			class="mj-drawer"
 			role="dialog"
 			aria-modal="true"
 			aria-label="站点导航菜单"
-			onclick={(e) => e.stopPropagation()}
+			tabindex="-1"
 		>
 			<div class="mj-drawer-head">
 				<div class="mj-drawer-brand">
 					<img
-						src={activeBrandLogo.src}
-						alt={activeBrandLogo.label}
-						width="36"
-						height="36"
+						src={BRAND_LOGO_LOCKUP.src}
+						alt={siteTitle}
+						class="mj-drawer-brand-lockup"
+						width="116"
+						height="46"
 						loading="lazy"
 						decoding="async"
 					/>
-					<div class="mj-drawer-brand-text">
-						<span>{siteTitle}</span>
-						<small>{activeBrandLogo.label}</small>
-					</div>
 				</div>
 				<button
 					type="button"
@@ -583,7 +651,7 @@ onMount(() => {
 										target={child.external ? "_blank" : undefined}
 										rel={child.external ? "noopener noreferrer" : undefined}
 										class="mj-drawer-chip"
-										onclick={() => (mobileDrawerOpen = false)}
+										onclick={handleDrawerLinkClick}
 									>
 										<span class="mj-drawer-chip-label">
 											{#if child.icon}
@@ -601,8 +669,10 @@ onMount(() => {
 					{:else}
 						<a
 							href={link.url}
+							target={link.external ? "_blank" : undefined}
+							rel={link.external ? "noopener noreferrer" : undefined}
 							class="mj-drawer-primary-link"
-							onclick={() => (mobileDrawerOpen = false)}
+							onclick={handleDrawerLinkClick}
 						>
 							<span class="mj-drawer-primary-label">
 								{#if link.icon}
@@ -638,11 +708,16 @@ onMount(() => {
 						<button
 							type="button"
 							class="mj-drawer-sfx-btn"
-							class:is-on={sfxEnabled}
 							onclick={onToggleSfx}
 						>
-							<MacaronIcon name={sfxEnabled ? "bell" : "bell-off"} size={14} />
-							<span>{sfxEnabled ? "音效开" : "静音"}</span>
+							<span class="mj-only-sfx-on" style="display:inline-flex;align-items:center;gap:0.28rem">
+								<MacaronIcon name="bell" size={14} />
+								<span>音效开</span>
+							</span>
+							<span class="mj-only-sfx-off" style="display:inline-flex;align-items:center;gap:0.28rem">
+								<MacaronIcon name="bell-off" size={14} />
+								<span>静音</span>
+							</span>
 						</button>
 					</div>
 				</div>
@@ -653,18 +728,24 @@ onMount(() => {
 
 <style>
 	.mj-nav-sentinel {
-		height: 1px;
+		position: absolute;
+		top: 0;
+		left: 0;
 		width: 100%;
-		margin-top: -1px;
+		height: 0;
+		margin: 0;
+		padding: 0;
 		pointer-events: none;
+		overflow: hidden;
 	}
 
 	.mj-navbar-wrap {
 		position: sticky;
 		top: 0;
+		margin-top: 0;
 		z-index: 65;
 		width: 100%;
-		background-color: color-mix(in srgb, var(--mj-paper) 97%, transparent);
+		background-color: var(--ui-panel-bg, var(--mj-paper));
 		background-image: var(--v01-paper-grain);
 		background-size: 180px 180px;
 		border-top: none;
@@ -731,7 +812,7 @@ onMount(() => {
 	}
 
 	.mj-brand-lockup-img {
-		--brand-y: -6px;
+		--brand-y: -1.5px;
 		display: block;
 		height: 53px;
 		width: auto;
@@ -967,8 +1048,23 @@ onMount(() => {
 		animation: mjDropDownC 0.14s var(--v01-ease) both;
 	}
 
+	.mj-nav-dropdown::before {
+		content: "";
+		position: absolute;
+		top: -12px;
+		left: 0;
+		right: 0;
+		height: 14px;
+	}
+
 	.mj-nav-dropdown.is-up {
 		animation: mjDropUpC 0.14s var(--v01-ease) both;
+	}
+
+	.mj-nav-dropdown.is-up::before {
+		top: auto;
+		bottom: -12px;
+		height: 14px;
 	}
 
 	@keyframes mjDropDown {
@@ -1071,7 +1167,7 @@ onMount(() => {
 		right: 0;
 		bottom: 0;
 		height: 5px;
-		background-image: var(--v01-wave-accent);
+		background-image: var(--ui-wave-accent, var(--v01-wave-accent));
 		background-repeat: repeat-x;
 		background-size: 15px 5px;
 		clip-path: inset(0 100% 0 0);
@@ -1459,24 +1555,13 @@ onMount(() => {
 		font-weight: 700;
 	}
 
-	.mj-drawer-brand img {
-		width: 36px;
-		height: 36px;
+	.mj-drawer-brand img,
+	.mj-drawer-brand-lockup {
+		height: 44px;
+		width: auto;
+		max-width: 148px;
 		object-fit: contain;
 		filter: drop-shadow(0 2px 3px rgba(64, 42, 32, 0.14));
-	}
-
-	.mj-drawer-brand-text {
-		display: flex;
-		flex-direction: column;
-		line-height: 1.15;
-	}
-
-	.mj-drawer-brand-text small {
-		font-family: var(--mj-font-body);
-		font-size: 0.66rem;
-		font-weight: 600;
-		color: var(--mj-accent-ink);
 	}
 
 	.mj-drawer-body {
@@ -1659,7 +1744,7 @@ onMount(() => {
 			height: 2.75rem;
 		}
 		.mj-brand-lockup-img {
-			--brand-y: -4.5px;
+			--brand-y: -1px;
 			height: 44px;
 			max-width: 132px;
 		}

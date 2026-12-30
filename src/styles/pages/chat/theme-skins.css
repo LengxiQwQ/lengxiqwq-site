@@ -1,0 +1,644 @@
+/* ==========================================================================
+   聊天室旗舰精修层 & 全站 10 套主题皮肤联动 (Flagship Chat Polish + 10-Theme Sync)
+   严格限定在 :root[data-chat-page]，对全站其他页面 0 样式渗漏；
+   对 classic-firefly (data-theme-family="native") 仅应用克制的通用质感打磨，
+   对 macaron 家族 10 套皮肤提供统一 --skin-* 桥接与 zakka-paper 旗舰手账茶室皮肤。
+   ========================================================================== */
+
+/* ==========================================================================
+   1. 通用旗舰质感打磨（布局层次、气泡微动效、代码块、引用、暗色对比、移动端）
+   ========================================================================== */
+
+/* 1.1 三栏层级与顶栏/输入区轻浮雕分隔 */
+:root[data-chat-page] .chat-panel-left {
+	box-shadow: inset -1px 0 0 var(--skin-line-soft);
+}
+
+:root[data-chat-page] .chat-panel-right {
+	box-shadow: inset 1px 0 0 var(--skin-line-soft);
+}
+
+:root[data-chat-page] .chat-panel-center .chat-window-header {
+	box-shadow: 0 4px 16px -12px rgb(15 23 42 / 0.14);
+	transition:
+		background-color 180ms ease,
+		border-color 180ms ease,
+		box-shadow 180ms ease;
+}
+
+:root[data-chat-page] .chat-input-dock {
+	box-shadow: 0 -4px 18px -14px rgb(15 23 42 / 0.12);
+	transition:
+		border-color 180ms ease,
+		box-shadow 200ms ease,
+		background-color 180ms ease;
+}
+
+:root[data-chat-page] .chat-input-dock:focus-within {
+	border-top-color: color-mix(in oklab, var(--skin-accent) 68%, var(--skin-line));
+	box-shadow:
+		inset 0 1px 0 color-mix(in oklab, var(--skin-accent) 28%, transparent),
+		0 -8px 24px -16px color-mix(in oklab, var(--skin-accent) 34%, transparent);
+}
+
+/* 左侧房间列表选中态：清晰柔和指示条 */
+:root[data-chat-page] .chat-room-item {
+	transition:
+		background-color 160ms ease,
+		color 160ms ease,
+		box-shadow 160ms ease,
+		transform 140ms ease;
+}
+
+:root[data-chat-page] .chat-room-item.active {
+	box-shadow: inset 3px 0 0 var(--skin-accent) !important;
+}
+
+:root[data-chat-page] .chat-room-item:focus-visible,
+:root[data-chat-page] .chat-user-item:focus-visible,
+:root[data-chat-page] .chat-header-pill-btn:focus-visible,
+:root[data-chat-page] .chat-send-btn:focus-visible,
+:root[data-chat-page] .chat-reaction-pill:focus-visible {
+	outline: 2px solid var(--skin-accent);
+	outline-offset: 1px;
+}
+
+/* 细雅滚动条与文字选中色 */
+:root[data-chat-page] #chat-page ::selection {
+	background: color-mix(in oklab, var(--skin-accent) 24%, transparent);
+	color: var(--skin-text);
+}
+
+:root[data-chat-page] :is([data-chat-message-scroll], .chat-room-content, .chat-history-menu-list) {
+	scrollbar-width: thin;
+	scrollbar-color: color-mix(in oklab, var(--skin-text-mute) 34%, transparent) transparent;
+}
+
+:root[data-chat-page] :is([data-chat-message-scroll], .chat-room-content, .chat-history-menu-list)::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+
+:root[data-chat-page] :is([data-chat-message-scroll], .chat-room-content, .chat-history-menu-list)::-webkit-scrollbar-thumb {
+	border-radius: 999px;
+	background: color-mix(in oklab, var(--skin-text-mute) 30%, transparent);
+}
+
+:root[data-chat-page] :is([data-chat-message-scroll], .chat-room-content, .chat-history-menu-list)::-webkit-scrollbar-thumb:hover {
+	background: color-mix(in oklab, var(--skin-accent) 52%, transparent);
+}
+
+/* 1.2 消息气泡、入场弹簧微动效与交互细节 */
+:root[data-chat-page] .chat-bubble:not(.chat-bubble-share) {
+	transition:
+		transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+		box-shadow 180ms ease,
+		background-color 180ms ease;
+}
+
+:root[data-chat-page] .chat-bubble.chat-bubble-svg-ready .chat-bubble-bg {
+	transition: filter 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:root[data-chat-page] .chat-bubble:not(.chat-bubble-share):hover {
+		transform: translateY(-1px);
+	}
+
+	:root[data-chat-page] .chat-bubble.chat-bubble-svg-ready:not(.chat-bubble-share):hover .chat-bubble-bg {
+		filter: drop-shadow(0 5px 12px rgb(15 23 42 / 0.14));
+	}
+}
+
+@keyframes chatBubbleArrive {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 6px, 0) scale(0.992);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root[data-chat-page] [data-chat-message-scroll] .chat-message-row {
+		animation: chatBubbleArrive 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root[data-chat-page] .chat-bubble:not(.chat-bubble-share),
+	:root[data-chat-page] .chat-reaction-pill,
+	:root[data-chat-page] .chat-reply-quote {
+		transition: none;
+	}
+
+	:root[data-chat-page] .chat-bubble:not(.chat-bubble-share):hover {
+		transform: none;
+	}
+}
+
+/* 回应表情胶囊精修 */
+:root[data-chat-page] .chat-reaction-pill {
+	font-variant-numeric: tabular-nums;
+	box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+	transition:
+		transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
+		border-color 150ms ease,
+		background-color 150ms ease,
+		color 150ms ease,
+		box-shadow 150ms ease;
+}
+
+:root[data-chat-page] .chat-reaction-pill.is-active {
+	box-shadow: 0 0 0 2px color-mix(in oklab, var(--skin-accent) 16%, transparent);
+}
+
+/* 引用回复条精修 */
+:root[data-chat-page] .chat-reply-quote {
+	transition:
+		background-color 150ms ease,
+		border-color 150ms ease,
+		transform 150ms ease;
+}
+
+:root[data-chat-page] .chat-reply-quote::before {
+	width: 3px;
+	opacity: 0.92;
+}
+
+/* 气泡内行内代码与围栏代码块精修 */
+:root[data-chat-page] .chat-md-code {
+	padding: 0.1rem 0.38rem;
+	border: 1px solid color-mix(in oklab, var(--skin-line) 72%, transparent);
+	font-size: 0.8em;
+}
+
+:root[data-chat-page] .chat-md-pre-wrap {
+	border-radius: 0.7rem;
+	box-shadow: 0 6px 18px -6px rgb(15 23 42 / 0.24);
+}
+
+:root[data-chat-page] .chat-md-pre {
+	padding: 0.68rem 0.85rem;
+	line-height: 1.58;
+}
+
+/* 发送按钮柔和触感 */
+:root[data-chat-page] .chat-send-btn {
+	transition:
+		transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+		opacity 140ms ease,
+		background-color 150ms ease,
+		box-shadow 160ms ease;
+}
+
+:root[data-chat-page] .chat-send-btn:hover:not(:disabled) {
+	box-shadow: 0 4px 12px -2px color-mix(in oklab, var(--skin-accent) 42%, transparent);
+}
+
+/* 1.3 顶栏全站主题切换器在聊天室中的精准定位与防裁切适配 */
+:root[data-chat-page] .chat-header-style-switcher {
+	display: inline-flex;
+	align-items: center;
+}
+
+@media (min-width: 768px) and (not ((height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse))) {
+	:root[data-chat-page] .chat-header-style-switcher {
+		display: none !important;
+	}
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .chat-style-switcher-btn {
+	height: 1.85rem;
+	padding: 0 0.58rem;
+	border-color: var(--skin-line);
+	background: color-mix(in oklab, var(--skin-surface) 88%, var(--skin-canvas));
+	color: var(--skin-text);
+	white-space: nowrap;
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .chat-style-switcher-btn:hover,
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .chat-style-switcher-btn.is-open {
+	border-color: var(--skin-accent);
+	background: var(--skin-accent-soft);
+	color: var(--skin-accent);
+}
+
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .site-style-switcher.is-chat) .switcher-popover,
+:root[data-chat-page] .switcher-popover.is-chat-popover {
+	z-index: 160;
+	filter: drop-shadow(0 14px 28px rgb(15 23 42 / 0.18));
+}
+
+@media (min-width: 641px) {
+	:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-popover {
+		top: calc(100% + 0.5rem);
+		right: 0;
+		width: min(30.5rem, calc(100vw - 1.5rem));
+	}
+}
+
+@media (min-width: 641px) and (max-width: 1360px) {
+	:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-popover {
+		width: min(26rem, calc(100vw - 1.5rem));
+	}
+}
+
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-body {
+	background: var(--skin-surface);
+	border: 1px solid var(--skin-line);
+	color: var(--skin-text);
+}
+
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) :is(.switcher-header, .switcher-footer) {
+	border-color: var(--skin-line-soft);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-title,
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-check {
+	color: var(--skin-accent);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-count,
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-footer {
+	color: var(--skin-text-mute);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-name {
+	color: var(--skin-text);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-desc {
+	color: var(--skin-text-dim);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-badge {
+	border-color: color-mix(in oklab, var(--skin-accent) 40%, var(--skin-line));
+	background: var(--skin-accent-soft);
+	color: var(--skin-accent);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option:hover,
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option:focus-visible {
+	border-color: color-mix(in oklab, var(--skin-accent) 42%, var(--skin-line));
+	background-color: color-mix(in oklab, var(--skin-accent-soft) 56%, transparent);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option.is-selected {
+	border-color: color-mix(in oklab, var(--skin-accent) 62%, var(--skin-line));
+	background-color: color-mix(in oklab, var(--skin-accent-soft) 84%, transparent);
+}
+
+:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option::before {
+	background: var(--skin-accent);
+}
+
+/* 1.4 深色模式通用精修（更高层级区分、柔和顶边高光与高对比文字） */
+:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-panel-center .chat-window-header {
+	box-shadow:
+		inset 0 -1px 0 var(--skin-line),
+		0 8px 22px -12px rgb(0 0 0 / 0.56);
+}
+
+:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-input-dock {
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.045),
+		0 -8px 24px -14px rgb(0 0 0 / 0.45);
+}
+
+:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-bubble:not(.chat-bubble-share):not(.chat-bubble-svg-ready) {
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.06),
+		var(--chat-bubble-shadow);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-bubble.chat-bubble-svg-ready:not(.chat-bubble-share):hover .chat-bubble-bg {
+		filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.52));
+	}
+}
+
+:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-md-pre-wrap {
+	background: rgba(14, 13, 20, 0.92);
+	border-color: rgba(255, 255, 255, 0.11);
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.05),
+		0 8px 22px -8px rgb(0 0 0 / 0.48);
+}
+
+:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-md-link {
+	color: color-mix(in oklab, var(--skin-accent) 88%, #ffffff);
+}
+
+:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-window-header .site-style-switcher.is-chat .switcher-popover {
+	filter: drop-shadow(0 18px 34px rgb(0 0 0 / 0.58));
+}
+
+/* 1.5 移动端（<= 768px / 390px）触控热区、气泡宽度、顶栏切换器与安全区精修 */
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
+	:root[data-chat-page] .chat-message-content {
+		--chat-message-bubble-max-width: 84%;
+		--chat-message-bubble-padding-x: 13px;
+	}
+
+	:root[data-chat-page] [data-chat-message-scroll] {
+		padding: 12px 10px 22px;
+	}
+
+	:root[data-chat-page] .chat-bubble:not(.chat-bubble-share) {
+		padding: 9px 13px !important;
+	}
+
+	:root[data-chat-page] .chat-reaction-pill {
+		min-height: 1.7rem;
+		padding: 0.22rem 0.56rem;
+		font-size: 0.78rem;
+	}
+
+	:root[data-chat-page] .chat-input-toolbar {
+		padding-bottom: max(0.65rem, var(--chat-safe-bottom));
+	}
+
+	:root[data-chat-page] .chat-mobile-style-switcher {
+		display: inline-flex;
+		align-items: center;
+		margin-right: 0.125rem;
+	}
+
+	:root[data-chat-page] .chat-mobile-style-switcher .chat-style-switcher-btn {
+		height: 2.25rem;
+		min-width: 2.35rem;
+		padding: 0 0.5rem;
+		gap: 0.28rem;
+		border-radius: 999px;
+	}
+
+	@media (max-width: 430px) {
+		:root[data-chat-page] .chat-mobile-style-switcher .switcher-label {
+			display: none;
+		}
+
+		:root[data-chat-page] .chat-mobile-style-switcher .chat-style-switcher-btn {
+			padding: 0 0.44rem;
+			min-width: 2.25rem;
+		}
+	}
+}
+
+/* ==========================================================================
+   2. Macaron 家族 10 套主题统一聊天室令牌桥接层
+   - 将当前激活皮肤的 --mj-* 语义变量自动映射到聊天室 :root --skin-* 变量；
+   - 让 #chat-page 以 inherit 承接 :root 的 --skin-*，确保任意单套皮肤仅需声明
+     :root[data-chat-page][data-theme-skin="<id>"] { --skin-*: ... } 即可完整生效！
+   ========================================================================== */
+:root[data-chat-page][data-theme-family="macaron"] {
+	--skin-surface: var(--mj-paper, #fffdf8);
+	--chat-edge-bg: var(--mj-paper, #fffdf8);
+	--chat-navbar-bg: var(--mj-paper, #fffdf8);
+	--skin-rail: var(--mj-paper-warm, #faf3e8);
+	--skin-canvas: var(--mj-bg, #f6efe4);
+	--skin-line: var(--mj-border, #e5d8c8);
+	--skin-line-soft: color-mix(in srgb, var(--mj-border, #e5d8c8) 64%, transparent);
+	--skin-text: var(--mj-ink, #382e2b);
+	--skin-text-dim: var(--mj-ink-2, #62544f);
+	--skin-text-mute: var(--mj-ink-3, #786963);
+	--skin-accent: var(--mj-accent-ink, #a94060);
+	--skin-accent-soft: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 84%, var(--mj-paper, #fffdf8));
+	--skin-bubble: var(--mj-paper, #fffdf8);
+	--skin-bubble-self: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 86%, var(--mj-paper, #fffdf8));
+	--skin-bubble-self-text: var(--mj-ink, #382e2b);
+	--skin-input-bg: var(--mj-paper, #fffdf8);
+	--skin-on-accent: var(--mj-on-accent, #fffdf9);
+	--chat-bubble-shadow:
+		0 2px 6px rgba(84, 58, 42, 0.075),
+		0 1px 2.5px rgba(84, 58, 42, 0.055);
+	--chat-bubble-tail-shadow-fill: rgba(84, 58, 42, 0.09);
+	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgba(84, 58, 42, 0.1));
+}
+
+:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+	--skin-surface: var(--mj-paper, #241f2b);
+	--chat-edge-bg: var(--mj-paper, #241f2b);
+	--chat-navbar-bg: var(--mj-paper, #241f2b);
+	--skin-rail: var(--mj-paper-inset, #1e1925);
+	--skin-canvas: var(--mj-bg, #1a1620);
+	--skin-line: var(--mj-border, #3a3145);
+	--skin-line-soft: color-mix(in srgb, var(--mj-border, #3a3145) 68%, transparent);
+	--skin-text: var(--mj-ink, #f4ebe4);
+	--skin-text-dim: var(--mj-ink-2, #cabbb4);
+	--skin-text-mute: var(--mj-ink-3, #a6968f);
+	--skin-accent: var(--mj-accent-ink, #f8b4c7);
+	--skin-accent-soft: color-mix(in srgb, var(--mj-accent, #f19cb4) 18%, var(--mj-paper, #241f2b));
+	--skin-bubble: var(--mj-paper-warm, #2c2535);
+	--skin-bubble-self: color-mix(in srgb, var(--mj-accent, #f19cb4) 24%, var(--mj-paper-warm, #2c2535));
+	--skin-bubble-self-text: var(--mj-ink, #f4ebe4);
+	--skin-input-bg: var(--mj-paper, #241f2b);
+	--skin-on-accent: var(--mj-on-accent, #211820);
+	--chat-bubble-shadow:
+		0 4px 12px -2px rgba(6, 3, 12, 0.42),
+		0 1.5px 4px rgba(6, 3, 12, 0.28);
+	--chat-bubble-tail-shadow-fill: rgba(6, 3, 12, 0.34);
+	--chat-bubble-drop-shadow: drop-shadow(0 3px 7px rgba(6, 3, 12, 0.4));
+}
+
+/* 将 #chat-page 释放为承接 :root 皮肤令牌的透明继承层（覆盖 tokens.css 默认的 #chat-page 声明） */
+:root[data-chat-page][data-theme-family="macaron"] #chat-page,
+:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page {
+	--skin-surface: inherit;
+	--chat-edge-bg: inherit;
+	--chat-navbar-bg: inherit;
+	--skin-rail: inherit;
+	--skin-canvas: inherit;
+	--skin-line: inherit;
+	--skin-line-soft: inherit;
+	--skin-text: inherit;
+	--skin-text-dim: inherit;
+	--skin-text-mute: inherit;
+	--skin-accent: inherit;
+	--skin-accent-soft: inherit;
+	--skin-bubble: inherit;
+	--skin-bubble-self: inherit;
+	--skin-bubble-self-text: inherit;
+	--skin-input-bg: inherit;
+	--skin-bubble-radius: inherit;
+	--chat-bubble-shadow: inherit;
+	--chat-bubble-tail-shadow-fill: inherit;
+	--chat-bubble-drop-shadow: inherit;
+	--skin-on-accent: inherit;
+	font-family: var(--mj-font-body, inherit);
+}
+
+:root[data-chat-page][data-theme-family="macaron"] .chat-header-room-title-text,
+:root[data-chat-page][data-theme-family="macaron"] .chat-mobile-room-title {
+	font-family: var(--mj-font-display, inherit);
+}
+
+:root[data-chat-page][data-theme-family="macaron"] .chat-send-btn {
+	background: var(--mj-accent-solid, var(--skin-accent));
+	color: var(--mj-on-accent, var(--skin-on-accent));
+}
+
+/* ==========================================================================
+   3. 旗舰皮肤：Zakka Paper「燕麦手账茶室」(data-theme-skin="zakka-paper")
+   亮色：燕麦 20×20 点阵手账纸画布 + 象牙棉纸虚线缝边气泡 + 草莓奶油自发气泡 + 暖可可墨色
+   暗色：深夜暖光台灯莓果紫灰手账桌，全文本严格满足 WCAG AA >= 4.5:1
+   ========================================================================== */
+:root[data-chat-page][data-theme-skin="zakka-paper"] {
+	--skin-surface: #fffdf8;
+	--chat-edge-bg: #fffdf8;
+	--chat-navbar-bg: #fffdf8;
+	--skin-rail: #f3eadc;
+	--skin-canvas: #f6efe4;
+	--skin-line: #e2d3bf;
+	--skin-line-soft: #ede2d3;
+	--skin-text: #382e2b;
+	--skin-text-dim: #62544f;
+	--skin-text-mute: #786963;
+	--skin-accent: var(--mj-accent-ink, #a94060);
+	--skin-accent-soft: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 88%, #fffdf8);
+	--skin-bubble: #fffdf8;
+	--skin-bubble-self: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 90%, #fff9f6);
+	--skin-bubble-self-text: #382e2b;
+	--skin-input-bg: #fffdf8;
+	--skin-bubble-radius: 16px;
+	--skin-on-accent: var(--mj-on-accent, #fffdf9);
+	--chat-bubble-shadow:
+		0 2px 7px -1px rgba(84, 58, 42, 0.08),
+		0 1px 2px rgba(84, 58, 42, 0.05);
+	--chat-bubble-tail-shadow-fill: rgba(84, 58, 42, 0.09);
+	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgba(84, 58, 42, 0.1));
+	--zp-chat-dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.15' fill='%23ad9276' fill-opacity='0.28'/%3E%3C/svg%3E");
+	--zp-chat-stitch: color-mix(in srgb, var(--mj-kraft-border, #d8c4a6) 86%, transparent);
+	--zp-chat-self-stitch: color-mix(in srgb, var(--mj-accent, #df7b97) 44%, var(--mj-border-strong, #d5c3ae));
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+	--skin-surface: #25202d;
+	--chat-edge-bg: #25202d;
+	--chat-navbar-bg: #25202d;
+	--skin-rail: #1f1a26;
+	--skin-canvas: #1a1620;
+	--skin-line: #3d3349;
+	--skin-line-soft: #31293b;
+	--skin-text: #f4ebe4;
+	--skin-text-dim: #cabbb4;
+	--skin-text-mute: #a89891;
+	--skin-accent: var(--mj-accent-ink, #f8b4c7);
+	--skin-accent-soft: color-mix(in srgb, var(--mj-accent, #f19cb4) 18%, #25202d);
+	--skin-bubble: #2b2434;
+	--skin-bubble-self: color-mix(in srgb, var(--mj-accent, #f19cb4) 24%, #2d2336);
+	--skin-bubble-self-text: #f8f1ec;
+	--skin-input-bg: #292332;
+	--skin-bubble-radius: 16px;
+	--skin-on-accent: var(--mj-on-accent, #211820);
+	--chat-bubble-shadow:
+		0 4px 14px -2px rgba(6, 3, 12, 0.44),
+		0 1.5px 4px rgba(6, 3, 12, 0.3);
+	--chat-bubble-tail-shadow-fill: rgba(6, 3, 12, 0.36);
+	--chat-bubble-drop-shadow: drop-shadow(0 3px 8px rgba(6, 3, 12, 0.42));
+	--zp-chat-dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.05' fill='%23ebceda' fill-opacity='0.1'/%3E%3C/svg%3E");
+	--zp-chat-stitch: rgba(212, 188, 200, 0.24);
+	--zp-chat-self-stitch: color-mix(in srgb, var(--mj-accent, #f19cb4) 44%, rgba(212, 188, 200, 0.22));
+}
+
+/* 燕麦 20×20 点阵手账纸画布（使用 scroll 平铺点阵，零视差重绘） */
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-panel.chat-center-workspace {
+	background-color: var(--skin-canvas) !important;
+	background-image: var(--zp-chat-dot) !important;
+	background-size: 20px 20px !important;
+	background-repeat: repeat !important;
+	background-attachment: scroll !important;
+}
+
+/* 顶栏与输入坞：柔和棉纸与手工虚线分隔 */
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-panel-center .chat-window-header {
+	background: color-mix(in srgb, var(--skin-surface) 95%, transparent) !important;
+	border-bottom: 1.5px dashed var(--skin-line) !important;
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-panel-header {
+	border-bottom: 1.5px dashed var(--skin-line) !important;
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-input-dock {
+	background: var(--skin-surface);
+	border-top: 1.5px dashed var(--skin-line);
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-input-dock:focus-within {
+	border-top-color: var(--mj-accent, var(--skin-accent));
+}
+
+/* 象牙棉纸他人气泡：细腻虚线缝边手感（同时兼容 SVG 尾翼路径与常规圆角气泡） */
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-other:not(.chat-bubble-share):not(.chat-bubble-mentioned) .chat-bubble-shape {
+	stroke: var(--zp-chat-stitch);
+	stroke-width: 1.25;
+	stroke-dasharray: 4.5 3;
+	paint-order: stroke;
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-other:not(.chat-bubble-share):not(.chat-bubble-svg-ready):not(.chat-bubble-mentioned) {
+	border: 1px dashed var(--zp-chat-stitch) !important;
+}
+
+/* 草莓奶昔自发气泡：柔和彩铅描边呼应 */
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-self:not(.chat-bubble-share):not(.chat-bubble-mentioned) .chat-bubble-shape {
+	stroke: var(--zp-chat-self-stitch);
+	stroke-width: 1.15;
+	paint-order: stroke;
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-self:not(.chat-bubble-share):not(.chat-bubble-svg-ready):not(.chat-bubble-mentioned) {
+	border: 1px solid var(--zp-chat-self-stitch) !important;
+}
+
+/* 手账引用块、回应芯片、系统提示与房间列表细节 */
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reply-quote {
+	background: color-mix(in srgb, var(--mj-paper-warm, #faf3e8) 82%, transparent);
+	border: 1px dashed var(--zp-chat-stitch);
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reply-quote.self {
+	background: color-mix(in srgb, var(--skin-surface) 76%, transparent);
+	border-color: var(--zp-chat-self-stitch);
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-reply-quote {
+	background: rgba(255, 245, 240, 0.06);
+	border-color: rgba(212, 188, 200, 0.22);
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-reply-quote.self {
+	background: rgba(16, 11, 24, 0.34);
+	border-color: color-mix(in srgb, var(--mj-accent, #f19cb4) 36%, rgba(255, 255, 255, 0.14));
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reaction-pill {
+	border-style: dashed;
+	border-color: var(--zp-chat-stitch);
+	background: var(--skin-surface);
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reaction-pill.is-active {
+	border-style: solid;
+	border-color: var(--mj-accent, var(--skin-accent));
+	background: var(--skin-accent-soft);
+	color: var(--skin-accent);
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-room-item.active {
+	border: 1px dashed color-mix(in srgb, var(--mj-accent, var(--skin-accent)) 55%, var(--skin-line));
+	background: color-mix(in srgb, var(--skin-accent-soft) 92%, var(--skin-surface)) !important;
+	box-shadow: none !important;
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-system-msg {
+	border: 1px dashed color-mix(in srgb, var(--mj-accent, var(--skin-accent)) 45%, var(--skin-line));
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-window-header .site-style-switcher.is-chat .chat-style-switcher-btn {
+	border-style: dashed;
+	border-color: var(--zp-chat-self-stitch);
+}

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import SiteStyleSwitcher from "@/components/home-themes/SiteStyleSwitcher.svelte";
 import ChatAvatar, {
 	canCorsDownscaleAvatar,
 	downscaleImgElementInPlace,
@@ -337,6 +338,7 @@ const headerCompactState = $derived.by(() => {
 	const leftFullWidth = baseLeftWidth + (hasInterconnectPill ? 116 : 0) + 96;
 	const leftCompactWidth = baseLeftWidth + (hasInterconnectPill ? 54 : 0) + 40;
 	const rightFullWidth =
+		92 +
 		(hasHeaderThreads ? 104 : 0) +
 		(hasHeaderPinned ? 104 : 0) +
 		(hasHeaderMentions ? 92 : 0) +
@@ -344,6 +346,7 @@ const headerCompactState = $derived.by(() => {
 		(hasHeaderSharedMusic ? 104 : 0) +
 		(ENABLE_HEADER_MUSIC_NOTICES ? 104 : 0);
 	const rightCompactWidth =
+		88 +
 		(hasHeaderThreads ? 50 : 0) +
 		(hasHeaderPinned ? 38 : 0) +
 		(hasHeaderMentions ? 38 : 0) +
@@ -623,7 +626,14 @@ export function handleEscapeFromMoreMenu(target: EventTarget | null): void {
 	closeAllHeaderMenus();
 }
 
+function closeSiteStyleSwitcher(): void {
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(new CustomEvent("mj:close-style-switcher"));
+	}
+}
+
 function toggleMobileMoreMenu() {
+	closeSiteStyleSwitcher();
 	const isCurrentTriggerOpen =
 		showMobileMoreMenu ||
 		(threadInMore && showThreadListMenu) ||
@@ -640,6 +650,7 @@ function toggleMobileMoreMenu() {
 }
 
 function togglePinnedInspector() {
+	closeSiteStyleSwitcher();
 	closeAllHeaderMenus();
 	if (session.activePinnedRoute) {
 		session.closeInspector();
@@ -655,6 +666,7 @@ function toggleHeaderList(
 	list: "threads" | "mentions" | "shares" | "sharedMusic" | "musicNotices",
 	fromMore = false,
 ) {
+	closeSiteStyleSwitcher();
 	if (list === "threads") {
 		const willOpen = !showThreadListMenu;
 		closeAllHeaderMenus();
@@ -711,8 +723,18 @@ onMount(() => {
 				?.focus({ preventScroll: true });
 		}
 	};
+	const handleStyleSwitcherOpen = () => {
+		closeAllHeaderMenus();
+	};
 	panel?.addEventListener("floating-panel:close", restoreFocus);
-	return () => panel?.removeEventListener("floating-panel:close", restoreFocus);
+	window.addEventListener("mj:style-switcher-open", handleStyleSwitcherOpen);
+	return () => {
+		panel?.removeEventListener("floating-panel:close", restoreFocus);
+		window.removeEventListener(
+			"mj:style-switcher-open",
+			handleStyleSwitcherOpen,
+		);
+	};
 });
 </script>
 
@@ -2274,6 +2296,9 @@ onMount(() => {
     {/if}
 
     <div class="chat-mobile-only flex items-center" bind:offsetWidth={mobileHeaderEndWidth}>
+      <div class="chat-mobile-style-switcher relative shrink-0">
+        <SiteStyleSwitcher variant="chat" placement="down" />
+      </div>
       <button
         type="button"
         id="chat-site-navigation-trigger"

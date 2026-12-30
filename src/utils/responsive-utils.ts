@@ -104,6 +104,8 @@ export interface GridColumnsInput {
 export interface GridColumnVars {
 	"--cols-md": string;
 	"--cols-xl": string;
+	"--areas-md": string;
+	"--areas-xl": string;
 	"--left-display-md": "contents" | "none";
 	"--left-display-xl": "contents" | "none";
 	"--right-display-md": "contents" | "none";
@@ -121,6 +123,14 @@ function trackSegments(left: boolean, right: boolean): string {
 	if (left) return `${SIDEBAR_TRACK} 1fr`;
 	if (right) return `1fr ${SIDEBAR_TRACK}`;
 	return "1fr";
+}
+
+/** 按左右两侧是否占列生成命名网格区域串（供原生布局与未来异构/电影感主题重排复用） */
+function areaSegments(left: boolean, right: boolean): string {
+	if (left && right) return '"rail-start main rail-end"';
+	if (left) return '"rail-start main"';
+	if (right) return '"main rail-end"';
+	return '"main"';
 }
 
 /**
@@ -173,12 +183,18 @@ export function computeGridColumns(input: GridColumnsInput): GridColumnVars {
 			input.position === "right" ||
 			(isBoth && tabletSide === "right"));
 
-	// 平板端轨道：若两侧合并，则由 tabletSide 决定侧栏列位于左侧还是右侧
+	// 平板端轨道与命名区域：若两侧合并，则由 tabletSide 决定合并列在左还是在右
 	const mdCols = mdBothActive
 		? tabletSide === "right"
 			? trackSegments(false, true)
 			: trackSegments(true, false)
 		: trackSegments(mdLeft, mdRight);
+
+	const mdAreas = mdBothActive
+		? tabletSide === "right"
+			? '"main rail-end" "main rail-start"'
+			: '"rail-start main" "rail-end main"'
+		: areaSegments(mdLeft, mdRight);
 
 	// 侧栏已启用但本断点无侧栏列 → 内容栏按比例收窄；比例钳到 [0,1]，1 即不收窄
 	// 闸门用 enabled 而非 sidebarActive：enable: false 时仍铺满。md 与 xl 需各自判定
@@ -191,6 +207,8 @@ export function computeGridColumns(input: GridColumnsInput): GridColumnVars {
 	return {
 		"--cols-md": mdCols,
 		"--cols-xl": trackSegments(leftIn, rightIn),
+		"--areas-md": mdAreas,
+		"--areas-xl": areaSegments(leftIn, rightIn),
 		"--left-display-md": mdLeft ? "contents" : "none",
 		"--left-display-xl": leftIn ? "contents" : "none",
 		"--right-display-md": mdRight ? "contents" : "none",

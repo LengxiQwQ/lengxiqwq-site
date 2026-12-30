@@ -84,8 +84,9 @@
   /* 主题色选择条渐变 */
   --color-selection-bar: linear-gradient(to right, oklch(0.80 0.10 0), oklch(0.80 0.10 30), oklch(0.80 0.10 60), oklch(0.80 0.10 90), oklch(0.80 0.10 120), oklch(0.80 0.10 150), oklch(0.80 0.10 180), oklch(0.80 0.10 210), oklch(0.80 0.10 240), oklch(0.80 0.10 270), oklch(0.80 0.10 300), oklch(0.80 0.10 330), oklch(0.80 0.10 360))
 
-/* 卡片风格跟随主题色相 */
-:root:not(.dark) body.card-follow-theme-hue
+/* 卡片风格跟随主题色相（仅在原版流萤皮肤下生效，避免 body 级变量遮蔽具名皮肤在 :root 定义的纸面/卡片底色） */
+:root[data-theme-skin="firefly"]:not(.dark) body.card-follow-theme-hue,
+:root:not([data-theme-skin]):not(.dark) body.card-follow-theme-hue
   --card-bg: oklch(1 0.01 var(--hue))
 
 /* 暗色主题变量 */

@@ -7,21 +7,42 @@ import {
 import { isBannerMode, isFullscreenMode } from "@/utils/banner-utils";
 import { updateSidebarStickySpacing } from "@/utils/grid-layout-utils";
 
-const backToTopBtn = document.getElementById("back-to-top-btn");
-const navbar = document.getElementById("navbar-wrapper");
+let backToTopBtn: HTMLElement | null = null;
+let navbar: HTMLElement | null = null;
 
 // 动态导航栏：记录上一次滚动位置，用于判断滚动方向（下滑隐藏 / 上滑显示）
 let lastScrollTop = 0;
+
+/** 同步动态导航栏基准滚动位置（切回原版流萤时调用，避免把当前 scrollY 误判为刚大幅下滑而立刻藏起顶栏） */
+export function syncLastScrollTop(): void {
+	if (typeof document === "undefined") return;
+	lastScrollTop = document.documentElement.scrollTop || window.scrollY || 0;
+}
+
+/** 切回原版流萤时同步显形顶栏并锁定当前滚动基线，彻底杜绝动态顶栏因陈旧 lastScrollTop 误隐藏 */
+export function revealClassicNavbarAndSyncScroll(): void {
+	if (typeof document === "undefined") return;
+	navbar = navbar ?? document.getElementById("navbar-wrapper");
+	navbar?.classList.remove("navbar-hidden");
+	document.body?.classList.remove("dynamic-navbar-hidden");
+	lastScrollTop = document.documentElement.scrollTop || window.scrollY || 0;
+}
 
 /** 优化的滚动处理函数（从 Layout.astro 迁出；visit:end 切页后也会调用） */
 export function scrollFunction(): void {
 	if (
 		document.documentElement.classList.contains("is-page-transitioning") ||
+		document.documentElement.classList.contains("is-theme-switching") ||
 		document.documentElement.hasAttribute("data-chat-page") ||
 		document.documentElement.hasAttribute("data-home-theme-active")
 	) {
 		return;
 	}
+
+	backToTopBtn = backToTopBtn ?? document.getElementById("back-to-top-btn");
+	navbar = navbar ?? document.getElementById("navbar-wrapper");
+	const btnEl = backToTopBtn;
+	const navEl = navbar;
 
 	const scrollTop = document.documentElement.scrollTop;
 	const bannerHeight = window.innerHeight * (BANNER_HEIGHT / 100);
@@ -33,21 +54,21 @@ export function scrollFunction(): void {
 	// 使用批量DOM操作优化性能
 	const operations: (() => void)[] = [];
 
-	if (backToTopBtn) {
+	if (btnEl) {
 		operations.push(() => {
 			if (scrollTop > bannerHeight) {
-				backToTopBtn.classList.remove("hide");
+				btnEl.classList.remove("hide");
 			} else {
-				backToTopBtn.classList.add("hide");
+				btnEl.classList.add("hide");
 			}
 		});
 	}
 
-	if (navbarMode === "fixed" && navbar) {
+	if (navbarMode === "fixed" && navEl) {
 		operations.push(() => {
-			navbar.classList.remove("navbar-hidden");
+			navEl.classList.remove("navbar-hidden");
 		});
-	} else if (navbarMode === "dynamic" && navbar) {
+	} else if (navbarMode === "dynamic" && navEl) {
 		// 动态：下滑隐藏 / 轻微上滑立即显示 / 滚回顶部(<80px)常显
 		const delta = scrollTop - lastScrollTop;
 		lastScrollTop = scrollTop;
@@ -65,16 +86,16 @@ export function scrollFunction(): void {
 					: 0;
 			const overHero = scrollTop < heroBoundary;
 			if (overHero || delta < 0 || scrollTop <= 80) {
-				navbar.classList.remove("navbar-hidden");
+				navEl.classList.remove("navbar-hidden");
 			} else if (delta > 0 && scrollTop > 150) {
-				navbar.classList.add("navbar-hidden");
+				navEl.classList.add("navbar-hidden");
 			}
 			document.body.classList.toggle(
 				"dynamic-navbar-hidden",
-				navbar.classList.contains("navbar-hidden"),
+				navEl.classList.contains("navbar-hidden"),
 			);
 		});
-	} else if (navbar && (isBannerMode() || isFullscreenMode())) {
+	} else if (navEl && (isBannerMode() || isFullscreenMode())) {
 		// static + banner / fullscreen：跨壁纸保持，滚到内容区才释放
 		operations.push(() => {
 			const isHome = document.body.classList.contains("is-home");
@@ -86,9 +107,9 @@ export function scrollFunction(): void {
 					88;
 
 			if (scrollTop >= threshold) {
-				navbar.classList.add("navbar-hidden");
+				navEl.classList.add("navbar-hidden");
 			} else {
-				navbar.classList.remove("navbar-hidden");
+				navEl.classList.remove("navbar-hidden");
 			}
 		});
 	}

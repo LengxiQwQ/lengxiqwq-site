@@ -1,0 +1,806 @@
+/* ==========================================================================
+   Ocean Salt Ramune Soda Skin — 「海盐汽水玻璃珠」(theme-ocean-soda)
+   冲绳盛夏波子汽水、玻璃珠微光、清爽海风与晴空信纸风格。
+   严格限定在 html[data-theme-family="macaron"][data-theme-skin="ocean-soda"]、
+   html[data-home-theme="theme-ocean-soda"] 与 :root[data-chat-page][data-theme-skin="ocean-soda"]，
+   对原版流萤 (classic-firefly) 与其他皮肤零样式渗漏。
+   ========================================================================== */
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"],
+html[data-home-theme="theme-ocean-soda"] {
+	/* 亮色：冲绳盛夏海盐汽水晴空文具纸色板 */
+	--mj-bg: #eff7fc;
+	--mj-grid-line: rgba(50, 148, 209, 0.13);
+	--mj-dot: rgba(50, 148, 209, 0.28);
+	--mj-paper: #fbfdff;
+	--mj-paper-warm: #e8f4fb;
+	--mj-paper-inset: #deeff9;
+	--mj-kraft: #e5f1f8;
+	--mj-kraft-border: #b6d6eb;
+	--mj-surface-tint: #e6f3fb;
+
+	/* 海盐墨蓝层级（全量满足 WCAG AA >= 4.5:1 对比度） */
+	--mj-ink: #1e3345;
+	--mj-ink-2: #47647b;
+	--mj-ink-3: #547087;
+
+	/* 纸边、虚线与晴空海蓝轻影 */
+	--mj-border: #c5dfef;
+	--mj-border-strong: #9ec7e2;
+	--mj-stitch: rgba(114, 169, 206, 0.65);
+	--mj-stitch-card: color-mix(in srgb, var(--mj-border-strong) 72%, var(--mj-accent) 28%);
+	--mj-stitch-soft: color-mix(in srgb, var(--mj-border-strong) 56%, transparent);
+	--mj-shadow-sm:
+		0 2px 6px rgba(25, 68, 102, 0.06),
+		0 1px 2px rgba(25, 68, 102, 0.04);
+	--mj-shadow-card:
+		0 2px 6px rgba(25, 68, 102, 0.055),
+		0 10px 24px -12px rgba(25, 68, 102, 0.13);
+	--mj-shadow-paper:
+		0 1px 3px rgba(25, 68, 102, 0.05),
+		0 6px 16px -6px rgba(25, 68, 102, 0.09);
+	--mj-shadow-hover:
+		0 6px 16px -4px rgba(25, 97, 148, 0.11),
+		0 18px 36px -12px rgba(25, 68, 102, 0.12);
+	--mj-shadow-float:
+		0 16px 40px -10px rgba(20, 56, 86, 0.2),
+		0 4px 12px rgba(20, 56, 86, 0.09);
+	--mj-sticker-shadow: drop-shadow(0 4px 5px rgba(22, 62, 94, 0.16));
+	--mj-sticker-shadow-lift: drop-shadow(0 12px 16px rgba(22, 62, 94, 0.22));
+
+	/* 冲绳海岸五色家族（波子蓝 / 海沫薄荷 / 柑橘柠檬 / 珊瑚红 / 紫阳花蓝紫） */
+	--mj-sky: #3294d1;
+	--mj-sky-ink: #196194;
+	--mj-sky-soft: #dff1fc;
+	--mj-sky-tint: #eef8fe;
+
+	--mj-mint: #48b5a3;
+	--mj-mint-ink: #1d6f63;
+	--mj-mint-soft: #dff5f1;
+	--mj-mint-tint: #eefaf8;
+
+	--mj-lemon: #eab434;
+	--mj-lemon-ink: #7d5608;
+	--mj-lemon-soft: #fef4cf;
+	--mj-lemon-note: #fff7d8;
+	--mj-lemon-line: rgba(214, 168, 52, 0.3);
+
+	--mj-pink: #ea7575;
+	--mj-pink-ink: #a6353b;
+	--mj-pink-soft: #fdeaea;
+	--mj-pink-tint: #fff4f4;
+
+	--mj-lavender: #7b8ee0;
+	--mj-lavender-ink: #3c4ea0;
+	--mj-lavender-soft: #e9edfc;
+	--mj-lavender-tint: #f3f5fe;
+
+	/* 珊瑚红海风印章 */
+	--mj-seal: #ea7575;
+	--mj-seal-ink: #a6353b;
+	--mj-seal-solid: #b43a40;
+	--mj-on-seal: #fbfdff;
+
+	/* 主题默认招牌主色：波子汽水蓝（Ramune Blue） */
+	--mj-accent: #3294d1;
+	--mj-accent-solid: #1e6fa6;
+	--mj-on-accent: #fbfdff;
+	--mj-accent-ink: #196194;
+	--mj-accent-soft: #dff1fc;
+	--mj-accent-ring: rgba(50, 148, 209, 0.28);
+
+	/* 主题专属工艺变量（供 3 个定制插槽与皮肤局部元素复用） */
+	--os-ink-muted: #678299;
+	--os-ramune: #3294d1;
+	--os-ramune-ink: #196194;
+	--os-ramune-soft: #dff1fc;
+	--os-seafoam: #48b5a3;
+	--os-seafoam-soft: #dff5f1;
+	--os-citrus: #eab434;
+	--os-citrus-soft: #fef4cf;
+	--os-coral: #ea7575;
+	--os-coral-soft: #fdeaea;
+	--os-brass: #d9b25f;
+	--os-brass-stroke: #8c6925;
+	--os-ceramic: #fbfdff;
+	--os-awning-stripe: rgba(50, 148, 209, 0.19);
+	--os-awning-base: #eef8fe;
+	--os-shell-tint: rgba(154, 214, 248, 0.26);
+	--os-shell-window: rgba(232, 246, 254, 0.88);
+	--os-shell-stroke: #569ecd;
+	--os-reel-fill: #fbfdff;
+	--os-reel-tape: #2c4c68;
+	--os-bottle-glass: #dff1fc;
+	--os-bottle-liquid: #7bc7f2;
+	--os-bottle-stroke: #246da0;
+	--os-marble-fill: #5cb5ea;
+	--os-coaster-fill: #f6df98;
+	--os-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--os-spring: cubic-bezier(0.34, 1.46, 0.64, 1);
+
+	/* 极细微海风棉纸纤维（哑光不抢眼） */
+	--os-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.84' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.015'/%3E%3C/svg%3E");
+
+	/* 海盐微气泡 + 轻斜夏风底纸平铺 */
+	--os-canvas-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Ccircle cx='9' cy='10' r='2.1' fill='none' stroke='%233294d1' stroke-opacity='0.18' stroke-width='0.9'/%3E%3Ccircle cx='24' cy='23' r='1.35' fill='%2348b5a3' fill-opacity='0.22'/%3E%3Ccircle cx='24' cy='8' r='0.9' fill='%233294d1' fill-opacity='0.25'/%3E%3Cpath d='M5 26.5 L10.5 21' stroke='%2372b8e2' stroke-opacity='0.24' stroke-width='0.9' stroke-linecap='round'/%3E%3C/svg%3E");
+
+	/* 导航栏底部 & 页脚顶部晴空波浪冠缘 */
+	--os-wave-crest-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='7' viewBox='0 0 28 7'%3E%3Cpath d='M0 0 L28 0 L28 2.2 Q21 6.2 14 2.2 Q7 6.2 0 2.2 Z' fill='%23fbfdff'/%3E%3Cpath d='M0 2.2 Q7 6.2 14 2.2 Q21 6.2 28 2.2' fill='none' stroke='%233294d1' stroke-opacity='0.52' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E");
+	--os-wave-crest-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='10' viewBox='0 0 28 10'%3E%3Cpath d='M0 10 L0 5.6 Q7 1.2 14 5.6 Q21 1.2 28 5.6 L28 10 Z' fill='%23fbfdff'/%3E%3Cpath d='M0 5.6 Q7 1.2 14 5.6 Q21 1.2 28 5.6' fill='none' stroke='%233294d1' stroke-opacity='0.56' stroke-width='1.2' stroke-linecap='round'/%3E%3Ccircle cx='7' cy='6.4' r='1.05' fill='%2348b5a3' fill-opacity='0.52'/%3E%3Ccircle cx='21' cy='6.4' r='1.05' fill='%237bc7f2' fill-opacity='0.64'/%3E%3C/svg%3E");
+	--os-wave-divider: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='8' viewBox='0 0 32 8'%3E%3Cpath d='M0 4.4 Q8 1.2 16 4.4 T32 4.4' fill='none' stroke='%233294d1' stroke-opacity='0.48' stroke-width='1.35' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='2' r='0.95' fill='%2348b5a3' fill-opacity='0.55'/%3E%3C/svg%3E");
+
+	/* 晴空海浪冠标题下划线（联动 5 色马卡龙强调色） */
+	--os-wave-ramune: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%233294d1' stroke-opacity='0.84' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2348b5a3' fill-opacity='0.78'/%3E%3C/svg%3E");
+	--os-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%2348b5a3' stroke-opacity='0.86' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%233294d1' fill-opacity='0.72'/%3E%3C/svg%3E");
+	--os-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%23d49b18' stroke-opacity='0.86' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%233294d1' fill-opacity='0.68'/%3E%3C/svg%3E");
+	--os-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%237b8ee0' stroke-opacity='0.84' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2348b5a3' fill-opacity='0.72'/%3E%3C/svg%3E");
+	--os-wave-accent: var(--os-wave-ramune);
+
+	/* 晴空斜纹汽水高亮带 */
+	--os-breeze-stripes: repeating-linear-gradient(
+		-45deg,
+		color-mix(in srgb, var(--mj-accent) 15%, transparent) 0 4px,
+		transparent 4px 10px
+	);
+
+	/* 统一 --ui-* UI 控件契约：清爽 11px 气泡圆角 + 汽水气泡双层悬停环 */
+	--ui-ease: var(--os-ease);
+	--ui-spring: var(--os-spring);
+	--ui-paper-grain: var(--os-paper-grain);
+	--ui-linen-weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M0 19.5h20M19.5 0v20' stroke='%233294d1' stroke-opacity='0.06' stroke-width='0.75'/%3E%3C/svg%3E");
+	--ui-scallop-top: var(--os-wave-crest-top);
+	--ui-wave-accent: var(--os-wave-accent);
+	--ui-btn-radius: 11px;
+	--ui-soft-btn-radius: 10px;
+	--ui-btn-border-width: 1.5px;
+	--ui-btn-border-style: dashed;
+	--ui-btn-border: color-mix(in srgb, var(--mj-accent) 44%, var(--mj-border-strong));
+	--ui-btn-bg: var(--mj-paper);
+	--ui-btn-hover-mix: 78%;
+	--ui-btn-hover-ring:
+		0 0 0 3px color-mix(in srgb, var(--btn-accent, var(--mj-accent)) 22%, transparent),
+		0 0 0 1px color-mix(in srgb, var(--btn-accent, var(--mj-accent)) 46%, transparent);
+	--ui-panel-bg: var(--mj-paper);
+	--ui-panel-radius: 15px;
+	--ui-panel-stitch: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border-strong));
+	--v01-wave-accent: var(--os-wave-accent);
+	--v01-paper-grain: var(--os-paper-grain);
+	--v01-linen-weave: var(--ui-linen-weave);
+	--v01-blossom-petal: #dff1fc;
+	--v01-blossom-stroke: #3294d1;
+	--v01-blossom-center: #eab434;
+	--v01-leaf-fill: #dff5f1;
+	--v01-leaf-stroke: #48b5a3;
+	--v01-coil-pink: #3294d1;
+	--v01-coil-mint: #48b5a3;
+	--v01-vermilion: #ea7575;
+	--v01-hole-ring: #9ec7e2;
+	--v01-wood-cup: #e4f2fa;
+	--v01-wood-cup-deep: #cfe7f6;
+	--v01-wood-stroke: #569ecd;
+}
+
+/* 5 色马卡龙强调色在「海盐汽水」下的清爽海岸联动 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="mint"],
+html[data-home-theme="theme-ocean-soda"][data-macaron-accent="mint"] {
+	--mj-accent: var(--mj-mint);
+	--mj-accent-solid: #217a6d;
+	--mj-on-accent: #fbfdff;
+	--mj-accent-ink: var(--mj-mint-ink);
+	--mj-accent-soft: var(--mj-mint-soft);
+	--mj-accent-ring: rgba(72, 181, 163, 0.3);
+	--os-wave-accent: var(--os-wave-mint);
+	--ui-wave-accent: var(--os-wave-mint);
+	--v01-wave-accent: var(--os-wave-mint);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="sky"],
+html[data-home-theme="theme-ocean-soda"][data-macaron-accent="sky"] {
+	--mj-accent: #3294d1;
+	--mj-accent-solid: #1e6fa6;
+	--mj-on-accent: #fbfdff;
+	--mj-accent-ink: #196194;
+	--mj-accent-soft: #dff1fc;
+	--mj-accent-ring: rgba(50, 148, 209, 0.3);
+	--os-wave-accent: var(--os-wave-ramune);
+	--ui-wave-accent: var(--os-wave-ramune);
+	--v01-wave-accent: var(--os-wave-ramune);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="lavender"],
+html[data-home-theme="theme-ocean-soda"][data-macaron-accent="lavender"] {
+	--mj-accent: var(--mj-lavender);
+	--mj-accent-solid: #475bb0;
+	--mj-on-accent: #fbfdff;
+	--mj-accent-ink: var(--mj-lavender-ink);
+	--mj-accent-soft: var(--mj-lavender-soft);
+	--mj-accent-ring: rgba(123, 142, 224, 0.3);
+	--os-wave-accent: var(--os-wave-lavender);
+	--ui-wave-accent: var(--os-wave-lavender);
+	--v01-wave-accent: var(--os-wave-lavender);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="lemon"],
+html[data-home-theme="theme-ocean-soda"][data-macaron-accent="lemon"] {
+	--mj-accent: var(--mj-lemon);
+	--mj-accent-solid: #f2c85b;
+	--mj-on-accent: #1e3345;
+	--mj-accent-ink: var(--mj-lemon-ink);
+	--mj-accent-soft: var(--mj-lemon-soft);
+	--mj-accent-ring: rgba(234, 180, 52, 0.34);
+	--os-wave-accent: var(--os-wave-lemon);
+	--ui-wave-accent: var(--os-wave-lemon);
+	--v01-wave-accent: var(--os-wave-lemon);
+}
+
+/* ==========================================================================
+   暗色模式：星夜冲绳海滩（Starlit Okinawa Night Beach，WCAG AA >= 4.5:1）
+   ========================================================================== */
+html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"],
+html.dark[data-home-theme="theme-ocean-soda"] {
+	--mj-bg: #111b26;
+	--mj-grid-line: rgba(117, 196, 244, 0.075);
+	--mj-dot: rgba(117, 196, 244, 0.16);
+	--mj-paper: #192634;
+	--mj-paper-warm: #203142;
+	--mj-paper-inset: #14202c;
+	--mj-kraft: #1c2c3c;
+	--mj-kraft-border: #334d66;
+	--mj-surface-tint: #1d2d3d;
+
+	--mj-ink: #ebf5fc;
+	--mj-ink-2: #b8d2e6;
+	--mj-ink-3: #8fb0c9;
+
+	--mj-border: #2a3f54;
+	--mj-border-strong: #3b5773;
+	--mj-stitch: rgba(133, 189, 226, 0.3);
+	--mj-stitch-card: color-mix(in srgb, var(--mj-accent) 40%, #3b5773);
+	--mj-stitch-soft: rgba(133, 189, 226, 0.22);
+	--mj-shadow-sm: 0 2px 8px rgba(4, 10, 18, 0.4);
+	--mj-shadow-card:
+		0 4px 12px rgba(4, 10, 18, 0.42),
+		0 14px 30px -12px rgba(3, 8, 16, 0.56);
+	--mj-shadow-paper:
+		0 3px 10px rgba(4, 10, 18, 0.36),
+		0 10px 24px -10px rgba(3, 8, 16, 0.44);
+	--mj-shadow-hover:
+		0 8px 22px rgba(4, 12, 22, 0.46),
+		0 20px 40px -14px rgba(3, 8, 16, 0.54);
+	--mj-shadow-float: 0 18px 46px -8px rgba(2, 6, 14, 0.74);
+	--mj-sticker-shadow: drop-shadow(0 5px 7px rgba(2, 8, 16, 0.52));
+	--mj-sticker-shadow-lift: drop-shadow(0 14px 18px rgba(2, 8, 16, 0.66));
+
+	--mj-sky: #75c4f4;
+	--mj-sky-ink: #9ad6fa;
+	--mj-sky-soft: rgba(117, 196, 244, 0.16);
+	--mj-sky-tint: rgba(117, 196, 244, 0.08);
+
+	--mj-mint: #75dac9;
+	--mj-mint-ink: #9be9dc;
+	--mj-mint-soft: rgba(117, 218, 201, 0.15);
+	--mj-mint-tint: rgba(117, 218, 201, 0.08);
+
+	--mj-lemon: #f3cb65;
+	--mj-lemon-ink: #fae096;
+	--mj-lemon-soft: rgba(243, 203, 101, 0.16);
+	--mj-lemon-note: #28251a;
+	--mj-lemon-line: rgba(243, 203, 101, 0.16);
+
+	--mj-pink: #f29696;
+	--mj-pink-ink: #fab7b7;
+	--mj-pink-soft: rgba(242, 150, 150, 0.16);
+	--mj-pink-tint: rgba(242, 150, 150, 0.08);
+
+	--mj-lavender: #a7b6f5;
+	--mj-lavender-ink: #c6d0fa;
+	--mj-lavender-soft: rgba(167, 182, 245, 0.16);
+	--mj-lavender-tint: rgba(167, 182, 245, 0.08);
+
+	--mj-seal: #f08688;
+	--mj-seal-ink: #f8acad;
+	--mj-seal-solid: #f08688;
+	--mj-on-seal: #111b26;
+
+	--mj-accent: #75c4f4;
+	--mj-accent-solid: #75c4f4;
+	--mj-on-accent: #0f1c29;
+	--mj-accent-ink: #9ad6fa;
+	--mj-accent-soft: rgba(117, 196, 244, 0.16);
+	--mj-accent-ring: rgba(117, 196, 244, 0.34);
+
+	--os-ink-muted: #8fb0c9;
+	--os-ramune: #75c4f4;
+	--os-ramune-ink: #9ad6fa;
+	--os-ramune-soft: rgba(117, 196, 244, 0.16);
+	--os-seafoam: #75dac9;
+	--os-seafoam-soft: rgba(117, 218, 201, 0.16);
+	--os-citrus: #f3cb65;
+	--os-citrus-soft: rgba(243, 203, 101, 0.16);
+	--os-coral: #f29696;
+	--os-coral-soft: rgba(242, 150, 150, 0.16);
+	--os-brass: #d9ba73;
+	--os-brass-stroke: #f0d79a;
+	--os-ceramic: #1e2f40;
+	--os-awning-stripe: rgba(117, 196, 244, 0.13);
+	--os-awning-base: #1b2a3a;
+	--os-shell-tint: rgba(117, 196, 244, 0.14);
+	--os-shell-window: rgba(18, 30, 42, 0.88);
+	--os-shell-stroke: #6ab9ea;
+	--os-reel-fill: #24384c;
+	--os-reel-tape: #9ad6fa;
+	--os-bottle-glass: #21374c;
+	--os-bottle-liquid: #4f9fd4;
+	--os-bottle-stroke: #8fd0f7;
+	--os-marble-fill: #75c4f4;
+	--os-coaster-fill: #473d28;
+
+	--os-canvas-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'%3E%3Ccircle cx='10' cy='11' r='2' fill='none' stroke='%2375c4f4' stroke-opacity='0.14' stroke-width='0.9'/%3E%3Ccircle cx='27' cy='25' r='1.2' fill='%2375dac9' fill-opacity='0.18'/%3E%3Cpath d='M26 7.5 L26 10.5 M24.5 9 L27.5 9' stroke='%23f3cb65' stroke-opacity='0.28' stroke-width='0.9' stroke-linecap='round'/%3E%3Cpath d='M6 29 L11 24' stroke='%2375c4f4' stroke-opacity='0.13' stroke-width='0.85' stroke-linecap='round'/%3E%3C/svg%3E");
+	--os-wave-crest-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='7' viewBox='0 0 28 7'%3E%3Cpath d='M0 0 L28 0 L28 2.2 Q21 6.2 14 2.2 Q7 6.2 0 2.2 Z' fill='%23192634'/%3E%3Cpath d='M0 2.2 Q7 6.2 14 2.2 Q21 6.2 28 2.2' fill='none' stroke='%2375c4f4' stroke-opacity='0.42' stroke-width='1.15' stroke-linecap='round'/%3E%3C/svg%3E");
+	--os-wave-crest-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='10' viewBox='0 0 28 10'%3E%3Cpath d='M0 10 L0 5.6 Q7 1.2 14 5.6 Q21 1.2 28 5.6 L28 10 Z' fill='%23192634'/%3E%3Cpath d='M0 5.6 Q7 1.2 14 5.6 Q21 1.2 28 5.6' fill='none' stroke='%2375c4f4' stroke-opacity='0.44' stroke-width='1.2' stroke-linecap='round'/%3E%3Ccircle cx='7' cy='6.4' r='1.05' fill='%2375dac9' fill-opacity='0.42'/%3E%3Ccircle cx='21' cy='6.4' r='1.05' fill='%2375c4f4' fill-opacity='0.45'/%3E%3C/svg%3E");
+	--os-wave-divider: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='8' viewBox='0 0 32 8'%3E%3Cpath d='M0 4.4 Q8 1.2 16 4.4 T32 4.4' fill='none' stroke='%2375c4f4' stroke-opacity='0.42' stroke-width='1.35' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='2' r='0.95' fill='%2375dac9' fill-opacity='0.48'/%3E%3C/svg%3E");
+	--os-wave-ramune: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%2375c4f4' stroke-opacity='0.82' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2375dac9' fill-opacity='0.78'/%3E%3C/svg%3E");
+	--os-wave-mint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%2375dac9' stroke-opacity='0.84' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2375c4f4' fill-opacity='0.74'/%3E%3C/svg%3E");
+	--os-wave-lemon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%23f3cb65' stroke-opacity='0.84' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2375c4f4' fill-opacity='0.72'/%3E%3C/svg%3E");
+	--os-wave-lavender: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%23a7b6f5' stroke-opacity='0.84' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2375dac9' fill-opacity='0.72'/%3E%3C/svg%3E");
+
+	--ui-linen-weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M0 19.5h20M19.5 0v20' stroke='%2375c4f4' stroke-opacity='0.06' stroke-width='0.75'/%3E%3C/svg%3E");
+	--ui-btn-border: color-mix(in srgb, var(--mj-accent) 44%, #3b5773);
+	--ui-panel-stitch: color-mix(in srgb, var(--mj-accent) 36%, #3b5773);
+	--v01-blossom-petal: #21374c;
+	--v01-blossom-stroke: #75c4f4;
+	--v01-blossom-center: #f3cb65;
+	--v01-leaf-fill: #1c3a37;
+	--v01-leaf-stroke: #75dac9;
+	--v01-coil-pink: #75c4f4;
+	--v01-coil-mint: #75dac9;
+	--v01-vermilion: #f29696;
+	--v01-hole-fill: #111b26;
+	--v01-hole-ring: #3b5773;
+	--v01-wood-cup: #203244;
+	--v01-wood-cup-deep: #182838;
+	--v01-wood-stroke: #568bb3;
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="mint"],
+html.dark[data-home-theme="theme-ocean-soda"][data-macaron-accent="mint"] {
+	--mj-accent: #75dac9;
+	--mj-accent-solid: #75dac9;
+	--mj-on-accent: #0e1e1c;
+	--mj-accent-ink: #9be9dc;
+	--mj-accent-soft: rgba(117, 218, 201, 0.16);
+	--mj-accent-ring: rgba(117, 218, 201, 0.34);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="sky"],
+html.dark[data-home-theme="theme-ocean-soda"][data-macaron-accent="sky"] {
+	--mj-accent: #75c4f4;
+	--mj-accent-solid: #75c4f4;
+	--mj-on-accent: #0f1c29;
+	--mj-accent-ink: #9ad6fa;
+	--mj-accent-soft: rgba(117, 196, 244, 0.16);
+	--mj-accent-ring: rgba(117, 196, 244, 0.34);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="lavender"],
+html.dark[data-home-theme="theme-ocean-soda"][data-macaron-accent="lavender"] {
+	--mj-accent: #a7b6f5;
+	--mj-accent-solid: #a7b6f5;
+	--mj-on-accent: #141a30;
+	--mj-accent-ink: #c6d0fa;
+	--mj-accent-soft: rgba(167, 182, 245, 0.16);
+	--mj-accent-ring: rgba(167, 182, 245, 0.34);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="lemon"],
+html.dark[data-home-theme="theme-ocean-soda"][data-macaron-accent="lemon"] {
+	--mj-accent: #f3cb65;
+	--mj-accent-solid: #f3cb65;
+	--mj-on-accent: #1f1b10;
+	--mj-accent-ink: #fae096;
+	--mj-accent-soft: rgba(243, 203, 101, 0.16);
+	--mj-accent-ring: rgba(243, 203, 101, 0.34);
+}
+
+/* ==========================================================================
+   底纸、导航栏、章节标头与页脚海岸波浪冠细节
+   ========================================================================== */
+
+/* 海盐微气泡 + 轻斜夏风底纸（保持 scroll 平铺，零滚动卡顿） */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"] body {
+	background-color: var(--mj-bg) !important;
+	background-image: var(--os-paper-grain), var(--os-canvas-tile) !important;
+	background-size: 180px 180px, 32px 32px !important;
+	background-repeat: repeat, repeat !important;
+	background-attachment: scroll, scroll !important;
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"] body {
+	background-size: 180px 180px, 36px 36px !important;
+}
+
+/* 导航栏底部波浪冠缘 + 海盐汽水招牌徽标 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-navbar-wrap {
+	border-bottom-color: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-navbar-wrap::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -6px;
+	height: 7px;
+	background-image: var(--os-wave-crest-bottom);
+	background-repeat: repeat-x;
+	background-size: 28px 7px;
+	opacity: 0.88;
+	pointer-events: none;
+}
+
+/* 章节标头：晴空斜纹汽水底带 + 亮空海浪冠下划线 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-divider-tag::after {
+	height: 0.46rem;
+	bottom: 0.04rem;
+	border-radius: 5px;
+	background-color: color-mix(in srgb, var(--mj-accent) 16%, transparent);
+	background-image: var(--os-breeze-stripes);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-divider-line {
+	height: 8px;
+	margin-bottom: 0.2rem;
+	border-top: none;
+	background-image: var(--os-wave-divider);
+	background-repeat: repeat-x;
+	background-position: left center;
+	background-size: 32px 8px;
+	opacity: 0.85;
+}
+
+/* 侧栏名片与音乐盒边框调和为晴空波子蓝边 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-shop-badge {
+	border-color: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-shop-badge:hover {
+	border-color: color-mix(in srgb, var(--mj-accent) 62%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-music-card {
+	border-color: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-music-lid {
+	background-color: color-mix(in srgb, var(--mj-sky-soft) 56%, var(--mj-paper));
+	border-bottom-color: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
+}
+
+/* 页脚海风封底卡：顶部与底部晴空波浪冠缘 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-footer-card {
+	border-color: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-footer-card::before {
+	content: "";
+	position: absolute;
+	top: -9px;
+	left: 12px;
+	right: 12px;
+	height: 10px;
+	background-image: var(--os-wave-crest-top);
+	background-repeat: repeat-x;
+	background-size: 28px 10px;
+	pointer-events: none;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-footer-card::after {
+	content: "";
+	position: absolute;
+	left: 16px;
+	right: 16px;
+	bottom: 5px;
+	height: 6px;
+	background-image: var(--os-wave-divider);
+	background-repeat: repeat-x;
+	background-size: 32px 6px;
+	opacity: 0.45;
+	pointer-events: none;
+}
+
+/* ==========================================================================
+   全站子页面专属海岸皮肤（海浪分割线、渡轮票根卡片、海沫/晴空标签）
+   ========================================================================== */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container {
+	--radius-large: 15px;
+}
+
+/* 子页标头：底部晴空海浪冠分割线 + 船票印章式图标块 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.page-header {
+	position: relative;
+	border-bottom: none !important;
+	padding-bottom: 1.25rem;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.page-header::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 8px;
+	background-image: var(--os-wave-divider);
+	background-repeat: repeat-x;
+	background-size: 32px 8px;
+	opacity: 0.92;
+	pointer-events: none;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.page-icon {
+	border-radius: 11px;
+	background: color-mix(in srgb, var(--mj-sky-soft) 84%, var(--mj-paper)) !important;
+	border: 1.5px dashed color-mix(in srgb, var(--mj-accent) 62%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.page-count {
+	border-radius: 999px;
+	padding: 0.3rem 0.76rem;
+	background: color-mix(in srgb, var(--mj-mint-soft) 72%, var(--mj-paper));
+	border: 1.25px dashed color-mix(in srgb, var(--mj-mint) 62%, var(--mj-border-strong));
+	color: var(--mj-mint-ink);
+	font-weight: 700;
+}
+
+/* 海岸渡轮船票质感卡片（友链 / 项目 / 相册 / 时间线 / 朋友圈 / 通用卡片） */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.card-base {
+	border-radius: 15px;
+	border-color: var(--mj-border) !important;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
+	position: relative;
+	border-radius: 14px;
+	border: 1px solid var(--mj-border) !important;
+	border-top: 3px solid color-mix(in srgb, var(--mj-accent) 52%, var(--mj-border)) !important;
+	background-image: var(--os-paper-grain);
+	background-size: 180px 180px;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card):hover {
+	border-color: color-mix(in srgb, var(--mj-accent) 64%, var(--mj-border-strong)) !important;
+	border-top-color: var(--mj-accent) !important;
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--mj-accent) 16%, transparent),
+		var(--mj-shadow-hover);
+}
+
+/* 海沫 / 晴空 / 柠檬 / 珊瑚标签与筛选按钮（11px 气泡圆角） */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	:is(.category-pill, .timeline-filter-btn, .fcircle-view-btn) {
+	border-radius: 11px !important;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	:is(.category-pill, .timeline-filter-btn, .fcircle-view-btn):hover {
+	box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--mj-accent) 20%, transparent);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item {
+	border-radius: 11px;
+	background-color: color-mix(in srgb, var(--mj-sky-soft) 52%, var(--mj-paper));
+	border: 1.25px dashed color-mix(in srgb, var(--mj-sky) 56%, var(--mj-border-strong));
+	color: var(--mj-ink);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(4n + 2) {
+	background-color: color-mix(in srgb, var(--mj-mint-soft) 56%, var(--mj-paper));
+	border-color: color-mix(in srgb, var(--mj-mint) 58%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(4n + 3) {
+	background-color: color-mix(in srgb, var(--mj-lemon-soft) 52%, var(--mj-paper));
+	border-color: color-mix(in srgb, var(--mj-lemon) 62%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:nth-child(4n + 4) {
+	background-color: color-mix(in srgb, var(--mj-pink-soft) 48%, var(--mj-paper));
+	border-color: color-mix(in srgb, var(--mj-pink) 56%, var(--mj-border-strong));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.tag-item:hover {
+	border-color: var(--mj-accent);
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 84%, var(--mj-paper));
+	color: var(--mj-accent-ink);
+	box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--mj-accent) 18%, transparent);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.tag-count-badge {
+	border-radius: 7px;
+	background-color: color-mix(in srgb, var(--mj-paper) 82%, var(--mj-accent-soft));
+	color: var(--mj-accent-ink);
+}
+
+/* 归档与朋友圈时间轴海浪轨线 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.archive-year-block
+	+ .archive-year-block {
+	border-top: 1.5px dashed color-mix(in srgb, var(--mj-accent) 36%, var(--mj-border));
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.fcircle-track {
+	background: repeating-linear-gradient(
+		to bottom,
+		color-mix(in srgb, var(--mj-accent) 56%, var(--mj-border-strong)) 0 6px,
+		transparent 6px 12px
+	) !important;
+}
+
+/* Markdown 正文：海浪分隔线、明信片引用块与晴空标题点缀 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	hr {
+	height: 8px;
+	border: none;
+	background-image: var(--os-wave-divider);
+	background-repeat: repeat-x;
+	background-position: center;
+	background-size: 32px 8px;
+	opacity: 0.85;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	blockquote {
+	border-left: 3.5px solid var(--mj-accent);
+	background-color: color-mix(in srgb, var(--mj-sky-soft) 45%, var(--mj-paper));
+	background-image: var(--ui-linen-weave);
+	background-size: 20px 20px;
+	border-radius: 0 12px 12px 0;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-active="true"]
+	#swup-container
+	.markdown-content
+	h2 {
+	padding-bottom: 0.3rem;
+	border-bottom: 1.5px dashed color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
+}
+
+/* ==========================================================================
+   聊天室全套海盐汽水茶室皮肤（亮色晴空气泡 + 暗色星夜海湾）
+   ========================================================================== */
+:root[data-chat-page][data-theme-skin="ocean-soda"] #chat-page,
+:root[data-chat-page][data-theme-skin="ocean-soda"] {
+	--skin-surface: #fbfdff;
+	--chat-edge-bg: #fbfdff;
+	--chat-navbar-bg: #f3fafe;
+	--skin-rail: #e5f3fb;
+	--skin-canvas: #edf7fd;
+	--skin-line: #c5dfef;
+	--skin-line-soft: #daedf8;
+	--skin-text: #1e3345;
+	--skin-text-dim: #47647b;
+	--skin-text-mute: #547087;
+	--skin-accent: #1e6fa6;
+	--skin-accent-soft: #dff1fc;
+	--skin-on-accent: #fbfdff;
+	--skin-bubble: #ffffff;
+	--skin-bubble-self: #d5f0fc;
+	--skin-bubble-self-text: #143248;
+	--skin-input-bg: #ffffff;
+	--skin-bubble-radius: 17px;
+	--chat-bubble-shadow:
+		0 0 0 1px rgba(50, 148, 209, 0.16),
+		0 2.5px 9px -1px rgba(25, 84, 128, 0.11),
+		0 1px 2.5px rgba(25, 84, 128, 0.07);
+	--chat-bubble-tail-shadow-fill: rgba(25, 84, 128, 0.1);
+	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgba(25, 84, 128, 0.12));
+
+	--deep-text: var(--skin-text);
+	--card-bg: var(--skin-surface);
+	--primary: var(--skin-accent);
+	--content-meta: var(--skin-text-dim);
+	--line-divider: var(--skin-line);
+	--float-panel-bg: var(--skin-surface);
+	--chat-divider-color: var(--skin-line);
+	--chat-meta-color: var(--skin-text-mute);
+	--chat-accent-text: var(--skin-accent);
+
+	--chat-stats-c2: #48b5a3;
+	--chat-stats-c3: #eab434;
+	--chat-stats-c4: #ea7575;
+}
+
+/* 聊天室背景轻海盐气泡纹理（不覆盖用户自选壁纸） */
+:root[data-chat-page][data-theme-skin="ocean-soda"]:not([data-chat-bg="wallpaper"])
+	.chat-center-workspace
+	> .chat-panel-bg-layer
+	> .chat-panel-bg-scrim {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'%3E%3Ccircle cx='10' cy='11' r='2.1' fill='none' stroke='%233294d1' stroke-opacity='0.14' stroke-width='0.9'/%3E%3Ccircle cx='26' cy='25' r='1.35' fill='%2348b5a3' fill-opacity='0.18'/%3E%3Ccircle cx='27' cy='9' r='0.9' fill='%233294d1' fill-opacity='0.2'/%3E%3C/svg%3E");
+	background-size: 36px 36px;
+}
+
+:root[data-chat-page][data-theme-skin="ocean-soda"] .chat-panel-center .chat-window-header {
+	border-bottom-color: #b7d9ee !important;
+}
+
+/* 聊天室暗色模式：星夜冲绳深海茶室 */
+:root[data-chat-page][data-theme-skin="ocean-soda"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page,
+:root[data-chat-page][data-theme-skin="ocean-soda"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+	--skin-surface: #182533;
+	--chat-edge-bg: #182533;
+	--chat-navbar-bg: #182533;
+	--skin-rail: #131f2b;
+	--skin-canvas: #101a25;
+	--skin-line: #294055;
+	--skin-line-soft: #213447;
+	--skin-text: #ebf5fc;
+	--skin-text-dim: #b8d2e6;
+	--skin-text-mute: #8fb0c9;
+	--skin-accent: #75c4f4;
+	--skin-accent-soft: rgba(117, 196, 244, 0.18);
+	--skin-on-accent: #0f1c29;
+	--skin-bubble: #1f3142;
+	--skin-bubble-self: #1d4a68;
+	--skin-bubble-self-text: #eff8fe;
+	--skin-input-bg: #192938;
+	--chat-bubble-shadow:
+		0 0 0 1px rgba(117, 196, 244, 0.14),
+		0 3.5px 12px -1px rgba(2, 8, 16, 0.45),
+		0 1.5px 4px rgba(2, 8, 16, 0.3);
+	--chat-bubble-tail-shadow-fill: rgba(2, 8, 16, 0.34);
+	--chat-bubble-drop-shadow: drop-shadow(0 2.5px 7px rgba(2, 8, 16, 0.42));
+	--chat-modal-shade: rgba(5, 12, 20, 0.68);
+
+	--chat-stats-c2: #75dac9;
+	--chat-stats-c3: #f3cb65;
+	--chat-stats-c4: #f29696;
+}
+
+:root[data-chat-page][data-theme-skin="ocean-soda"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]):not([data-chat-bg="wallpaper"])
+	.chat-center-workspace
+	> .chat-panel-bg-layer
+	> .chat-panel-bg-scrim {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='38' viewBox='0 0 38 38'%3E%3Ccircle cx='11' cy='12' r='1.9' fill='none' stroke='%2375c4f4' stroke-opacity='0.12' stroke-width='0.9'/%3E%3Ccircle cx='28' cy='27' r='1.2' fill='%2375dac9' fill-opacity='0.14'/%3E%3Cpath d='M28 8.5 L28 11.5 M26.5 10 L29.5 10' stroke='%23f3cb65' stroke-opacity='0.22' stroke-width='0.85' stroke-linecap='round'/%3E%3C/svg%3E");
+	background-size: 38px 38px;
+}
+
+:root[data-chat-page][data-theme-skin="ocean-soda"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"])
+	.chat-panel-center
+	.chat-window-header {
+	border-bottom-color: #294055 !important;
+}

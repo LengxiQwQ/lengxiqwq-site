@@ -431,8 +431,12 @@ export function applyChatAppearanceToDocument(
 	root.setAttribute("data-chat-custom-hue", "true");
 	root.style.setProperty("--chat-hue", String(hue));
 
-	// 聊天页下同步导航栏与全局 --hue，但绝不写入全站 localStorage.hue
-	if (root.hasAttribute("data-chat-page")) {
+	// 仅在原版流萤皮肤下将聊天色相写往全局 --hue；具名主题皮肤保持全局 :root 色相不跳变
+	if (
+		root.hasAttribute("data-chat-page") &&
+		(!root.getAttribute("data-theme-skin") ||
+			root.getAttribute("data-theme-skin") === "firefly")
+	) {
 		root.style.setProperty("--hue", String(hue));
 	}
 

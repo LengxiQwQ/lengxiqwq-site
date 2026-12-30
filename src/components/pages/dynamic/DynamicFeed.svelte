@@ -262,6 +262,42 @@ function createItem(entry: DynamicData) {
 	return fragment;
 }
 
+function normalizeDynamicAnchorKey(raw: string): string {
+	return raw
+		.replace(/^dynamic-/, "")
+		.replace(/^dyn[_-]/, "")
+		.replace(/[_-]+/g, "-")
+		.toLowerCase();
+}
+
+function findDynamicAnchorElement(rawId: string): HTMLElement | null {
+	if (!rawId) return null;
+	const exact = document.getElementById(rawId);
+	if (exact) return exact;
+	const wanted = normalizeDynamicAnchorKey(rawId);
+	const nodes = document.querySelectorAll<HTMLElement>(
+		"[data-dynamic-entry][id]",
+	);
+	for (const node of nodes) {
+		if (normalizeDynamicAnchorKey(node.id) === wanted) {
+			return node;
+		}
+	}
+	return null;
+}
+
+function scrollToDynamicAnchor(rawId: string): boolean {
+	const target = findDynamicAnchorElement(rawId);
+	if (!target) return false;
+	target.scrollIntoView({ behavior: "smooth", block: "center" });
+	target.classList.add("dynamic-highlight-pulse");
+	setTimeout(() => target.classList.remove("dynamic-highlight-pulse"), 2500);
+	try {
+		sessionStorage.removeItem("last-dynamic-anchor");
+	} catch {}
+	return true;
+}
+
 async function renderItems(items: DynamicData[]) {
 	await tick();
 	if (!list || !template) return;
@@ -298,18 +334,7 @@ async function renderItems(items: DynamicData[]) {
 
 	if (targetAnchorId) {
 		setTimeout(() => {
-			const target = document.getElementById(targetAnchorId);
-			if (target) {
-				target.scrollIntoView({ behavior: "smooth", block: "center" });
-				target.classList.add("dynamic-highlight-pulse");
-				setTimeout(
-					() => target.classList.remove("dynamic-highlight-pulse"),
-					2500,
-				);
-				try {
-					sessionStorage.removeItem("last-dynamic-anchor");
-				} catch {}
-			}
+			scrollToDynamicAnchor(targetAnchorId);
 		}, 150);
 	}
 }
@@ -382,17 +407,25 @@ onMount(() => {
 					} catch {}
 				}
 				if (!anchorId) return;
-				const anchorIndex = filtered.findIndex(
-					(entry) =>
-						`dynamic-${entry.id.replace(/[^a-zA-Z0-9_-]/g, "-")}` === anchorId,
-				);
+				const wantedKey = normalizeDynamicAnchorKey(anchorId);
+				const anchorIndex = filtered.findIndex((entry) => {
+					const entryAnchor = `dynamic-${entry.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+					return (
+						entryAnchor === anchorId ||
+						normalizeDynamicAnchorKey(entryAnchor) === wantedKey
+					);
+				});
 				if (anchorIndex >= 0) {
 					const targetPage = Math.floor(anchorIndex / itemsPerPage) + 1;
 					if (currentPage !== targetPage) {
 						currentPage = targetPage;
 						updateUrl();
+						restoreAnchorAfterRender = true;
+					} else {
+						setTimeout(() => {
+							scrollToDynamicAnchor(anchorId);
+						}, 60);
 					}
-					restoreAnchorAfterRender = true;
 				}
 			};
 
