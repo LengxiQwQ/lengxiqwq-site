@@ -150,6 +150,11 @@ html[data-home-theme="theme-ocean-soda"] {
 	--ui-linen-weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M0 19.5h20M19.5 0v20' stroke='%233294d1' stroke-opacity='0.06' stroke-width='0.75'/%3E%3C/svg%3E");
 	--ui-scallop-top: var(--os-wave-crest-top);
 	--ui-wave-accent: var(--os-wave-accent);
+	--ui-wave-warm: var(--os-wave-lemon);
+	--mj-bell-seat-mb: 0px;
+	--mj-petal-bg: rgba(196, 232, 252, 0.72);
+	--mj-petal-border: rgba(50, 148, 209, 0.36);
+	--mj-petal-radius: 999px;
 	--ui-btn-radius: 11px;
 	--ui-soft-btn-radius: 10px;
 	--ui-btn-border-width: 1.5px;
@@ -166,6 +171,24 @@ html[data-home-theme="theme-ocean-soda"] {
 	--v01-wave-accent: var(--os-wave-accent);
 	--v01-paper-grain: var(--os-paper-grain);
 	--v01-linen-weave: var(--ui-linen-weave);
+	--v01-ribbon-fill: var(--mj-sky-soft);
+	--v01-ribbon-stroke: var(--mj-sky);
+	--v01-bake-caramel: var(--mj-sky);
+	--v01-bake-berry: var(--mj-sky);
+	--v01-bake-berry-soft: var(--mj-sky-soft);
+	--v01-bake-berry-ink: var(--mj-sky-ink);
+	--v01-bake-butter: var(--mj-mint);
+	--v01-bake-butter-soft: var(--mj-mint-soft);
+	--v01-bake-butter-ink: var(--mj-mint-ink);
+	--v01-patch-pink: var(--mj-sky-soft);
+	--v01-patch-mint: var(--mj-mint-soft);
+	--v01-patch-lemon: var(--mj-lemon-soft);
+	--v01-patch-sky: var(--mj-lavender-soft);
+	--v01-dango-pink: #7bc7f2;
+	--v01-dango-cream: #fbfdff;
+	--v01-dango-matcha: #75dac9;
+	--v01-dango-stroke: #3294d1;
+	--v01-dango-guide: #9ec7e2;
 	--v01-blossom-petal: #dff1fc;
 	--v01-blossom-stroke: #3294d1;
 	--v01-blossom-center: #eab434;
@@ -180,7 +203,19 @@ html[data-home-theme="theme-ocean-soda"] {
 	--v01-wood-stroke: #569ecd;
 }
 
-/* 5 色马卡龙强调色在「海盐汽水」下的清爽海岸联动 */
+/* 5 色强调色在「海盐汽水」下的完整海岸联动（补齐草莓珊瑚色 strawberry） */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="strawberry"],
+html[data-home-theme="theme-ocean-soda"][data-macaron-accent="strawberry"] {
+	--mj-accent: var(--mj-pink);
+	--mj-accent-solid: #c5484e;
+	--mj-on-accent: #fbfdff;
+	--mj-accent-ink: var(--mj-pink-ink);
+	--mj-accent-soft: var(--mj-pink-soft);
+	--mj-accent-ring: rgba(234, 117, 117, 0.3);
+	--os-wave-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%23ea7575' stroke-opacity='0.86' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2348b5a3' fill-opacity='0.72'/%3E%3C/svg%3E");
+	--ui-wave-accent: var(--os-wave-accent);
+	--v01-wave-accent: var(--os-wave-accent);
+}
 html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="mint"],
 html[data-home-theme="theme-ocean-soda"][data-macaron-accent="mint"] {
 	--mj-accent: var(--mj-mint);
@@ -360,6 +395,33 @@ html.dark[data-home-theme="theme-ocean-soda"] {
 	--v01-wood-cup: #203244;
 	--v01-wood-cup-deep: #182838;
 	--v01-wood-stroke: #568bb3;
+	--v01-ribbon-fill: rgba(117, 196, 244, 0.16);
+	--v01-ribbon-stroke: #75c4f4;
+	--v01-bake-caramel: #75c4f4;
+	--v01-bake-berry: #75c4f4;
+	--v01-bake-berry-soft: rgba(117, 196, 244, 0.16);
+	--v01-bake-berry-ink: #9ad6fa;
+	--v01-bake-butter: #75dac9;
+	--v01-dango-pink: #5aaee0;
+	--v01-dango-cream: #24384c;
+	--v01-dango-matcha: #53baa9;
+	--v01-dango-stroke: #75c4f4;
+	--v01-dango-guide: #3b5773;
+	--mj-petal-bg: rgba(117, 196, 244, 0.34);
+	--mj-petal-border: rgba(117, 218, 201, 0.45);
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="strawberry"],
+html.dark[data-home-theme="theme-ocean-soda"][data-macaron-accent="strawberry"] {
+	--mj-accent: #f29696;
+	--mj-accent-solid: #f29696;
+	--mj-on-accent: #1d1214;
+	--mj-accent-ink: #fab7b7;
+	--mj-accent-soft: rgba(242, 150, 150, 0.16);
+	--mj-accent-ring: rgba(242, 150, 150, 0.34);
+	--os-wave-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='6' viewBox='0 0 22 6'%3E%3Cpath d='M0 3.6 Q5.5 0.8 11 3.6 T22 3.6' fill='none' stroke='%23f29696' stroke-opacity='0.84' stroke-width='1.45' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='1.4' r='0.85' fill='%2375dac9' fill-opacity='0.74'/%3E%3C/svg%3E");
+	--ui-wave-accent: var(--os-wave-accent);
+	--v01-wave-accent: var(--os-wave-accent);
 }
 
 html.dark[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-macaron-accent="mint"],
@@ -476,7 +538,14 @@ html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-music-lid {
 	border-bottom-color: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
 }
 
-/* 页脚海风封底卡：顶部与底部晴空波浪冠缘 */
+/* 页脚海风封底卡：顶部与底部晴空波浪冠缘 + 波子汽水蓝圆角封底标 */
+html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-footer-seal {
+	border-radius: 999px;
+	border: 1.5px dashed var(--os-ramune);
+	background-color: var(--os-ramune-soft);
+	color: var(--os-ramune-ink);
+}
+
 html[data-theme-family="macaron"][data-theme-skin="ocean-soda"] .mj-footer-card {
 	border-color: color-mix(in srgb, var(--mj-accent) 34%, var(--mj-border));
 }
@@ -745,8 +814,8 @@ html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-
 	--chat-stats-c4: #ea7575;
 }
 
-/* 聊天室背景轻海盐气泡纹理（不覆盖用户自选壁纸） */
-:root[data-chat-page][data-theme-skin="ocean-soda"]:not([data-chat-bg="wallpaper"])
+/* 聊天室背景轻海盐气泡纹理（仅在点阵背景模式生效，不覆盖用户壁纸 / 纯色 / 微光设置） */
+:root[data-chat-page][data-theme-skin="ocean-soda"][data-chat-bg="dots"]
 	.chat-center-workspace
 	> .chat-panel-bg-layer
 	> .chat-panel-bg-scrim {
@@ -791,7 +860,7 @@ html[data-theme-family="macaron"][data-theme-skin="ocean-soda"][data-home-theme-
 	--chat-stats-c4: #f29696;
 }
 
-:root[data-chat-page][data-theme-skin="ocean-soda"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]):not([data-chat-bg="wallpaper"])
+:root[data-chat-page][data-theme-skin="ocean-soda"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"])[data-chat-bg="dots"]
 	.chat-center-workspace
 	> .chat-panel-bg-layer
 	> .chat-panel-bg-scrim {

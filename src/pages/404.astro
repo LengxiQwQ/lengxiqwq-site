@@ -50,9 +50,16 @@ import { url } from "@/utils/url-utils";
 </MainGridLayout>
 
 <style>
-    /* 按钮悬停效果 */
+    /* 按钮非线性微缩放悬停效果 */
+    a {
+        transition:
+            transform var(--dur-hover-pop, 200ms) var(--ease-hover-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
+            background-color 0.2s ease,
+            box-shadow 0.2s ease;
+    }
+
     a:hover {
-        transform: translateY(-2px);
+        transform: scale(var(--scale-hover-control, 1.028));
         box-shadow: 0 4px 12px rgba(var(--primary-rgb), 0.3);
     }
 </style>

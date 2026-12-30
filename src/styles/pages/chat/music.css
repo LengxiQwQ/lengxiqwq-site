@@ -1268,14 +1268,18 @@ html[data-wallpaper-mode="none"] .chat-music-notice-menu {
 	background: color-mix(in oklch, var(--card-bg) 70%, transparent);
 	border: 1px solid var(--chat-divider-color);
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-	transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+	transition:
+		background-color 160ms ease,
+		border-color 160ms ease,
+		box-shadow 200ms var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1)),
+		transform var(--dur-hover-card, 240ms) var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .chat-music-notice-card:hover {
 	background: var(--card-bg);
 	border-color: color-mix(in oklch, var(--primary) 45%, transparent);
 	box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.08);
-	transform: translateY(-1px);
+	transform: scale(var(--scale-hover-card, 1.012));
 }
 
 html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-music-notice-card {

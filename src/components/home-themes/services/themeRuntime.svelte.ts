@@ -130,6 +130,32 @@ let envSyncCleanup: (() => void) | null = null;
 let mountRefCount = 0;
 let runtimeCleanup: (() => void) | null = null;
 let lastMotionAppliedActive: boolean | null = null;
+let docScrollLockCount = 0;
+
+/** 引用计数文档滚动锁，彻底杜绝抽屉与搜索弹窗嵌套开启后关闭把 overflow 永久锁死在 hidden */
+export function acquireDocumentScrollLock(): () => void {
+	if (typeof document === "undefined") return () => {};
+	let released = false;
+	docScrollLockCount += 1;
+	if (docScrollLockCount === 1) {
+		document.documentElement.style.overflow = "hidden";
+	}
+	return () => {
+		if (released) return;
+		released = true;
+		docScrollLockCount = Math.max(0, docScrollLockCount - 1);
+		if (docScrollLockCount === 0) {
+			document.documentElement.style.overflow = "";
+		}
+	};
+}
+
+export function resetDocumentScrollLocks(): void {
+	docScrollLockCount = 0;
+	if (typeof document !== "undefined") {
+		document.documentElement.style.overflow = "";
+	}
+}
 
 // 单例音乐桥接（全站所有壳层与控件通过 globalThis Symbol 共享唯一播放态）
 let musicBridgeInstance: ReturnType<typeof createMusicBridge> | null = null;
@@ -175,6 +201,10 @@ export function showThemeToast(msg: string): void {
 }
 
 export function openThemeSearch(): void {
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(new CustomEvent("mj:close-nav-menus"));
+		window.dispatchEvent(new CustomEvent("mj:close-style-switcher"));
+	}
 	themeRuntime.searchOpen = true;
 }
 
@@ -205,19 +235,33 @@ export function changeThemeAccent(accent: MacaronAccentKey): void {
 	} catch {}
 }
 
+function prefersReducedMotion(): boolean {
+	return (
+		typeof window !== "undefined" &&
+		typeof window.matchMedia === "function" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches
+	);
+}
+
 export function scrollToThemeDesk(): void {
 	playZakkaSfx("paper");
 	const desk =
 		document.getElementById("mj-zakka-desk") ??
 		document.getElementById("main-grid");
 	if (desk) {
-		desk.scrollIntoView({ behavior: "smooth", block: "start" });
+		desk.scrollIntoView({
+			behavior: prefersReducedMotion() ? "instant" : "smooth",
+			block: "start",
+		});
 	}
 }
 
 export function scrollToThemeTop(): void {
 	playZakkaSfx("chime");
-	window.scrollTo({ top: 0, behavior: "smooth" });
+	window.scrollTo({
+		top: 0,
+		behavior: prefersReducedMotion() ? "instant" : "smooth",
+	});
 }
 
 export function syncThemeRuntimeFromEnvironment(pathname?: string): void {
@@ -275,15 +319,19 @@ export function retainThemeEnvSync(): () => void {
 			const detail = (e as CustomEvent<{ pathname?: string }>).detail;
 			syncThemeRuntimeFromEnvironment(detail?.pathname);
 		};
+		const onSwupSync = () => {
+			resetDocumentScrollLocks();
+			syncThemeRuntimeFromEnvironment();
+		};
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 		window.addEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
 		window.addEventListener("popstate", onSync);
-		document.addEventListener("swup:content:replace", onSync);
+		document.addEventListener("swup:content:replace", onSwupSync);
 		envSyncCleanup = () => {
 			window.removeEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 			window.removeEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
 			window.removeEventListener("popstate", onSync);
-			document.removeEventListener("swup:content:replace", onSync);
+			document.removeEventListener("swup:content:replace", onSwupSync);
 		};
 	}
 

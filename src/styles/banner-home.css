@@ -361,7 +361,10 @@ html.is-page-transitioning .banner-home-text-overlay {
     border: 1px solid rgba(255, 255, 255, 0.18);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    transition: background-color 0.25s ease, color 0.25s ease, transform 0.2s ease;
+    transition:
+        background-color 0.25s ease,
+        color 0.25s ease,
+        transform var(--dur-hover-pop, 200ms) var(--ease-hover-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 }
 
 /* 图标跟随按钮颜色（SVG 默认 fill 为黑，需显式指定） */
@@ -372,7 +375,7 @@ html.is-page-transitioning .banner-home-text-overlay {
 .banner-link:hover {
     background: rgba(255, 255, 255, 0.26);
     color: #fff;
-    transform: translateY(-2px) scale(1.05);
+    transform: scale(var(--scale-hover-icon, 1.05));
 }
 
 .banner-link-text {

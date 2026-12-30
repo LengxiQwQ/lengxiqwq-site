@@ -67,6 +67,15 @@ html[data-home-theme="macaron-v01"] {
 	--ui-paper-grain: var(--av01-cotton-grain);
 	--ui-scallop-top: var(--av01-scallop-top);
 	--ui-wave-accent: var(--av01-wave-accent);
+	--ui-wave-warm: var(--av01-wave-lemon);
+	--mj-bell-seat-mb: 1px;
+	--v01-ribbon-fill: var(--av01-ribbon-fill);
+	--v01-ribbon-stroke: var(--av01-ribbon-stroke);
+	--v01-bake-berry: var(--av01-ribbon-stroke);
+	--v01-bake-berry-soft: var(--av01-ribbon-fill);
+	--v01-bake-berry-ink: var(--av01-ribbon-ink);
+	--v01-bake-butter: var(--av01-cream-gold);
+	--v01-bake-caramel: var(--av01-lace-stroke);
 	--ui-btn-radius: 9px;
 	--ui-btn-border: var(--av01-stitch);
 	--ui-btn-bg: var(--av01-paper);
@@ -89,6 +98,8 @@ html[data-home-theme="macaron-v01"][data-macaron-accent="mint"] {
 	--av01-ribbon-fill: #e3f5ed;
 	--av01-ribbon-stroke: #4c9c7f;
 	--av01-ribbon-deep: #297359;
+	--v01-ribbon-fill: #e3f5ed;
+	--v01-ribbon-stroke: #4c9c7f;
 }
 
 html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-macaron-accent="sky"],
@@ -99,6 +110,8 @@ html[data-home-theme="macaron-v01"][data-macaron-accent="sky"] {
 	--av01-ribbon-fill: #e5f2fc;
 	--av01-ribbon-stroke: #5695ca;
 	--av01-ribbon-deep: #2b6796;
+	--v01-ribbon-fill: #e5f2fc;
+	--v01-ribbon-stroke: #5695ca;
 }
 
 html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-macaron-accent="lavender"],
@@ -109,6 +122,8 @@ html[data-home-theme="macaron-v01"][data-macaron-accent="lavender"] {
 	--av01-ribbon-fill: #efeafd;
 	--av01-ribbon-stroke: #8e77cc;
 	--av01-ribbon-deep: #5e489d;
+	--v01-ribbon-fill: #efeafd;
+	--v01-ribbon-stroke: #8e77cc;
 }
 
 html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-macaron-accent="lemon"],
@@ -119,6 +134,8 @@ html[data-home-theme="macaron-v01"][data-macaron-accent="lemon"] {
 	--av01-ribbon-fill: #fff3c9;
 	--av01-ribbon-stroke: #cfa238;
 	--av01-ribbon-deep: #7d590c;
+	--v01-ribbon-fill: #fff3c9;
+	--v01-ribbon-stroke: #cfa238;
 }
 
 /* 暗色台灯下的草莓蕾丝糖纸 */
@@ -171,24 +188,32 @@ html.dark[data-home-theme="macaron-v01"][data-macaron-accent="mint"] {
 	--av01-ribbon-fill: #243b34;
 	--av01-ribbon-stroke: #85d4b6;
 	--av01-ribbon-deep: #a4e3cb;
+	--v01-ribbon-fill: #243b34;
+	--v01-ribbon-stroke: #85d4b6;
 }
 html.dark[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-macaron-accent="sky"],
 html.dark[data-home-theme="macaron-v01"][data-macaron-accent="sky"] {
 	--av01-ribbon-fill: #233344;
 	--av01-ribbon-stroke: #90c6f0;
 	--av01-ribbon-deep: #b3d9f7;
+	--v01-ribbon-fill: #233344;
+	--v01-ribbon-stroke: #90c6f0;
 }
 html.dark[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-macaron-accent="lavender"],
 html.dark[data-home-theme="macaron-v01"][data-macaron-accent="lavender"] {
 	--av01-ribbon-fill: #2f2842;
 	--av01-ribbon-stroke: #c2b0f2;
 	--av01-ribbon-deep: #d9ccf8;
+	--v01-ribbon-fill: #2f2842;
+	--v01-ribbon-stroke: #c2b0f2;
 }
 html.dark[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-macaron-accent="lemon"],
 html.dark[data-home-theme="macaron-v01"][data-macaron-accent="lemon"] {
 	--av01-ribbon-fill: #38301e;
 	--av01-ribbon-stroke: #f2d277;
 	--av01-ribbon-deep: #f8e29f;
+	--v01-ribbon-fill: #38301e;
+	--v01-ribbon-stroke: #f2d277;
 }
 
 /* 草莓奶油棉纸 20×20 莓粉点阵底纸（显式提升优先级至 (0,3,2)，稳胜 flagship.css） */
@@ -238,7 +263,7 @@ html[data-theme-skin="strawberry-lace"] .mj-navbar-wrap::after {
 	pointer-events: none;
 }
 
-/* 草莓封底卡顶部扇贝蕾丝边 */
+/* 草莓封底卡顶部扇贝蕾丝边 & 糖纸丝带封底徽标 */
 html[data-theme-skin="strawberry-lace"] .mj-footer-card::before {
 	content: "";
 	position: absolute;
@@ -250,6 +275,14 @@ html[data-theme-skin="strawberry-lace"] .mj-footer-card::before {
 	background-repeat: repeat-x;
 	background-size: 24px 11px;
 	pointer-events: none;
+}
+
+html[data-theme-skin="strawberry-lace"] .mj-footer-seal {
+	border-radius: 999px;
+	border: 1.5px dashed var(--av01-ribbon-stroke);
+	background-color: var(--av01-ribbon-fill);
+	background-image: var(--av01-candy-stripes);
+	color: var(--av01-ribbon-ink);
 }
 
 /* ==========================================================================
@@ -436,7 +469,6 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	background-image: var(--av01-candy-stripes);
 	color: var(--av01-ribbon-ink);
 	box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--av01-ribbon-fill) 78%, transparent);
-	transform: none;
 }
 
 html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-theme-active="true"]
@@ -477,6 +509,7 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	border: 1px solid color-mix(in srgb, var(--av01-lace-stroke) 56%, var(--mj-border)) !important;
 	box-shadow: var(--av01-shadow-card);
 	transition:
+		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		border-color 0.2s var(--av01-ease),
 		background-color 0.2s var(--av01-ease),
 		box-shadow 0.22s var(--av01-ease);
@@ -490,7 +523,6 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	box-shadow:
 		0 0 0 2.5px color-mix(in srgb, var(--av01-ribbon-fill) 76%, transparent),
 		var(--av01-shadow-hover) !important;
-	transform: none !important;
 }
 
 html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-theme-active="true"]
@@ -500,6 +532,7 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	border: 1px solid color-mix(in srgb, var(--av01-lace-stroke) 58%, var(--mj-border)) !important;
 	box-shadow: var(--av01-shadow-card);
 	transition:
+		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		border-color 0.2s var(--av01-ease),
 		box-shadow 0.22s var(--av01-ease);
 }
@@ -511,7 +544,6 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	box-shadow:
 		0 0 0 2.5px color-mix(in srgb, var(--av01-ribbon-fill) 72%, transparent),
 		var(--av01-shadow-hover) !important;
-	transform: none !important;
 }
 
 html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-theme-active="true"]
@@ -657,6 +689,7 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	border: 1px solid color-mix(in srgb, var(--av01-lace-stroke) 56%, var(--mj-border)) !important;
 	box-shadow: var(--av01-shadow-card);
 	transition:
+		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		border-color 0.2s var(--av01-ease),
 		background-color 0.2s var(--av01-ease),
 		box-shadow 0.22s var(--av01-ease);
@@ -671,7 +704,6 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	box-shadow:
 		0 0 0 2.5px color-mix(in srgb, var(--av01-ribbon-fill) 74%, transparent),
 		var(--av01-shadow-hover) !important;
-	transform: none !important;
 }
 
 /* 8. 归档页 (/archive/)：活页糖纸时间线 + 柔粉丝带分类签 */
@@ -1008,8 +1040,8 @@ html.dark[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-h
 	border-bottom: 1.5px dashed var(--skin-line) !important;
 }
 
-/* 中央聊天画布：草莓淡粉 20×20 点阵棉纸（禁用 fixed，壁纸层下方透出，点阵模式避免双重摩尔纹） */
-:root[data-chat-page][data-theme-skin="strawberry-lace"]
+/* 中央聊天画布：仅在点阵背景模式下铺草莓淡粉 20×20 点阵棉纸，尊重用户的 solid/glow/wallpaper 选择 */
+:root[data-chat-page][data-theme-skin="strawberry-lace"][data-chat-bg="dots"]
 	.chat-panel.chat-center-workspace {
 	background-color: var(--skin-canvas) !important;
 	background-image: var(--chat-strawberry-dot) !important;

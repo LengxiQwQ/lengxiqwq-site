@@ -192,6 +192,7 @@ let {
 		box-shadow: 0 1px 2px rgba(64, 38, 46, 0.25);
 	}
 
+	/* 热区按钮自身绝不旋转，仅对内部 svg 施加旋转与轻缩放，彻底消除发条边缘悬停抽搐 */
 	.av01-wind-key {
 		display: inline-flex;
 		align-items: center;
@@ -203,15 +204,24 @@ let {
 		background: transparent;
 		cursor: pointer;
 		flex-shrink: 0;
+	}
+
+	.av01-wind-key svg {
+		display: block;
+		pointer-events: none;
 		transform-origin: 50% 45%;
 		transition: transform 0.24s var(--av01-spring);
 	}
 
-	.av01-wind-key:hover {
+	.av01-wind-key:hover svg {
 		transform: rotate(22deg) scale(1.06);
 	}
 
-	.av01-wind-key.is-winding {
+	.av01-wind-key:active svg {
+		transform: scale(0.94);
+	}
+
+	.av01-wind-key.is-winding svg {
 		animation: av01SpinSlow 4.8s linear infinite;
 	}
 

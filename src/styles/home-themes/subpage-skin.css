@@ -107,11 +107,11 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	color: var(--mj-accent-ink);
 }
 
-/* 3. 搜索框、筛选按钮、分类/状态切换条（项目、相册、时间线、朋友圈、友链） */
+/* 3. 搜索框、筛选按钮、分类/状态切换条（排除 Waline 评论区，底色清透轻柔，杜绝咖啡色闷底） */
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
-	:is(input[type="text"], input[type="search"], select) {
-	background-color: var(--mj-paper-inset) !important;
+	:is(input[type="text"], input[type="search"], input[type="email"], input[type="url"], select):not(.wl-input):not(.wl-editor) {
+	background-color: var(--ui-panel-bg, var(--mj-paper)) !important;
 	border: 1px solid var(--mj-border-strong) !important;
 	border-radius: var(--ui-btn-radius, 9px);
 	color: var(--mj-ink) !important;
@@ -119,13 +119,13 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
-	:is(input[type="text"], input[type="search"], select)::placeholder {
+	:is(input[type="text"], input[type="search"], input[type="email"], input[type="url"], select):not(.wl-input):not(.wl-editor)::placeholder {
 	color: var(--mj-ink-3) !important;
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
-	:is(input[type="text"], input[type="search"], select):focus {
+	:is(input[type="text"], input[type="search"], input[type="email"], input[type="url"], select):not(.wl-input):not(.wl-editor):focus {
 	border-color: var(--mj-accent) !important;
 	box-shadow: 0 0 0 3px var(--mj-accent-ring) !important;
 }
@@ -137,7 +137,11 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	border: 1px solid var(--mj-border) !important;
 	background-color: var(--mj-paper-warm) !important;
 	color: var(--mj-ink-2) !important;
-	transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+	transition:
+		transform 0.2s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
+		border-color 0.16s ease,
+		background-color 0.16s ease,
+		color 0.16s ease;
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
@@ -146,6 +150,7 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	border-color: var(--mj-accent) !important;
 	background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper)) !important;
 	color: var(--mj-accent-ink) !important;
+	transform: scale(var(--mj-scale-control, 1.028));
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
@@ -180,6 +185,12 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	border: 1px dashed color-mix(in srgb, var(--mj-accent) 42%, var(--mj-border-strong));
 	background-color: color-mix(in srgb, var(--mj-paper-warm) 80%, var(--mj-paper));
 	color: var(--mj-ink);
+	transition:
+		transform 0.2s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
+		border-color 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease,
+		box-shadow 0.2s ease;
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
@@ -212,6 +223,7 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	border-color: var(--mj-accent);
 	background-color: color-mix(in srgb, var(--mj-accent-soft) 78%, var(--mj-paper));
 	color: var(--mj-accent-ink);
+	transform: scale(var(--mj-scale-control, 1.028));
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
@@ -247,7 +259,7 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	border-radius: var(--ui-btn-radius, 8px);
 }
 
-/* 6. 友链页 (/friends/)、好友朋友圈 (/fcircle/)、项目 (/projects/)、相册 (/gallery/)、时间线 (/timeline/) 卡片统一纸品化 */
+/* 6. 友链页 (/friends/)、好友朋友圈 (/fcircle/)、项目 (/projects/)、相册 (/gallery/)、时间线 (/timeline/) 卡片统一纸品化 + 非线性微缩放 */
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
 	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
@@ -260,9 +272,54 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
-	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card):hover {
+	:is(
+		.friend-card,
+		.project-card,
+		.album-card,
+		.timeline-card > .card-base,
+		.fcircle-item,
+		.fcircle-card,
+		.fcircle-timeline-card,
+		#fcircle-root #grid-view > a,
+		.booknav-card,
+		.device-card,
+		.media-card,
+		.wallpaper-card
+	) {
+	transform-origin: center center;
+	transition:
+		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
+		border-color 0.2s ease,
+		background-color 0.2s ease,
+		box-shadow var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]:not([data-mj-card-scale="off"])
+	#swup-container
+	:is(
+		.friend-card,
+		.project-card,
+		.album-card,
+		.timeline-card > .card-base,
+		.fcircle-item,
+		.fcircle-card,
+		.fcircle-timeline-card,
+		#fcircle-root #grid-view > a,
+		.booknav-card,
+		.device-card,
+		.media-card,
+		.wallpaper-card
+	):hover {
 	border-color: color-mix(in srgb, var(--mj-accent) 52%, var(--mj-border-strong)) !important;
 	box-shadow: var(--mj-shadow-hover);
+	transform: scale(var(--mj-scale-subcard, 1.018));
+}
+
+/* .timeline-card 外壳承载时间轴竖线，严禁整块缩放，改为缩放其内部 .card-base */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.timeline-card:hover {
+	transform: none !important;
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
@@ -343,21 +400,73 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	box-shadow: var(--mj-shadow-sm);
 }
 
-/* 9. Waline 评论区 (#post-comments / .wl-panel) 映射当前主题色板 */
+/* 9. Waline 评论区 (#post-comments / .wl-panel) 映射当前主题色板：还原清透纸面输入框 + 清晰可读字号 */
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
 	:is(#post-comments, #waline, .wl-waline) {
 	--waline-theme-color: var(--mj-accent);
 	--waline-active-color: var(--mj-accent-ink);
 	--waline-bgcolor: var(--ui-panel-bg, var(--mj-paper));
-	--waline-bgcolor-light: var(--mj-paper-warm);
+	--waline-bgcolor-light: color-mix(in srgb, var(--mj-paper-warm) 42%, var(--mj-paper));
 	--waline-border-color: var(--mj-border);
 	--waline-color: var(--mj-ink);
-	--waline-info-bgcolor: var(--mj-paper-warm);
+	--waline-info-bgcolor: color-mix(in srgb, var(--mj-paper-warm) 45%, var(--mj-paper));
 	--waline-info-color: var(--mj-ink-2);
 }
 
-/* 10. 通用按钮、上下篇导航与 404 主按钮柔彩化（拒绝厚重纯色砖块） */
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(#post-comments, #waline)
+	.wl-header
+	.wl-header-item {
+	align-items: center;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(#post-comments, #waline)
+	.wl-header
+	label {
+	font-size: 0.84rem;
+	color: var(--mj-ink-2);
+	white-space: nowrap;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(#post-comments, #waline)
+	.wl-header
+	input {
+	background-color: transparent !important;
+	border: none !important;
+	border-radius: 6px;
+	box-shadow: none !important;
+	font-size: 0.875rem !important;
+	line-height: 1.5;
+	color: var(--mj-ink) !important;
+	padding: 0.45rem 0.5rem;
+	transition: background-color 0.16s ease;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(#post-comments, #waline)
+	.wl-header
+	input:focus {
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 28%, transparent) !important;
+	box-shadow: none !important;
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	:is(#post-comments, #waline)
+	.wl-editor {
+	font-size: 0.92rem;
+	color: var(--mj-ink);
+	background: transparent;
+}
+
+/* 10. 通用按钮、上下篇导航与 404 主按钮柔彩化 + 非线性微缩放（拒绝厚重纯色砖块） */
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
 	:is(.btn-regular, .btn-card) {
@@ -365,18 +474,31 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	border: 1px solid var(--mj-border);
 	color: var(--mj-ink-2);
 	border-radius: var(--ui-btn-radius, 8px);
+	transform-origin: center center;
 	transition:
+		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		border-color 0.16s ease,
 		background-color 0.16s ease,
-		color 0.16s ease;
+		color 0.16s ease,
+		box-shadow 0.2s ease;
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
-	:is(.btn-regular, .btn-card):hover {
+	.btn-regular:hover {
 	border-color: var(--mj-accent);
 	background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 	color: var(--mj-accent-ink);
+	transform: scale(var(--mj-scale-control, 1.028));
+}
+
+html[data-theme-family="macaron"][data-home-theme-active="true"]
+	#swup-container
+	.btn-card:hover {
+	border-color: var(--mj-accent);
+	background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
+	color: var(--mj-accent-ink);
+	transform: scale(var(--mj-scale-card, 1.012));
 }
 
 /* 兼容原版页面里使用 bg-(--primary) 的实心 CTA 按钮与头部图标盒（统一使用 O(1) 转义类选择器，零 [class*=] 属性扫描开销） */
@@ -388,6 +510,10 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	color: var(--mj-accent-ink) !important;
 	border-radius: var(--ui-btn-radius, 9px) !important;
 	box-shadow: none !important;
+	transition:
+		transform 0.2s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
+		background-color 0.16s ease,
+		border-color 0.16s ease;
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]
@@ -395,6 +521,36 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 	:is(a, button).bg-\(--primary\):hover {
 	background-color: var(--mj-accent-soft) !important;
 	border-color: var(--mj-accent-ink) !important;
+	transform: scale(var(--mj-scale-control, 1.028));
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html[data-theme-family="macaron"][data-home-theme-active="true"]
+		#swup-container
+		:is(
+			.friend-card,
+			.project-card,
+			.album-card,
+			.timeline-card > .card-base,
+			.fcircle-item,
+			.fcircle-card,
+			.fcircle-timeline-card,
+			#fcircle-root #grid-view > a,
+			.booknav-card,
+			.device-card,
+			.media-card,
+			.wallpaper-card,
+			.tag-item,
+			.btn-regular,
+			.btn-card,
+			.category-pill,
+			.timeline-filter-btn,
+			.fcircle-view-btn,
+			a.bg-\(--primary\),
+			button.bg-\(--primary\)
+		):hover {
+		transform: none !important;
+	}
 }
 
 html[data-theme-family="macaron"][data-home-theme-active="true"]

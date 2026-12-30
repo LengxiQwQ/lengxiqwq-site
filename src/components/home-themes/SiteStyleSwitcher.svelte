@@ -157,18 +157,31 @@ onMount(() => {
 		}
 	};
 
+	const handleSwupReplace = () => {
+		isOpen = false;
+		syncState();
+	};
+
+	const handleResize = () => {
+		if (isOpen) {
+			isOpen = false;
+		}
+	};
+
 	window.addEventListener(HOME_THEME_CHANGE_EVENT, handleThemeChange);
 	window.addEventListener("mj:close-style-switcher", handleForceClose);
+	window.addEventListener("resize", handleResize, { passive: true });
 	document.addEventListener("pointerdown", handleOutside);
 	document.addEventListener("keydown", handleKeydown);
-	document.addEventListener("swup:content:replace", syncState);
+	document.addEventListener("swup:content:replace", handleSwupReplace);
 
 	return () => {
 		window.removeEventListener(HOME_THEME_CHANGE_EVENT, handleThemeChange);
 		window.removeEventListener("mj:close-style-switcher", handleForceClose);
+		window.removeEventListener("resize", handleResize);
 		document.removeEventListener("pointerdown", handleOutside);
 		document.removeEventListener("keydown", handleKeydown);
-		document.removeEventListener("swup:content:replace", syncState);
+		document.removeEventListener("swup:content:replace", handleSwupReplace);
 	};
 });
 </script>
@@ -216,6 +229,7 @@ onMount(() => {
 			use:portalOnMobile
 			class="switcher-popover"
 			class:is-chat-popover={variant === "chat"}
+			class:is-classic-popover={variant === "classic"}
 			class:open-up={effectivePlacement === "up"}
 			style={`--mobile-pop-top:${mobileTopPx}px;--mobile-pop-bottom:${mobileBottomPx}px`}
 			role="menu"
@@ -441,12 +455,14 @@ onMount(() => {
 		z-index: 0;
 	}
 
-	.is-classic .switcher-popover {
+	.is-classic .switcher-popover,
+	.switcher-popover.is-classic-popover {
 		padding: 0;
 		filter: none;
 	}
 
-	.is-classic .switcher-body {
+	.is-classic .switcher-body,
+	.switcher-popover.is-classic-popover .switcher-body {
 		padding: 0.75rem;
 		border-radius: 1.15rem;
 		border: 1px solid rgba(148, 163, 184, 0.28);
@@ -455,7 +471,8 @@ onMount(() => {
 		box-shadow: var(--mj-shadow-float);
 	}
 
-	.is-classic .switcher-body::before {
+	.is-classic .switcher-body::before,
+	.switcher-popover.is-classic-popover .switcher-body::before {
 		display: none;
 	}
 
@@ -465,7 +482,8 @@ onMount(() => {
 		transform-origin: bottom right;
 	}
 
-	:global(.dark) .is-classic .switcher-body {
+	:global(.dark) .is-classic .switcher-body,
+	:global(.dark) .switcher-popover.is-classic-popover .switcher-body {
 		background: #23262f;
 		color: #f1f5f9;
 		border-color: rgba(255, 255, 255, 0.12);

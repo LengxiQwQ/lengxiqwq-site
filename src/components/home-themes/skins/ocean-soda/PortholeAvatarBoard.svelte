@@ -1,4 +1,5 @@
 <script lang="ts">
+import { themeRuntime } from "../../services/themeRuntime.svelte";
 import type { ProfileBoardSlotProps } from "../macaronSkinRegistry.svelte";
 
 let {
@@ -10,6 +11,11 @@ let {
 
 let portholeBobbing = $state(false);
 let localPopKey = $state(0);
+
+$effect(() => {
+	void themeRuntime.skin;
+	portholeBobbing = false;
+});
 
 const CONFETTI_PIECES = [
 	{ bx: "-50px", by: "-36px", c: "#3294d1", shape: "bubble" },

@@ -50,7 +50,6 @@
 
 .toc-item:hover {
 	background: color-mix(in oklab, var(--toc-btn-hover), transparent);
-	transform: translateX(1px);
 }
 
 .toc-item:active {

@@ -24,11 +24,11 @@ export interface FooterPeekCharacter {
 
 export const ATELIER_V01_META: AtelierV01Meta = {
 	id: VARIANT_ID,
-	name: "草莓蕾丝糖纸手账",
-	tagline: "扇贝蕾丝糖纸、蝴蝶结褶皱吊签、格纹布面头像板与草莓八音盒",
+	name: "草莓蕾丝糖纸",
+	tagline: "扇贝蕾丝糖纸、蝴蝶结褶皱吊签、格纹布面头像板与黄铜发条八音盒",
 	brandLogoSrc: "/assets/decor/atelier-v01/brand-logo.webp",
 	brandLogoAlt: "草莓蕾丝糖纸小店员徽章",
-	swatches: ["#FDF4F6", "#DF7B97", "#63B496", "#F7DF9C"],
+	swatches: ["#FAF2F1", "#DF7B97", "#63B496", "#F7DF9C"],
 };
 
 export const ATELIER_V01_FOOTER_PEEKERS: readonly FooterPeekCharacter[] = [

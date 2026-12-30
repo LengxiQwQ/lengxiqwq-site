@@ -167,6 +167,16 @@ function onProgressPointerMove(e: PointerEvent) {
 	dragProgressPct = calcPct(progressEl, e.clientX);
 }
 
+function onProgressPointerCancel(e: PointerEvent) {
+	if (!isDraggingProgress) return;
+	isDraggingProgress = false;
+	try {
+		if (progressEl?.hasPointerCapture(e.pointerId)) {
+			progressEl.releasePointerCapture(e.pointerId);
+		}
+	} catch {}
+}
+
 function onProgressPointerUp(e: PointerEvent) {
 	if (!isDraggingProgress) return;
 	const pct = calcPct(progressEl, e.clientX);
@@ -224,7 +234,13 @@ $effect(() => {
 		activeEl.offsetTop -
 		lrcScrollEl.clientHeight / 2 +
 		activeEl.offsetHeight / 2;
-	lrcScrollEl.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+	const reduced =
+		typeof window !== "undefined" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	lrcScrollEl.scrollTo({
+		top: Math.max(0, target),
+		behavior: reduced ? "instant" : "smooth",
+	});
 });
 
 onMount(() => {
@@ -358,7 +374,7 @@ onMount(() => {
 						onpointerdown={onProgressPointerDown}
 						onpointermove={onProgressPointerMove}
 						onpointerup={onProgressPointerUp}
-						onpointercancel={onProgressPointerUp}
+						onpointercancel={onProgressPointerCancel}
 						onkeydown={(e) => {
 							if (e.key === "ArrowRight") {
 								e.preventDefault();
@@ -407,12 +423,13 @@ onMount(() => {
 						onpointerup={onVolumePointerUp}
 						onpointercancel={onVolumePointerUp}
 						onkeydown={(e) => {
+							const baseVol = musicState.isMuted ? 0 : musicState.volume;
 							if (e.key === "ArrowRight" || e.key === "ArrowUp") {
 								e.preventDefault();
-								onSetVolume(musicState.volume + 0.08);
+								onSetVolume(baseVol + 0.08);
 							} else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
 								e.preventDefault();
-								onSetVolume(musicState.volume - 0.08);
+								onSetVolume(baseVol - 0.08);
 							} else if (e.key === "Home") {
 								e.preventDefault();
 								onSetVolume(0);
@@ -520,7 +537,14 @@ onMount(() => {
 									data-lrc-index={i}
 									role="option"
 									aria-selected={i === musicState.currentLrcIndex}
-									onclick={() => onSeekToTime(line.time)}
+									onclick={() => {
+										isUserScrollingLyrics = false;
+										if (userScrollTimer) {
+											clearTimeout(userScrollTimer);
+											userScrollTimer = null;
+										}
+										onSeekToTime(line.time);
+									}}
 								>
 									<span class="mj-lrc-orig">{parts.orig}</span>
 									{#if parts.trans}

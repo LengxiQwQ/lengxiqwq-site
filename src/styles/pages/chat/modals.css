@@ -3075,12 +3075,15 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	background: color-mix(in srgb, var(--skin-rail) 78%, var(--skin-surface));
 	animation: chat-stats-rise 380ms var(--ease-decelerate) both;
 	animation-delay: calc(var(--stagger, 0) * 36ms);
-	transition: transform 160ms var(--ease-decelerate), border-color 160ms ease, background-color 160ms ease;
+	transition:
+		transform var(--dur-hover-card, 240ms) var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1)),
+		border-color 160ms ease,
+		background-color 160ms ease;
 }
 
 .chat-stats-spotlight-card:hover,
 .chat-stats-spotlight-card:focus-within {
-	transform: translateY(-2px);
+	transform: scale(var(--scale-hover-subcard, 1.018));
 	border-color: color-mix(in oklab, var(--mvp-tint, var(--skin-accent)) 52%, var(--skin-line));
 	background: color-mix(in srgb, var(--skin-rail) 94%, var(--skin-surface));
 }

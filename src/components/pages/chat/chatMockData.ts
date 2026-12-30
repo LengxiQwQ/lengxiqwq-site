@@ -166,7 +166,7 @@ function buildChatRoomMessages(): ChatMessageRecord[] {
 			customBadges: MOCK_CURRENT_USER.customBadges,
 			isAdmin: false,
 			content:
-				"欢迎来到 **燕麦手账茶室（本地预览模式）**！右上角可以直接切换全站 10 套主题皮肤，也可以在下方尝试发消息或点击表情回应，所有操作仅保存在当前浏览器内存，不会触碰线上服务器。",
+				"欢迎来到 **燕麦手账茶室（本地预览模式）**！右上角可以直接切换全站 5 套主题皮肤，也可以在下方尝试发消息或点击表情回应，所有操作仅保存在当前浏览器内存，不会触碰线上服务器。",
 			attachments: [],
 			createdAt: t - 34 * MIN,
 			isPinned: true,
@@ -364,7 +364,7 @@ function buildChatRoomMessages(): ChatMessageRecord[] {
 			customBadges: [{ text: "Rabbit House", color: "site" }],
 			isAdmin: false,
 			content:
-				"等会儿可以点右上角的皮肤切换器，把抹茶吃茶店、海洋汽水、深夜星空和像素风都轮流体验一遍。",
+				"等会儿可以点右上角的皮肤切换器，把马卡龙手账、草莓蕾丝糖纸、海盐汽水玻璃珠和霓虹磁带音像店都轮流体验一遍。",
 			attachments: [],
 			createdAt: t - 7 * MIN,
 		},
@@ -386,7 +386,7 @@ function buildChatRoomMessages(): ChatMessageRecord[] {
 				userKey: "mock-chino",
 				name: "智乃",
 				content:
-					"等会儿可以点右上角的皮肤切换器，把抹茶吃茶店、海洋汽水、深夜星空和像素风都轮流体验一遍。",
+					"等会儿可以点右上角的皮肤切换器，把马卡龙手账、草莓蕾丝糖纸、海盐汽水玻璃珠和霓虹磁带音像店都轮流体验一遍。",
 			},
 			content:
 				"好呀！而且在左侧切到 `#互联茶室` 也能查看联邦跨站消息和另一组示例对话。",
@@ -784,8 +784,8 @@ export function getMockRoomSnapshot(roomId: string): MockRoomSnapshot {
 		pinnedUids,
 		pinnedDetails,
 		roomTopic: isInterconnect
-			? "跨站 Matrix 联邦茶室预览 · 展示友站来源徽章与全站十套主题同步"
-			: "燕麦手账茶室预览 · 体验气泡微动效、暗色模式与全站十套主题一键切换",
+			? "跨站 Matrix 联邦茶室预览 · 展示友站来源徽章与全站多主题同步"
+			: "燕麦手账茶室预览 · 体验气泡微动效、暗色模式与全站多主题一键切换",
 		activeThreads,
 		onlineMembers,
 		roomOnlineMembers,

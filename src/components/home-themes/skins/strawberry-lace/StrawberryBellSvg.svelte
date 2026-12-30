@@ -1,4 +1,4 @@
-<svg class="mj-bell-svg av01-bell-svg" viewBox="0 0 56 44" width="52" height="40" aria-hidden="true">
+<svg class="mj-bell-svg av01-bell-svg" viewBox="0 0 56 40" width="52" height="37" aria-hidden="true">
 	<g class="mj-bell-waves">
 		<path d="M9 13c-2.5 2.4-3 5.2-2.2 7.8M5.4 10.5c-3 3.1-3.5 6.8-2.5 10.2" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
 		<path d="M47 13c2.5 2.4 3 5.2 2.2 7.8M50.6 10.5c3 3.1 3.5 6.8 2.5 10.2" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />

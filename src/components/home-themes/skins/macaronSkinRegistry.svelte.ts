@@ -31,12 +31,20 @@ export interface MacaronSkinConfig {
 	brandMode?: "lockup" | "badge-title";
 	/** 导航栏招牌旁的小型手工徽标文案 */
 	navbarBadgeText?: string;
+	/** 导航栏配色盒标题文案 */
+	paletteHeading?: string;
+	/** 首页 Hero 下滑引导按钮文案 */
+	heroScrollLabel?: string;
 	/** 聊天室皮肤展示名称 */
 	chatThemeName?: string;
 	/** 音乐盒标题文案 */
 	musicHeading?: string;
+	/** 右侧栏统计小票副标题文案 */
+	receiptSubLabel?: string;
 	/** 页脚印章文案 */
 	footerSealLabel?: string;
+	/** 站长头像 5 连击彩蛋提示文案 */
+	avatarEasterEggToast?: string;
 	/** 专属页脚探头角色池（缺省则从 23 位通用角色池随机抽选 6 位） */
 	footerMascots?: readonly FooterMascotItem[];
 	/** 是否显示顶部和纸胶带 / 扇贝蕾丝装饰 */
@@ -61,9 +69,13 @@ const DEFAULT_ZAKKA_SKIN: MacaronSkinConfig = {
 	brandLogoSrc: BRAND_LOGO_LOCKUP.src,
 	brandMode: "lockup",
 	navbarBadgeText: "手账铺",
+	paletteHeading: "手账配色盒",
+	heroScrollLabel: "翻开手账",
 	chatThemeName: "燕麦手账茶室",
 	musicHeading: "杂货铺音乐盒",
+	receiptSubLabel: "手账杂货铺盘点",
 	footerSealLabel: "手账封底",
+	avatarEasterEggToast: "隐藏彩蛋触发！送你一屉热腾腾的小笼包 OωO",
 	showFooterScallop: false,
 };
 
@@ -78,9 +90,13 @@ const STATIC_RETAINED_SKINS: Record<string, MacaronSkinConfig> = {
 		...DEFAULT_ZAKKA_SKIN,
 		skinId: "strawberry-lace",
 		navbarBadgeText: "草莓糖纸",
+		paletteHeading: "糖纸配色盒",
+		heroScrollLabel: "拆开糖纸",
 		chatThemeName: "草莓蕾丝茶室",
 		musicHeading: "草莓蕾丝八音盒",
+		receiptSubLabel: "草莓糖纸铺盘点",
 		footerSealLabel: "草莓糖纸封底",
+		avatarEasterEggToast: "隐藏彩蛋触发！送你一屉热腾腾的小笼包 OωO",
 		footerMascots: STRAWBERRY_MASCOTS,
 		showFooterScallop: true,
 	},
@@ -88,18 +104,26 @@ const STATIC_RETAINED_SKINS: Record<string, MacaronSkinConfig> = {
 		...DEFAULT_ZAKKA_SKIN,
 		skinId: "ocean-soda",
 		navbarBadgeText: "海盐汽水",
+		paletteHeading: "汽水配色盒",
+		heroScrollLabel: "开启汽水",
 		chatThemeName: "海盐汽水茶室",
-		musicHeading: "汽水随身听",
-		footerSealLabel: "海风封底",
+		musicHeading: "海盐汽水随身听",
+		receiptSubLabel: "海盐汽水铺盘点",
+		footerSealLabel: "海盐汽水封底",
+		avatarEasterEggToast: "啵！玻璃珠掉进波子汽水里啦 ~",
 		showFooterScallop: false,
 	},
 	"cyber-vapor": {
 		...DEFAULT_ZAKKA_SKIN,
 		skinId: "cyber-vapor",
 		navbarBadgeText: "VHS",
+		paletteHeading: "霓虹配色盒",
+		heroScrollLabel: "播放磁带",
 		chatThemeName: "霓虹音像茶室",
 		musicHeading: "HI-FI 磁带机",
-		footerSealLabel: "音像封底",
+		receiptSubLabel: "霓虹音像店盘点",
+		footerSealLabel: "霓虹音像封底",
+		avatarEasterEggToast: "HI-FI STEREO · 磁带倒带完成 ♪",
 		showFooterScallop: false,
 	},
 };

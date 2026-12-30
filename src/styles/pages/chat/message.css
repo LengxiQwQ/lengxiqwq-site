@@ -1444,13 +1444,16 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 	background: var(--skin-surface);
 	text-decoration: none;
 	color: var(--skin-text);
-	transition: all 140ms ease;
+	transition:
+		border-color 160ms ease,
+		box-shadow 200ms var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1)),
+		transform var(--dur-hover-card, 240ms) var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1));
 	max-width: 280px;
 }
 
 .chat-file-card:hover {
 	border-color: var(--skin-accent);
-	transform: translateY(-1px);
+	transform: scale(var(--scale-hover-subcard, 1.018));
 }
 
 .chat-msg-video {

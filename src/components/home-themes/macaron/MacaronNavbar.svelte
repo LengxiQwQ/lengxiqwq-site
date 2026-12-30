@@ -3,6 +3,8 @@ import { onMount, untrack } from "svelte";
 import "../skins/registerAllRetainedSkins";
 import { normalizeThemePathname } from "../routes";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
+import { acquireDocumentScrollLock } from "../services/themeRuntime.svelte";
+import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type {
 	MacaronAccentKey,
@@ -50,16 +52,18 @@ let {
 	onChangeAccent,
 }: Props = $props();
 
+const allSkins = getAllMacaronSkins();
+
 const ACCENT_PRESETS: Array<{
 	key: MacaronAccentKey;
 	label: string;
 	color: string;
 }> = [
-	{ key: "strawberry", label: "草莓奶昔", color: "#DF7B97" },
-	{ key: "mint", label: "薄荷汽水", color: "#63B496" },
-	{ key: "sky", label: "海盐晴空", color: "#6EAADC" },
-	{ key: "lavender", label: "芋泥薰衣草", color: "#A690DC" },
-	{ key: "lemon", label: "奶油柠檬", color: "#E7C055" },
+	{ key: "strawberry", label: "莓粉", color: "var(--mj-pink)" },
+	{ key: "mint", label: "薄荷", color: "var(--mj-mint)" },
+	{ key: "sky", label: "晴空", color: "var(--mj-sky)" },
+	{ key: "lavender", label: "薰衣草", color: "var(--mj-lavender)" },
+	{ key: "lemon", label: "柠檬", color: "var(--mj-lemon)" },
 ];
 
 let openDropdown = $state<string | null>(null);
@@ -86,9 +90,6 @@ function clearNavCloseTimer() {
 }
 
 function closeDrawerForNavigation() {
-	if (typeof document !== "undefined") {
-		document.documentElement.style.overflow = "";
-	}
 	mobileDrawerOpen = false;
 }
 
@@ -216,11 +217,7 @@ function togglePalette() {
 $effect(() => {
 	if (typeof document === "undefined") return;
 	if (!mobileDrawerOpen) return;
-	const prevOverflow = document.documentElement.style.overflow;
-	document.documentElement.style.overflow = "hidden";
-	return () => {
-		document.documentElement.style.overflow = prevOverflow;
-	};
+	return acquireDocumentScrollLock();
 });
 
 function syncPinAndPlacement() {
@@ -262,6 +259,12 @@ $effect(() => {
 onMount(() => {
 	const onStyleSwitcherOpen = () => {
 		closeAllMenus();
+		mobileDrawerOpen = false;
+	};
+
+	const onCloseNavMenus = () => {
+		closeAllMenus();
+		mobileDrawerOpen = false;
 	};
 
 	const onPointerDown = (e: PointerEvent) => {
@@ -290,6 +293,7 @@ onMount(() => {
 	window.addEventListener("scroll", schedulePlacementSync, { passive: true });
 	window.addEventListener("resize", schedulePlacementSync, { passive: true });
 	window.addEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
+	window.addEventListener("mj:close-nav-menus", onCloseNavMenus);
 	document.addEventListener("pointerdown", onPointerDown);
 	document.addEventListener("keydown", onKeyDown);
 	document.addEventListener("swup:content:replace", onSwupContentReplace);
@@ -304,6 +308,7 @@ onMount(() => {
 		window.removeEventListener("scroll", schedulePlacementSync);
 		window.removeEventListener("resize", schedulePlacementSync);
 		window.removeEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
+		window.removeEventListener("mj:close-nav-menus", onCloseNavMenus);
 		document.removeEventListener("pointerdown", onPointerDown);
 		document.removeEventListener("keydown", onKeyDown);
 		document.removeEventListener("swup:content:replace", onSwupContentReplace);
@@ -552,7 +557,9 @@ onMount(() => {
 						<div class="mj-candy-body">
 							<div class="mj-menu-section">
 								<div class="mj-menu-head">
-									<span>糖纸配色盒</span>
+									{#each allSkins as skin (skin.skinId)}
+										<span data-skin-only={skin.skinId}>{skin.paletteHeading ?? "主题配色盒"}</span>
+									{/each}
 								</div>
 								<div class="mj-palette-grid">
 									{#each ACCENT_PRESETS as item (item.key)}
@@ -586,9 +593,16 @@ onMount(() => {
 			<button
 				type="button"
 				class="v01-lace-btn mj-tool-btn mj-mobile-trigger"
-				aria-label="展开导航菜单"
+				aria-label={mobileDrawerOpen ? "关闭导航菜单" : "展开导航菜单"}
 				aria-expanded={mobileDrawerOpen}
-				onclick={() => (mobileDrawerOpen = !mobileDrawerOpen)}
+				onclick={() => {
+					const next = !mobileDrawerOpen;
+					if (next) {
+						closeAllMenus();
+						notifyCloseStyleSwitcher();
+					}
+					mobileDrawerOpen = next;
+				}}
 			>
 				<MacaronIcon name={mobileDrawerOpen ? "close" : "menu"} size={18} />
 			</button>

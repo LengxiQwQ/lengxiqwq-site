@@ -90,12 +90,18 @@ onMount(() => {
 		}
 	};
 
+	const onSwupReplace = () => {
+		dismissBubble();
+	};
+
 	document.addEventListener("pointerdown", onDocPointerDown);
 	document.addEventListener("keydown", onDocKeyDown);
+	document.addEventListener("swup:content:replace", onSwupReplace);
 
 	return () => {
 		document.removeEventListener("pointerdown", onDocPointerDown);
 		document.removeEventListener("keydown", onDocKeyDown);
+		document.removeEventListener("swup:content:replace", onSwupReplace);
 		if (bellTimer) clearTimeout(bellTimer);
 	};
 });
@@ -126,8 +132,11 @@ function pressCounterBell() {
 	if (activeList.length === 0) return;
 
 	if (bellTimer) clearTimeout(bellTimer);
-	bellRinging = true;
+	bellRinging = false;
 	playZakkaSfx("chime");
+	requestAnimationFrame(() => {
+		bellRinging = true;
+	});
 
 	const isCompact =
 		typeof window !== "undefined" &&
@@ -233,7 +242,7 @@ const currentYear = getSiteCurrentYear();
 						{:else if skin.skinId === "cyber-vapor"}
 							<NeonPulseBellSvg />
 						{:else}
-							<svg class="mj-bell-svg" viewBox="0 0 48 38" width="46" height="36" aria-hidden="true">
+							<svg class="mj-bell-svg" viewBox="0 0 48 35.5" width="46" height="34" aria-hidden="true">
 								<g class="mj-bell-waves">
 									<path d="M8.5 11.5c-2.2 2.2-2.6 4.8-2 7.2M5.2 9.2c-2.6 2.8-3 6.2-2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
 									<path d="M39.5 11.5c2.2 2.2 2.6 4.8 2 7.2M42.8 9.2c2.6 2.8 3 6.2 2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
@@ -365,7 +374,8 @@ const currentYear = getSiteCurrentYear();
 	}
 
 	.mj-bell-skin-wrap {
-		display: inline-flex;
+		display: block;
+		line-height: 0;
 	}
 
 	.mj-peek-slot {
@@ -376,21 +386,24 @@ const currentYear = getSiteCurrentYear();
 		align-items: center;
 	}
 
+	/* 按钮热区保持在固定落位，未呼出态的探头位移仅作用于内部 img，杜绝底边悬停抽搐 */
 	.mj-peek-btn {
 		position: relative;
 		z-index: 2;
 		border: none;
 		background: transparent;
 		padding: 0;
+		line-height: 0;
 		cursor: pointer;
-		/* 常态缩藏在封底卡片背后，仅露头顶/耳朵/帽檐邀请互动 */
-		transform: translateY(46%);
-		transition: transform 0.3s cubic-bezier(0.22, 1.24, 0.36, 1);
 	}
 
-	.mj-peek-btn:not(.is-popped):hover,
-	.mj-peek-btn:not(.is-popped):focus-visible {
-		transform: translateY(28%);
+	.mj-peek-btn:not(.is-popped) img {
+		transform: translateY(46%);
+	}
+
+	.mj-peek-btn:not(.is-popped):hover img,
+	.mj-peek-btn:not(.is-popped):focus-visible img {
+		transform: translateY(34%) scale(1.03);
 	}
 
 	/* 呼出或单点后：从卡片后方跃出、越过顶边切换至前层(z-index:10)，让贴纸横线对齐卡片顶边、小手搭在前缘 */
@@ -450,11 +463,11 @@ const currentYear = getSiteCurrentYear();
 
 	.mj-peek-btn.is-popped:hover img,
 	.mj-peek-btn.is-popped:focus-visible img {
-		transform: translateY(-3px) scale(1.025);
+		transform: scale(1.045);
 	}
 
 	.mj-peek-btn.is-speaking img {
-		transform: translateY(-6px) rotate(-1.5deg) scale(1.045);
+		transform: rotate(-1.5deg) scale(1.06);
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -469,14 +482,14 @@ const currentYear = getSiteCurrentYear();
 		}
 	}
 
-	/* 扁平哑光马卡龙杂货铺桌沿小按铃（置于封底卡片前缘之上，与店员小手齐平落座） */
+	/* 扁平哑光柜台小按铃：严格消除行内基线降部间隙，底座按皮肤 --mj-bell-seat-mb 稳稳坐落在封底卡顶边之上 */
 	.mj-counter-bell-slot {
 		position: relative;
 		z-index: 12;
 		display: flex;
 		align-items: flex-end;
 		margin-left: 0.25rem;
-		margin-bottom: -6px;
+		margin-bottom: var(--mj-bell-seat-mb, -2px);
 	}
 
 	.mj-counter-bell {
@@ -486,12 +499,16 @@ const currentYear = getSiteCurrentYear();
 		--mj-bell-stroke: var(--v01-bell-stroke, #7a4b58);
 		--mj-bell-shine: var(--v01-bell-shine, #fffdf9);
 		position: relative;
+		display: inline-flex;
+		align-items: flex-end;
+		justify-content: center;
 		border: none;
 		background: transparent;
-		padding: 2px;
+		padding: 2px 2px 0;
 		color: var(--mj-accent);
 		cursor: pointer;
-		transition: transform 0.26s var(--v01-ease, cubic-bezier(0.22, 1, 0.36, 1));
+		transform-origin: center bottom;
+		transition: transform 0.24s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
 
 	.mj-counter-bell:hover { transform: scale(1.08); }
@@ -535,17 +552,18 @@ const currentYear = getSiteCurrentYear();
 
 	.mj-bell-tip {
 		position: absolute;
-		bottom: calc(100% + 2px);
+		bottom: calc(100% + 4px);
 		left: 50%;
 		transform: translate(-50%, 4px) scale(0.92);
-		padding: 0.14rem 0.48rem;
+		padding: 0.2rem 0.54rem;
 		border-radius: 6px;
 		border: 1.25px dashed var(--mj-accent);
 		background-color: var(--mj-paper);
 		color: var(--mj-accent-ink);
 		font-family: var(--mj-font-display);
-		font-size: 0.68rem;
+		font-size: 0.72rem;
 		font-weight: 700;
+		line-height: 1.35;
 		white-space: nowrap;
 		box-shadow: var(--mj-shadow-sm);
 		opacity: 0;
@@ -802,17 +820,30 @@ const currentYear = getSiteCurrentYear();
 
 	.mj-love-heart:hover { transform: scale(1.24); }
 
+	@media (max-width: 880px) {
+		/* 窄平板与手机端将封底印章挪到左上角，彻底避免与右侧按铃撞车 */
+		.mj-footer-corner-seal {
+			left: 1rem;
+			right: auto;
+		}
+		.mj-peeking-row {
+			gap: clamp(0.22rem, 1.2vw, 0.85rem);
+			padding: 0 0.45rem;
+		}
+	}
+
 	@media (max-width: 680px) {
 		.mj-footer-zone { padding: 0 0.65rem 2.6rem; }
 		.mj-footer-bottom { padding-right: 0; }
 		.mj-peeking-row {
-			gap: 0.22rem;
-			min-height: 70px;
+			gap: 0.18rem;
+			padding: 0 0.25rem;
+			min-height: 64px;
 			margin-bottom: 0;
 		}
 		.mj-peek-btn img {
-			height: 68px;
-			max-width: 82px;
+			height: 60px;
+			max-width: 72px;
 		}
 		.mj-peek-slot { position: static; }
 		.mj-peek-group > .mj-peek-slot:first-child .mj-peek-bubble,
@@ -827,11 +858,11 @@ const currentYear = getSiteCurrentYear();
 		.mj-peek-bubble::after { display: none; }
 		.mj-peek-group > .mj-peek-slot:nth-child(5),
 		.mj-peek-group > .mj-peek-slot:nth-child(6) { display: none; }
-		.mj-counter-bell-slot { margin-bottom: -3px; }
-		.mj-counter-bell :global(.mj-bell-svg) { width: 38px; height: 30px; }
-		.mj-footer-corner-seal {
-			right: 0.95rem;
+		.mj-counter-bell-slot {
+			margin-left: 0.12rem;
+			margin-bottom: var(--mj-bell-seat-mb, -2px);
 		}
+		.mj-counter-bell :global(.mj-bell-svg) { width: 38px; height: 28px; }
 		.mj-footer-card { padding: 1.15rem 1.05rem 1.2rem; }
 	}
 </style>

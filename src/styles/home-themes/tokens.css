@@ -105,9 +105,14 @@
 	--mj-radius: 14px;
 	--mj-radius-sm: 10px;
 	--mj-radius-handdrawn: 255px 15px 225px 15px / 15px 225px 15px 255px;
-	--mj-ease-paper: cubic-bezier(0.25, 0.1, 0.25, 1);
-	--mj-ease-card: cubic-bezier(0.25, 0.1, 0.25, 1);
-	--mj-dur-card: 0.2s;
+	--mj-ease-paper: cubic-bezier(0.22, 1, 0.36, 1);
+	--mj-ease-card: cubic-bezier(0.22, 1, 0.36, 1);
+	--mj-ease-pop: cubic-bezier(0.34, 1.38, 0.64, 1);
+	--mj-dur-card: 0.24s;
+	--mj-scale-card: 1.012;
+	--mj-scale-subcard: 1.018;
+	--mj-scale-control: 1.028;
+	--mj-scale-icon: 1.05;
 	--mj-tape-stripes: repeating-linear-gradient(
 		45deg,
 		rgba(255, 255, 255, 0.28) 0 2px,

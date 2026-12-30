@@ -500,17 +500,41 @@ onMount(() => {
 		color: var(--mj-ink-2);
 		text-decoration: none;
 		cursor: pointer;
-		transition: background-color 0.18s ease, color 0.18s ease;
+		transition:
+			background-color 0.18s ease,
+			color 0.18s ease,
+			transform 0.2s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
 
 	.mj-pbm-btn:hover {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
+		transform: scale(1.05);
 	}
 
 	.mj-pbm-btn.is-tea:hover {
 		background-color: color-mix(in srgb, var(--mj-mint-soft) 72%, var(--mj-paper));
 		color: var(--mj-mint-ink);
+	}
+
+	@media (max-width: 1560px) {
+		.mj-persistent-bookmark {
+			right: 0;
+			bottom: 24px;
+			padding: 0.32rem 0.2rem 0.38rem;
+			border-right: none;
+			border-radius: 10px 0 0 10px;
+			clip-path: none;
+		}
+
+		.mj-pbm-btn {
+			width: 1.9rem;
+			padding: 0.28rem 0;
+		}
+
+		.mj-pbm-line {
+			width: 1.15rem;
+		}
 	}
 
 	.mj-pbm-pct {

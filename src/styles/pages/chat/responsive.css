@@ -937,7 +937,12 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 		transform 120ms ease;
 }
 
-.chat-drawer-close-btn:hover,
+.chat-drawer-close-btn:hover {
+	background: var(--btn-plain-bg-hover);
+	color: var(--skin-text);
+	transform: scale(var(--scale-hover-icon, 1.05));
+}
+
 .chat-drawer-close-btn:active {
 	background: var(--btn-plain-bg-hover);
 	color: var(--skin-text);

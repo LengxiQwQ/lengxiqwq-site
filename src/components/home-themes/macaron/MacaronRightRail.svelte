@@ -18,6 +18,7 @@ import {
 	pickRandomOmikuji,
 	ZAKKA_GIFTS,
 } from "../services/omikujiPool";
+import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import { stickyBottomRail } from "./stickyBottomRail";
 import type {
@@ -54,6 +55,7 @@ let {
 }: Props = $props();
 
 // 1. 热敏小票互动盖章 & 随机杂货铺赠品彩蛋（数据与缓存由 L1 liveWidgetsStore + omikujiPool 统一提供）
+const allSkins = getAllMacaronSkins();
 const SEAL_ANGLES = [-9, -5, -13, -7, -11] as const;
 let giftIndex = $state(0);
 const todayVisitors = $derived(liveWidgetsState.todayVisitors);
@@ -63,6 +65,7 @@ let stampRippleKey = $state(0);
 let stampPressing = $state(false);
 let stampAngleIdx = $state(0);
 let stampTimer: ReturnType<typeof setTimeout> | null = null;
+let stampRaf = 0;
 
 // 2. 杂货铺每日幸运签袋（Omikuji）
 let shakingOmikuji = $state(false);
@@ -123,7 +126,9 @@ function handleReceiptStamp() {
 	stampRippleKey += 1;
 	stampPressing = false;
 	if (stampTimer) clearTimeout(stampTimer);
-	requestAnimationFrame(() => {
+	if (stampRaf) cancelAnimationFrame(stampRaf);
+	stampRaf = requestAnimationFrame(() => {
+		stampRaf = 0;
 		stampPressing = true;
 		stampTimer = setTimeout(() => {
 			stampPressing = false;
@@ -208,6 +213,7 @@ onMount(() => {
 	return () => {
 		if (omikujiTimer) clearTimeout(omikujiTimer);
 		if (stampTimer) clearTimeout(stampTimer);
+		if (stampRaf) cancelAnimationFrame(stampRaf);
 	};
 });
 </script>
@@ -230,10 +236,9 @@ onMount(() => {
 			</svg>
 			<div class="mj-receipt-shop">冷汐的杂货铺</div>
 			<div class="mj-receipt-sub mj-tabular">
-				<span data-skin-only="zakka-paper">手账杂货铺盘点</span>
-				<span data-skin-only="strawberry-lace">草莓糖纸铺盘点</span>
-				<span data-skin-only="ocean-soda">海盐汽水铺盘点</span>
-				<span data-skin-only="cyber-vapor">霓虹音像店盘点</span>
+				{#each allSkins as skin (skin.skinId)}
+					<span data-skin-only={skin.skinId}>{skin.receiptSubLabel ?? "手账杂货铺盘点"}</span>
+				{/each}
 				<span> · {todayKey}</span>
 			</div>
 		</div>
@@ -616,7 +621,6 @@ onMount(() => {
 						href={album.url}
 						class="mj-polaroid-print"
 						aria-label={album.name}
-						title={album.name}
 					>
 						<span class={`mj-p-tape ${i === 0 ? "mj-tape-pink" : i === 1 ? "mj-tape-mint" : "mj-tape-sky"}`} aria-hidden="true"></span>
 						<div class="mj-p-frame">
@@ -635,11 +639,11 @@ onMount(() => {
 		display: flex;
 		flex-direction: column;
 		gap: 1.38rem;
-		padding-top: 0.45rem;
+		padding-top: 0;
 		height: fit-content;
 	}
 
-	/* 1. 草莓微点奶油热敏小发票（默认沉稳不动，顺从全局大卡片缩放开关） */
+	/* 1. 草莓微点奶油热敏小发票（顶部锯齿与左/中栏 y=0 严格齐平） */
 	.mj-thermal-receipt {
 		position: relative;
 		padding: 1.12rem 1.1rem 1.05rem;
@@ -647,10 +651,10 @@ onMount(() => {
 		background-image: var(--v01-paper-grain);
 		background-size: 180px 180px;
 		border-radius: 0;
-		filter: drop-shadow(0 4px 10px rgba(84, 58, 42, 0.09));
+		filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--mj-ink, #382e2b) 9%, transparent));
 		font-family: var(--mj-font-mono);
-		margin: 7px 0;
-		transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), filter 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+		margin: 6.5px 0;
+		transition: transform 0.24s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)), filter 0.24s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
 	}
 
 	:global(html.dark) .mj-thermal-receipt {
@@ -1033,28 +1037,33 @@ onMount(() => {
 		gap: 0.54rem;
 	}
 
+	/* 外框静止热区 + 内部 svg 轻倾斜，杜绝边缘悬停抽搐 */
 	.mj-omi-cup {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		flex-shrink: 0;
+	}
+
+	.mj-omi-cup svg {
+		pointer-events: none;
 		transform-origin: center bottom;
-		transition: transform 0.28s var(--v01-spring);
+		transition: transform 0.26s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
 
 	.mj-omi-cup :global(.mj-omi-hero-stick) {
-		transition: transform 0.28s var(--v01-spring);
+		transition: transform 0.26s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
 
-	.mj-omi-cup:hover:not(.is-shaking) {
-		transform: rotate(-4deg);
+	.mj-omi-cup:hover:not(.is-shaking) svg {
+		transform: rotate(-4deg) scale(1.04);
 	}
 
 	.mj-omi-cup:hover:not(.is-shaking) :global(.mj-omi-hero-stick) {
 		transform: translateY(-2.5px);
 	}
 
-	.mj-omi-cup.is-shaking {
+	.mj-omi-cup.is-shaking svg {
 		animation: mjOmikujiShake 0.45s ease infinite;
 	}
 
@@ -1541,6 +1550,12 @@ onMount(() => {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 0.44rem;
+	}
+
+	@media (min-width: 1200px) and (max-width: 1340px) {
+		.mj-friends-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 
 	.mj-friend-card {

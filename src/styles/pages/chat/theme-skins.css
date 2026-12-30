@@ -51,7 +51,7 @@
 }
 
 :root[data-chat-page] .chat-room-item.active {
-	box-shadow: inset 3px 0 0 var(--skin-accent) !important;
+	box-shadow: inset 3px 0 0 var(--skin-accent);
 }
 
 :root[data-chat-page] .chat-room-item:focus-visible,
@@ -102,7 +102,7 @@
 
 @media (hover: hover) and (pointer: fine) {
 	:root[data-chat-page] .chat-bubble:not(.chat-bubble-share):hover {
-		transform: translateY(-1px);
+		transform: scale(1.008);
 	}
 
 	:root[data-chat-page] .chat-bubble.chat-bubble-svg-ready:not(.chat-bubble-share):hover .chat-bubble-bg {
@@ -256,42 +256,42 @@
 	border-color: var(--skin-line-soft);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-title,
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-check {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-title,
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .option-check {
 	color: var(--skin-accent);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-count,
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-footer {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-count,
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-footer {
 	color: var(--skin-text-mute);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-name {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .option-name {
 	color: var(--skin-text);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-desc {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .option-desc {
 	color: var(--skin-text-dim);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .option-badge {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .option-badge {
 	border-color: color-mix(in oklab, var(--skin-accent) 40%, var(--skin-line));
 	background: var(--skin-accent-soft);
 	color: var(--skin-accent);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option:hover,
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option:focus-visible {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-option:hover,
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-option:focus-visible {
 	border-color: color-mix(in oklab, var(--skin-accent) 42%, var(--skin-line));
 	background-color: color-mix(in oklab, var(--skin-accent-soft) 56%, transparent);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option.is-selected {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-option.is-selected {
 	border-color: color-mix(in oklab, var(--skin-accent) 62%, var(--skin-line));
 	background-color: color-mix(in oklab, var(--skin-accent-soft) 84%, transparent);
 }
 
-:root[data-chat-page] .chat-window-header .site-style-switcher.is-chat .switcher-option::before {
+:root[data-chat-page] :is(.chat-window-header .site-style-switcher.is-chat, .switcher-popover.is-chat-popover) .switcher-option::before {
 	background: var(--skin-accent);
 }
 
@@ -388,12 +388,11 @@
 }
 
 /* ==========================================================================
-   2. Macaron 家族 10 套主题统一聊天室令牌桥接层
-   - 将当前激活皮肤的 --mj-* 语义变量自动映射到聊天室 :root --skin-* 变量；
-   - 让 #chat-page 以 inherit 承接 :root 的 --skin-*，确保任意单套皮肤仅需声明
-     :root[data-chat-page][data-theme-skin="<id>"] { --skin-*: ... } 即可完整生效！
+   2. Macaron 家族统一聊天室默认令牌桥接层（使用 :where() 零特异性兜底！）
+   - 仅作为缺省回退，确保 strawberry-lace / ocean-soda / cyber-vapor 等单套皮肤
+     各自声明的 :root[data-chat-page][data-theme-skin="<id>"] 令牌始终无条件胜出！
    ========================================================================== */
-:root[data-chat-page][data-theme-family="macaron"] {
+:where(:root[data-chat-page][data-theme-family="macaron"]) {
 	--skin-surface: var(--mj-paper, #fffdf8);
 	--chat-edge-bg: var(--mj-paper, #fffdf8);
 	--chat-navbar-bg: var(--mj-paper, #fffdf8);
@@ -418,7 +417,7 @@
 	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgba(84, 58, 42, 0.1));
 }
 
-:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+:where(:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"])) {
 	--skin-surface: var(--mj-paper, #241f2b);
 	--chat-edge-bg: var(--mj-paper, #241f2b);
 	--chat-navbar-bg: var(--mj-paper, #241f2b);
@@ -443,9 +442,9 @@
 	--chat-bubble-drop-shadow: drop-shadow(0 3px 7px rgba(6, 3, 12, 0.4));
 }
 
-/* 将 #chat-page 释放为承接 :root 皮肤令牌的透明继承层（覆盖 tokens.css 默认的 #chat-page 声明） */
-:root[data-chat-page][data-theme-family="macaron"] #chat-page,
-:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page {
+/* 将 #chat-page 释放为承接 :root 皮肤令牌的透明继承层（使用 :where() 保持低于皮肤级规则，绝不反向覆盖具名皮肤） */
+:where(:root[data-chat-page][data-theme-family="macaron"] #chat-page),
+:where(:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page) {
 	--skin-surface: inherit;
 	--chat-edge-bg: inherit;
 	--chat-navbar-bg: inherit;
@@ -485,7 +484,9 @@
    亮色：燕麦 20×20 点阵手账纸画布 + 象牙棉纸虚线缝边气泡 + 草莓奶油自发气泡 + 暖可可墨色
    暗色：深夜暖光台灯莓果紫灰手账桌，全文本严格满足 WCAG AA >= 4.5:1
    ========================================================================== */
-:root[data-chat-page][data-theme-skin="zakka-paper"] {
+:root[data-chat-page][data-theme-skin="zakka-paper"],
+:root[data-chat-page][data-theme-skin="zakka-paper"] #chat-page,
+:root[data-chat-page][data-theme-skin="zakka-paper"] #chat-modal-layer {
 	--skin-surface: #fffdf8;
 	--chat-edge-bg: #fffdf8;
 	--chat-navbar-bg: #fffdf8;
@@ -514,7 +515,9 @@
 	--zp-chat-self-stitch: color-mix(in srgb, var(--mj-accent, #df7b97) 44%, var(--mj-border-strong, #d5c3ae));
 }
 
-:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]),
+:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page,
+:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-modal-layer {
 	--skin-surface: #25202d;
 	--chat-edge-bg: #25202d;
 	--chat-navbar-bg: #25202d;
@@ -543,13 +546,20 @@
 	--zp-chat-self-stitch: color-mix(in srgb, var(--mj-accent, #f19cb4) 44%, rgba(212, 188, 200, 0.22));
 }
 
-/* 燕麦 20×20 点阵手账纸画布（使用 scroll 平铺点阵，零视差重绘） */
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-panel.chat-center-workspace {
+/* 燕麦 20×20 点阵手账纸画布（仅在点阵背景模式生效，清空底层默认点阵避免双重摩尔纹，尊重用户纯色/微光/壁纸选择） */
+:root[data-chat-page][data-theme-skin="zakka-paper"][data-chat-bg="dots"] .chat-panel.chat-center-workspace {
 	background-color: var(--skin-canvas) !important;
 	background-image: var(--zp-chat-dot) !important;
 	background-size: 20px 20px !important;
 	background-repeat: repeat !important;
 	background-attachment: scroll !important;
+}
+
+:root[data-chat-page][data-theme-skin="zakka-paper"][data-chat-bg="dots"]
+	.chat-center-workspace
+	> .chat-panel-bg-layer
+	> .chat-panel-bg-scrim {
+	background-image: none;
 }
 
 /* 顶栏与输入坞：柔和棉纸与手工虚线分隔 */

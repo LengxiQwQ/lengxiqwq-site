@@ -371,20 +371,23 @@ export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
 			const api = getApi();
 			const dur = api?.getState().duration ?? state.duration;
 			if (!dur || !Number.isFinite(dur) || dur <= 0) {
-				// 若尚未加载音频元数据，先启动播放并在就绪后跳到该句歌词
+				// 若尚未加载音频元数据，仅在未播放时启动播放，并监听 fm:time 在元数据就绪后跳到最新点击的歌词句
 				ensureAndCall((a) => {
-					a.togglePlay();
+					const st = a.getState();
+					if (!st.isPlaying) {
+						a.togglePlay();
+					}
 					const onReady = () => {
 						const readyDur = a.getState().duration;
 						if (readyDur && readyDur > 0) {
-							window.removeEventListener("fm:timeupdate", onReady);
-							a.seekToTime(seconds);
+							window.removeEventListener("fm:time", onReady);
+							a.seekToTime(Math.max(0, Math.min(readyDur, seconds)));
 						}
 					};
-					window.addEventListener("fm:timeupdate", onReady);
+					window.addEventListener("fm:time", onReady);
 					setTimeout(
-						() => window.removeEventListener("fm:timeupdate", onReady),
-						5000,
+						() => window.removeEventListener("fm:time", onReady),
+						6000,
 					);
 				});
 				return;

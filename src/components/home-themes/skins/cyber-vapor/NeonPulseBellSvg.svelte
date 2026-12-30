@@ -1,9 +1,9 @@
 <!-- 复古未来星顶合成器按铃（品红/冰川青双色声波弧，52×40 扁平哑光矢量） -->
 <svg
 	class="mj-bell-svg cv-bell-svg"
-	viewBox="0 0 56 44"
+	viewBox="0 0 56 40"
 	width="52"
-	height="40"
+	height="37"
 	fill="none"
 	aria-hidden="true"
 >

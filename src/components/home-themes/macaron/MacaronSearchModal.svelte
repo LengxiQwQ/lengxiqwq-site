@@ -62,6 +62,7 @@ async function fetchRemotePostsIndex(): Promise<MacaronPost[]> {
 <script lang="ts">
 import { tick, untrack } from "svelte";
 import { shellDataStore } from "../services/shellDataStore.svelte";
+import { acquireDocumentScrollLock } from "../services/themeRuntime.svelte";
 import { CURATED_SEARCH_EMPTY_STICKER } from "./curatedStickers";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronProject } from "./types";
@@ -119,9 +120,6 @@ function ensureRemotePosts(forceRetry = false) {
 function closeForNavigation() {
 	skipFocusRestore = true;
 	previousActiveEl = null;
-	if (typeof document !== "undefined") {
-		document.documentElement.style.overflow = "";
-	}
 	onClose();
 }
 
@@ -255,12 +253,11 @@ $effect(() => {
 		skipFocusRestore = false;
 		untrack(() => ensureRemotePosts());
 		previousActiveEl = document.activeElement as HTMLElement | null;
-		const prevOverflow = document.documentElement.style.overflow;
-		document.documentElement.style.overflow = "hidden";
+		const releaseScrollLock = acquireDocumentScrollLock();
 		activeIndex = 0;
 		void tick().then(() => inputEl?.focus());
 		return () => {
-			document.documentElement.style.overflow = prevOverflow;
+			releaseScrollLock();
 		};
 	}
 	query = "";
@@ -520,7 +517,7 @@ $effect(() => {
 		gap: 0.6rem;
 		padding: 0.85rem 0.98rem;
 		border-bottom: 1px solid var(--mj-border);
-		background-color: var(--mj-paper-warm);
+		background-color: var(--ui-panel-bg, var(--mj-paper));
 		border-radius: 5px 5px 0 0;
 		transition: border-bottom-color 0.18s ease;
 	}

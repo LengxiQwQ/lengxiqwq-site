@@ -217,7 +217,6 @@ export function initFcircleManager(): void {
 	// 监听 Swup / Astro 切页完成
 	document.addEventListener("astro:page-load", applySavedFcircleView);
 	document.addEventListener("swup:content:replace", applySavedFcircleView);
-	document.addEventListener("swup:contentReplaced", applySavedFcircleView);
 
 	// 页面可见性变化时刷新
 	document.addEventListener("visibilitychange", () => {

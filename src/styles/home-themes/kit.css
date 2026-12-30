@@ -28,7 +28,7 @@
 	text-decoration: none;
 	cursor: pointer;
 	transition:
-		transform var(--ui-btn-dur, 0.18s) var(--ui-ease, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		transform var(--ui-btn-dur, 0.2s) var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
 		border-color 0.16s ease,
 		background-color 0.16s ease,
 		color 0.16s ease,
@@ -158,10 +158,10 @@
 	color: var(--mj-seal-ink, #b63f51);
 }
 
-/* 统一微缩按压手感（零位移防抖动） */
+/* 统一非线性微缩按压手感（零位移防抖动） */
 :where(.ui-btn:hover:not(:disabled)),
 :where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):hover:not(:disabled) {
-	transform: scale(var(--ui-btn-hover-scale, 1.025));
+	transform: scale(var(--ui-btn-hover-scale, var(--mj-scale-control, 1.028)));
 }
 
 :where(.ui-btn:active:not(:disabled)),
@@ -196,7 +196,7 @@
 	text-decoration: none;
 	cursor: pointer;
 	transition:
-		transform var(--ui-btn-dur, 0.18s) var(--ui-ease, cubic-bezier(0.25, 0.1, 0.25, 1)),
+		transform var(--ui-btn-dur, 0.2s) var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
 		border-color 0.16s ease,
 		background-color 0.16s ease,
 		color 0.16s ease,
@@ -230,11 +230,10 @@
 :where(.ui-icon-btn[data-variant="dashed-circle"]:focus-visible:not(:disabled)),
 :where(.ui-icon-btn[data-variant="dashed-circle"].is-open) {
 	border-style: dotted;
-	border-width: 2px;
 }
 
 :where(.ui-icon-btn:hover:not(:disabled)) {
-	transform: scale(1.04);
+	transform: scale(var(--mj-scale-icon, 1.05));
 }
 
 :where(.ui-icon-btn:active:not(:disabled)) {

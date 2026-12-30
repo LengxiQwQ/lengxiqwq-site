@@ -1,4 +1,5 @@
 <script lang="ts">
+import { themeRuntime } from "../../services/themeRuntime.svelte";
 import type { ProfileBoardSlotProps } from "../macaronSkinRegistry.svelte";
 
 let {
@@ -9,6 +10,11 @@ let {
 }: ProfileBoardSlotProps = $props();
 
 let avatarSwinging = $state(false);
+
+$effect(() => {
+	void themeRuntime.skin;
+	avatarSwinging = false;
+});
 
 function triggerAvatarSwing() {
 	if (avatarSwinging) return;
@@ -23,7 +29,8 @@ function triggerAvatarSwing() {
 </script>
 
 <!-- 草莓奶油格纹布面钉板 + 缎带蝴蝶结扣 + 心形穿线孔拍立得头像 -->
-<div class="av01-gingham-pinboard">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="av01-gingham-pinboard" onmouseenter={triggerAvatarSwing}>
 	<span class="mj-tape mj-tape-lemon av01-board-tape is-left" aria-hidden="true"></span>
 	<span class="mj-tape mj-tape-mint av01-board-tape is-right" aria-hidden="true"></span>
 
@@ -36,11 +43,9 @@ function triggerAvatarSwing() {
 		</svg>
 	</span>
 
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="av01-pendulum"
 		class:is-swinging={avatarSwinging}
-		onmouseenter={triggerAvatarSwing}
 		onanimationend={(e) => {
 			if (e.target === e.currentTarget) {
 				avatarSwinging = false;

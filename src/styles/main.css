@@ -191,9 +191,9 @@ html {
     .card-base,
     .btn-plain,
     .btn-regular {
-        transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
-        transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-        transition-duration: 0.15s;
+        transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, transform, box-shadow;
+        transition-timing-function: var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1));
+        transition-duration: 0.2s;
     }
 
     /* 长文章离屏代码块、大型表格与评论区渲染隔离：屏幕外节点跳过实时样式重算与布局，立降 75%+ 长文换肤/切暗色主线程开销 */
@@ -480,9 +480,11 @@ html {
         @apply transition-colors duration-150 flex items-center justify-center bg-(--card-bg) hover:bg-(--btn-card-bg-hover)
         active:bg-(--btn-card-bg-active)
     }
-    /* 全局通用禁用按钮/链接样式规范 */
-    .btn-disabled,
-    :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled) {
+    /* 全局通用禁用按钮/链接样式规范（限定非自定义主题，避免覆盖马卡龙热力图未来格、摇签与翻页钮） */
+    html:not([data-home-theme-active="true"]) :is(
+        .btn-disabled,
+        :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled)
+    ) {
         opacity: 0.45 !important;
         color: rgb(156 163 175) !important;
         border-color: rgba(156, 163, 175, 0.3) !important;
@@ -494,23 +496,23 @@ html {
         box-shadow: none !important;
         text-decoration: none !important;
     }
-    :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled):hover {
+    html:not([data-home-theme-active="true"]) :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled):hover {
         background-color: rgba(156, 163, 175, 0.08) !important;
         color: rgb(156 163 175) !important;
         border-color: rgba(156, 163, 175, 0.3) !important;
     }
-    :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled) * {
+    html:not([data-home-theme-active="true"]) :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled) * {
         color: inherit !important;
         fill: currentColor !important;
         pointer-events: none !important;
     }
 
-    :is(.dark, .dark *) :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled) {
+    html.dark:not([data-home-theme-active="true"]) :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled) {
         color: rgb(115 115 115) !important;
         border-color: rgba(115, 115, 115, 0.25) !important;
         background-color: rgba(255, 255, 255, 0.04) !important;
     }
-    :is(.dark, .dark *) :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled):hover {
+    html.dark:not([data-home-theme-active="true"]) :is(button, a, span, .btn, .btn-plain, .btn-regular, .btn-card):is(:disabled, [aria-disabled="true"], .disabled):hover {
         background-color: rgba(255, 255, 255, 0.04) !important;
         color: rgb(115 115 115) !important;
         border-color: rgba(115, 115, 115, 0.25) !important;

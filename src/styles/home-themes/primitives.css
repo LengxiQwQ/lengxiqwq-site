@@ -214,12 +214,14 @@ html.dark .mj-tape {
 	color: var(--mj-ink-3);
 	text-decoration: none;
 	white-space: nowrap;
-	transition: color 0.16s ease, gap 0.18s ease;
+	transition:
+		color 0.16s ease,
+		transform 0.2s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 }
 
 .mj-divider-more:hover {
 	color: var(--mj-accent-ink);
-	gap: 0.34rem;
+	transform: scale(1.03);
 }
 
 /* 4b. 侧栏紧凑手账章节标头（与主栏 .mj-notebook-divider 共用彩铅+虚线语法） */
@@ -296,8 +298,7 @@ html.dark .mj-tape {
 .mj-btn-dashed.is-square:focus-visible:not(:disabled),
 .mj-btn-dashed.is-square.is-open {
 	border-style: dotted;
-	border-width: 2px;
-	transform: scale(1.04);
+	transform: scale(var(--mj-scale-icon, 1.05));
 }
 
 .mj-btn-dashed.is-square:active:not(:disabled) {
@@ -346,7 +347,7 @@ html.dark .mj-tape {
 	box-shadow: none;
 	cursor: pointer;
 	transition:
-		transform 0.2s var(--mj-ease-paper),
+		transform 0.2s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
 		border-color 0.18s ease;
 }
 
@@ -386,7 +387,7 @@ html.dark .mj-tape {
 
 .mj-washi-tag:hover {
 	border-color: var(--tag-edge);
-	transform: scale(1.025);
+	transform: scale(var(--mj-scale-control, 1.028));
 	box-shadow: none;
 }
 

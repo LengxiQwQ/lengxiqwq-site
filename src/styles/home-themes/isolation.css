@@ -63,9 +63,7 @@ html[data-home-theme][data-home-theme-active="true"] #content-panel {
 
 html[data-home-theme][data-home-theme-active="true"] #content-panel-inner,
 html[data-home-theme][data-home-theme-active="true"] #main-grid,
-html[data-home-theme][data-home-theme-active="true"] #content-column,
-html[data-home-theme][data-home-theme-active="true"] #swup-container,
-html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
+html[data-home-theme][data-home-theme-active="true"] #content-column {
 	display: block !important;
 	width: 100% !important;
 	max-width: none !important;
@@ -78,43 +76,35 @@ html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
 	filter: none !important;
 }
 
+/* #swup-container 与 #content-wrapper 保留 transform / opacity / transition，直接复用流萤 GPU 切页进出场动画 */
+html[data-home-theme][data-home-theme-active="true"] #swup-container,
+html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
+	display: block !important;
+	width: 100% !important;
+	max-width: none !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	gap: 0 !important;
+	overflow: visible !important;
+	filter: none !important;
+}
+
 /* 禁用 #main-grid 自带的 Tailwind 700ms 过渡，防止三栏切页时列宽与间距滞后抖动 */
 html[data-home-theme][data-home-theme-active="true"] #main-grid {
 	transition: none !important;
 }
 
-/* #content-wrapper 带有 .onload-animation（默认 opacity:0），关闭动画后必须保持 opacity:1，淡入淡出仅由外层 #swup-container 承担 */
-html[data-home-theme][data-home-theme-active="true"] #content-wrapper {
-	opacity: 1 !important;
-}
-
-/* 常驻壳层模式下禁用子页内部 .onload-animation 的 translateY 弹跳，保持卡片平滑呈现 */
-html[data-home-theme-active="true"][data-theme-chrome="persistent"] #swup-container .onload-animation {
+/* 常驻壳层模式下保留流萤切页进出场过渡，仅禁用首屏静置时子页卡片自带的重复 onload 弹跳 */
+html[data-home-theme-active="true"][data-theme-chrome="persistent"] #content-wrapper .onload-animation {
 	animation: none !important;
 	opacity: 1 !important;
 	transform: none !important;
 }
 
-/* Swup 局部热切页（零空白消失断层 + 零半透明卡顿）：
-   - 新页 HTML 与新 CSS 尚未全部就绪并替换进 DOM 前，旧内容始终保持 100% 清晰可见（opacity: 1）
-   - 新页 DOM 换入瞬间通过纯合成线程关键帧做 110ms 轻柔显现，绝不滞留半透明残影 */
-html[data-home-theme-active="true"][data-theme-chrome="persistent"] #swup-container.transition-main {
-	opacity: 1 !important;
-	transform: none !important;
-	transition: none !important;
-}
-
-html[data-home-theme-active="true"][data-theme-chrome="persistent"].is-rendering #swup-container > #content-wrapper {
-	animation: mjSwupContentSwap 0.11s cubic-bezier(0.22, 1, 0.36, 1) both !important;
-}
-
-@keyframes mjSwupContentSwap {
-	from {
-		opacity: 0.78;
-	}
-	to {
-		opacity: 1;
-	}
+/* 切页滚顶期间临时暂停高开销 SVG 毛边滤镜重栅格化，保证 60/120fps 顺滑滚顶零卡顿 */
+html.is-nav-scrolling .mj-journal-sheet::before,
+html.is-nav-scrolling .mj-frosted-sheet::before {
+	filter: none !important;
 }
 
 html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-hero-top {
@@ -315,15 +305,10 @@ html:not([data-mj-sfx="on"]) .mj-only-sfx-on {
 
 /* 移动端左右侧栏与页脚位于 #swup-container 下方，关闭其 CSS Scroll Anchoring，
    防止 /dynamic/ 等异步内容撑高正文时浏览器把视口弹射到下方侧栏；
-   同时对底部复杂签名/探头角色页脚开启离屏渲染隔离，降低长文页换肤重算开销 */
+   注：严禁给 .mj-footer-zone 加 content-visibility: auto（会隐式开启 paint 裁切，把高出顶边的探头店员发言气泡整块切掉！） */
 html[data-home-theme-active="true"][data-theme-chrome="persistent"]
 	:is(#theme-rail-left, #theme-rail-right, #theme-chrome-bottom) {
 	overflow-anchor: none;
-}
-
-html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-chrome-bottom .mj-footer-zone {
-	content-visibility: auto;
-	contain-intrinsic-size: auto 360px;
 }
 
 /* ==========================================================================
@@ -341,9 +326,44 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-chrom
 	min-height: var(--mj-nav-h, 66px);
 }
 
-/* 常驻子页模式下把悬浮目录上移避让右下角和纸进度书签 */
+/* 常驻子页模式下把悬浮目录上移避让右下角和纸进度书签，并在窄屏/2dppx 下与书签右缘保持对齐 */
 html[data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
-	bottom: 8.5rem;
+	right: 18px;
+	bottom: 9.2rem;
+}
+
+@media (max-width: 1560px) {
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
+		right: 0.35rem;
+		bottom: 9rem;
+	}
+}
+
+@media (max-width: 680px) {
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
+		right: 0.25rem;
+		bottom: 9.4rem;
+	}
+}
+
+/* 消除文章页 (#post-comments.mb-6)、友链、留言板、时间线末尾卡片的 trailing margin-bottom，
+   防止 #content-column BFC 底部凭空多出 16~24px 把双侧栏向下拖出中栏底边！ */
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+	#content-wrapper
+	> :last-child,
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+	#content-wrapper
+	> :last-child
+	> :last-child:is(#post-comments, .card-base),
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+	#content-wrapper
+	#post-comments,
+html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+	#content-wrapper
+	.timeline-list
+	> :last-child
+	.card-base {
+	margin-bottom: 0 !important;
 }
 
 html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
@@ -447,9 +467,13 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-the
 		gap: 1.2rem !important;
 	}
 	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		align-items: start;
+		display: block;
+		column-count: 2;
+		column-gap: 1.2rem;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail > section {
+		break-inside: avoid;
+		margin-bottom: 1.2rem;
 	}
 	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
 		#theme-rail-right
@@ -490,6 +514,10 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-the
 		display: flex;
 		flex-direction: column;
 		align-items: stretch;
+		column-count: auto;
+	}
+	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail > section {
+		margin-bottom: 0;
 	}
 	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
 		:is(#theme-rail-left .mj-left-rail, #theme-rail-right .mj-right-rail) {
@@ -597,29 +625,10 @@ html.is-theme-switching::view-transition-new(root) {
 	}
 }
 
-/* 浏览器原生表面融入杂货铺手账世界（仅在手账家族主题激活时接管） */
+/* 浏览器原生表面融入杂货铺手账世界（不强行覆写根文档实底 ::-webkit-scrollbar-track，避免在顶栏与全宽壁纸右侧切出纯色竖缝） */
 html[data-theme-family="macaron"][data-home-theme-active="true"] ::selection {
 	background: var(--mj-accent-soft);
 	color: var(--mj-accent-ink);
-}
-
-html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar {
-	width: 9px;
-	height: 9px;
-}
-
-html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar-track {
-	background: var(--mj-bg);
-}
-
-html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb {
-	background: var(--mj-border-strong);
-	border-radius: 999px;
-	border: 2px solid var(--mj-bg);
-}
-
-html[data-theme-family="macaron"][data-home-theme-active="true"] ::-webkit-scrollbar-thumb:hover {
-	background: var(--mj-accent);
 }
 
 :is(#macaron-journal-root, .mj-shell, .theme-chrome-only) :focus-visible {

@@ -154,8 +154,19 @@ html[data-home-theme="theme-cyber-vapor"] {
 	--ui-spring: cubic-bezier(0.3, 1.32, 0.56, 1);
 	--ui-paper-grain: var(--cv-poster-grain);
 	--ui-linen-weave: var(--cv-sleeve-grid);
+	--ui-scallop-top: none;
 	--ui-wave-accent: var(--cv-wave-magenta);
+	--ui-wave-warm: var(--cv-wave-amber);
 	--v01-wave-accent: var(--cv-wave-magenta);
+	--mj-bell-seat-mb: -2px;
+	--mj-petal-bg: rgba(176, 156, 255, 0.56);
+	--mj-petal-border: rgba(33, 159, 181, 0.48);
+	--mj-petal-radius: 2px;
+	--v01-dango-pink: var(--cv-magenta);
+	--v01-dango-cream: var(--cv-violet);
+	--v01-dango-matcha: var(--cv-cyan);
+	--v01-dango-stroke: var(--mj-ink-2);
+	--v01-dango-guide: var(--mj-border-strong);
 	--ui-btn-radius: 7px;
 	--ui-soft-btn-radius: 7px;
 	--ui-btn-border-width: 1.5px;
@@ -461,6 +472,29 @@ html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-navbar-wrap
 	pointer-events: none;
 }
 
+/* 霓虹磁带音像店：把通用和纸胶带替换为利落双色 VHS 封签条 + 音像店封底硬边徽标 */
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-tape {
+	background: var(--cv-vhs-ribbon);
+	opacity: 0.78;
+	clip-path: none;
+	-webkit-mask-image: none;
+	mask-image: none;
+	border-radius: 2px;
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-search-dialog {
+	border-radius: 12px;
+	border-top: 2.5px solid var(--cv-magenta);
+}
+
+html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-footer-seal {
+	border-radius: 5px;
+	border: 1.5px solid var(--cv-magenta);
+	background-color: var(--cv-magenta-soft);
+	color: var(--cv-magenta-ink);
+	box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--cv-cyan) 44%, transparent);
+}
+
 /* 页脚音像封底卡片顶部 3px 三色 VHS 脊条 */
 html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-footer-card {
 	border-radius: 10px;
@@ -664,10 +698,10 @@ html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme
 	color: var(--cv-cyan-ink);
 }
 
-/* 收藏级唱片/项目/相册封套框卡片 */
+/* 收藏级唱片/项目/相册封套框卡片（.timeline-card 保持 overflow: visible 以免裁切时间轴竖线与内部卡片缩放） */
 html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme-active="true"]
 	#swup-container
-	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
+	:is(.friend-card, .project-card, .album-card, .fcircle-item, .fcircle-card) {
 	position: relative;
 	border-radius: 10px;
 	border: 1px solid var(--mj-border) !important;
@@ -860,8 +894,8 @@ html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme
 	box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--cv-chat-cyan) 44%, transparent);
 }
 
-/* 聊天室中央工作区：轻盈透视扫描点阵底纹（不影响壁纸与文字可读性） */
-:root[data-chat-page][data-theme-skin="cyber-vapor"]
+/* 聊天室中央工作区：仅在点阵模式下呈现轻盈扫描点阵底纹，绝不遮盖用户壁纸/纯色/微光设置 */
+:root[data-chat-page][data-theme-skin="cyber-vapor"][data-chat-bg="dots"]
 	.chat-center-workspace
 	> .chat-panel-bg-layer
 	> .chat-panel-bg-scrim {
@@ -873,7 +907,7 @@ html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"][data-home-theme
 :root[data-chat-page][data-theme-skin="cyber-vapor"]:is(
 		.dark:not([data-chat-scheme="light"]),
 		[data-chat-scheme="dark"]
-	)
+	)[data-chat-bg="dots"]
 	.chat-center-workspace
 	> .chat-panel-bg-layer
 	> .chat-panel-bg-scrim {

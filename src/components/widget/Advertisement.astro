@@ -181,7 +181,7 @@ const useContentPadding = !adConfig.padding;
   // 防止 Swup 切页重跑脚本时重复注册监听器（此脚本的 data-swup-ignore-script 在 define:vars 构建时可能丢失）
   if (!window.__advertisementInit) {
     window.__advertisementInit = true;
-    document.addEventListener("swup:contentReplaced", function () {
+    document.addEventListener("swup:content:replace", function () {
       setTimeout(initAd, 100);
     });
   }
@@ -189,11 +189,15 @@ const useContentPadding = !adConfig.padding;
 
 <style>
   .advertisement-widget {
-    transition: all 0.3s ease;
+    transform-origin: center center;
+    transition:
+      transform var(--dur-hover-card, 240ms) var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1)),
+      box-shadow var(--dur-hover-card, 240ms) var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1)),
+      border-color 0.2s ease;
   }
 
   .advertisement-widget:hover {
-    transform: translateY(-2px);
+    transform: scale(var(--scale-hover-subcard, 1.018));
   }
 
   @media (max-width: 768px) {

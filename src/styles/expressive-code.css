@@ -206,12 +206,12 @@ body.wallpaper-transparent .expressive-code .ec-collapse__gradient {
 
 .expressive-code .frame .copy button:hover {
   background: var(--btn-regular-bg-hover);
-  transform: translateY(-1px);
+  transform: scale(var(--scale-hover-icon, 1.05));
 }
 
 .expressive-code .frame .copy button:active {
   background: var(--btn-regular-bg-active);
-  transform: translateY(0) scale(var(--scale-98));
+  transform: scale(var(--scale-98, 0.96));
 }
 
 .expressive-code .frame .copy button:focus-visible {

@@ -38,6 +38,15 @@ import {
 	syncBannerHomeTextVisibility,
 	updateNavbarTransparency,
 } from "@/utils/setting-utils";
+import {
+	cancelSwupNavScroll,
+	captureSwupPreSwapSnapshot,
+	playCenterContentEnterAnimation,
+	playCenterContentLeaveAnimation,
+	runSwupPostSwapScroll,
+	type SwupPreSwapScrollSnapshot,
+	smoothScrollCurrentPageToTop,
+} from "@/utils/swup-scroll-transition";
 import { pathsEqual, url } from "@/utils/url-utils";
 
 /**
@@ -426,11 +435,37 @@ function resolveLiveHashTarget(
 	}
 }
 
+let pendingPreSwapSnapshot: SwupPreSwapScrollSnapshot | null = null;
+
 /**
  * Swup 页面切换编排（从 Layout.astro 迁出）。
  * 注册 link:click / content:replace / visit:start / page:view / visit:end 钩子。
  */
 function registerSwupHooks(): void {
+	window.swup.hooks.before("content:replace", () => {
+		pendingPreSwapSnapshot = captureSwupPreSwapSnapshot();
+	});
+
+	window.swup.hooks.on("visit:abort", () => {
+		pendingPreSwapSnapshot = null;
+		cancelSwupNavScroll();
+	});
+
+	window.swup.hooks.replace(
+		"scroll:top",
+		(
+			visit: unknown,
+			args: unknown,
+			defaultHandler: (v: unknown, a: unknown) => unknown,
+		) => {
+			if (document.documentElement.hasAttribute("data-home-theme-active")) {
+				smoothScrollCurrentPageToTop();
+				return;
+			}
+			return defaultHandler(visit, args);
+		},
+	);
+
 	// 非首页全屏模式与 overlay 一致（内容在最上面），首页 hero 结构回顶即可，
 	// 均无需自定义 swup 回顶行为，保留默认滚动到顶部
 	// TODO: temp solution to change the height of the banner
@@ -475,10 +510,16 @@ function registerSwupHooks(): void {
 		(visit?: {
 			to?: { url?: string; hash?: string };
 			history?: { popstate?: boolean };
+			scroll?: { target?: string | false };
 		}) => {
+			const snapshot = pendingPreSwapSnapshot;
+			pendingPreSwapSnapshot = null;
 			const rootEl = document.documentElement;
-			const wasCustomActive = rootEl.hasAttribute("data-home-theme-active");
-			const wasChatPage = rootEl.hasAttribute("data-chat-page");
+			const wasCustomActive =
+				snapshot?.wasCustomActive ??
+				rootEl.hasAttribute("data-home-theme-active");
+			const wasChatPage =
+				snapshot?.wasChatPage ?? rootEl.hasAttribute("data-chat-page");
 
 			const targetUrl = visit?.to?.url || window.location.pathname;
 			const isPopState = Boolean(visit?.history?.popstate);
@@ -511,8 +552,8 @@ function registerSwupHooks(): void {
 				window.scrollTo({ top: 0, behavior: "instant" });
 			}
 
-			// 自定义主题切页滚屏编排：syncHomeThemeForRoute 已即时切换 data-mj-is-home
-			// （非首页收起 #theme-hero-top、首页展开 #theme-hero-top），所有页面初始位置天然均为 scrollY = 0
+			// 自定义主题切页滚屏编排：新页 HTML/DOM 已就绪并同步 data-mj-is-home 后，
+			// 按左右双侧栏底边吸附的视觉解吸距离截断起点，再平滑可打断地滚回顶部 0
 			if (nowCustomActive) {
 				const hasHash = Boolean(visit?.to?.hash || targetUrl?.includes("#"));
 				const liveHashTarget = hasHash
@@ -520,29 +561,35 @@ function registerSwupHooks(): void {
 					: null;
 				const hasLiveHashAnchor = Boolean(liveHashTarget);
 
-				if (isPopState) {
-					if (wasChatPage !== nowChatPage) {
-						window.scrollTo({ top: 0, behavior: "instant" });
-					}
-				} else if (hasLiveHashAnchor && liveHashTarget) {
-					liveHashTarget.scrollIntoView({
-						behavior: "instant",
-						block: "start",
-					});
-				} else if (!hasLiveHashAnchor) {
-					window.scrollTo({ top: 0, behavior: "instant" });
-				}
+				runSwupPostSwapScroll(snapshot, {
+					nowCustomActive,
+					nowChatPage,
+					isPopState,
+					hasLiveHashAnchor,
+					liveHashTarget,
+					visit,
+				});
+			}
+
+			// 全站所有主题共享同一套 GPU 合成层入场动画（新中心页从下方轻盈上移淡入）
+			if (!isPopState && !nowChatPage) {
+				playCenterContentEnterAnimation();
 			}
 
 			initializeFloatingPanels();
 
-			// 只处理katex元素的容器，使用浏览器原生滚动条
-			scheduleContentOverflowEnhancements();
-
-			// 重新初始化图标加载器
-			import("@/utils/icon-loader").then(({ initIconLoader }) => {
-				initIconLoader();
-			});
+			// 将非首屏 DOM 扫描延后一拍，避免在切页滚顶动画首帧争抢主线程导致掉帧
+			const runDeferredEnhancements = () => {
+				scheduleContentOverflowEnhancements();
+				import("@/utils/icon-loader").then(({ initIconLoader }) => {
+					initIconLoader();
+				});
+			};
+			if (nowCustomActive && !isPopState && !nowChatPage) {
+				window.setTimeout(runDeferredEnhancements, 220);
+			} else {
+				runDeferredEnhancements();
+			}
 
 			// 重新初始化原版流萤 semifull 模式的滚动检测
 			if (navbar && !nowCustomActive) {
@@ -570,6 +617,7 @@ function registerSwupHooks(): void {
 			animation?: { wait?: boolean };
 			scroll?: { reset?: boolean };
 		}) => {
+			cancelSwupNavScroll();
 			// 新页 HTML 未拉取完之前绝不隐藏当前页面（Swup 4 官方 wait 选项，顶部进度条照常即时反馈）
 			if (visit.animation) {
 				visit.animation.wait = true;
@@ -604,8 +652,9 @@ function registerSwupHooks(): void {
 				document.documentElement.hasAttribute("data-chat-page");
 			const toChatPage = pathsEqual(visit.to.url, url("/chat/"));
 
-			// 自定义主题博客页间切页保留当前滚动位置交由 content:replace 平滑衔接，避免提前回顶闪出全屏 Hero
+			// 自定义主题博客页间切页：先播统一下移淡出动画，再保留滚动位置交由 content:replace 平滑滚顶衔接
 			if (isCustomActive && !fromChatPage && !toChatPage) {
+				playCenterContentLeaveAnimation();
 				return;
 			}
 
@@ -796,6 +845,7 @@ function registerSwupHooks(): void {
 export function setupSwupTransitions(): void {
 	if (typeof window !== "undefined") {
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, (e) => {
+			cancelSwupNavScroll();
 			const detail = (e as CustomEvent<{ themeId?: string }>).detail;
 			document.documentElement.style.overflow = "";
 			document.documentElement.classList.remove("is-page-transitioning");

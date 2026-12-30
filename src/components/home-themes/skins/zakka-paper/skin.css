@@ -7,9 +7,7 @@
 
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container {
-	--zp-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1' fill='%23ad9276' fill-opacity='0.22'/%3E%3C/svg%3E");
 	--zp-rule-line: rgba(182, 156, 128, 0.22);
-	--zp-margin-guide: color-mix(in srgb, var(--mj-accent) 26%, transparent);
 	--zp-tape-bg: repeating-linear-gradient(
 		-45deg,
 		color-mix(in srgb, var(--mj-accent) 44%, #fffdf8) 0 5px,
@@ -22,9 +20,7 @@ html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme
 
 html.dark[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container {
-	--zp-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='0.95' fill='%23ebceda' fill-opacity='0.095'/%3E%3C/svg%3E");
 	--zp-rule-line: rgba(214, 188, 200, 0.11);
-	--zp-margin-guide: color-mix(in srgb, var(--mj-accent) 28%, transparent);
 	--zp-tape-bg: repeating-linear-gradient(
 		-45deg,
 		color-mix(in srgb, var(--mj-accent) 36%, #2b2333) 0 5px,
@@ -35,13 +31,13 @@ html.dark[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-
 	--zp-kraft-pill: color-mix(in srgb, var(--mj-kraft) 78%, var(--mj-paper));
 }
 
-/* 1. 通用子页卡片：燕麦哑光棉纸 + 轻柔 20×20 手账点阵底纹 */
+/* 1. 通用子页卡片：干净哑光燕麦棉纸（点阵纸仅用于页面大背景 body，文章与卡片内部绝不重复铺设点阵底纹） */
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
 	.card-base {
 	background-color: var(--mj-paper) !important;
-	background-image: var(--zp-dot-pattern);
-	background-size: 20px 20px;
+	background-image: var(--ui-paper-grain, none);
+	background-size: 180px 180px;
 	background-repeat: repeat;
 	border-color: var(--mj-border) !important;
 	box-shadow:
@@ -132,27 +128,7 @@ html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme
 	font-variant-numeric: tabular-nums;
 }
 
-/* 3. 正文 / 关于页 (/posts/*, /about/)：左侧双线手账留白边线 + 轻彩铅章节底纹 + 便签横线引用块 */
-@media (min-width: 768px) {
-	html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
-		#swup-container
-		.card-base:has(.markdown-content) {
-		position: relative;
-		background-image:
-			linear-gradient(
-				to right,
-				transparent 22px,
-				var(--zp-margin-guide) 22px 23px,
-				transparent 23px 26px,
-				var(--zp-margin-guide) 26px 27px,
-				transparent 27px
-			),
-			var(--zp-dot-pattern);
-		background-size: 100% 100%, 20px 20px;
-		background-repeat: no-repeat, repeat;
-	}
-}
-
+/* 3. 正文 / 关于页 (/posts/*, /about/)：纯净高易读纸面 + 轻彩铅章节底纹 + 便签横线引用块 */
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
 	.markdown-content
@@ -288,14 +264,14 @@ html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
 	.tag-item:hover {
-	transform: translateY(-1.5px);
+	transform: scale(var(--mj-scale-control, 1.028));
 	box-shadow: var(--mj-shadow-paper);
 }
 
-/* 6. 友链 (/friends/)、朋友圈 (/fcircle/)、项目 (/projects/)、时间线 (/timeline/)、相册 (/gallery/) 纸品卡片精修 */
+/* 6. 友链 (/friends/)、朋友圈 (/fcircle/)、项目 (/projects/)、时间线 (/timeline/)、相册 (/gallery/) 纸品卡片精修（统一走 subpage-skin.css 非线性缩放，严禁上移） */
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
-	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card) {
+	:is(.friend-card, .project-card, .album-card, .timeline-card > .card-base, .fcircle-item, .fcircle-card) {
 	background-color: var(--mj-paper) !important;
 	background-image: linear-gradient(
 		to bottom,
@@ -304,15 +280,15 @@ html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme
 	);
 	border-color: var(--mj-border) !important;
 	transition:
-		transform 0.2s var(--mj-ease-paper),
+		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		border-color 0.2s ease,
-		box-shadow 0.22s var(--mj-ease-paper);
+		box-shadow var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
-	:is(.friend-card, .project-card, .album-card, .timeline-card, .fcircle-item, .fcircle-card):hover {
-	transform: translateY(-2px);
+	:is(.friend-card, .project-card, .album-card, .timeline-card > .card-base, .fcircle-item, .fcircle-card):hover {
+	transform: scale(var(--mj-scale-subcard, 1.018));
 	border-color: color-mix(in srgb, var(--mj-accent) 48%, var(--mj-kraft-border)) !important;
 	box-shadow: var(--mj-shadow-hover);
 }

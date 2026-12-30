@@ -1,4 +1,4 @@
-<svg class="mj-bell-svg os-ramune-bell-svg" viewBox="0 0 56 44" width="52" height="40" aria-hidden="true">
+<svg class="mj-bell-svg os-ramune-bell-svg" viewBox="0 0 56 40.5" width="52" height="38" aria-hidden="true">
 	<!-- 按下玻璃珠瞬间迸出的晴空气泡声波与微光 -->
 	<g class="mj-bell-waves">
 		<path

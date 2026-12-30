@@ -7,8 +7,12 @@ import {
 	countRecentHeatmapEntries,
 	getTodayInfo,
 } from "../services/calendarModel";
+import { themeRuntime } from "../services/themeRuntime.svelte";
 import VhsCoverAvatarBoard from "../skins/cyber-vapor/VhsCoverAvatarBoard.svelte";
-import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
+import {
+	getAllMacaronSkins,
+	getMacaronSkinConfig,
+} from "../skins/macaronSkinRegistry.svelte";
 import PortholeAvatarBoard from "../skins/ocean-soda/PortholeAvatarBoard.svelte";
 import GinghamAvatarBoard from "../skins/strawberry-lace/GinghamAvatarBoard.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
@@ -107,6 +111,12 @@ const monthCalendar = $derived(buildMonthCalendar(activityMap));
 const todayInfo = getTodayInfo();
 const recentTotalEntries = $derived(countRecentHeatmapEntries(heatmapWeeks));
 
+// 切皮肤时清理未触发 animationend 的摇摆状态，避免切回后卡死
+$effect(() => {
+	void themeRuntime.skin;
+	avatarSwinging = false;
+});
+
 function handleAvatarTap() {
 	if (avatarClickResetTimer) clearTimeout(avatarClickResetTimer);
 	avatarClicks += 1;
@@ -116,7 +126,10 @@ function handleAvatarTap() {
 		avatarSecretActive = true;
 		avatarBurstKey = Date.now();
 		playZakkaSfx("confetti");
-		onCopyToast("隐藏彩蛋触发！送你一屉热腾腾的小笼包 OωO");
+		const skinToast =
+			getMacaronSkinConfig(themeRuntime.skin).avatarEasterEggToast ??
+			"隐藏彩蛋触发！送你一屉热腾腾的小笼包 OωO";
+		onCopyToast(skinToast);
 		avatarSecretTimer = setTimeout(() => {
 			avatarSecretActive = false;
 			avatarSecretTimer = null;
@@ -210,11 +223,25 @@ onMount(() => {
 			openSocialPopover = null;
 		}
 	};
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (e.key === "Escape" && openSocialPopover) {
+			clearPopoverHideTimer();
+			openSocialPopover = null;
+		}
+	};
+	const onSwupReplace = () => {
+		clearPopoverHideTimer();
+		openSocialPopover = null;
+	};
 	document.addEventListener("visibilitychange", onVisibilityChange);
 	document.addEventListener("pointerdown", onPointerDown);
+	document.addEventListener("keydown", onKeyDown);
+	document.addEventListener("swup:content:replace", onSwupReplace);
 	return () => {
 		document.removeEventListener("visibilitychange", onVisibilityChange);
 		document.removeEventListener("pointerdown", onPointerDown);
+		document.removeEventListener("keydown", onKeyDown);
+		document.removeEventListener("swup:content:replace", onSwupReplace);
 		if (avatarClickResetTimer) clearTimeout(avatarClickResetTimer);
 		if (avatarSecretTimer) clearTimeout(avatarSecretTimer);
 		clearPopoverHideTimer();
@@ -256,7 +283,8 @@ onMount(() => {
 							onAvatarTap={handleAvatarTap}
 						/>
 					{:else}
-						<div class="mj-board-header">
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div class="mj-board-header" onmouseenter={triggerAvatarSwing}>
 							<!-- 左上莓粉斜纹 + 右下薄荷斜纹两条手账和纸胶带贴纸 -->
 							<span class="mj-board-washi is-left" aria-hidden="true"></span>
 							<span class="mj-board-washi is-right" aria-hidden="true"></span>
@@ -271,11 +299,9 @@ onMount(() => {
 								</svg>
 							</span>
 
-							<!-- svelte-ignore a11y_no_static_element_interactions -->
 							<div
 								class="mj-avatar-pendulum"
 								class:is-swinging={avatarSwinging}
-								onmouseenter={triggerAvatarSwing}
 								onanimationend={(e) => {
 									if (e.target === e.currentTarget) {
 										avatarSwinging = false;
@@ -607,16 +633,18 @@ onMount(() => {
 					<div class="mj-heatmap-grid" role="img" aria-label="近 15 周更新集章记录">
 						{#each heatmapWeeks as week, wIdx (wIdx)}
 							<div class="mj-heat-col">
-								{#each week as cell (cell.date)}
+								{#each week as cell, dIdx (cell.date)}
 									<button
 										type="button"
 										class={`mj-heat-cell lv-${cell.level}`}
 										class:is-future={cell.future}
 										disabled={cell.future}
+										tabindex={wIdx === heatmapWeeks.length - 1 && dIdx === 0 ? 0 : -1}
 										aria-label={`${cell.date}：${cell.count} 条记录`}
 										onmouseenter={() => (hoveredCell = cell)}
 										onfocus={() => (hoveredCell = cell)}
 										onmouseleave={() => (hoveredCell = null)}
+										onblur={() => (hoveredCell = null)}
 									></button>
 								{/each}
 							</div>
@@ -677,7 +705,7 @@ onMount(() => {
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
-		padding-top: 0.25rem;
+		padding-top: 0;
 		height: fit-content;
 	}
 

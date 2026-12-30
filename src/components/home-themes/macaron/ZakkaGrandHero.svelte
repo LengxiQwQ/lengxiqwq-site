@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
 import { getSiteTodayDotStamp } from "../services/calendarModel";
+import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
 import {
 	CURATED_DEFAULT_INDICES,
 	CURATED_HERO_ANCHORS,
@@ -57,6 +58,18 @@ const HERO_QUICK_LINKS = [
 ] as const;
 
 const DOILY_TONES = ["pink", "mint", "lemon", "sky", "lavender"] as const;
+const allSkins = getAllMacaronSkins();
+let swingingDoilyIdx = $state<number | null>(null);
+
+function triggerDoilySwing(idx: number) {
+	if (
+		typeof window !== "undefined" &&
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches
+	) {
+		return;
+	}
+	swingingDoilyIdx = idx;
+}
 
 async function handleHeroSocialClick(e: MouseEvent, link: MacaronProfileLink) {
 	const handled = await handleQuickCopySocialClick(e, link, onCopyToast);
@@ -491,6 +504,19 @@ function handleStickerPointerMove(e: PointerEvent, sticker: HeroSticker) {
 	);
 }
 
+function handleStickerPointerCancel(e: PointerEvent, sticker: HeroSticker) {
+	if (draggingId !== sticker.id || dragPointerId !== e.pointerId) return;
+	const target = e.currentTarget as HTMLElement;
+	try {
+		if (target.hasPointerCapture(e.pointerId)) {
+			target.releasePointerCapture(e.pointerId);
+		}
+	} catch {}
+	draggingId = null;
+	dragPointerId = null;
+	dragMoved = false;
+}
+
 function handleStickerPointerUp(e: PointerEvent, sticker: HeroSticker) {
 	if (draggingId !== sticker.id || dragPointerId !== e.pointerId) return;
 	const target = e.currentTarget as HTMLElement;
@@ -823,9 +849,18 @@ onMount(() => {
 	let charIdx = pool[0].length;
 	let deleting = true;
 	typedSubtitle = pool[0];
-	let timer: ReturnType<typeof setTimeout>;
+	let timer: ReturnType<typeof setTimeout> | null = null;
+
+	const clearTypeTimer = () => {
+		if (timer !== null) {
+			clearTimeout(timer);
+			timer = null;
+		}
+	};
 
 	const step = () => {
+		timer = null;
+		if (!heroVisible || document.hidden) return;
 		const target = pool[idx];
 		if (!deleting) {
 			charIdx += 1;
@@ -849,18 +884,50 @@ onMount(() => {
 		}
 	};
 
+	const scheduleTyping = (delay: number) => {
+		clearTypeTimer();
+		if (heroVisible && !document.hidden) {
+			timer = setTimeout(step, delay);
+		}
+	};
+
 	let visObserver: IntersectionObserver | null = null;
 	if (stageEl && typeof IntersectionObserver !== "undefined") {
 		visObserver = new IntersectionObserver(
 			(entries) => {
-				heroVisible = Boolean(entries[0]?.isIntersecting);
+				const nextVisible = Boolean(entries[0]?.isIntersecting);
+				if (nextVisible === heroVisible) return;
+				heroVisible = nextVisible;
+				if (nextVisible) {
+					scheduleTyping(900);
+				} else {
+					clearTypeTimer();
+				}
 			},
 			{ threshold: 0.01 },
 		);
 		visObserver.observe(stageEl);
 	}
 
-	timer = setTimeout(step, 3600);
+	const onVisChange = () => {
+		if (document.hidden) {
+			clearTypeTimer();
+		} else if (heroVisible) {
+			scheduleTyping(900);
+		}
+	};
+
+	const onSwupReplace = () => {
+		trayOpen = false;
+		if (bubbleTimeout) {
+			clearTimeout(bubbleTimeout);
+			bubbleTimeout = null;
+		}
+		activeBubble = null;
+		swingingDoilyIdx = null;
+	};
+
+	scheduleTyping(3600);
 
 	const onDocPointerDown = (e: PointerEvent) => {
 		const target = e.target as HTMLElement | null;
@@ -894,9 +961,11 @@ onMount(() => {
 	};
 	document.addEventListener("pointerdown", onDocPointerDown);
 	document.addEventListener("keydown", onDocKeyDown);
+	document.addEventListener("visibilitychange", onVisChange);
+	document.addEventListener("swup:content:replace", onSwupReplace);
 
 	return () => {
-		clearTimeout(timer);
+		clearTypeTimer();
 		if (bubbleTimeout) clearTimeout(bubbleTimeout);
 		if (burstTimer) clearTimeout(burstTimer);
 		if (shuffleTimer) clearTimeout(shuffleTimer);
@@ -906,6 +975,8 @@ onMount(() => {
 		visObserver?.disconnect();
 		document.removeEventListener("pointerdown", onDocPointerDown);
 		document.removeEventListener("keydown", onDocKeyDown);
+		document.removeEventListener("visibilitychange", onVisChange);
+		document.removeEventListener("swup:content:replace", onSwupReplace);
 	};
 });
 </script>
@@ -996,9 +1067,10 @@ onMount(() => {
 
 				<h1 class="mj-grand-title">{siteTitle}</h1>
 
-				<!-- 固定行宽居中打字机 -->
-				<p class="mj-sheet-subtitle" aria-live="polite">
-					<span class="mj-subtitle-text">{typedSubtitle}</span>
+				<!-- 固定行宽居中打字机（动态打字机对读屏静默，静态 sr-only 提供完整标语） -->
+				<p class="mj-sheet-subtitle">
+					<span class="sr-only">{subtitles[0] || FALLBACK_HERO_SUBTITLES[0]}</span>
+					<span class="mj-subtitle-text" aria-hidden="true">{typedSubtitle}</span>
 					<span class="mj-caret" aria-hidden="true"></span>
 				</p>
 
@@ -1022,7 +1094,7 @@ onMount(() => {
 				</nav>
 			</div>
 
-			<!-- 底部保留 V01 原版悬垂 5 枚圆形社交吊牌 -->
+			<!-- 底部保留悬垂 5 枚圆形社交吊牌（外层 <a> 热区绝对静止，内层 .mj-doily-body 承载视觉摆动与非线性缩放，彻底根绝边缘抽搐！） -->
 			{#if socialLinks.length > 0}
 				<div class="mj-doily-tags" aria-label="站长社交吊牌">
 					{#each socialLinks.slice(0, 5) as link, idx (link.name)}
@@ -1034,13 +1106,25 @@ onMount(() => {
 							target={external ? "_blank" : undefined}
 							rel={external ? "me noopener noreferrer" : "me"}
 							class={`mj-doily-tag tone-${tone}`}
-							style={`--cord-len:${idx % 2 === 0 ? "18px" : "24px"}; --sway-dir:${idx % 2 === 0 ? "-6deg" : "6deg"};`}
+							style={`--cord-len:${idx % 2 === 0 ? "18px" : "24px"}; --sway-dir:${idx % 2 === 0 ? "-5deg" : "5deg"};`}
 							aria-label={link.copyText ? `${link.name}（点击复制）` : link.name}
+							onmouseenter={() => triggerDoilySwing(idx)}
+							onfocus={() => triggerDoilySwing(idx)}
 							onclick={(e) => void handleHeroSocialClick(e, link)}
 						>
-							<span class="mj-doily-cord" aria-hidden="true"></span>
-							<span class="mj-doily-medallion">
-								<span class="mj-doily-ico"><MacaronIcon name={iconName} size={16} /></span>
+							<span
+								class="mj-doily-body"
+								class:is-swinging={swingingDoilyIdx === idx}
+								onanimationend={(e) => {
+									if (e.target === e.currentTarget && swingingDoilyIdx === idx) {
+										swingingDoilyIdx = null;
+									}
+								}}
+							>
+								<span class="mj-doily-cord" aria-hidden="true"></span>
+								<span class="mj-doily-medallion">
+									<span class="mj-doily-ico"><MacaronIcon name={iconName} size={16} /></span>
+								</span>
 							</span>
 							<span class="mj-doily-label" aria-hidden="true">{link.name}</span>
 						</a>
@@ -1059,6 +1143,7 @@ onMount(() => {
 				class="mj-sticker-item"
 				class:is-dragging={isDragging}
 				class:is-talking={talking}
+				class:is-user-added={Boolean(item.userAdded)}
 				class:kind-character={item.kind === "character"}
 				class:kind-stamp={item.kind === "stamp"}
 				style={`left:${item.x}%; top:${item.y}%; width:${item.w}px; z-index:${isDragging || talking ? topZ + 12 : item.z}; --rot:${item.rot}deg;`}
@@ -1068,7 +1153,7 @@ onMount(() => {
 				onpointerdown={(e) => handleStickerPointerDown(e, item)}
 				onpointermove={(e) => handleStickerPointerMove(e, item)}
 				onpointerup={(e) => handleStickerPointerUp(e, item)}
-				onpointercancel={(e) => handleStickerPointerUp(e, item)}
+				onpointercancel={(e) => handleStickerPointerCancel(e, item)}
 				onkeydown={(e) => {
 					if (e.key === "Enter" || e.key === " ") {
 						e.preventDefault();
@@ -1076,16 +1161,18 @@ onMount(() => {
 					}
 				}}
 			>
-				{#if item.kind === "character" && item.src}
-					<img src={item.src} alt={item.label} class="mj-char-img" fetchpriority="low" decoding="async" draggable="false" />
-				{:else if item.kind === "stamp"}
-					<HeroZakkaStamp
-						stampId={item.stampId}
-						{todayStamp}
-						topText={item.stampTopText}
-						bottomText={item.stampBottomText}
-					/>
-				{/if}
+				<div class="mj-sticker-visual">
+					{#if item.kind === "character" && item.src}
+						<img src={item.src} alt={item.label} class="mj-char-img" fetchpriority="low" decoding="async" draggable="false" />
+					{:else if item.kind === "stamp"}
+						<HeroZakkaStamp
+							stampId={item.stampId}
+							{todayStamp}
+							topText={item.stampTopText}
+							bottomText={item.stampBottomText}
+						/>
+					{/if}
+				</div>
 
 				{#if item.userAdded}
 					<button
@@ -1138,9 +1225,11 @@ onMount(() => {
 		</div>
 	{/if}
 
-	<!-- 5. 底部中央清爽手账向下引导 + 右下角壁纸与精选 82 枚贴纸袋工具条 -->
+	<!-- 5. 底部中央清爽向下引导（文案随皮肤切换） + 右下角壁纸与精选贴纸袋工具条 -->
 	<button type="button" class="v01-lace-btn mj-scroll-cue" onclick={onScrollToDesk}>
-		<span>翻开手账</span>
+		{#each allSkins as skin (skin.skinId)}
+			<span data-skin-only={skin.skinId}>{skin.heroScrollLabel ?? "翻开手账"}</span>
+		{/each}
 		<span class="mj-scroll-arrow"><MacaronIcon name="arrow-down" size={13} /></span>
 	</button>
 
@@ -1371,9 +1460,9 @@ onMount(() => {
 	.mj-petal {
 		position: absolute;
 		top: -16px;
-		border-radius: 70% 10% 70% 10%;
-		background: rgba(255, 224, 234, 0.88);
-		border: 1px solid rgba(223, 123, 151, 0.35);
+		border-radius: var(--mj-petal-radius, 70% 10% 70% 10%);
+		background: var(--mj-petal-bg, rgba(255, 224, 234, 0.88));
+		border: 1px solid var(--mj-petal-border, rgba(223, 123, 151, 0.35));
 		opacity: 0;
 		animation: mjPetalFall var(--dur, 13s) linear var(--delay, 0s) infinite;
 	}
@@ -1721,7 +1810,8 @@ onMount(() => {
 		}
 	}
 
-	/* 底部保留标志性悬垂 5 枚圆形虚线社交吊牌（锁定容器高度 76px，悬停走纯 GPU transform 绝不牵动整个 Hero 扉页上下跳动！） */
+	/* 底部悬垂 5 枚圆形虚线社交吊牌：外层 .mj-doily-tag 为绝对静止的稳定热区，
+	   所有摆动与非线性微缩放都在内层 pointer-events: none 的 .mj-doily-body 上完成，彻底杜绝边缘悬停抽搐！ */
 	.mj-doily-tags {
 		display: flex;
 		align-items: flex-start;
@@ -1735,68 +1825,59 @@ onMount(() => {
 
 	.mj-doily-tag {
 		--tag-paper: var(--mj-paper);
-		--tag-border: #df7b97;
-		--tag-ink: #a23b5b;
+		--tag-border: var(--mj-pink);
+		--tag-ink: var(--mj-pink-ink);
 		--tag-soft: var(--mj-pink-soft);
 		position: relative;
 		display: inline-flex;
 		flex-direction: column;
 		align-items: center;
+		padding: 0 4px 6px;
+		margin: 0 -4px;
 		text-decoration: none;
 		color: var(--tag-ink);
-		transform-origin: top center;
-		transition: transform 0.28s var(--v01-ease);
 	}
 
 	.mj-doily-tag.tone-pink {
-		--tag-border: #df7b97;
-		--tag-ink: #a23b5b;
+		--tag-border: var(--mj-pink);
+		--tag-ink: var(--mj-pink-ink);
 		--tag-soft: var(--mj-pink-soft);
 	}
 
 	.mj-doily-tag.tone-lemon {
-		--tag-border: #d8ad3e;
-		--tag-ink: #7a5508;
+		--tag-border: var(--mj-lemon);
+		--tag-ink: var(--mj-lemon-ink);
 		--tag-soft: var(--mj-lemon-soft);
 	}
 
 	.mj-doily-tag.tone-mint {
-		--tag-border: #5eb292;
-		--tag-ink: #22664e;
+		--tag-border: var(--mj-mint);
+		--tag-ink: var(--mj-mint-ink);
 		--tag-soft: var(--mj-mint-soft);
 	}
 
 	.mj-doily-tag.tone-sky {
-		--tag-border: #68a5d8;
-		--tag-ink: #245c88;
+		--tag-border: var(--mj-sky);
+		--tag-ink: var(--mj-sky-ink);
 		--tag-soft: var(--mj-sky-soft);
 	}
 
 	.mj-doily-tag.tone-lavender {
-		--tag-border: #9f89d8;
-		--tag-ink: #553f93;
+		--tag-border: var(--mj-lavender);
+		--tag-ink: var(--mj-lavender-ink);
 		--tag-soft: var(--mj-lavender-soft);
 	}
 
-	:global(html.dark) .mj-doily-tag.tone-pink {
-		--tag-border: #f19cb4;
-		--tag-ink: #fbc0d2;
+	.mj-doily-body {
+		display: inline-flex;
+		flex-direction: column;
+		align-items: center;
+		pointer-events: none;
+		transform-origin: top center;
 	}
-	:global(html.dark) .mj-doily-tag.tone-lemon {
-		--tag-border: #f2d277;
-		--tag-ink: #f7dfa0;
-	}
-	:global(html.dark) .mj-doily-tag.tone-mint {
-		--tag-border: #85d4b6;
-		--tag-ink: #a9e5cf;
-	}
-	:global(html.dark) .mj-doily-tag.tone-sky {
-		--tag-border: #90c6f0;
-		--tag-ink: #b5dbf7;
-	}
-	:global(html.dark) .mj-doily-tag.tone-lavender {
-		--tag-border: #c2b0f2;
-		--tag-ink: #d9ccf8;
+
+	.mj-doily-body.is-swinging {
+		animation: mjDoilyPendulum 0.72s cubic-bezier(0.22, 1, 0.36, 1) 1;
 	}
 
 	.mj-doily-cord {
@@ -1804,7 +1885,7 @@ onMount(() => {
 		height: var(--cord-len, 18px);
 		border-left: 2px dotted var(--tag-border);
 		transform-origin: top center;
-		transition: transform 0.24s var(--v01-ease);
+		transition: transform 0.24s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
 	}
 
 	.mj-doily-medallion {
@@ -1819,9 +1900,10 @@ onMount(() => {
 		background-color: var(--tag-paper);
 		border: 2px dashed var(--tag-border);
 		box-shadow: none;
+		transform-origin: center center;
 		transition:
 			background-color 0.2s ease,
-			transform 0.24s var(--v01-ease);
+			transform 0.22s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
 
 	.mj-doily-medallion::before {
@@ -1843,7 +1925,7 @@ onMount(() => {
 
 	.mj-doily-label {
 		position: absolute;
-		top: calc(100% + 6px);
+		top: calc(100% + 2px);
 		left: 50%;
 		transform: translate(-50%, -4px) scale(0.92);
 		padding: 0.16rem 0.56rem;
@@ -1860,25 +1942,19 @@ onMount(() => {
 		pointer-events: none;
 		transition:
 			opacity 0.18s ease,
-			transform 0.24s var(--v01-ease);
-	}
-
-	.mj-doily-tag:hover,
-	.mj-doily-tag:focus-visible {
-		animation: mjDoilyPendulum 0.72s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-	}
-
-	.mj-doily-tag:hover .mj-doily-cord,
-	.mj-doily-tag:focus-visible .mj-doily-cord {
-		transform: scaleY(1.16);
+			transform 0.22s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
 
 	.mj-doily-tag:hover .mj-doily-medallion,
 	.mj-doily-tag:focus-visible .mj-doily-medallion {
 		border-style: dotted;
 		background-color: color-mix(in srgb, var(--tag-soft) 68%, var(--mj-paper));
-		transform: translateY(3px);
+		transform: scale(1.07);
 		box-shadow: none;
+	}
+
+	.mj-doily-tag:active .mj-doily-medallion {
+		transform: scale(0.96);
 	}
 
 	.mj-doily-tag:hover .mj-doily-medallion::before,
@@ -1894,13 +1970,13 @@ onMount(() => {
 
 	@keyframes mjDoilyPendulum {
 		0% { transform: rotate(0deg); }
-		22% { transform: rotate(var(--sway-dir, -6deg)); }
-		52% { transform: rotate(calc(var(--sway-dir, -6deg) * -0.58)); }
-		78% { transform: rotate(calc(var(--sway-dir, -6deg) * 0.24)); }
+		24% { transform: rotate(var(--sway-dir, -5deg)); }
+		54% { transform: rotate(calc(var(--sway-dir, -5deg) * -0.52)); }
+		80% { transform: rotate(calc(var(--sway-dir, -5deg) * 0.22)); }
 		100% { transform: rotate(0deg); }
 	}
 
-	/* 4. 自由拖拽贴纸层 */
+	/* 4. 自由拖拽贴纸层（外层保留拖拽位置与原始倾角，悬停缩放与轻回正下沉至内层视觉容器，避免边角抽搐） */
 	.mj-hero-stickers {
 		position: absolute;
 		inset: 0;
@@ -1923,7 +1999,12 @@ onMount(() => {
 		pointer-events: auto;
 		cursor: grab;
 		touch-action: none;
-		transition: transform 0.22s var(--v01-spring);
+	}
+
+	.mj-sticker-visual {
+		pointer-events: none;
+		transform-origin: center center;
+		transition: transform 0.24s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
 
 	.mj-grand-hero.is-shuffling .mj-sticker-item {
@@ -1933,14 +2014,18 @@ onMount(() => {
 			transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
-	.mj-sticker-item:hover {
-		transform: translate(-50%, -50%) rotate(calc(var(--rot, 0deg) * 0.45)) scale(1.06);
+	.mj-sticker-item:hover .mj-sticker-visual {
+		transform: rotate(calc(var(--rot, 0deg) * -0.45)) scale(1.06);
 	}
 
 	.mj-sticker-item.is-dragging {
 		cursor: grabbing;
 		transition: none !important;
-		transform: translate(-50%, -50%) rotate(calc(var(--rot, 0deg) * 0.3)) scale(1.1);
+	}
+
+	.mj-sticker-item.is-dragging .mj-sticker-visual {
+		transition: none !important;
+		transform: rotate(calc(var(--rot, 0deg) * -0.65)) scale(1.1);
 	}
 
 	.mj-char-img {
@@ -2402,11 +2487,10 @@ onMount(() => {
 			width: 2.3rem;
 			height: 2.3rem;
 		}
-		.mj-sticker-item.kind-stamp,
-		.mj-sticker-item:nth-child(2),
-		.mj-sticker-item:nth-child(4),
-		.mj-sticker-item:nth-child(6),
-		.mj-sticker-item:nth-child(8) {
+		.mj-sticker-item:not(.is-user-added).kind-stamp,
+		.mj-sticker-item:not(.is-user-added):nth-child(2),
+		.mj-sticker-item:not(.is-user-added):nth-child(4),
+		.mj-sticker-item:not(.is-user-added):nth-child(6) {
 			display: none;
 		}
 		.mj-sticker-item.kind-character {

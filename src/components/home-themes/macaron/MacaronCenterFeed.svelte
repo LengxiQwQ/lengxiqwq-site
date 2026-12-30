@@ -94,7 +94,13 @@ function goPage(p: number, shouldScroll = true) {
 	if (shouldScroll) {
 		const feedEl = document.getElementById("mj-articles-anchor");
 		if (feedEl) {
-			feedEl.scrollIntoView({ behavior: "smooth", block: "start" });
+			const reduced =
+				typeof window !== "undefined" &&
+				window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+			feedEl.scrollIntoView({
+				behavior: reduced ? "instant" : "smooth",
+				block: "start",
+			});
 		}
 	}
 }
@@ -315,7 +321,7 @@ function goPage(p: number, shouldScroll = true) {
 					loading="lazy"
 					decoding="async"
 				/>
-				<p>这组标签下面还没记笔记，点下方重置即可看全部糖纸手账~</p>
+				<p>这组标签下面还没记笔记，点下方重置即可查看全部文章~</p>
 				<button
 					type="button"
 					class="v01-lace-btn mj-reset-filter-btn"
@@ -470,7 +476,7 @@ function goPage(p: number, shouldScroll = true) {
 		display: flex;
 		flex-direction: column;
 		gap: 1.65rem;
-		padding-top: 0.45rem;
+		padding-top: 0;
 	}
 
 	.mj-divider-count {
@@ -1218,7 +1224,7 @@ function goPage(p: number, shouldScroll = true) {
 				var(--mj-sheet-bg, var(--mj-paper)),
 				var(--mj-sheet-bg, var(--mj-paper))
 			),
-			var(--v01-wave-lemon);
+			var(--ui-wave-warm, var(--v01-wave-lemon));
 	}
 
 	.mj-post-title-link:hover,
@@ -1379,6 +1385,7 @@ function goPage(p: number, shouldScroll = true) {
 
 	.mj-page-pills {
 		display: inline-flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.44rem;
 	}
@@ -1410,7 +1417,6 @@ function goPage(p: number, shouldScroll = true) {
 	.mj-page-btn:hover:not(:disabled),
 	.mj-page-btn:focus-visible:not(:disabled) {
 		border-style: dotted;
-		border-width: 2px;
 		border-color: var(--mj-accent);
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
@@ -1419,7 +1425,7 @@ function goPage(p: number, shouldScroll = true) {
 	}
 
 	.mj-page-btn:active:not(:disabled) {
-		transform: translateY(1px) scale(0.94);
+		transform: scale(0.94);
 	}
 
 	/* 当前页：马卡龙柔彩底 + 强调色虚线圆环（无厚重纯色填充） */

@@ -53,7 +53,6 @@ const hideSidebarOnPostPage =
                 class={`toc-item toc-level-${item.depthLevel}`}
                 data-heading-id={item.headingId}
                 aria-label={item.text}
-                title={item.text}
               >
                 <div class={`toc-badge ${item.badgeKind === "index" ? "toc-badge-index" : ""}`}>
                   {item.badgeKind === "index" ? (
@@ -334,7 +333,7 @@ const hideSidebarOnPostPage =
     window.floatingTOCListenersInitialized = true;
 
     // Swup 路由切换
-    document.addEventListener("swup:contentReplaced", () => {
+    document.addEventListener("swup:content:replace", () => {
       setTimeout(initFloatingTOC, 100);
     });
     

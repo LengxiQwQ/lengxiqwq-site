@@ -703,12 +703,15 @@ const postUrlPrefix = url("/posts/");
 
 <style>
   :global(.calendar-day) {
-    transition: all 0.2s ease;
+    transition:
+      transform var(--dur-hover-pop, 200ms) var(--ease-hover-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
+      background-color 0.2s ease,
+      color 0.2s ease;
     min-height: 32px;
   }
 
   :global(.calendar-day[data-has-post="true"]:hover) {
-    transform: translateY(-2px);
+    transform: scale(var(--scale-hover-icon, 1.05));
   }
 
   /* 自定义选中日期样式 */
