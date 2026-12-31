@@ -1,4 +1,5 @@
 import { tick } from "svelte";
+import { pauseSiteMusic } from "@/core/audioCoordinator";
 import type { InterconnectSite } from "@/types/chatConfig";
 import {
 	createMockOutgoingMessage,
@@ -3932,7 +3933,7 @@ export class ChatEngine {
 		mobileLayoutQuery.addEventListener("change", handleMobileLayoutChange);
 		tabletLayoutQuery.addEventListener("change", handleMobileLayoutChange);
 
-		window.__fireflyMusic?.stop?.();
+		pauseSiteMusic();
 		session.initBaseDocumentTitle();
 
 		if (isChatMockMode()) {

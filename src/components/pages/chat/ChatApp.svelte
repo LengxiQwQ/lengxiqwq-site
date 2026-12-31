@@ -1,9 +1,5 @@
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
-import {
-	applyHomeThemeToDocument,
-	getStoredHomeTheme,
-} from "@/components/home-themes/state";
 import type { ChatRoomMeta, InterconnectSite } from "@/types/chatConfig";
 import { isChatMockMode } from "./chatMockData";
 import { privateMusic } from "./chatPrivateMusic.svelte";
@@ -266,7 +262,9 @@ $effect(() => {
 });
 
 onMount(() => {
-	applyHomeThemeToDocument(getStoredHomeTheme());
+	// 全站主题由宿主统一维护，聊天工作区挂载时仅标记自身水合就绪以切走首帧占位骨架
+	const chatPageEl = document.getElementById("chat-page");
+	chatPageEl?.setAttribute("data-chat-hydrated", "true");
 
 	// 弹窗、灯箱关闭时可能以脚本恢复焦点，沿用触发操作的输入方式。
 	const root = document.documentElement;
@@ -290,10 +288,11 @@ onMount(() => {
 		window.removeEventListener("pointerdown", onPointer, true);
 		window.removeEventListener("keydown", onKeyboard, true);
 		root.removeAttribute("data-chat-pointer");
+		chatPageEl?.removeAttribute("data-chat-hydrated");
 		cleanupEngine();
 		cleanupViewport();
 	};
 });
 </script>
 
-<ActiveShell />
+<ActiveShell forceSplitLayout={theme.layoutPreset === "focus"} />

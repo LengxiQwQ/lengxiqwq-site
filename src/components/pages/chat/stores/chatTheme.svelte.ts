@@ -1,5 +1,4 @@
 import {
-	applyChatAppearanceToDocument,
 	type ChatAppearanceSettings,
 	type ChatPanelSlot,
 	type ChatWallpaperConfig,
@@ -10,122 +9,64 @@ import {
 	saveDevPanelWallpaperPreview,
 	setRuntimeChatWallpaperCatalog,
 } from "../chatAppearance";
+import {
+	CHAT_APPEARANCE_CHANGE_EVENT,
+	CHAT_LAYOUT_PRESET_CHANGE_EVENT,
+	CHAT_LAYOUT_STORAGE_KEY,
+	CHAT_THEME_PRESET_CHANGE_EVENT,
+	CHAT_THEME_STORAGE_KEY,
+	type ChatLayoutPresetMeta,
+	type ChatThemePresetMeta,
+	DEFAULT_CHAT_LAYOUT_PRESET,
+	DEFAULT_CHAT_THEME_PRESET,
+	getChatLayoutPresets,
+	getChatThemePresets,
+	getSerializableChatPreferenceDefaults,
+	normalizeChatLayoutPreset,
+	normalizeChatThemePreset,
+	readStoredChatLayoutPreset,
+	readStoredChatThemePreset,
+	registerChatLayoutPreset,
+	registerChatThemePreset,
+	syncChatPresetAttributesToDocument,
+	updateChatAppearancePreferences,
+	VALID_CHAT_LAYOUT_PRESETS,
+	VALID_CHAT_THEME_PRESETS,
+	writeChatLayoutPreset,
+	writeChatThemePreset,
+} from "../chatPreferences";
 
-export interface ChatThemePresetMeta {
-	id: string;
-	label: string;
-	description: string;
-	previewAccent?: string;
-}
-
-export interface ChatLayoutPresetMeta {
-	id: string;
-	label: string;
-	description: string;
-}
-
-export const CHAT_THEME_STORAGE_KEY: string = "fireflyChatThemePreset";
-export const CHAT_LAYOUT_STORAGE_KEY: string = "fireflyChatLayoutPreset";
-export const DEFAULT_CHAT_THEME_PRESET: string = "default";
-export const DEFAULT_CHAT_LAYOUT_PRESET: string = "default";
-
-const BUILTIN_THEME_PRESETS: ChatThemePresetMeta[] = [
-	{
-		id: "default",
-		label: "默认浮光",
-		description: "原版三栏毛玻璃工作台质感，完整保留默认视觉",
-	},
-	{
-		id: "glass",
-		label: "极光通透",
-		description: "更高透明度的液态毛玻璃与柔和描边，突出壁纸层次",
-	},
-	{
-		id: "minimal",
-		label: "极简素雅",
-		description: "纯净实色卡片与细线分隔，减少模糊干扰，专注阅读",
-	},
-];
-
-const BUILTIN_LAYOUT_PRESETS: ChatLayoutPresetMeta[] = [
-	{
-		id: "default",
-		label: "经典三栏",
-		description: "左侧房间与成员、中间聊天流、右侧点歌台完整三栏布局",
-	},
-	{
-		id: "focus",
-		label: "沉浸双栏",
-		description: "将左侧房间栏收起为按需抽屉，释放更多对话与点歌视野",
-	},
-];
-
-const themeRegistry: Map<string, ChatThemePresetMeta> = new Map(
-	BUILTIN_THEME_PRESETS.map((preset) => [preset.id, preset]),
-);
-
-const layoutRegistry: Map<string, ChatLayoutPresetMeta> = new Map(
-	BUILTIN_LAYOUT_PRESETS.map((preset) => [preset.id, preset]),
-);
-
-export function registerChatThemePreset(preset: ChatThemePresetMeta): void {
-	if (!preset.id.trim()) return;
-	themeRegistry.set(preset.id.trim(), { ...preset, id: preset.id.trim() });
-}
-
-export function getChatThemePresets(): ChatThemePresetMeta[] {
-	return Array.from(themeRegistry.values());
-}
-
-export function registerChatLayoutPreset(preset: ChatLayoutPresetMeta): void {
-	if (!preset.id.trim()) return;
-	layoutRegistry.set(preset.id.trim(), { ...preset, id: preset.id.trim() });
-}
-
-export function getChatLayoutPresets(): ChatLayoutPresetMeta[] {
-	return Array.from(layoutRegistry.values());
-}
-
-function readStoredPreset(
-	key: string,
-	registry: Map<string, { id: string }>,
-	fallback: string,
-): string {
-	if (typeof window === "undefined" || !window.localStorage) return fallback;
-	try {
-		const raw = localStorage.getItem(key)?.trim();
-		if (raw && registry.has(raw)) return raw;
-	} catch {
-		// Ignore storage access errors
-	}
-	return fallback;
-}
-
-function writeStoredPreset(key: string, value: string): void {
-	if (typeof window === "undefined" || !window.localStorage) return;
-	try {
-		localStorage.setItem(key, value);
-	} catch {
-		// Ignore storage access errors
-	}
-}
+export {
+	CHAT_APPEARANCE_CHANGE_EVENT,
+	CHAT_LAYOUT_PRESET_CHANGE_EVENT,
+	CHAT_LAYOUT_STORAGE_KEY,
+	CHAT_THEME_PRESET_CHANGE_EVENT,
+	CHAT_THEME_STORAGE_KEY,
+	type ChatLayoutPresetMeta,
+	type ChatThemePresetMeta,
+	DEFAULT_CHAT_LAYOUT_PRESET,
+	DEFAULT_CHAT_THEME_PRESET,
+	getChatLayoutPresets,
+	getChatThemePresets,
+	getSerializableChatPreferenceDefaults,
+	normalizeChatLayoutPreset,
+	normalizeChatThemePreset,
+	readStoredChatLayoutPreset,
+	readStoredChatThemePreset,
+	registerChatLayoutPreset,
+	registerChatThemePreset,
+	syncChatPresetAttributesToDocument,
+	updateChatAppearancePreferences,
+	VALID_CHAT_LAYOUT_PRESETS,
+	VALID_CHAT_THEME_PRESETS,
+	writeChatLayoutPreset,
+	writeChatThemePreset,
+};
 
 export class ChatThemeStore {
 	appearance: ChatAppearanceSettings = $state(loadChatAppearanceSettings());
-	themePreset: string = $state(
-		readStoredPreset(
-			CHAT_THEME_STORAGE_KEY,
-			themeRegistry,
-			DEFAULT_CHAT_THEME_PRESET,
-		),
-	);
-	layoutPreset: string = $state(
-		readStoredPreset(
-			CHAT_LAYOUT_STORAGE_KEY,
-			layoutRegistry,
-			DEFAULT_CHAT_LAYOUT_PRESET,
-		),
-	);
+	themePreset: string = $state(readStoredChatThemePreset());
+	layoutPreset: string = $state(readStoredChatLayoutPreset());
 	catalogRevision: number = $state(0);
 	panelBgReady: boolean = $state(false);
 	devPanelPreviews: Partial<Record<ChatPanelSlot, string>> = $state({});
@@ -182,52 +123,31 @@ export class ChatThemeStore {
 	}
 
 	syncToDocument(): void {
-		if (typeof document === "undefined") return;
-		const root = document.documentElement;
-		root.setAttribute("data-chat-theme", this.themePreset);
-		root.setAttribute("data-chat-layout", this.layoutPreset);
+		syncChatPresetAttributesToDocument(this.themePreset, this.layoutPreset);
 	}
 
 	setThemePreset(id: string): void {
-		const next = themeRegistry.has(id) ? id : DEFAULT_CHAT_THEME_PRESET;
+		const next = normalizeChatThemePreset(id);
 		this.themePreset = next;
-		writeStoredPreset(CHAT_THEME_STORAGE_KEY, next);
-		this.syncToDocument();
-		if (typeof window !== "undefined") {
-			window.dispatchEvent(
-				new CustomEvent("chat-theme-preset-change", { detail: { id: next } }),
-			);
-		}
+		writeChatThemePreset(next);
 	}
 
 	setLayoutPreset(id: string): void {
-		const next = layoutRegistry.has(id) ? id : DEFAULT_CHAT_LAYOUT_PRESET;
+		const next = normalizeChatLayoutPreset(id);
 		this.layoutPreset = next;
-		writeStoredPreset(CHAT_LAYOUT_STORAGE_KEY, next);
-		this.syncToDocument();
-		if (typeof window !== "undefined") {
-			window.dispatchEvent(
-				new CustomEvent("chat-layout-preset-change", { detail: { id: next } }),
-			);
-		}
+		writeChatLayoutPreset(next);
 	}
 
 	updateAppearance(
 		patch: Partial<ChatAppearanceSettings>,
 		persist = true,
 	): void {
-		const next: ChatAppearanceSettings = {
-			...this.appearance,
-			...patch,
-		};
+		const next = updateChatAppearancePreferences(patch, persist, {
+			current: this.appearance,
+			devPreviewSlots: this.devPanelPreviews,
+		});
 		this.appearance = next;
-		applyChatAppearanceToDocument(next, persist, this.devPanelPreviews);
 		this.resetFailedPanelBg();
-		if (typeof window !== "undefined") {
-			window.dispatchEvent(
-				new CustomEvent("chatAppearanceChange", { detail: next }),
-			);
-		}
 	}
 
 	markPanelBgFailed(slot: ChatPanelSlot): void {
@@ -402,45 +322,41 @@ export class ChatThemeStore {
 		const handleThemePresetSync = (e: Event) => {
 			const ce = e as CustomEvent<{ id?: string } | undefined>;
 			const rawId = ce.detail?.id?.trim();
-			const next =
-				rawId && themeRegistry.has(rawId)
-					? rawId
-					: readStoredPreset(
-							CHAT_THEME_STORAGE_KEY,
-							themeRegistry,
-							DEFAULT_CHAT_THEME_PRESET,
-						);
+			const next = rawId
+				? normalizeChatThemePreset(rawId)
+				: readStoredChatThemePreset();
 			if (next !== this.themePreset) {
 				this.themePreset = next;
-				this.syncToDocument();
+				syncChatPresetAttributesToDocument(next, undefined);
 			}
 		};
 
 		const handleLayoutPresetSync = (e: Event) => {
 			const ce = e as CustomEvent<{ id?: string } | undefined>;
 			const rawId = ce.detail?.id?.trim();
-			const next =
-				rawId && layoutRegistry.has(rawId)
-					? rawId
-					: readStoredPreset(
-							CHAT_LAYOUT_STORAGE_KEY,
-							layoutRegistry,
-							DEFAULT_CHAT_LAYOUT_PRESET,
-						);
+			const next = rawId
+				? normalizeChatLayoutPreset(rawId)
+				: readStoredChatLayoutPreset();
 			if (next !== this.layoutPreset) {
 				this.layoutPreset = next;
-				this.syncToDocument();
+				syncChatPresetAttributesToDocument(undefined, next);
 			}
 		};
 
-		window.addEventListener("chatAppearanceChange", handleChatAppearanceSync);
+		window.addEventListener(
+			CHAT_APPEARANCE_CHANGE_EVENT,
+			handleChatAppearanceSync,
+		);
 		window.addEventListener(
 			"chat-wallpapers-catalog-change",
 			handleCatalogChange,
 		);
-		window.addEventListener("chat-theme-preset-change", handleThemePresetSync);
 		window.addEventListener(
-			"chat-layout-preset-change",
+			CHAT_THEME_PRESET_CHANGE_EVENT,
+			handleThemePresetSync,
+		);
+		window.addEventListener(
+			CHAT_LAYOUT_PRESET_CHANGE_EVENT,
 			handleLayoutPresetSync,
 		);
 
@@ -460,7 +376,7 @@ export class ChatThemeStore {
 		return () => {
 			this.destroyed = true;
 			window.removeEventListener(
-				"chatAppearanceChange",
+				CHAT_APPEARANCE_CHANGE_EVENT,
 				handleChatAppearanceSync,
 			);
 			window.removeEventListener(
@@ -468,11 +384,11 @@ export class ChatThemeStore {
 				handleCatalogChange,
 			);
 			window.removeEventListener(
-				"chat-theme-preset-change",
+				CHAT_THEME_PRESET_CHANGE_EVENT,
 				handleThemePresetSync,
 			);
 			window.removeEventListener(
-				"chat-layout-preset-change",
+				CHAT_LAYOUT_PRESET_CHANGE_EVENT,
 				handleLayoutPresetSync,
 			);
 			if (import.meta.env.DEV) {

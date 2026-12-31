@@ -278,19 +278,3 @@ export function resolveMusicNoticeAvatar(
 
 	return "";
 }
-
-export function openSitePanel(
-	triggerId: string,
-	panelId: string,
-	returnTriggerId: string,
-): void {
-	const panel = document.getElementById(panelId);
-	if (panel) {
-		const ids = new Set(
-			(panel.dataset.floatingPanelTrigger || "").split(/\s+/).filter(Boolean),
-		);
-		ids.add(returnTriggerId);
-		panel.dataset.floatingPanelTrigger = [...ids].join(" ");
-	}
-	document.getElementById(triggerId)?.click();
-}

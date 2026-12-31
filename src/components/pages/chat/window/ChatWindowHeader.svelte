@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import SiteStyleSwitcher from "@/components/home-themes/SiteStyleSwitcher.svelte";
+import { siteActions } from "@/core/siteActions";
 import ChatAvatar, {
 	canCorsDownscaleAvatar,
 	downscaleImgElementInPlace,
@@ -27,7 +28,6 @@ import {
 	RECENT_CHAT_WINDOW_MS,
 	RECENT_MUSIC_SHARE_WINDOW_MS,
 } from "../chatTypes";
-import { CHAT_MOBILE_MEDIA_QUERY } from "../chatViewport";
 import MiniPlayerBar from "../MiniPlayerBar.svelte";
 import SingleLineLyric from "../SingleLineLyric.svelte";
 import { stripSiteSuffix } from "../services/identity";
@@ -43,7 +43,6 @@ import {
 	formatUnreadTime,
 	getShareCardPresentation,
 	getSongExtraInfo,
-	openSitePanel,
 	type RecentMusicShareEntry,
 	type RecentShareEntry,
 	resolveMusicNoticeAvatar,
@@ -82,7 +81,7 @@ const {
 	onJumpToMessage,
 }: Props = $props();
 
-const { config, session, room, music, engine } = useChat();
+const { config, theme, session, room, music, engine } = useChat();
 
 const ENABLE_HEADER_MUSIC_NOTICES = false;
 
@@ -118,6 +117,8 @@ let sharedMusicWrapEl: HTMLDivElement | null = $state(null);
 let musicNoticeWrapEl: HTMLDivElement | null = $state(null);
 let mobileMoreMenuWrapEl: HTMLDivElement | null = $state(null);
 let mobileMoreTrigger: HTMLButtonElement | null = $state(null);
+let mobileNavTrigger: HTMLButtonElement | null = $state(null);
+let desktopAppearanceTrigger: HTMLButtonElement | null = $state(null);
 let mobilePrivateMusicTrigger: HTMLButtonElement | null = $state(null);
 
 const isInterconnectRoom = $derived(room.currentRoom === "interconnect");
@@ -331,14 +332,16 @@ const headerCompactState = $derived.by(() => {
 		return { left: false, right: false, hideStats: false, collapseAll: false };
 	}
 	const hasSplitTrigger =
-		session.isSplitLayout || session.shouldCollapseLeftForInspector;
+		theme.layoutPreset === "focus" ||
+		session.isSplitLayout ||
+		session.shouldCollapseLeftForInspector;
 	const roomBlockWidth =
 		desktopRoomContentWidth > 0 ? desktopRoomContentWidth : 190;
 	const baseLeftWidth = (hasSplitTrigger ? 44 : 0) + roomBlockWidth + 16;
 	const leftFullWidth = baseLeftWidth + (hasInterconnectPill ? 116 : 0) + 96;
 	const leftCompactWidth = baseLeftWidth + (hasInterconnectPill ? 54 : 0) + 40;
 	const rightFullWidth =
-		92 +
+		130 +
 		(hasHeaderThreads ? 104 : 0) +
 		(hasHeaderPinned ? 104 : 0) +
 		(hasHeaderMentions ? 92 : 0) +
@@ -346,7 +349,7 @@ const headerCompactState = $derived.by(() => {
 		(hasHeaderSharedMusic ? 104 : 0) +
 		(ENABLE_HEADER_MUSIC_NOTICES ? 104 : 0);
 	const rightCompactWidth =
-		88 +
+		126 +
 		(hasHeaderThreads ? 50 : 0) +
 		(hasHeaderPinned ? 38 : 0) +
 		(hasHeaderMentions ? 38 : 0) +
@@ -711,25 +714,11 @@ function openLyricsDrawer() {
 }
 
 onMount(() => {
-	const panel = document.getElementById("nav-menu-panel");
-	const restoreFocus = () => {
-		if (!window.matchMedia(CHAT_MOBILE_MEDIA_QUERY).matches) return;
-		if (
-			document.activeElement === document.body ||
-			panel?.contains(document.activeElement)
-		) {
-			document
-				.getElementById("chat-site-navigation-trigger")
-				?.focus({ preventScroll: true });
-		}
-	};
 	const handleStyleSwitcherOpen = () => {
 		closeAllHeaderMenus();
 	};
-	panel?.addEventListener("floating-panel:close", restoreFocus);
 	window.addEventListener("mj:style-switcher-open", handleStyleSwitcherOpen);
 	return () => {
-		panel?.removeEventListener("floating-panel:close", restoreFocus);
 		window.removeEventListener(
 			"mj:style-switcher-open",
 			handleStyleSwitcherOpen,
@@ -1969,6 +1958,26 @@ onMount(() => {
               <span>茶室数据统计</span>
             </span>
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            class="chat-desktop-header-more-item chat-header-appearance-more-item"
+            onclick={() => {
+              closeAllHeaderMenus();
+              siteActions.openSettings({ triggerEl: mobileMoreTrigger, scope: "chat" });
+            }}
+          >
+            <span class="flex items-center gap-2 min-w-0">
+              <svg class="w-3.5 h-3.5 text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+                <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+                <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+                <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+              </svg>
+              <span>聊天外观与布局</span>
+            </span>
+          </button>
         </div>
       {:else if showMobileMoreMenu}
         <div
@@ -2123,7 +2132,7 @@ onMount(() => {
             class="chat-mobile-more-item"
             onclick={() => {
               closeAllHeaderMenus();
-              setTimeout(() => openSitePanel("display-settings-switch", "display-setting", "chat-site-controls-trigger"), 0);
+              siteActions.openSettings({ triggerEl: mobileMoreTrigger, scope: "chat" });
             }}
           >
             <span class="flex items-center gap-2.5">
@@ -2145,7 +2154,7 @@ onMount(() => {
             class="chat-mobile-more-item"
             onclick={() => {
               closeAllHeaderMenus();
-              setTimeout(() => openSitePanel("scheme-switch", "theme-mode-panel", "chat-site-controls-trigger"), 0);
+              siteActions.openColorModePanel({ triggerEl: mobileMoreTrigger });
             }}
           >
             <span class="flex items-center gap-2.5">
@@ -2295,6 +2304,34 @@ onMount(() => {
       </div>
     {/if}
 
+    {#if !collapseAllToMore}
+      <div class="chat-desktop-only chat-header-appearance-wrap relative shrink-0">
+        <ChatTooltip text="聊天外观与布局" position="bottom">
+          <button
+            type="button"
+            id="chat-desktop-appearance-trigger"
+            class="chat-tool-btn chat-header-appearance-trigger"
+            aria-label="打开聊天外观与布局设置"
+            aria-expanded="false"
+            data-floating-panel-no-expanded
+            bind:this={desktopAppearanceTrigger}
+            onclick={() => {
+              closeAllHeaderMenus();
+              siteActions.openSettings({ triggerEl: desktopAppearanceTrigger, scope: "chat" });
+            }}
+          >
+            <svg class="w-4 h-4 text-[var(--primary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+              <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+              <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+              <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+            </svg>
+          </button>
+        </ChatTooltip>
+      </div>
+    {/if}
+
     <div class="chat-mobile-only flex items-center" bind:offsetWidth={mobileHeaderEndWidth}>
       <div class="chat-mobile-style-switcher relative shrink-0">
         <SiteStyleSwitcher variant="chat" placement="down" />
@@ -2305,9 +2342,12 @@ onMount(() => {
         name="Nav Menu"
         class="chat-mobile-site-menu btn-plain scale-animation rounded-lg w-11 h-11 active:scale-90 lg:hidden!"
         aria-label="打开网站导航"
-        aria-controls="nav-menu-panel"
         aria-expanded="false"
-        onclick={() => openSitePanel("nav-menu-switch", "nav-menu-panel", "chat-site-navigation-trigger")}
+        bind:this={mobileNavTrigger}
+        onclick={() => {
+          closeAllHeaderMenus();
+          siteActions.openNavigationDrawer({ triggerEl: mobileNavTrigger });
+        }}
       >
         <svg width="1em" height="1em" class="text-[1.25rem]" viewBox="0 0 24 24" aria-hidden="true">
           <path fill="currentColor" d="M4 18q-.425 0-.712-.288T3 17t.288-.712T4 16h16q.425 0 .713.288T21 17t-.288.713T20 18zm0-5q-.425 0-.712-.288T3 12t.288-.712T4 11h16q.425 0 .713.288T21 12t-.288.713T20 13zm0-5q-.425 0-.712-.288T3 7t.288-.712T4 6h16q.425 0 .713.288T21 7t-.288.713T20 8z" />

@@ -1,6 +1,9 @@
 <script module lang="ts">
+import { setSiteChromeInert } from "@/core/siteActions";
+
 const activeChatModals: HTMLDivElement[] = [];
 let backgroundFocus: HTMLElement | null = null;
+let modalChromeInertAcquired = false;
 
 function topChatModal(): HTMLDivElement | undefined {
 	return (
@@ -21,14 +24,15 @@ function syncModalStack(): void {
 		modal.toggleAttribute("data-chat-modal-behind", behind && !preserveBehind);
 	}
 	const root = document.documentElement;
-	if (top) {
+	const hasOpenModal = Boolean(top);
+	if (hasOpenModal) {
 		root.setAttribute("data-chat-modal-open", "true");
 	} else {
 		root.removeAttribute("data-chat-modal-open");
 	}
-	for (const id of ["top-row", "chat-page"]) {
-		const background = document.getElementById(id);
-		if (background) background.inert = Boolean(top);
+	if (hasOpenModal !== modalChromeInertAcquired) {
+		modalChromeInertAcquired = hasOpenModal;
+		setSiteChromeInert(hasOpenModal);
 	}
 }
 </script>

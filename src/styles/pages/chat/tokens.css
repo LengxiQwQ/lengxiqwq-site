@@ -2,13 +2,14 @@
 
 /* ==========================================================================
    3. Telegram 式「云朵泡泡」灰奶灰设计规范与三栏工作台面板
+   所有 --skin-* 令牌统一声明在 :root[data-chat-page]，使 #chat-page、
+   #chat-modal-layer、#site-overlay-layer 与 body Portal 弹窗自动同源继承。
    ========================================================================== */
-:root[data-chat-page] #chat-page,
 :root[data-chat-page] {
 	--site-hue: var(--hue, 175);
 	--skin-hue: var(--chat-hue, var(--site-hue, 175));
 
-	/* 浅色模式：中性灰奶灰工作台底色 + 主题色驱动强调色 */
+	/* 浅色模式（流萤默认基线）：中性灰奶灰工作台底色 + 聊天色相驱动强调色 */
 	--skin-surface: oklch(0.997 0 0);
 	/* Safari 向工具栏延伸的页面底色。透明主题需先与工作台底色合成。 */
 	--chat-edge-bg: var(--skin-surface);
@@ -37,11 +38,15 @@
 	--chat-accent-text: var(--skin-accent);
 	--chat-modal-filter: blur(5px) brightness(0.84);
 	--chat-modal-shade: rgb(15 23 42 / 0.45);
+	--chat-stats-c2: oklch(0.65 0.16 calc(var(--skin-hue) + 128));
+	--chat-stats-c3: oklch(0.68 0.14 calc(var(--skin-hue) - 85));
+	--chat-stats-c4: oklch(0.66 0.16 calc(var(--skin-hue) + 48));
 }
 
-/* 聊天室容器内部及原版流萤皮肤下的全局语义变量映射（避免具名主题皮肤在 :root 上的顶栏令牌被聊天默认灰覆盖） */
-:root[data-chat-page] :is(#chat-page, #chat-modal-layer),
-:root[data-chat-page][data-theme-skin="firefly"],
+/* 聊天室容器内部、外置弹窗层、全站浮层设置面板及原版流萤皮肤下的全局语义变量映射
+   （避免具名主题皮肤在 :root 上的顶栏令牌被聊天默认灰覆盖） */
+:root[data-chat-page] :is(#chat-page, #chat-modal-layer, #site-overlay-layer #display-setting),
+:root[data-chat-page][data-theme-family="firefly"],
 :root[data-chat-page]:not([data-theme-skin]) {
 	--deep-text: var(--skin-text);
 	--card-bg: var(--skin-surface);
@@ -59,7 +64,6 @@
 }
 
 /* 深色模式：石墨暗夜工作台底色 */
-:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page,
 :root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
 	--skin-surface: oklch(0.215 0.014 var(--skin-hue));
 	--chat-navbar-bg: var(--skin-surface);
@@ -82,21 +86,6 @@
 	--skin-on-accent: oklch(0.2 0.02 var(--skin-hue));
 	--chat-modal-filter: blur(6px) brightness(0.76);
 	--chat-modal-shade: rgb(4 6 12 / 0.65);
-}
-
-
-/* ==========================================================================
-   聊天室数据统计大屏（流动曲线、错峰卡片、热力日历与主题色适配）
-   ========================================================================== */
-:root[data-chat-page] #chat-modal-layer,
-:root[data-chat-page] #chat-page {
-	--chat-stats-c2: oklch(0.65 0.16 calc(var(--skin-hue) + 128));
-	--chat-stats-c3: oklch(0.68 0.14 calc(var(--skin-hue) - 85));
-	--chat-stats-c4: oklch(0.66 0.16 calc(var(--skin-hue) + 48));
-}
-
-:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-modal-layer,
-:root[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page {
 	--chat-stats-c2: oklch(0.75 0.15 calc(var(--skin-hue) + 128));
 	--chat-stats-c3: oklch(0.76 0.13 calc(var(--skin-hue) - 85));
 	--chat-stats-c4: oklch(0.77 0.15 calc(var(--skin-hue) + 48));
@@ -108,7 +97,6 @@
    ========================================================================== */
 
 /* 主题预设 1：glass（极光通透 · 液态毛玻璃） */
-:root[data-chat-page][data-chat-theme="glass"] #chat-page,
 :root[data-chat-page][data-chat-theme="glass"] {
 	--chat-glass-tint: oklch(0.99 0.008 var(--skin-hue)) 78%;
 	--skin-surface: color-mix(in srgb, var(--chat-glass-tint), transparent);
@@ -125,7 +113,6 @@
 	--chat-panel-backdrop: blur(18px) saturate(1.25);
 }
 
-:root[data-chat-page][data-chat-theme="glass"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page,
 :root[data-chat-page][data-chat-theme="glass"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
 	--chat-glass-tint: oklch(0.22 0.02 var(--skin-hue)) 74%;
 	--skin-surface: color-mix(in srgb, var(--chat-glass-tint), transparent);
@@ -146,7 +133,6 @@
 }
 
 /* 主题预设 2：minimal（极简素雅 · 纯净卡片） */
-:root[data-chat-page][data-chat-theme="minimal"] #chat-page,
 :root[data-chat-page][data-chat-theme="minimal"] {
 	--skin-surface: oklch(0.995 0 0);
 	--skin-rail: oklch(0.978 0 0);
@@ -161,7 +147,6 @@
 	--chat-bubble-drop-shadow: none;
 }
 
-:root[data-chat-page][data-chat-theme="minimal"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page,
 :root[data-chat-page][data-chat-theme="minimal"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
 	--skin-surface: oklch(0.185 0.005 var(--skin-hue));
 	--skin-rail: oklch(0.16 0.006 var(--skin-hue));

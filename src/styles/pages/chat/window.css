@@ -937,7 +937,7 @@ html[data-chat-page]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme
 /* ─── @提及：顶栏未读角标、历史菜单、悬浮一键跳转、输入联想 ─── */
 .chat-header-pill-btn.has-unread {
 	border-color: color-mix(in oklch, var(--primary) 55%, transparent);
-	background: oklch(0.70 0.14 var(--hue) / 0.14);
+	background: color-mix(in oklab, var(--skin-accent) 14%, transparent);
 	color: var(--deep-text);
 }
 

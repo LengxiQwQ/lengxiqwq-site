@@ -1,8 +1,9 @@
 /* ==========================================================================
-   聊天室旗舰精修层 & 全站 10 套主题皮肤联动 (Flagship Chat Polish + 10-Theme Sync)
+   聊天室旗舰精修层 & 全站多主题语义色联动（零具体皮肤 ID 硬编码）
    严格限定在 :root[data-chat-page]，对全站其他页面 0 样式渗漏；
-   对 classic-firefly (data-theme-family="native") 仅应用克制的通用质感打磨，
-   对 macaron 家族 10 套皮肤提供统一 --skin-* 桥接与 zakka-paper 旗舰手账茶室皮肤。
+   对 classic-firefly (data-theme-family="firefly") 仅应用克制的通用质感打磨，
+   对全部非流萤主题家族（手账家族、影院家族及任意提供中立 --site-* 语义色的未来家族）
+   实时同步颜色，零家族私有名耦合，保留原有气泡形状、密度、字号、布局与局部材质预设。
    ========================================================================== */
 
 /* ==========================================================================
@@ -388,267 +389,110 @@
 }
 
 /* ==========================================================================
-   2. Macaron 家族统一聊天室默认令牌桥接层（使用 :where() 零特异性兜底！）
-   - 仅作为缺省回退，确保 strawberry-lace / ocean-soda / cyber-vapor 等单套皮肤
-     各自声明的 :root[data-chat-page][data-theme-skin="<id>"] 令牌始终无条件胜出！
+   2. 全站非流萤主题家族中立语义色映射层（仅消费 --site-*，零皮肤/家族变量耦合）
+   同时作用于 :root[data-chat-page]，使 #chat-page、#chat-modal-layer、
+   #site-overlay-layer、body Portal 与 BrowserChrome 的 --chat-edge-bg 同源跟随；
+   classic-firefly (data-theme-family="firefly") 保持既有流萤色相与基准完全不变。
    ========================================================================== */
-:where(:root[data-chat-page][data-theme-family="macaron"]) {
-	--skin-surface: var(--mj-paper, #fffdf8);
-	--chat-edge-bg: var(--mj-paper, #fffdf8);
-	--chat-navbar-bg: var(--mj-paper, #fffdf8);
-	--skin-rail: var(--mj-paper-warm, #faf3e8);
-	--skin-canvas: var(--mj-bg, #f6efe4);
-	--skin-line: var(--mj-border, #e5d8c8);
-	--skin-line-soft: color-mix(in srgb, var(--mj-border, #e5d8c8) 64%, transparent);
-	--skin-text: var(--mj-ink, #382e2b);
-	--skin-text-dim: var(--mj-ink-2, #62544f);
-	--skin-text-mute: var(--mj-ink-3, #786963);
-	--skin-accent: var(--mj-accent-ink, #a94060);
-	--skin-accent-soft: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 84%, var(--mj-paper, #fffdf8));
-	--skin-bubble: var(--mj-paper, #fffdf8);
-	--skin-bubble-self: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 86%, var(--mj-paper, #fffdf8));
-	--skin-bubble-self-text: var(--mj-ink, #382e2b);
-	--skin-input-bg: var(--mj-paper, #fffdf8);
-	--skin-on-accent: var(--mj-on-accent, #fffdf9);
+:root[data-chat-page][data-theme-family]:not([data-theme-family="firefly"]) {
+	--skin-surface: var(--site-surface, #fffdf8);
+	--chat-edge-bg: var(--site-edge-bg, var(--skin-surface));
+	--chat-navbar-bg: var(--site-edge-bg, var(--skin-surface));
+	--skin-rail: var(--site-surface-warm, #faf3e8);
+	--skin-canvas: var(--site-canvas, #f6efe4);
+	--skin-line: var(--site-border, #e5d8c8);
+	--skin-line-soft: color-mix(in srgb, var(--site-border, #e5d8c8) 64%, transparent);
+	--skin-text: var(--site-ink, #382e2b);
+	--skin-text-dim: var(--site-ink-dim, #62544f);
+	--skin-text-mute: var(--site-ink-mute, #786963);
+	--skin-accent: var(--site-accent-ink, #a94060);
+	--skin-accent-soft: color-mix(in srgb, var(--site-accent-soft, #fdebf0) 86%, var(--skin-surface));
+	--skin-bubble: var(--site-surface, #fffdf8);
+	--skin-bubble-self: color-mix(in srgb, var(--site-accent-soft, #fdebf0) 88%, var(--site-surface, #fffdf8));
+	--skin-bubble-self-text: var(--site-ink, #382e2b);
+	--skin-input-bg: var(--site-surface, #fffdf8);
+	--skin-on-accent: var(--site-on-accent, #fffdf9);
 	--chat-bubble-shadow:
-		0 2px 6px rgba(84, 58, 42, 0.075),
-		0 1px 2.5px rgba(84, 58, 42, 0.055);
-	--chat-bubble-tail-shadow-fill: rgba(84, 58, 42, 0.09);
-	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgba(84, 58, 42, 0.1));
+		0 0 0 1px color-mix(in srgb, var(--site-border, #e5d8c8) 62%, transparent),
+		0 2.5px 8px -1px rgb(15 23 42 / 0.08),
+		0 1px 2.5px rgb(15 23 42 / 0.05);
+	--chat-bubble-tail-shadow-fill: color-mix(in srgb, var(--site-ink, #382e2b) 10%, transparent);
+	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgb(15 23 42 / 0.1));
+	--chat-stats-c2: var(--site-chart-2, #63b496);
+	--chat-stats-c3: var(--site-chart-3, #6eaadc);
+	--chat-stats-c4: var(--site-chart-4, #e7c055);
 }
 
-:where(:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"])) {
-	--skin-surface: var(--mj-paper, #241f2b);
-	--chat-edge-bg: var(--mj-paper, #241f2b);
-	--chat-navbar-bg: var(--mj-paper, #241f2b);
-	--skin-rail: var(--mj-paper-inset, #1e1925);
-	--skin-canvas: var(--mj-bg, #1a1620);
-	--skin-line: var(--mj-border, #3a3145);
-	--skin-line-soft: color-mix(in srgb, var(--mj-border, #3a3145) 68%, transparent);
-	--skin-text: var(--mj-ink, #f4ebe4);
-	--skin-text-dim: var(--mj-ink-2, #cabbb4);
-	--skin-text-mute: var(--mj-ink-3, #a6968f);
-	--skin-accent: var(--mj-accent-ink, #f8b4c7);
-	--skin-accent-soft: color-mix(in srgb, var(--mj-accent, #f19cb4) 18%, var(--mj-paper, #241f2b));
-	--skin-bubble: var(--mj-paper-warm, #2c2535);
-	--skin-bubble-self: color-mix(in srgb, var(--mj-accent, #f19cb4) 24%, var(--mj-paper-warm, #2c2535));
-	--skin-bubble-self-text: var(--mj-ink, #f4ebe4);
-	--skin-input-bg: var(--mj-paper, #241f2b);
-	--skin-on-accent: var(--mj-on-accent, #211820);
+:root[data-chat-page][data-theme-family]:not([data-theme-family="firefly"]):is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+	--skin-surface: var(--site-surface, #241f2b);
+	--chat-edge-bg: var(--site-edge-bg, var(--skin-surface));
+	--chat-navbar-bg: var(--site-edge-bg, var(--skin-surface));
+	--skin-rail: var(--site-surface-inset, #1e1925);
+	--skin-canvas: var(--site-canvas, #1a1620);
+	--skin-line: var(--site-border, #3a3145);
+	--skin-line-soft: color-mix(in srgb, var(--site-border, #3a3145) 68%, transparent);
+	--skin-text: var(--site-ink, #f4ebe4);
+	--skin-text-dim: var(--site-ink-dim, #cabbb4);
+	--skin-text-mute: var(--site-ink-mute, #a6968f);
+	--skin-accent: var(--site-accent-ink, #f8b4c7);
+	--skin-accent-soft: color-mix(in srgb, var(--site-accent, #f19cb4) 18%, var(--skin-surface));
+	--skin-bubble: var(--site-surface-warm, #2c2535);
+	--skin-bubble-self: color-mix(in srgb, var(--site-accent, #f19cb4) 24%, var(--site-surface-warm, #2c2535));
+	--skin-bubble-self-text: var(--site-ink, #f4ebe4);
+	--skin-input-bg: var(--site-surface, #241f2b);
+	--skin-on-accent: var(--site-on-accent, #211820);
 	--chat-bubble-shadow:
-		0 4px 12px -2px rgba(6, 3, 12, 0.42),
+		0 0 0 1px color-mix(in srgb, var(--site-border, #3a3145) 72%, transparent),
+		0 4px 12px -2px rgba(6, 3, 12, 0.44),
 		0 1.5px 4px rgba(6, 3, 12, 0.28);
 	--chat-bubble-tail-shadow-fill: rgba(6, 3, 12, 0.34);
 	--chat-bubble-drop-shadow: drop-shadow(0 3px 7px rgba(6, 3, 12, 0.4));
+	--chat-stats-c2: var(--site-chart-2, #85d4b6);
+	--chat-stats-c3: var(--site-chart-3, #90c6f0);
+	--chat-stats-c4: var(--site-chart-4, #f2d277);
 }
 
-/* 将 #chat-page 释放为承接 :root 皮肤令牌的透明继承层（使用 :where() 保持低于皮肤级规则，绝不反向覆盖具名皮肤） */
-:where(:root[data-chat-page][data-theme-family="macaron"] #chat-page),
-:where(:root[data-chat-page][data-theme-family="macaron"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page) {
-	--skin-surface: inherit;
-	--chat-edge-bg: inherit;
-	--chat-navbar-bg: inherit;
-	--skin-rail: inherit;
-	--skin-canvas: inherit;
-	--skin-line: inherit;
-	--skin-line-soft: inherit;
-	--skin-text: inherit;
-	--skin-text-dim: inherit;
-	--skin-text-mute: inherit;
-	--skin-accent: inherit;
-	--skin-accent-soft: inherit;
-	--skin-bubble: inherit;
-	--skin-bubble-self: inherit;
-	--skin-bubble-self-text: inherit;
-	--skin-input-bg: inherit;
-	--skin-bubble-radius: inherit;
-	--chat-bubble-shadow: inherit;
-	--chat-bubble-tail-shadow-fill: inherit;
-	--chat-bubble-drop-shadow: inherit;
-	--skin-on-accent: inherit;
-	font-family: var(--mj-font-body, inherit);
+/* 保留局部材质预设：glass（极光通透）与 minimal（极简素雅）在全部非流萤主题家族下同样跟随中立 --site-* 语义色 */
+:root[data-chat-page][data-theme-family]:not([data-theme-family="firefly"])[data-chat-theme="glass"] {
+	--skin-surface: color-mix(in srgb, var(--site-surface, #fffdf8) 78%, transparent);
+	--chat-edge-bg: color-mix(in srgb, var(--site-edge-bg, var(--site-surface, #fffdf8)) 78%, var(--site-canvas, #f6efe4));
+	--skin-rail: color-mix(in srgb, var(--site-surface-warm, #faf3e8) 70%, transparent);
+	--skin-line: color-mix(in srgb, var(--site-border, #e5d8c8) 62%, transparent);
+	--skin-line-soft: color-mix(in srgb, var(--site-border, #e5d8c8) 46%, transparent);
+	--skin-bubble: color-mix(in srgb, var(--site-surface, #fffdf8) 84%, transparent);
+	--skin-bubble-self: color-mix(in srgb, var(--site-accent-soft, #fdebf0) 84%, transparent);
+	--skin-input-bg: color-mix(in srgb, var(--site-surface, #fffdf8) 80%, transparent);
+	--skin-bubble-radius: 20px;
+	--chat-bubble-shadow: 0 8px 24px -6px rgb(15 23 42 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.55);
+	--chat-panel-backdrop: blur(18px) saturate(1.25);
 }
 
-:root[data-chat-page][data-theme-family="macaron"] .chat-header-room-title-text,
-:root[data-chat-page][data-theme-family="macaron"] .chat-mobile-room-title {
-	font-family: var(--mj-font-display, inherit);
+:root[data-chat-page][data-theme-family]:not([data-theme-family="firefly"])[data-chat-theme="glass"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+	--skin-surface: color-mix(in srgb, var(--site-surface, #241f2b) 74%, transparent);
+	--chat-edge-bg: color-mix(in srgb, var(--site-edge-bg, var(--site-surface, #241f2b)) 74%, var(--site-canvas, #1a1620));
+	--skin-rail: color-mix(in srgb, var(--site-surface-inset, #1e1925) 68%, transparent);
+	--skin-line: color-mix(in srgb, var(--site-border, #3a3145) 56%, transparent);
+	--skin-line-soft: color-mix(in srgb, var(--site-border, #3a3145) 42%, transparent);
+	--skin-bubble: color-mix(in srgb, var(--site-surface-warm, #2c2535) 78%, transparent);
+	--skin-bubble-self: color-mix(in srgb, var(--site-accent, #f19cb4) 24%, color-mix(in srgb, var(--site-surface-warm, #2c2535) 80%, transparent));
+	--skin-input-bg: color-mix(in srgb, var(--site-surface, #241f2b) 76%, transparent);
+	--chat-bubble-shadow: 0 10px 28px -6px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08);
+	--chat-panel-backdrop: blur(20px) saturate(1.3);
 }
 
-:root[data-chat-page][data-theme-family="macaron"] .chat-send-btn {
-	background: var(--mj-accent-solid, var(--skin-accent));
-	color: var(--mj-on-accent, var(--skin-on-accent));
+:root[data-chat-page][data-theme-family]:not([data-theme-family="firefly"])[data-chat-theme="minimal"] {
+	--skin-bubble-radius: 12px;
+	--chat-bubble-shadow: 0 0 0 1px var(--skin-line-soft);
+	--chat-bubble-drop-shadow: none;
 }
 
-/* ==========================================================================
-   3. 旗舰皮肤：Zakka Paper「燕麦手账茶室」(data-theme-skin="zakka-paper")
-   亮色：燕麦 20×20 点阵手账纸画布 + 象牙棉纸虚线缝边气泡 + 草莓奶油自发气泡 + 暖可可墨色
-   暗色：深夜暖光台灯莓果紫灰手账桌，全文本严格满足 WCAG AA >= 4.5:1
-   ========================================================================== */
-:root[data-chat-page][data-theme-skin="zakka-paper"],
-:root[data-chat-page][data-theme-skin="zakka-paper"] #chat-page,
-:root[data-chat-page][data-theme-skin="zakka-paper"] #chat-modal-layer {
-	--skin-surface: #fffdf8;
-	--chat-edge-bg: #fffdf8;
-	--chat-navbar-bg: #fffdf8;
-	--skin-rail: #f3eadc;
-	--skin-canvas: #f6efe4;
-	--skin-line: #e2d3bf;
-	--skin-line-soft: #ede2d3;
-	--skin-text: #382e2b;
-	--skin-text-dim: #62544f;
-	--skin-text-mute: #786963;
-	--skin-accent: var(--mj-accent-ink, #a94060);
-	--skin-accent-soft: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 88%, #fffdf8);
-	--skin-bubble: #fffdf8;
-	--skin-bubble-self: color-mix(in srgb, var(--mj-accent-soft, #fdebf0) 90%, #fff9f6);
-	--skin-bubble-self-text: #382e2b;
-	--skin-input-bg: #fffdf8;
-	--skin-bubble-radius: 16px;
-	--skin-on-accent: var(--mj-on-accent, #fffdf9);
-	--chat-bubble-shadow:
-		0 2px 7px -1px rgba(84, 58, 42, 0.08),
-		0 1px 2px rgba(84, 58, 42, 0.05);
-	--chat-bubble-tail-shadow-fill: rgba(84, 58, 42, 0.09);
-	--chat-bubble-drop-shadow: drop-shadow(0 2px 5px rgba(84, 58, 42, 0.1));
-	--zp-chat-dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.15' fill='%23ad9276' fill-opacity='0.28'/%3E%3C/svg%3E");
-	--zp-chat-stitch: color-mix(in srgb, var(--mj-kraft-border, #d8c4a6) 86%, transparent);
-	--zp-chat-self-stitch: color-mix(in srgb, var(--mj-accent, #df7b97) 44%, var(--mj-border-strong, #d5c3ae));
+:root[data-chat-page][data-theme-family]:not([data-theme-family="firefly"])[data-chat-theme="minimal"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) {
+	--skin-bubble-radius: 12px;
+	--chat-bubble-shadow: 0 0 0 1px var(--skin-line);
+	--chat-bubble-drop-shadow: none;
 }
 
-:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]),
-:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-page,
-:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) #chat-modal-layer {
-	--skin-surface: #25202d;
-	--chat-edge-bg: #25202d;
-	--chat-navbar-bg: #25202d;
-	--skin-rail: #1f1a26;
-	--skin-canvas: #1a1620;
-	--skin-line: #3d3349;
-	--skin-line-soft: #31293b;
-	--skin-text: #f4ebe4;
-	--skin-text-dim: #cabbb4;
-	--skin-text-mute: #a89891;
-	--skin-accent: var(--mj-accent-ink, #f8b4c7);
-	--skin-accent-soft: color-mix(in srgb, var(--mj-accent, #f19cb4) 18%, #25202d);
-	--skin-bubble: #2b2434;
-	--skin-bubble-self: color-mix(in srgb, var(--mj-accent, #f19cb4) 24%, #2d2336);
-	--skin-bubble-self-text: #f8f1ec;
-	--skin-input-bg: #292332;
-	--skin-bubble-radius: 16px;
-	--skin-on-accent: var(--mj-on-accent, #211820);
-	--chat-bubble-shadow:
-		0 4px 14px -2px rgba(6, 3, 12, 0.44),
-		0 1.5px 4px rgba(6, 3, 12, 0.3);
-	--chat-bubble-tail-shadow-fill: rgba(6, 3, 12, 0.36);
-	--chat-bubble-drop-shadow: drop-shadow(0 3px 8px rgba(6, 3, 12, 0.42));
-	--zp-chat-dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.05' fill='%23ebceda' fill-opacity='0.1'/%3E%3C/svg%3E");
-	--zp-chat-stitch: rgba(212, 188, 200, 0.24);
-	--zp-chat-self-stitch: color-mix(in srgb, var(--mj-accent, #f19cb4) 44%, rgba(212, 188, 200, 0.22));
-}
-
-/* 燕麦 20×20 点阵手账纸画布（仅在点阵背景模式生效，清空底层默认点阵避免双重摩尔纹，尊重用户纯色/微光/壁纸选择） */
-:root[data-chat-page][data-theme-skin="zakka-paper"][data-chat-bg="dots"] .chat-panel.chat-center-workspace {
-	background-color: var(--skin-canvas) !important;
-	background-image: var(--zp-chat-dot) !important;
-	background-size: 20px 20px !important;
-	background-repeat: repeat !important;
-	background-attachment: scroll !important;
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"][data-chat-bg="dots"]
-	.chat-center-workspace
-	> .chat-panel-bg-layer
-	> .chat-panel-bg-scrim {
-	background-image: none;
-}
-
-/* 顶栏与输入坞：柔和棉纸与手工虚线分隔 */
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-panel-center .chat-window-header {
-	background: color-mix(in srgb, var(--skin-surface) 95%, transparent) !important;
-	border-bottom: 1.5px dashed var(--skin-line) !important;
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-panel-header {
-	border-bottom: 1.5px dashed var(--skin-line) !important;
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-input-dock {
-	background: var(--skin-surface);
-	border-top: 1.5px dashed var(--skin-line);
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-input-dock:focus-within {
-	border-top-color: var(--mj-accent, var(--skin-accent));
-}
-
-/* 象牙棉纸他人气泡：细腻虚线缝边手感（同时兼容 SVG 尾翼路径与常规圆角气泡） */
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-other:not(.chat-bubble-share):not(.chat-bubble-mentioned) .chat-bubble-shape {
-	stroke: var(--zp-chat-stitch);
-	stroke-width: 1.25;
-	stroke-dasharray: 4.5 3;
-	paint-order: stroke;
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-other:not(.chat-bubble-share):not(.chat-bubble-svg-ready):not(.chat-bubble-mentioned) {
-	border: 1px dashed var(--zp-chat-stitch) !important;
-}
-
-/* 草莓奶昔自发气泡：柔和彩铅描边呼应 */
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-self:not(.chat-bubble-share):not(.chat-bubble-mentioned) .chat-bubble-shape {
-	stroke: var(--zp-chat-self-stitch);
-	stroke-width: 1.15;
-	paint-order: stroke;
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-bubble-self:not(.chat-bubble-share):not(.chat-bubble-svg-ready):not(.chat-bubble-mentioned) {
-	border: 1px solid var(--zp-chat-self-stitch) !important;
-}
-
-/* 手账引用块、回应芯片、系统提示与房间列表细节 */
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reply-quote {
-	background: color-mix(in srgb, var(--mj-paper-warm, #faf3e8) 82%, transparent);
-	border: 1px dashed var(--zp-chat-stitch);
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reply-quote.self {
-	background: color-mix(in srgb, var(--skin-surface) 76%, transparent);
-	border-color: var(--zp-chat-self-stitch);
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-reply-quote {
-	background: rgba(255, 245, 240, 0.06);
-	border-color: rgba(212, 188, 200, 0.22);
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"]:is(.dark:not([data-chat-scheme="light"]), [data-chat-scheme="dark"]) .chat-reply-quote.self {
-	background: rgba(16, 11, 24, 0.34);
-	border-color: color-mix(in srgb, var(--mj-accent, #f19cb4) 36%, rgba(255, 255, 255, 0.14));
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reaction-pill {
-	border-style: dashed;
-	border-color: var(--zp-chat-stitch);
-	background: var(--skin-surface);
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-reaction-pill.is-active {
-	border-style: solid;
-	border-color: var(--mj-accent, var(--skin-accent));
-	background: var(--skin-accent-soft);
-	color: var(--skin-accent);
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-room-item.active {
-	border: 1px dashed color-mix(in srgb, var(--mj-accent, var(--skin-accent)) 55%, var(--skin-line));
-	background: color-mix(in srgb, var(--skin-accent-soft) 92%, var(--skin-surface)) !important;
-	box-shadow: none !important;
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-system-msg {
-	border: 1px dashed color-mix(in srgb, var(--mj-accent, var(--skin-accent)) 45%, var(--skin-line));
-}
-
-:root[data-chat-page][data-theme-skin="zakka-paper"] .chat-window-header .site-style-switcher.is-chat .chat-style-switcher-btn {
-	border-style: dashed;
-	border-color: var(--zp-chat-self-stitch);
+:root[data-chat-page][data-theme-family]:not([data-theme-family="firefly"]) .chat-send-btn {
+	background: var(--site-accent-solid, var(--skin-accent));
+	color: var(--site-on-accent, var(--skin-on-accent));
 }
