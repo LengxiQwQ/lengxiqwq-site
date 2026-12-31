@@ -38,7 +38,9 @@ import {
 	CURATED_STICKER_STORAGE_KEY,
 	CURATED_STICKERS,
 	CURATED_UNIQUE_CHARACTER_COUNT,
+	type CuratedHeroAnchor,
 	type CuratedHeroStampItem,
+	type CuratedStampAnchor,
 	type CuratedStickerItem,
 	deduplicateSavedStickers,
 	getDefaultHeroStampsForVariant,
@@ -145,11 +147,15 @@ interface HeroSticker {
 	z: number;
 	lines: string[];
 	userAdded?: boolean;
+	userMoved?: boolean;
+	mobileVisible?: boolean;
+	mx?: number;
+	my?: number;
 }
 
 function buildCharacterSticker(
 	entry: CuratedStickerItem,
-	anchor: { x: number; y: number; w: number; rot: number; z: number },
+	anchor: CuratedHeroAnchor,
 	uidSuffix: string,
 ): HeroSticker {
 	return {
@@ -165,12 +171,15 @@ function buildCharacterSticker(
 		rot: anchor.rot,
 		z: anchor.z,
 		lines: [...entry.lines],
+		mobileVisible: anchor.mobileVisible,
+		mx: anchor.mx,
+		my: anchor.my,
 	};
 }
 
 function buildStampSticker(
 	stamp: CuratedHeroStampItem,
-	anchor: { x: number; y: number; rot: number; z: number },
+	anchor: CuratedStampAnchor,
 	uidSuffix = "",
 	userAdded = false,
 	dynamicPhrase?: { topText: string; bottomText: string; line: string },
@@ -195,6 +204,9 @@ function buildStampSticker(
 		z: anchor.z,
 		lines,
 		userAdded,
+		mobileVisible: userAdded ? true : anchor.mobileVisible,
+		mx: userAdded ? undefined : anchor.mx,
+		my: userAdded ? undefined : anchor.my,
 	};
 }
 
@@ -218,14 +230,107 @@ function getDefaultV01Stamps(
 	});
 }
 
-const HERO_ANCHORS = CURATED_HERO_ANCHORS ?? [
-	{ x: 10, y: 26, w: 104, rot: -5, z: 18 },
-	{ x: 11, y: 74, w: 98, rot: 4, z: 19 },
-	{ x: 22, y: 83, w: 86, rot: -4, z: 17 },
-	{ x: 89.5, y: 27, w: 102, rot: 5, z: 20 },
-	{ x: 89, y: 74, w: 98, rot: -4, z: 21 },
-	{ x: 76.5, y: 83, w: 86, rot: 4, z: 17 },
+const HERO_ANCHORS: ReadonlyArray<CuratedHeroAnchor> = CURATED_HERO_ANCHORS ?? [
+	{
+		x: 9.5,
+		y: 24,
+		w: 102,
+		rot: -5,
+		z: 18,
+		mobileVisible: true,
+		mx: 13,
+		my: 13,
+	},
+	{ x: 9.2, y: 53, w: 96, rot: 4, z: 19, mobileVisible: false },
+	{
+		x: 11.2,
+		y: 80,
+		w: 94,
+		rot: -4,
+		z: 17,
+		mobileVisible: true,
+		mx: 13,
+		my: 79,
+	},
+	{ x: 23.5, y: 82, w: 86, rot: 5, z: 17, mobileVisible: false },
+	{
+		x: 91.5,
+		y: 24,
+		w: 100,
+		rot: 5,
+		z: 20,
+		mobileVisible: true,
+		mx: 87,
+		my: 13,
+	},
+	{
+		x: 91.2,
+		y: 70,
+		w: 96,
+		rot: -4,
+		z: 21,
+		mobileVisible: true,
+		mx: 87,
+		my: 79,
+	},
 ];
+
+const SAFE_EDGE_SLOTS: Array<{ x: number; y: number }> = [
+	{ x: 9.5, y: 26 },
+	{ x: 10.5, y: 52 },
+	{ x: 11, y: 76 },
+	{ x: 22, y: 83 },
+	{ x: 76.5, y: 83 },
+	{ x: 89.5, y: 27 },
+	{ x: 88.5, y: 52 },
+	{ x: 89, y: 74 },
+];
+
+const LEGACY_PRESET_DESKTOP_SLOTS: ReadonlyArray<{ x: number; y: number }> = [
+	...HERO_ANCHORS,
+	...CURATED_STAMP_ANCHORS,
+	...SAFE_EDGE_SLOTS,
+];
+
+function isNearLegacyPresetSlot(x: number, y: number): boolean {
+	return LEGACY_PRESET_DESKTOP_SLOTS.some(
+		(slot) => Math.abs(x - slot.x) <= 3.6 && Math.abs(y - slot.y) <= 4.6,
+	);
+}
+
+function hydrateSavedStickerMobileSlots(list: HeroSticker[]): HeroSticker[] {
+	let charIdx = 0;
+	let stampIdx = 0;
+	return list.map((item) => {
+		if (item.userAdded) {
+			return item;
+		}
+		if (item.kind === "character") {
+			const anchor = HERO_ANCHORS[charIdx % HERO_ANCHORS.length];
+			charIdx += 1;
+			const userMoved =
+				item.userMoved ?? !isNearLegacyPresetSlot(item.x, item.y);
+			return {
+				...item,
+				mobileVisible: item.mobileVisible ?? anchor.mobileVisible,
+				mx: item.mx ?? anchor.mx,
+				my: item.my ?? anchor.my,
+				userMoved,
+			};
+		}
+		const anchor =
+			CURATED_STAMP_ANCHORS[stampIdx % CURATED_STAMP_ANCHORS.length];
+		stampIdx += 1;
+		const userMoved = item.userMoved ?? !isNearLegacyPresetSlot(item.x, item.y);
+		return {
+			...item,
+			mobileVisible: item.mobileVisible ?? anchor.mobileVisible,
+			mx: item.mx ?? anchor.mx,
+			my: item.my ?? anchor.my,
+			userMoved,
+		};
+	});
+}
 
 const DEFAULT_INDICES = CURATED_DEFAULT_INDICES ?? [0, 5, 17, 23, 29, 40];
 
@@ -243,21 +348,11 @@ function createDefaultHeroStickers(
 	return [...charStickers, ...defaultStamps];
 }
 
-const SAFE_EDGE_SLOTS: Array<{ x: number; y: number }> = [
-	{ x: 9.5, y: 26 },
-	{ x: 10.5, y: 52 },
-	{ x: 11, y: 76 },
-	{ x: 22, y: 83 },
-	{ x: 76.5, y: 83 },
-	{ x: 89.5, y: 27 },
-	{ x: 88.5, y: 52 },
-	{ x: 89, y: 74 },
-];
-
 const HERO_STICKERS_STORAGE =
 	CURATED_STICKER_STORAGE_KEY ?? "lengxi-hero-stickers-curated-v6";
 
 let hydrated = $state(false);
+let isMobileStickerViewport = $state(false);
 let wallpaperDevice = $state<WallpaperDevice>("desktop");
 let preferredWallpaperMap = $state<Record<string, string>>({});
 let failedAssetIds = $state<Set<string>>(new Set());
@@ -531,6 +626,22 @@ function triggerSparkleBurst(xPct: number, yPct: number) {
 	}, 650);
 }
 
+function getStickerDisplayCoords(sticker: HeroSticker): {
+	x: number;
+	y: number;
+} {
+	if (
+		isMobileStickerViewport &&
+		!sticker.userAdded &&
+		!sticker.userMoved &&
+		typeof sticker.mx === "number" &&
+		typeof sticker.my === "number"
+	) {
+		return { x: sticker.mx, y: sticker.my };
+	}
+	return { x: sticker.x, y: sticker.y };
+}
+
 function showBubble(sticker: HeroSticker) {
 	if (bubbleTimeout) clearTimeout(bubbleTimeout);
 	const idx = lineCursorMap[sticker.id] ?? 0;
@@ -542,7 +653,8 @@ function showBubble(sticker: HeroSticker) {
 		text,
 	};
 	playZakkaSfx(sticker.kind === "stamp" ? "stamp" : "sticker");
-	triggerSparkleBurst(sticker.x, sticker.y);
+	const pos = getStickerDisplayCoords(sticker);
+	triggerSparkleBurst(pos.x, pos.y);
 	bubbleTimeout = setTimeout(() => {
 		if (activeBubble?.stickerId === sticker.id) {
 			activeBubble = null;
@@ -595,14 +707,15 @@ function handleStickerPointerDown(e: PointerEvent, sticker: HeroSticker) {
 		target.setPointerCapture(e.pointerId);
 	} catch {}
 
+	const startPos = getStickerDisplayCoords(sticker);
 	topZ += 1;
 	sticker.z = topZ;
 	draggingId = sticker.id;
 	dragPointerId = e.pointerId;
 	dragStartClientX = e.clientX;
 	dragStartClientY = e.clientY;
-	dragStartPctX = sticker.x;
-	dragStartPctY = sticker.y;
+	dragStartPctX = startPos.x;
+	dragStartPctY = startPos.y;
 	dragMoved = false;
 	isShuffling = false;
 }
@@ -615,6 +728,7 @@ function handleStickerPointerMove(e: PointerEvent, sticker: HeroSticker) {
 	const dy = e.clientY - dragStartClientY;
 	if (!dragMoved && Math.hypot(dx, dy) >= 5) {
 		dragMoved = true;
+		sticker.userMoved = true;
 		if (activeBubble?.stickerId === sticker.id) activeBubble = null;
 	}
 	if (!dragMoved) return;
@@ -676,6 +790,7 @@ function handleStickerPointerUp(e: PointerEvent, sticker: HeroSticker) {
 	if (wasClick) {
 		showBubble(sticker);
 	} else {
+		sticker.userMoved = true;
 		playZakkaSfx("sticker");
 		saveStickersToStorage();
 	}
@@ -717,6 +832,9 @@ function swapRandomStickerBatch() {
 				w: base.w,
 				rot: base.rot + Math.round((Math.random() - 0.5) * 4),
 				z: base.z,
+				mobileVisible: base.mobileVisible,
+				mx: base.mx,
+				my: base.my,
 			},
 			`${batchTag}-${idx}`,
 		);
@@ -758,8 +876,33 @@ function shuffleStickers() {
 		const j = Math.floor(Math.random() * (i + 1));
 		[slots[i], slots[j]] = [slots[j], slots[i]];
 	}
+	const mobileSlots = stickers
+		.filter(
+			(item) =>
+				!item.userAdded &&
+				!item.userMoved &&
+				item.mobileVisible !== false &&
+				typeof item.mx === "number" &&
+				typeof item.my === "number",
+		)
+		.map((item) => ({ mx: item.mx as number, my: item.my as number }));
+	for (let i = mobileSlots.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[mobileSlots[i], mobileSlots[j]] = [mobileSlots[j], mobileSlots[i]];
+	}
+	let mobileSlotCursor = 0;
 	stickers = stickers.map((item, idx) => {
 		const slot = slots[idx % slots.length];
+		const canShuffleMobile =
+			!item.userAdded &&
+			!item.userMoved &&
+			item.mobileVisible !== false &&
+			typeof item.mx === "number" &&
+			typeof item.my === "number" &&
+			mobileSlotCursor < mobileSlots.length;
+		const nextMobile = canShuffleMobile
+			? mobileSlots[mobileSlotCursor++]
+			: null;
 		return {
 			...item,
 			x: Math.max(
@@ -770,6 +913,7 @@ function shuffleStickers() {
 				12,
 				Math.min(88, Number((slot.y + (Math.random() - 0.5) * 4.5).toFixed(1))),
 			),
+			...(nextMobile ? { mx: nextMobile.mx, my: nextMobile.my } : {}),
 			rot: Math.round((Math.random() - 0.5) * 18),
 		};
 	});
@@ -941,6 +1085,10 @@ function removeUserSticker(id: string) {
 onMount(() => {
 	hydrated = true;
 	const deviceMq = window.matchMedia("(width < 1024px)");
+	const mobileStickerMq = window.matchMedia("(max-width: 720px)");
+	const syncMobileStickerViewport = () => {
+		isMobileStickerViewport = mobileStickerMq.matches;
+	};
 	const syncWallpaperDevice = () => {
 		const nextDevice: WallpaperDevice = deviceMq.matches ? "mobile" : "desktop";
 		if (nextDevice !== wallpaperDevice) {
@@ -950,6 +1098,7 @@ onMount(() => {
 			}
 		}
 	};
+	syncMobileStickerViewport();
 	syncWallpaperDevice();
 	syncPreferredWallpapers(themeRuntime.themeId);
 
@@ -964,6 +1113,7 @@ onMount(() => {
 		syncPreferredWallpapers(themeRuntime.themeId);
 	};
 	deviceMq.addEventListener("change", syncWallpaperDevice);
+	mobileStickerMq.addEventListener("change", syncMobileStickerViewport);
 	window.addEventListener(SITE_WALLPAPER_CHANGE_EVENT, onWallpaperChange);
 	window.addEventListener(SITE_THEME_CHANGE_EVENT, onThemeChange);
 
@@ -983,7 +1133,10 @@ onMount(() => {
 					const fallbackStamps = hasStamp
 						? []
 						: getDefaultV01Stamps("restore", freshPhrase);
-					const nextStickers = [...sanitized, ...fallbackStamps].map((item) =>
+					const nextStickers = hydrateSavedStickerMobileSlots([
+						...sanitized,
+						...fallbackStamps,
+					]).map((item) =>
 						item.kind === "stamp" && item.stampId === "shop-postal"
 							? {
 									...item,
@@ -1144,6 +1297,7 @@ onMount(() => {
 		if (parallaxRaf) cancelAnimationFrame(parallaxRaf);
 		visObserver?.disconnect();
 		deviceMq.removeEventListener("change", syncWallpaperDevice);
+		mobileStickerMq.removeEventListener("change", syncMobileStickerViewport);
 		window.removeEventListener(SITE_WALLPAPER_CHANGE_EVENT, onWallpaperChange);
 		window.removeEventListener(SITE_THEME_CHANGE_EVENT, onThemeChange);
 		document.removeEventListener("pointerdown", onDocPointerDown);
@@ -1343,9 +1497,11 @@ onMount(() => {
 				class:is-dragging={isDragging}
 				class:is-talking={talking}
 				class:is-user-added={Boolean(item.userAdded)}
+				class:is-user-moved={Boolean(item.userMoved)}
+				class:is-desktop-only-slot={!item.userAdded && !item.userMoved && item.mobileVisible === false}
 				class:kind-character={item.kind === "character"}
 				class:kind-stamp={item.kind === "stamp"}
-				style={`left:${item.x}%; top:${item.y}%; width:${item.w}px; z-index:${isDragging || talking ? topZ + 12 : item.z}; --rot:${item.rot}deg;`}
+				style={`--dx:${item.x}%; --dy:${item.y}%;${typeof item.mx === "number" ? ` --mx:${item.mx}%;` : ""}${typeof item.my === "number" ? ` --my:${item.my}%;` : ""} width:${item.w}px; z-index:${isDragging || talking ? topZ + 12 : item.z}; --rot:${item.rot}deg;`}
 				role="button"
 				tabindex="0"
 				aria-label={`${item.label}（点击对话，按住可拖拽移动）`}
@@ -1411,13 +1567,14 @@ onMount(() => {
 
 	<!-- 独立顶层对话气泡 -->
 	{#if activeBubble && activeBubbleSticker}
-		{@const placeBelow = activeBubbleSticker.y < 38}
+		{@const bubblePos = getStickerDisplayCoords(activeBubbleSticker)}
+		{@const placeBelow = bubblePos.y < 38}
 		<div class="mj-hero-bubble-layer" aria-live="polite">
 			<div
 				class="mj-speech-bubble"
 				class:pos-below={placeBelow}
 				class:pos-above={!placeBelow}
-				style={`left: clamp(132px, ${activeBubbleSticker.x}%, calc(100% - 132px)); top: clamp(64px, ${placeBelow ? activeBubbleSticker.y + 11 : activeBubbleSticker.y - 11}%, calc(100% - 76px));`}
+				style={`left: clamp(132px, ${bubblePos.x}%, calc(100% - 132px)); top: clamp(64px, ${placeBelow ? bubblePos.y + 11 : bubblePos.y - 11}%, calc(100% - 76px));`}
 				role="status"
 			>
 				<span class="mj-bubble-name">{activeBubble.speaker}</span>
@@ -2188,6 +2345,8 @@ onMount(() => {
 
 	.mj-sticker-item {
 		position: absolute;
+		left: var(--dx);
+		top: var(--dy);
 		transform: translate(-50%, -50%) rotate(var(--rot, 0deg));
 		pointer-events: auto;
 		cursor: grab;
@@ -2674,14 +2833,31 @@ onMount(() => {
 			width: 2.3rem;
 			height: 2.3rem;
 		}
-		.mj-sticker-item:not(.is-user-added).kind-stamp,
-		.mj-sticker-item:not(.is-user-added):nth-child(2),
-		.mj-sticker-item:not(.is-user-added):nth-child(4),
-		.mj-sticker-item:not(.is-user-added):nth-child(6) {
+		.mj-sticker-item.is-desktop-only-slot {
 			display: none;
 		}
+		.mj-sticker-item:not(.is-user-added):not(.is-user-moved) {
+			left: var(--mx, var(--dx));
+			top: var(--my, var(--dy));
+		}
 		.mj-sticker-item.kind-character {
-			width: 68px !important;
+			width: 64px !important;
+		}
+		.mj-sticker-item.kind-stamp {
+			width: 58px !important;
+			height: 58px;
+		}
+		.mj-sticker-item.kind-stamp .mj-sticker-visual {
+			width: 100%;
+			height: 100%;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+		.mj-sticker-item.kind-stamp .mj-sticker-visual > :global(*) {
+			flex-shrink: 0;
+			transform: scale(0.71);
+			transform-origin: center center;
 		}
 		.mj-scroll-cue {
 			bottom: 58px;
@@ -2700,6 +2876,19 @@ onMount(() => {
 		.mj-wp-dot {
 			width: 12px;
 			height: 12px;
+		}
+	}
+
+	@media (max-width: 720px) and (max-height: 680px) {
+		.mj-sticker-item.kind-character {
+			width: 56px !important;
+		}
+		.mj-sticker-item.kind-stamp {
+			width: 52px !important;
+			height: 52px;
+		}
+		.mj-sticker-item.kind-stamp .mj-sticker-visual > :global(*) {
+			transform: scale(0.635);
 		}
 	}
 </style>

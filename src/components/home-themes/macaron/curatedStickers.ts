@@ -856,15 +856,20 @@ export const CURATED_STAMP_BY_ID: ReadonlyMap<string, CuratedHeroStampItem> =
 const TICKET_STAMPS = CURATED_HERO_STAMPS.filter((s) => s.group === "ticket");
 const SEAL_STAMPS = CURATED_HERO_STAMPS.filter((s) => s.group === "seal");
 
-/** 纪念章安全锚点（优先落在壁纸左侧樱花留白区，避让右侧壁纸人物主体） */
-export const CURATED_STAMP_ANCHORS: ReadonlyArray<{
+export interface CuratedStampAnchor {
 	x: number;
 	y: number;
 	rot: number;
 	z: number;
-}> = [
-	{ x: 22.5, y: 24, rot: -8, z: 16 },
-	{ x: 22.5, y: 24, rot: -8, z: 16 },
+	mobileVisible?: boolean;
+	mx?: number;
+	my?: number;
+}
+
+/** 纪念章安全锚点（优先落在壁纸左侧樱花留白区，避让右侧壁纸人物主体；移动端居中落于扉页上方安全留白带） */
+export const CURATED_STAMP_ANCHORS: ReadonlyArray<CuratedStampAnchor> = [
+	{ x: 22.5, y: 24, rot: -8, z: 16, mobileVisible: true, mx: 50, my: 11 },
+	{ x: 22.5, y: 24, rot: -8, z: 16, mobileVisible: true, mx: 50, my: 11 },
 ];
 
 const VARIANT_DEFAULT_STAMPS: Record<string, HeroStampVariant[]> = {
@@ -921,22 +926,64 @@ export const CURATED_BY_ID: ReadonlyMap<string, CuratedStickerItem> = new Map<
 	CuratedStickerItem
 >(CURATED_STICKERS.map((item) => [item.id, item]));
 
-/**
- * 首屏舒朗不杂乱的 6 枚精选角色锚点（避让中央扉页与右侧壁纸人物面部/衣身，配左侧「冷汐的杂货铺」圆形邮戳）
- */
-export const CURATED_HERO_ANCHORS: ReadonlyArray<{
+export interface CuratedHeroAnchor {
 	x: number;
 	y: number;
 	w: number;
 	rot: number;
 	z: number;
-}> = [
-	{ x: 9.5, y: 24, w: 102, rot: -5, z: 18 },
-	{ x: 9.2, y: 53, w: 96, rot: 4, z: 19 },
-	{ x: 11.2, y: 80, w: 94, rot: -4, z: 17 },
-	{ x: 23.5, y: 82, w: 86, rot: 5, z: 17 },
-	{ x: 91.5, y: 24, w: 100, rot: 5, z: 20 },
-	{ x: 91.2, y: 70, w: 96, rot: -4, z: 21 },
+	mobileVisible?: boolean;
+	mx?: number;
+	my?: number;
+}
+
+/**
+ * 首屏舒朗不杂乱的 6 枚精选角色锚点（避让中央扉页与右侧壁纸人物面部/衣身，配左侧「冷汐的杂货铺」圆形邮戳；
+ * 移动端展示 4 枚四角内收角色 + 1 枚顶部圆形邮戳共 5 枚，零裁边零遮挡）
+ */
+export const CURATED_HERO_ANCHORS: ReadonlyArray<CuratedHeroAnchor> = [
+	{
+		x: 9.5,
+		y: 24,
+		w: 102,
+		rot: -5,
+		z: 18,
+		mobileVisible: true,
+		mx: 13,
+		my: 13,
+	},
+	{ x: 9.2, y: 53, w: 96, rot: 4, z: 19, mobileVisible: false },
+	{
+		x: 11.2,
+		y: 80,
+		w: 94,
+		rot: -4,
+		z: 17,
+		mobileVisible: true,
+		mx: 13,
+		my: 79,
+	},
+	{ x: 23.5, y: 82, w: 86, rot: 5, z: 17, mobileVisible: false },
+	{
+		x: 91.5,
+		y: 24,
+		w: 100,
+		rot: 5,
+		z: 20,
+		mobileVisible: true,
+		mx: 87,
+		my: 13,
+	},
+	{
+		x: 91.2,
+		y: 70,
+		w: 96,
+		rot: -4,
+		z: 21,
+		mobileVisible: true,
+		mx: 87,
+		my: 79,
+	},
 ];
 
 /** 6 位互不重复的代表角色用于首屏 SSR 初始呈现（平泽唯、波奇、花子君、智乃、博士、土间埋） */
