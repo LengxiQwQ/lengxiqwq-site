@@ -1,15 +1,18 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { siteActions } from "@/core/siteActions";
+import { isDevThemesEnabledInBrowser } from "@/themes/dev/runtimeRegistry";
 import {
 	DEFAULT_HOME_THEME,
-	getHomeThemeMeta,
+	getRuntimeThemeOptions,
+	getSelectableThemes,
 	HOME_THEME_CHANGE_EVENT,
 	HOME_THEMES,
 	type HomeThemeId,
 	preloadThemeComponent,
 } from "./registry";
 import { hasAdaptedSubpages, isCustomThemeRoute } from "./routes";
-import { getStoredHomeTheme, switchHomeThemeSmoothly } from "./state";
+import { getStoredHomeTheme } from "./state";
 
 interface Props {
 	variant?: "classic" | "macaron" | "chat";
@@ -25,8 +28,14 @@ let mobileTopPx = $state(56);
 let mobileBottomPx = $state(56);
 let switchingTo = $state<HomeThemeId | null>(null);
 let onAdaptedRoute = $state(true);
+let showDevSamples = $state(false);
 let rootEl: HTMLDivElement | null = $state(null);
 let popoverEl: HTMLDivElement | null = $state(null);
+
+const visibleThemes = $derived(getSelectableThemes(showDevSamples));
+const buttonFaces = $derived(
+	import.meta.env.DEV ? getRuntimeThemeOptions(true) : HOME_THEMES,
+);
 
 function portalOnMobile(node: HTMLDivElement) {
 	let portaled = false;
@@ -43,12 +52,16 @@ function portalOnMobile(node: HTMLDivElement) {
 	};
 }
 
-const currentMeta = $derived(getHomeThemeMeta(activeTheme));
 const adaptedSubpagesExist = hasAdaptedSubpages();
 
 function preloadOtherThemes() {
-	for (const item of HOME_THEMES) {
-		if (item.id !== activeTheme && item.mode === "custom-svelte") {
+	for (const item of visibleThemes) {
+		if (
+			item.id !== activeTheme &&
+			(item.chromeHost === "persistent-slots" ||
+				Boolean(item.skinLoader) ||
+				Boolean(item.chromeSlotLoader))
+		) {
 			preloadThemeComponent(item.id);
 		}
 	}
@@ -67,6 +80,7 @@ function computeSafePlacement(): "down" | "up" {
 
 function syncState() {
 	activeTheme = getStoredHomeTheme();
+	showDevSamples = isDevThemesEnabledInBrowser();
 	if (typeof window !== "undefined") {
 		onAdaptedRoute = isCustomThemeRoute(window.location.pathname);
 	}
@@ -79,31 +93,14 @@ async function selectTheme(id: HomeThemeId) {
 	}
 	switchingTo = id;
 	isOpen = false;
-	activeTheme = id;
 	try {
-		await switchHomeThemeSmoothly(id);
+		const result = await siteActions.selectTheme(id);
+		if (result.status === "failed") {
+			siteActions.showToast("主题资源加载失败，已保留当前主题");
+		}
 	} finally {
 		switchingTo = null;
-	}
-	const meta = getHomeThemeMeta(id);
-	const isChatRoute =
-		typeof window !== "undefined" &&
-		(document.documentElement.hasAttribute("data-chat-page") ||
-			window.location.pathname.startsWith("/chat"));
-	if (
-		typeof window !== "undefined" &&
-		meta.mode === "custom-svelte" &&
-		!isChatRoute &&
-		!isCustomThemeRoute(window.location.pathname)
-	) {
-		const swup = (
-			window as Window & { swup?: { navigate?: (url: string) => void } }
-		).swup;
-		if (swup?.navigate) {
-			swup.navigate("/");
-		} else {
-			window.location.href = "/";
-		}
+		activeTheme = getStoredHomeTheme();
 	}
 }
 
@@ -205,7 +202,7 @@ onMount(() => {
 		onfocus={preloadOtherThemes}
 		onclick={toggleMenu}
 	>
-		{#each HOME_THEMES as themeOpt (themeOpt.id)}
+		{#each buttonFaces as themeOpt (themeOpt.id)}
 			<span class="switcher-btn-face" data-theme-id-only={themeOpt.id}>
 				<span class="switcher-dots" aria-hidden="true">
 					<span style={`background:${themeOpt.swatches[1]}`}></span>
@@ -242,10 +239,10 @@ onMount(() => {
 			<div class="switcher-body">
 				<div class="switcher-header">
 					<span class="switcher-title">{variant === "chat" ? "全站主题联动切换" : adaptedSubpagesExist ? "全站主题切换" : "主页主题切换"}</span>
-					<span class="switcher-count">{HOME_THEMES.length} 套可用</span>
+					<span class="switcher-count">{visibleThemes.length} 套可用</span>
 				</div>
 				<div class="switcher-list">
-					{#each HOME_THEMES as item (item.id)}
+					{#each visibleThemes as item (item.id)}
 						{@const selected = item.id === activeTheme}
 						<button
 							type="button"
@@ -285,9 +282,9 @@ onMount(() => {
 					{#if variant === "chat"}
 						切换后聊天室与全站页面实时同步换肤
 					{:else if onAdaptedRoute}
-						全站 5 套主题原地无缝热切换，不重置阅读位置
+						全站 {visibleThemes.length} 套主题原地无缝热切换，不重置阅读位置
 					{:else}
-						选择新主题将返回主页立即生效
+						已保存全站主题偏好，进入站点正文页自动生效
 					{/if}
 				</div>
 			</div>

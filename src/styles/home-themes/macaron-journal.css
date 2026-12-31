@@ -10,10 +10,7 @@
 @import "./kit.css";
 @import "./flagship.css";
 @import "./subpage-skin.css";
-@import "../../components/home-themes/skins/zakka-paper/skin.css";
-@import "../../components/home-themes/skins/strawberry-lace/skin.css";
-@import "../../components/home-themes/skins/ocean-soda/skin.css";
-@import "../../components/home-themes/skins/cyber-vapor/skin.css";
+@import "../../themes/styles/public-skins.css";
 
 /* ==========================================================================
    全站统一零位移非线性中心微缩放系统（单一事实源）

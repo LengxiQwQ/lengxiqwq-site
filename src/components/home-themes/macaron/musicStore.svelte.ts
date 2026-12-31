@@ -1,57 +1,12 @@
+import {
+	type SiteAudioLyricLine,
+	type SiteAudioLyricsStatus,
+	siteAudioService,
+} from "@/services/audioService";
 import type { MacaronTrack } from "./types";
 
-interface FireflyTrack {
-	name: string;
-	artist: string;
-	url: string;
-	pic?: string;
-	lrc?: string;
-}
-
-export interface FireflyLrcLine {
-	time: number;
-	text: string;
-}
-
-export type LyricsLoadStatus = "none" | "loading" | "loaded" | "failed";
-
-interface FireflyMusicState {
-	playlist: FireflyTrack[];
-	currentIndex: number;
-	track: FireflyTrack | null;
-	isPlaying: boolean;
-	playMode: number;
-	volume: number;
-	isMuted: boolean;
-	currentTime: number;
-	duration: number;
-	progress: number;
-	currentTimeStr: string;
-	durationStr: string;
-	lyrics: FireflyLrcLine[];
-	currentLrcIndex: number;
-	initialized: boolean;
-	error: string | null;
-}
-
-interface FireflyMusicAPI {
-	init: () => Promise<void>;
-	getState: () => FireflyMusicState;
-	togglePlay: () => void;
-	playNext: () => void;
-	playPrev: () => void;
-	cyclePlayMode: () => void;
-	setVolume: (val: number) => void;
-	toggleMute: () => void;
-	seek: (fraction: number) => void;
-	seekToTime: (seconds: number) => void;
-	playTrackByIndex: (idx: number) => void;
-	loadTrack?: (idx: number, autoPlay?: boolean) => void;
-}
-
-type WindowWithMusic = Window & {
-	__fireflyMusic?: FireflyMusicAPI;
-};
+export type FireflyLrcLine = SiteAudioLyricLine;
+export type LyricsLoadStatus = SiteAudioLyricsStatus;
 
 export interface MusicBridgeSnapshot {
 	playlist: MacaronTrack[];
@@ -89,7 +44,7 @@ export interface MusicBridge {
 }
 
 export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
-	let state = $state<MusicBridgeSnapshot>({
+	const state = $state<MusicBridgeSnapshot>({
 		playlist: initialTracks,
 		currentIndex: 0,
 		isPlaying: false,
@@ -110,17 +65,25 @@ export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
 	});
 
 	let seekLockUntil = 0;
+	let pendingSeekUnsub: (() => void) | null = null;
+	let pendingSeekTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function clearPendingSeek() {
+		if (pendingSeekUnsub) {
+			pendingSeekUnsub();
+			pendingSeekUnsub = null;
+		}
+		if (pendingSeekTimer) {
+			clearTimeout(pendingSeekTimer);
+			pendingSeekTimer = null;
+		}
+	}
 
 	function formatTimeSec(sec: number): string {
 		if (!sec || !Number.isFinite(sec) || sec < 0) return "0:00";
 		const m = Math.floor(sec / 60);
 		const s = Math.floor(sec % 60);
 		return `${m}:${s < 10 ? "0" : ""}${s}`;
-	}
-
-	function getApi(): FireflyMusicAPI | undefined {
-		if (typeof window === "undefined") return undefined;
-		return (window as WindowWithMusic).__fireflyMusic;
 	}
 
 	function updateCurrentLyricText() {
@@ -133,31 +96,23 @@ export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
 		}
 	}
 
-	function syncFromApi(preserveLoadingLyrics = false) {
-		const api = getApi();
-		if (!api) return;
-		const s = api.getState();
-		if (s.playlist && s.playlist.length > 0) {
-			state.playlist = s.playlist.map((item, i) => ({
-				name: item.name,
-				artist: item.artist,
-				url: item.url,
-				cover:
-					item.pic || initialTracks[i]?.cover || "/assets/images/avatar.webp",
-				lrc: item.lrc,
-			}));
+	function syncFromService(preserveLoadingLyrics = false) {
+		if (!siteAudioService.isAvailable()) return;
+		const s = siteAudioService.getSnapshot(initialTracks);
+		if (s.playlist.length > 0) {
+			state.playlist = s.playlist;
 		}
-		state.currentIndex = s.currentIndex ?? 0;
-		state.isPlaying = Boolean(s.isPlaying);
-		state.playMode = s.playMode ?? 0;
-		state.volume = Number.isFinite(s.volume) ? s.volume : 0.7;
-		state.isMuted = Boolean(s.isMuted);
-		state.currentTime = Number.isFinite(s.currentTime) ? s.currentTime : 0;
-		state.duration = Number.isFinite(s.duration) ? s.duration : 0;
-		state.currentTimeStr = s.currentTimeStr || "0:00";
-		state.durationStr = s.durationStr || "0:00";
-		state.progress = Number.isFinite(s.progress) ? s.progress : 0;
-		state.lyrics = s.lyrics || [];
+		state.currentIndex = s.currentIndex;
+		state.isPlaying = s.isPlaying;
+		state.playMode = s.playMode;
+		state.volume = s.volume;
+		state.isMuted = s.isMuted;
+		state.currentTime = s.currentTime;
+		state.duration = s.duration;
+		state.currentTimeStr = s.currentTimeStr;
+		state.durationStr = s.durationStr;
+		state.progress = s.progress;
+		state.lyrics = s.lyrics;
 		if (state.lyrics.length > 0) {
 			state.lyricsStatus = "loaded";
 		} else if (!preserveLoadingLyrics || state.lyricsStatus !== "loading") {
@@ -165,166 +120,107 @@ export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
 			state.lyricsStatus =
 				preserveLoadingLyrics && trackHasLrc ? "loading" : "none";
 		}
-		state.currentLrcIndex =
-			typeof s.currentLrcIndex === "number" ? s.currentLrcIndex : -1;
-		state.ready = Boolean(s.initialized);
-		state.error = s.error ?? null;
+		state.currentLrcIndex = s.currentLrcIndex;
+		state.ready = s.initialized;
+		state.error = s.error;
 		updateCurrentLyricText();
 	}
 
 	function mount(): () => void {
 		if (typeof window === "undefined") return () => {};
 
-		const onInit = () => syncFromApi(true);
-
-		const onTrack = (e: Event) => {
-			const d = (e as CustomEvent<{ index?: number; track?: FireflyTrack }>)
-				.detail;
-			if (typeof d?.index === "number") {
-				state.currentIndex = d.index;
-			}
-			state.progress = 0;
-			state.currentTime = 0;
-			state.currentTimeStr = "0:00";
-			state.duration = 0;
-			state.durationStr = "0:00";
-			state.currentLrcIndex = -1;
-			state.error = null;
-			if (d?.track?.lrc && state.lyrics.length === 0) {
-				state.lyricsStatus = "loading";
-			}
-			syncFromApi(true);
-		};
-
-		const onPlayState = (e: Event) => {
-			const d = (e as CustomEvent<{ isPlaying?: boolean }>).detail;
-			if (typeof d?.isPlaying === "boolean") {
-				state.isPlaying = d.isPlaying;
-			} else {
-				syncFromApi();
-			}
-		};
-
-		const onTime = (e: Event) => {
-			const d = (
-				e as CustomEvent<{
-					currentTime?: number;
-					duration?: number;
-					progress?: number;
-					currentTimeStr?: string;
-					durationStr?: string;
-					lrcIndex?: number;
-				}>
-			).detail;
-			if (typeof d?.duration === "number" && Number.isFinite(d.duration)) {
-				state.duration = d.duration;
-			}
-			if (d?.durationStr) state.durationStr = d.durationStr;
-			if (Date.now() < seekLockUntil) return;
-			if (
-				typeof d?.currentTime === "number" &&
-				Number.isFinite(d.currentTime)
-			) {
-				state.currentTime = d.currentTime;
-			}
-			if (typeof d?.progress === "number" && Number.isFinite(d.progress)) {
-				state.progress = d.progress;
-			}
-			if (d?.currentTimeStr) state.currentTimeStr = d.currentTimeStr;
-			if (typeof d?.lrcIndex === "number") {
-				state.currentLrcIndex = d.lrcIndex;
+		const unsubscribe = siteAudioService.subscribe({
+			onInit() {
+				syncFromService(true);
+			},
+			onTrack(d) {
+				if (typeof d.index === "number") {
+					state.currentIndex = d.index;
+				}
+				state.progress = 0;
+				state.currentTime = 0;
+				state.currentTimeStr = "0:00";
+				state.duration = 0;
+				state.durationStr = "0:00";
+				state.currentLrcIndex = -1;
+				state.error = null;
+				if ((d.hasLyrics || d.track?.lrc) && state.lyrics.length === 0) {
+					state.lyricsStatus = "loading";
+				}
+				syncFromService(true);
+			},
+			onPlayState(d) {
+				if (typeof d.isPlaying === "boolean") {
+					state.isPlaying = d.isPlaying;
+				} else {
+					syncFromService();
+				}
+			},
+			onTime(d) {
+				if (typeof d.duration === "number" && Number.isFinite(d.duration)) {
+					state.duration = d.duration;
+				}
+				if (d.durationStr) state.durationStr = d.durationStr;
+				if (Date.now() < seekLockUntil) return;
+				if (
+					typeof d.currentTime === "number" &&
+					Number.isFinite(d.currentTime)
+				) {
+					state.currentTime = d.currentTime;
+				}
+				if (typeof d.progress === "number" && Number.isFinite(d.progress)) {
+					state.progress = d.progress;
+				}
+				if (d.currentTimeStr) state.currentTimeStr = d.currentTimeStr;
+				if (typeof d.lrcIndex === "number") {
+					state.currentLrcIndex = d.lrcIndex;
+					updateCurrentLyricText();
+				}
+			},
+			onVolume(d) {
+				if (typeof d.volume === "number" && Number.isFinite(d.volume)) {
+					state.volume = d.volume;
+				}
+				if (typeof d.isMuted === "boolean") {
+					state.isMuted = d.isMuted;
+				}
+			},
+			onMode(d) {
+				if (typeof d.playMode === "number") state.playMode = d.playMode;
+			},
+			onLyrics(d) {
+				state.lyrics = d.lyrics || [];
+				state.lyricsStatus =
+					d.status || (state.lyrics.length > 0 ? "loaded" : "none");
+				state.currentLrcIndex = -1;
 				updateCurrentLyricText();
-			}
-		};
+			},
+			onLrcIndex(d) {
+				const idx = typeof d.index === "number" ? d.index : -1;
+				state.currentLrcIndex = idx;
+				updateCurrentLyricText();
+			},
+			onError(d) {
+				state.error = d.message || "播放失败";
+			},
+		});
 
-		const onVolume = (e: Event) => {
-			const d = (e as CustomEvent<{ volume?: number; isMuted?: boolean }>)
-				.detail;
-			if (typeof d?.volume === "number" && Number.isFinite(d.volume)) {
-				state.volume = d.volume;
-			}
-			if (typeof d?.isMuted === "boolean") {
-				state.isMuted = d.isMuted;
-			}
-		};
-
-		const onMode = (e: Event) => {
-			const d = (e as CustomEvent<{ playMode?: number }>).detail;
-			if (typeof d?.playMode === "number") state.playMode = d.playMode;
-		};
-
-		const onLyrics = (e: Event) => {
-			const d = (
-				e as CustomEvent<{
-					lyrics?: FireflyLrcLine[];
-					status?: LyricsLoadStatus;
-				}>
-			).detail;
-			state.lyrics = d?.lyrics || [];
-			state.lyricsStatus =
-				d?.status || (state.lyrics.length > 0 ? "loaded" : "none");
-			state.currentLrcIndex = -1;
-			updateCurrentLyricText();
-		};
-
-		const onLrcIndex = (e: Event) => {
-			const d = (e as CustomEvent<{ index?: number }>).detail;
-			const idx = typeof d?.index === "number" ? d.index : -1;
-			state.currentLrcIndex = idx;
-			updateCurrentLyricText();
-		};
-
-		const onError = (e: Event) => {
-			const d = (e as CustomEvent<{ message?: string }>).detail;
-			state.error = d?.message || "播放失败";
-		};
-
-		window.addEventListener("fm:init", onInit);
-		window.addEventListener("fm:track", onTrack);
-		window.addEventListener("fm:play-state", onPlayState);
-		window.addEventListener("fm:time", onTime);
-		window.addEventListener("fm:timeupdate", onTime);
-		window.addEventListener("fm:volume", onVolume);
-		window.addEventListener("fm:mode", onMode);
-		window.addEventListener("fm:lyrics", onLyrics);
-		window.addEventListener("fm:lrc-index", onLrcIndex);
-		window.addEventListener("fm:error", onError);
-
-		// 监听器注册完毕后再初始化或同步，避免错过 fm:lyrics 等早期事件
-		const api = getApi();
-		if (api) {
-			if (!api.getState().initialized) {
-				void api.init().then(() => syncFromApi(true));
+		// 订阅注册完毕后再初始化或同步，避免错过早期歌词事件
+		if (siteAudioService.isAvailable()) {
+			const snap = siteAudioService.getSnapshot(initialTracks);
+			if (!snap.initialized) {
+				void siteAudioService.ensureInitialized().then(() => {
+					syncFromService(true);
+				});
 			} else {
-				syncFromApi(true);
+				syncFromService(true);
 			}
 		}
 
 		return () => {
-			window.removeEventListener("fm:init", onInit);
-			window.removeEventListener("fm:track", onTrack);
-			window.removeEventListener("fm:play-state", onPlayState);
-			window.removeEventListener("fm:time", onTime);
-			window.removeEventListener("fm:timeupdate", onTime);
-			window.removeEventListener("fm:volume", onVolume);
-			window.removeEventListener("fm:mode", onMode);
-			window.removeEventListener("fm:lyrics", onLyrics);
-			window.removeEventListener("fm:lrc-index", onLrcIndex);
-			window.removeEventListener("fm:error", onError);
+			clearPendingSeek();
+			unsubscribe();
 		};
-	}
-
-	function ensureAndCall(fn: (api: FireflyMusicAPI) => void) {
-		const api = getApi();
-		if (!api) return;
-		if (!api.getState().initialized) {
-			void api.init().then(() => {
-				syncFromApi();
-				fn(api);
-			});
-			return;
-		}
-		fn(api);
 	}
 
 	return {
@@ -333,29 +229,29 @@ export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
 		},
 		mount,
 		togglePlay() {
-			ensureAndCall((api) => api.togglePlay());
+			siteAudioService.togglePlay();
 		},
 		playNext() {
-			ensureAndCall((api) => api.playNext());
+			siteAudioService.playNext();
 		},
 		playPrev() {
-			ensureAndCall((api) => api.playPrev());
+			siteAudioService.playPrev();
 		},
 		cyclePlayMode() {
-			ensureAndCall((api) => api.cyclePlayMode());
+			siteAudioService.cyclePlayMode();
 		},
 		setVolume(val: number) {
 			const clamped = Math.max(0, Math.min(1, val));
 			state.volume = clamped;
 			state.isMuted = false;
-			ensureAndCall((api) => api.setVolume(clamped));
+			siteAudioService.setVolume(clamped);
 		},
 		toggleMute() {
-			ensureAndCall((api) => api.toggleMute());
+			siteAudioService.toggleMute();
 		},
 		seek(pct: number) {
-			const api = getApi();
-			const dur = api?.getState().duration ?? state.duration;
+			const snap = siteAudioService.getSnapshot(initialTracks);
+			const dur = snap.duration || state.duration;
 			// 音频尚未加载出有效时长时不制造假进度条
 			if (!dur || !Number.isFinite(dur) || dur <= 0) return;
 			const clamped = Math.max(0, Math.min(100, pct));
@@ -364,31 +260,35 @@ export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
 			state.progress = clamped;
 			state.currentTime = targetSec;
 			state.currentTimeStr = formatTimeSec(targetSec);
-			// 原版 MusicManager.seek 接收 0..1 比例而非 0..100
-			ensureAndCall((a) => a.seek(clamped / 100));
+			siteAudioService.seekFraction(clamped / 100);
 		},
 		seekToTime(seconds: number) {
-			const api = getApi();
-			const dur = api?.getState().duration ?? state.duration;
+			const snap = siteAudioService.getSnapshot(initialTracks);
+			const dur = snap.duration || state.duration;
 			if (!dur || !Number.isFinite(dur) || dur <= 0) {
-				// 若尚未加载音频元数据，仅在未播放时启动播放，并监听 fm:time 在元数据就绪后跳到最新点击的歌词句
-				ensureAndCall((a) => {
-					const st = a.getState();
-					if (!st.isPlaying) {
-						a.togglePlay();
+				// 若尚未加载音频元数据，仅在未播放时启动播放，并经 siteAudioService 监听时长就绪后跳至目标歌词时间
+				clearPendingSeek();
+				void siteAudioService.ensureInitialized().then((ok) => {
+					if (!ok) return;
+					syncFromService();
+					const current = siteAudioService.getSnapshot(initialTracks);
+					if (!current.isPlaying) {
+						siteAudioService.togglePlay();
 					}
-					const onReady = () => {
-						const readyDur = a.getState().duration;
-						if (readyDur && readyDur > 0) {
-							window.removeEventListener("fm:time", onReady);
-							a.seekToTime(Math.max(0, Math.min(readyDur, seconds)));
-						}
-					};
-					window.addEventListener("fm:time", onReady);
-					setTimeout(
-						() => window.removeEventListener("fm:time", onReady),
-						6000,
-					);
+					pendingSeekUnsub = siteAudioService.subscribe({
+						onTime(d) {
+							const readyDur =
+								d.duration ||
+								siteAudioService.getSnapshot(initialTracks).duration;
+							if (readyDur && Number.isFinite(readyDur) && readyDur > 0) {
+								clearPendingSeek();
+								siteAudioService.seekToTime(
+									Math.max(0, Math.min(readyDur, seconds)),
+								);
+							}
+						},
+					});
+					pendingSeekTimer = setTimeout(clearPendingSeek, 6000);
 				});
 				return;
 			}
@@ -397,24 +297,13 @@ export function createMusicBridge(initialTracks: MacaronTrack[]): MusicBridge {
 			state.currentTime = clampedSec;
 			state.currentTimeStr = formatTimeSec(clampedSec);
 			state.progress = (clampedSec / dur) * 100;
-			ensureAndCall((a) => a.seekToTime(clampedSec));
+			siteAudioService.seekToTime(clampedSec);
 		},
 		playTrack(index: number) {
-			ensureAndCall((api) => api.playTrackByIndex(index));
+			siteAudioService.playTrackByIndex(index);
 		},
 		playTrackEnsure(index: number) {
-			ensureAndCall((api) => {
-				const st = api.getState();
-				// 若当前已在播放该曲目，保持播放不反向暂停
-				if (st.currentIndex === index && st.isPlaying) {
-					return;
-				}
-				if (typeof api.loadTrack === "function") {
-					api.loadTrack(index, true);
-				} else {
-					api.playTrackByIndex(index);
-				}
-			});
+			siteAudioService.playTrackEnsure(index);
 		},
 	};
 }

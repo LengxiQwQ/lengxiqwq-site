@@ -1,12 +1,13 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
-import "../skins/registerAllRetainedSkins";
 import { getSiteCurrentYear } from "../services/calendarModel";
 import { themeRuntime } from "../services/themeRuntime.svelte";
 import NeonPulseBellSvg from "../skins/cyber-vapor/NeonPulseBellSvg.svelte";
 import {
 	getAllMacaronSkins,
 	getMacaronSkinConfig,
+	getMacaronSkinCopyVariants,
+	resolveMacaronPartVariant,
 } from "../skins/macaronSkinRegistry.svelte";
 import RamuneBellSvg from "../skins/ocean-soda/RamuneBellSvg.svelte";
 import StrawberryBellSvg from "../skins/strawberry-lace/StrawberryBellSvg.svelte";
@@ -23,20 +24,30 @@ interface Props {
 let { siteTitle, friends: _friends = [] }: Props = $props();
 
 const FOOTER_SLOT_COUNT = 6;
-const allSkins = getAllMacaronSkins();
+const skinCopyVariants = getMacaronSkinCopyVariants();
 const defaultMascots: readonly FooterMascotItem[] = FOOTER_MASCOTS.slice(
 	0,
 	FOOTER_SLOT_COUNT,
 );
-const strawberryMascots: readonly FooterMascotItem[] =
-	getMacaronSkinConfig("strawberry-lace").footerMascots?.slice(
-		0,
-		FOOTER_SLOT_COUNT,
-	) ?? defaultMascots;
+
+const customMascotPools: Array<{
+	variant: string;
+	items: readonly FooterMascotItem[];
+}> = [];
+const seenMascotVariants = new Set<string>(["default"]);
+for (const skin of getAllMacaronSkins()) {
+	const variant = resolveMacaronPartVariant(skin.skinId, "footerMascots");
+	if (seenMascotVariants.has(variant) || !skin.footerMascots?.length) continue;
+	seenMascotVariants.add(variant);
+	customMascotPools.push({
+		variant,
+		items: skin.footerMascots.slice(0, FOOTER_SLOT_COUNT),
+	});
+}
 
 const mascotPools = [
-	{ key: "default", items: defaultMascots },
-	{ key: "strawberry", items: strawberryMascots },
+	{ variant: "default", items: defaultMascots },
+	...customMascotPools,
 ] as const;
 
 let activeMascotId = $state<string | null>(null);
@@ -44,6 +55,7 @@ let activeGreeting = $state("");
 let summonedAll = $state(false);
 let bellSpeakCursor = $state(-1);
 let bellRinging = $state(false);
+let hydrated = $state(false);
 let peekingRowEl: HTMLDivElement | null = $state(null);
 let bellTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -52,9 +64,19 @@ function dismissBubble() {
 }
 
 function getActiveMascotList(): readonly FooterMascotItem[] {
-	return themeRuntime.skin === "strawberry-lace"
-		? strawberryMascots
-		: defaultMascots;
+	const activeVariant = resolveMacaronPartVariant(
+		themeRuntime.skin,
+		"footerMascots",
+	);
+	const matched = mascotPools.find((pool) => pool.variant === activeVariant);
+	return (
+		matched?.items ??
+		getMacaronSkinConfig(themeRuntime.skin).footerMascots?.slice(
+			0,
+			FOOTER_SLOT_COUNT,
+		) ??
+		defaultMascots
+	);
 }
 
 let prevObservedSkin: string | null = null;
@@ -78,6 +100,7 @@ $effect(() => {
 });
 
 onMount(() => {
+	hydrated = true;
 	const onDocPointerDown = (e: PointerEvent) => {
 		if (!activeMascotId) return;
 		const target = e.target as Node | null;
@@ -182,8 +205,12 @@ const currentYear = getSiteCurrentYear();
 		class:is-summoned={summonedAll}
 		aria-label="躲在页脚背后的 6 位探头小店员"
 	>
-		{#each mascotPools as pool (pool.key)}
-			<div class="mj-peek-group" data-for-skin={pool.key}>
+		{#each mascotPools as pool (pool.variant)}
+			<div
+				class="mj-peek-group"
+				data-part-slot="footerMascots"
+				data-part-variant={pool.variant}
+			>
 				{#each pool.items as mascot, idx (mascot.id)}
 					{@const isSpeaking = activeMascotId === mascot.id}
 					{@const isPopped = summonedAll || isSpeaking}
@@ -233,44 +260,43 @@ const currentYear = getSiteCurrentYear();
 				onclick={pressCounterBell}
 			>
 				<span class="mj-bell-tip" aria-hidden="true">{summonedAll ? "下一位~" : "呼叫店员"}</span>
-				{#each allSkins as skin (skin.skinId)}
-					<span class="mj-bell-skin-wrap" data-skin-only={skin.skinId}>
-						{#if skin.skinId === "strawberry-lace"}
-							<StrawberryBellSvg />
-						{:else if skin.skinId === "ocean-soda"}
-							<RamuneBellSvg />
-						{:else if skin.skinId === "cyber-vapor"}
-							<NeonPulseBellSvg />
-						{:else}
-							<svg class="mj-bell-svg" viewBox="0 0 48 35.5" width="46" height="34" aria-hidden="true">
-								<g class="mj-bell-waves">
-									<path d="M8.5 11.5c-2.2 2.2-2.6 4.8-2 7.2M5.2 9.2c-2.6 2.8-3 6.2-2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-									<path d="M39.5 11.5c2.2 2.2 2.6 4.8 2 7.2M42.8 9.2c2.6 2.8 3 6.2 2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
-								</g>
-								<g class="mj-bell-plunger">
-									<line x1="24" y1="7" x2="24" y2="12.5" stroke="var(--mj-bell-stroke)" stroke-width="2" stroke-linecap="round" />
-									<rect x="18" y="4.2" width="12" height="3.8" rx="1.9" fill="var(--mj-accent)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
-								</g>
-								<path
-									d="M10.5 27c0-7.6 6-13 13.5-13s13.5 5.4 13.5 13Z"
-									fill="var(--mj-bell-dome)"
-									stroke="var(--mj-bell-stroke)"
-									stroke-width="1.7"
-									stroke-linejoin="round"
-								/>
-								<path
-									d="M16.2 21.8a8.2 8.2 0 0 1 5.6-4.7"
-									fill="none"
-									stroke="var(--mj-bell-shine)"
-									stroke-width="1.8"
-									stroke-linecap="round"
-								/>
-								<rect x="8.5" y="27" width="31" height="3.2" rx="1.4" fill="var(--mj-bell-rim)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
-								<rect x="6" y="30.2" width="36" height="4" rx="2" fill="var(--mj-bell-base)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
-							</svg>
-						{/if}
-					</span>
-				{/each}
+				<span class="mj-bell-skin-wrap" data-part-slot="footerBell" data-part-variant="strawberry-lace">
+					<StrawberryBellSvg />
+				</span>
+				<span class="mj-bell-skin-wrap" data-part-slot="footerBell" data-part-variant="ocean-soda">
+					<RamuneBellSvg />
+				</span>
+				<span class="mj-bell-skin-wrap" data-part-slot="footerBell" data-part-variant="cyber-vapor">
+					<NeonPulseBellSvg />
+				</span>
+				<span class="mj-bell-skin-wrap" data-part-slot="footerBell" data-part-variant="default">
+					<svg class="mj-bell-svg" viewBox="0 0 48 35.5" width="46" height="34" aria-hidden="true">
+						<g class="mj-bell-waves">
+							<path d="M8.5 11.5c-2.2 2.2-2.6 4.8-2 7.2M5.2 9.2c-2.6 2.8-3 6.2-2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+							<path d="M39.5 11.5c2.2 2.2 2.6 4.8 2 7.2M42.8 9.2c2.6 2.8 3 6.2 2.2 9.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+						</g>
+						<g class="mj-bell-plunger">
+							<line x1="24" y1="7" x2="24" y2="12.5" stroke="var(--mj-bell-stroke)" stroke-width="2" stroke-linecap="round" />
+							<rect x="18" y="4.2" width="12" height="3.8" rx="1.9" fill="var(--mj-accent)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+						</g>
+						<path
+							d="M10.5 27c0-7.6 6-13 13.5-13s13.5 5.4 13.5 13Z"
+							fill="var(--mj-bell-dome)"
+							stroke="var(--mj-bell-stroke)"
+							stroke-width="1.7"
+							stroke-linejoin="round"
+						/>
+						<path
+							d="M16.2 21.8a8.2 8.2 0 0 1 5.6-4.7"
+							fill="none"
+							stroke="var(--mj-bell-shine)"
+							stroke-width="1.8"
+							stroke-linecap="round"
+						/>
+						<rect x="8.5" y="27" width="31" height="3.2" rx="1.4" fill="var(--mj-bell-rim)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+						<rect x="6" y="30.2" width="36" height="4" rx="2" fill="var(--mj-bell-base)" stroke="var(--mj-bell-stroke)" stroke-width="1.5" />
+					</svg>
+				</span>
 			</button>
 		</div>
 	</div>
@@ -278,8 +304,18 @@ const currentYear = getSiteCurrentYear();
 	<!-- 统一手缝虚线杂货铺手账封底卡片（外层无堆叠上下文包装，确保 C2 右上角骑边主题邮戳不被 cyber-vapor 的 overflow:hidden 裁切） -->
 	<div class="mj-footer-card-wrap">
 		<div class="mj-footer-corner-seal">
-			{#each allSkins as skin (skin.skinId)}
-				<span class="mj-seal-chip is-dashed mj-footer-seal" data-skin-only={skin.skinId}>{skin.footerSealLabel ?? "手账封底"}</span>
+			{#each skinCopyVariants as entry (entry.variant)}
+				<span
+					class="mj-seal-chip is-dashed mj-footer-seal"
+					data-part-slot="skinCopy"
+					data-part-variant={entry.variant}
+				>
+					{entry.variant === "default" &&
+					hydrated &&
+					resolveMacaronPartVariant(themeRuntime.skin, "skinCopy") === "default"
+						? (getMacaronSkinConfig(themeRuntime.skin).footerSealLabel ?? "手账封底")
+						: (entry.config.footerSealLabel ?? "手账封底")}
+				</span>
 			{/each}
 		</div>
 
@@ -366,11 +402,6 @@ const currentYear = getSiteCurrentYear();
 
 	.mj-peek-group {
 		display: contents;
-	}
-
-	:global(html[data-theme-skin="strawberry-lace"]) .mj-peek-group[data-for-skin="default"],
-	:global(html:not([data-theme-skin="strawberry-lace"])) .mj-peek-group[data-for-skin="strawberry"] {
-		display: none !important;
 	}
 
 	.mj-bell-skin-wrap {

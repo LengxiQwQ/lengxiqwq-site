@@ -1,5 +1,14 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import {
+	findPageIndexForPostId,
+	getHomeFeedFamilyPage,
+	getHomeFeedState,
+	type HomeFeedStateSnapshot,
+	setHomeFeedAnchorPostId,
+	setHomeFeedFamilyPage,
+	updateHomeFeedState,
+} from "@/core/homeFeedState";
 import { CURATED_EMPTY_STICKER } from "./curatedStickers";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronCategory, MacaronPost, MacaronProject } from "./types";
@@ -11,6 +20,7 @@ interface Props {
 	categories: MacaronCategory[];
 	selectedCategory: string | null;
 	selectedTag: string | null;
+	feedStateHydrated?: boolean;
 	initialPage: number;
 	onSelectCategory: (cat: string | null) => void;
 	onSelectTag: (tag: string | null) => void;
@@ -23,6 +33,7 @@ let {
 	categories,
 	selectedCategory,
 	selectedTag,
+	feedStateHydrated = false,
 	initialPage,
 	onSelectCategory,
 	onSelectTag,
@@ -31,9 +42,63 @@ let {
 
 const PAGE_SIZE = 6;
 
+function computeSsrRoutePage(): number {
+	const initPosts = untrack(() => posts);
+	const initRoutePage = Math.max(1, untrack(() => initialPage) || 1);
+	const maxPages = Math.max(1, Math.ceil(initPosts.length / PAGE_SIZE));
+	return Math.max(1, Math.min(maxPages, initRoutePage));
+}
+
+function computeRestoredPage(feed: HomeFeedStateSnapshot): number {
+	const initPosts = untrack(() => posts);
+	const initCategory = feed.selectedCategory;
+	const initTag = feed.selectedTag;
+	const initSortBy = feed.sortBy;
+	const initRoutePage = Math.max(1, untrack(() => initialPage) || 1);
+
+	let list = initPosts;
+	if (initCategory) {
+		list = list.filter((p) => p.category === initCategory);
+	}
+	if (initTag) {
+		list = list.filter((p) => p.tags.includes(initTag));
+	}
+	if (initSortBy === "words") {
+		list = [...list].sort((a, b) => b.words - a.words);
+	}
+	const maxPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+	const hasActiveFilterOrCustomSort = Boolean(
+		initCategory || initTag || initSortBy !== "latest",
+	);
+
+	if (hasActiveFilterOrCustomSort) {
+		const storedPage = getHomeFeedFamilyPage("macaron", 1);
+		const targetPage =
+			storedPage > 1 ? storedPage : initRoutePage > 1 ? initRoutePage : 1;
+		return Math.max(1, Math.min(maxPages, targetPage));
+	}
+
+	if (feed.anchorPostId) {
+		const anchoredPage = findPageIndexForPostId(
+			list.map((p) => p.id),
+			feed.anchorPostId,
+			PAGE_SIZE,
+		);
+		if (anchoredPage !== null) {
+			return Math.max(1, Math.min(maxPages, anchoredPage));
+		}
+	}
+	if (initRoutePage > 1) {
+		return Math.min(maxPages, initRoutePage);
+	}
+	return Math.max(1, Math.min(maxPages, getHomeFeedFamilyPage("macaron", 1)));
+}
+
+// 顶层状态严格匹配 SSR 默认输出，水合后再由下方 feedStateHydrated $effect 原子恢复，彻底消除 hydration 失配
 let viewMode = $state<"list" | "grid">("list");
 let sortBy = $state<"latest" | "words">("latest");
-let currentPage = $state(Math.max(1, untrack(() => initialPage) || 1));
+let currentPage = $state(computeSsrRoutePage());
+let appliedInitialFeedState = false;
 let prevFilterSig: string | null = null;
 
 const featuredProjects = $derived(projects.slice(0, 2));
@@ -69,9 +134,23 @@ const paginatedPosts = $derived.by(() => {
 	return filteredPosts.slice(start, start + PAGE_SIZE);
 });
 
-// 仅在筛选或排序真正变化时重置回第 1 页，保留 /2/ 等分页路由的初始页码
+// 统一在水合完成后恢复中立首页状态，并在后续用户真正变更筛选或排序时重置回第 1 页
 $effect(() => {
+	if (!feedStateHydrated) return;
 	const sig = `${selectedCategory ?? ""}|${selectedTag ?? ""}|${sortBy}`;
+	if (!appliedInitialFeedState) {
+		appliedInitialFeedState = true;
+		untrack(() => {
+			const persisted = getHomeFeedState();
+			const restoredPage = computeRestoredPage(persisted);
+			viewMode = persisted.viewMode;
+			sortBy = persisted.sortBy;
+			currentPage = restoredPage;
+			setHomeFeedFamilyPage("macaron", restoredPage);
+			prevFilterSig = `${persisted.selectedCategory ?? ""}|${persisted.selectedTag ?? ""}|${persisted.sortBy}`;
+		});
+		return;
+	}
 	if (prevFilterSig === null) {
 		prevFilterSig = sig;
 		return;
@@ -79,6 +158,10 @@ $effect(() => {
 	if (sig !== prevFilterSig) {
 		prevFilterSig = sig;
 		currentPage = 1;
+		untrack(() => {
+			setHomeFeedFamilyPage("macaron", 1);
+			setHomeFeedAnchorPostId(filteredPosts[0]?.id ?? null);
+		});
 	}
 });
 
@@ -90,7 +173,11 @@ function formatWords(words: number): string {
 
 function goPage(p: number, shouldScroll = true) {
 	playZakkaSfx("paper");
-	currentPage = Math.max(1, Math.min(totalPages, p));
+	const nextPage = Math.max(1, Math.min(totalPages, p));
+	currentPage = nextPage;
+	setHomeFeedFamilyPage("macaron", nextPage);
+	const nextFirstPost = filteredPosts[(nextPage - 1) * PAGE_SIZE];
+	setHomeFeedAnchorPostId(nextFirstPost?.id ?? null);
 	if (shouldScroll) {
 		const feedEl = document.getElementById("mj-articles-anchor");
 		if (feedEl) {
@@ -262,6 +349,7 @@ function goPage(p: number, shouldScroll = true) {
 					onclick={() => {
 						playZakkaSfx("paper");
 						sortBy = sortBy === "latest" ? "words" : "latest";
+						updateHomeFeedState({ sortBy });
 					}}
 				>
 					<MacaronIcon name="sort" size={14} />
@@ -277,6 +365,7 @@ function goPage(p: number, shouldScroll = true) {
 						onclick={() => {
 							playZakkaSfx("paper");
 							viewMode = "list";
+							updateHomeFeedState({ viewMode });
 						}}
 					>
 						<MacaronIcon name="list" size={14} />
@@ -289,6 +378,7 @@ function goPage(p: number, shouldScroll = true) {
 						onclick={() => {
 							playZakkaSfx("paper");
 							viewMode = "grid";
+							updateHomeFeedState({ viewMode });
 						}}
 					>
 						<MacaronIcon name="grid" size={14} />
@@ -336,7 +426,7 @@ function goPage(p: number, shouldScroll = true) {
 		{:else}
 			<div class="mj-posts-flow" class:is-grid={viewMode === "grid"}>
 				{#each paginatedPosts as post, pIdx (post.id)}
-					<article class="mj-journal-sheet mj-post-card" class:is-pinned={post.pinned}>
+					<article class="mj-journal-sheet mj-post-card" class:is-pinned={post.pinned} data-post-id={post.id}>
 						<!-- 活页纸左侧 3 枚装订打孔 + 粉色竖向边栏线（融合自 V08） -->
 						<span class="mj-post-holes" aria-hidden="true"><i></i><i></i><i></i></span>
 						<span class="mj-post-margin-line" aria-hidden="true"></span>

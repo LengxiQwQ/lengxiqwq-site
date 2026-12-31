@@ -1,6 +1,5 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import "../skins/registerAllRetainedSkins";
 import {
 	buildHeatmapWeeks,
 	buildMonthCalendar,
@@ -9,10 +8,7 @@ import {
 } from "../services/calendarModel";
 import { themeRuntime } from "../services/themeRuntime.svelte";
 import VhsCoverAvatarBoard from "../skins/cyber-vapor/VhsCoverAvatarBoard.svelte";
-import {
-	getAllMacaronSkins,
-	getMacaronSkinConfig,
-} from "../skins/macaronSkinRegistry.svelte";
+import { getMacaronSkinConfig } from "../skins/macaronSkinRegistry.svelte";
 import PortholeAvatarBoard from "../skins/ocean-soda/PortholeAvatarBoard.svelte";
 import GinghamAvatarBoard from "../skins/strawberry-lace/GinghamAvatarBoard.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
@@ -105,7 +101,6 @@ let hoveredCell = $state<{
 	titles: string[];
 } | null>(null);
 
-const allSkins = getAllMacaronSkins();
 const heatmapWeeks = $derived(buildHeatmapWeeks(activityMap, 15));
 const monthCalendar = $derived(buildMonthCalendar(activityMap));
 const todayInfo = getTodayInfo();
@@ -259,105 +254,104 @@ onMount(() => {
 			class:has-secret={avatarSecretActive || openSocialPopover !== null}
 			aria-label="站长名片"
 		>
-			{#each allSkins as skin (skin.skinId)}
-				<div class="mj-skin-profile-slot" data-skin-only={skin.skinId}>
-					{#if skin.skinId === "strawberry-lace"}
-						<GinghamAvatarBoard
-							{profile}
-							{avatarSecretActive}
-							{avatarBurstKey}
-							onAvatarTap={handleAvatarTap}
-						/>
-					{:else if skin.skinId === "ocean-soda"}
-						<PortholeAvatarBoard
-							{profile}
-							{avatarSecretActive}
-							{avatarBurstKey}
-							onAvatarTap={handleAvatarTap}
-						/>
-					{:else if skin.skinId === "cyber-vapor"}
-						<VhsCoverAvatarBoard
-							{profile}
-							{avatarSecretActive}
-							{avatarBurstKey}
-							onAvatarTap={handleAvatarTap}
-						/>
-					{:else}
-						<!-- svelte-ignore a11y_no_static_element_interactions -->
-						<div class="mj-board-header" onmouseenter={triggerAvatarSwing}>
-							<!-- 左上莓粉斜纹 + 右下薄荷斜纹两条手账和纸胶带贴纸 -->
-							<span class="mj-board-washi is-left" aria-hidden="true"></span>
-							<span class="mj-board-washi is-right" aria-hidden="true"></span>
+			<div class="mj-skin-profile-slot" data-part-slot="profileBoard" data-part-variant="strawberry-lace">
+				<GinghamAvatarBoard
+					{profile}
+					{avatarSecretActive}
+					{avatarBurstKey}
+					onAvatarTap={handleAvatarTap}
+				/>
+			</div>
+			<div class="mj-skin-profile-slot" data-part-slot="profileBoard" data-part-variant="ocean-soda">
+				<PortholeAvatarBoard
+					{profile}
+					{avatarSecretActive}
+					{avatarBurstKey}
+					onAvatarTap={handleAvatarTap}
+				/>
+			</div>
+			<div class="mj-skin-profile-slot" data-part-slot="profileBoard" data-part-variant="cyber-vapor">
+				<VhsCoverAvatarBoard
+					{profile}
+					{avatarSecretActive}
+					{avatarBurstKey}
+					onAvatarTap={handleAvatarTap}
+				/>
+			</div>
+			<div class="mj-skin-profile-slot" data-part-slot="profileBoard" data-part-variant="default">
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div class="mj-board-header" onmouseenter={triggerAvatarSwing}>
+					<!-- 左上莓粉斜纹 + 右下薄荷斜纹两条手账和纸胶带贴纸 -->
+					<span class="mj-board-washi is-left" aria-hidden="true"></span>
+					<span class="mj-board-washi is-right" aria-hidden="true"></span>
 
-							<!-- 扁平手绘原木衣夹（居中夹住头像挂绳支点，顶角留白透气） -->
-							<span class="mj-bake-clothespin" aria-hidden="true">
-								<svg viewBox="0 0 22 30" width="17" height="23" fill="none">
-									<rect x="6" y="1.5" width="10" height="25" rx="3" fill="var(--v01-bake-wood)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.45" />
-									<line x1="11" y1="3" x2="11" y2="25" stroke="var(--v01-bake-wood-deep)" stroke-width="1.15" />
-									<rect x="4.5" y="11" width="13" height="4.2" rx="1.6" fill="var(--v01-bake-butter-soft)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.2" />
-									<circle cx="11" cy="21" r="1.4" fill="var(--v01-bake-berry)" />
-								</svg>
+					<!-- 扁平手绘原木衣夹（居中夹住头像挂绳支点，顶角留白透气） -->
+					<span class="mj-bake-clothespin" aria-hidden="true">
+						<svg viewBox="0 0 22 30" width="17" height="23" fill="none">
+							<rect x="6" y="1.5" width="10" height="25" rx="3" fill="var(--v01-bake-wood)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.45" />
+							<line x1="11" y1="3" x2="11" y2="25" stroke="var(--v01-bake-wood-deep)" stroke-width="1.15" />
+							<rect x="4.5" y="11" width="13" height="4.2" rx="1.6" fill="var(--v01-bake-butter-soft)" stroke="var(--v01-bake-wood-stroke)" stroke-width="1.2" />
+							<circle cx="11" cy="21" r="1.4" fill="var(--v01-bake-berry)" />
+						</svg>
+					</span>
+
+					<div
+						class="mj-avatar-pendulum"
+						class:is-swinging={avatarSwinging}
+						onanimationend={(e) => {
+							if (e.target === e.currentTarget) {
+								avatarSwinging = false;
+							}
+						}}
+					>
+						<svg
+							class="mj-avatar-strings"
+							viewBox="0 0 120 30"
+							aria-hidden="true"
+						>
+							<path
+								d="M 60 2 L 22 28 M 60 2 L 98 28"
+								class="mj-rope-line"
+								fill="none"
+							/>
+						</svg>
+
+						<div class="mj-polaroid-avatar-wrap">
+							<button
+								type="button"
+								class="mj-polaroid-photo-btn"
+								class:is-bouncing={avatarSecretActive}
+								aria-label="点击站长头像（连续点 5 次有彩蛋）"
+								onclick={handleAvatarTap}
+							>
+								<img src={profile.avatar} alt={profile.name} width="96" height="96" loading="lazy" decoding="async" />
+							</button>
+							<span class="mj-polaroid-sign" aria-hidden="true">
+								<span>LengxiQwQ</span>
 							</span>
 
-							<div
-								class="mj-avatar-pendulum"
-								class:is-swinging={avatarSwinging}
-								onanimationend={(e) => {
-									if (e.target === e.currentTarget) {
-										avatarSwinging = false;
-									}
-								}}
-							>
-								<svg
-									class="mj-avatar-strings"
-									viewBox="0 0 120 30"
-									aria-hidden="true"
-								>
-									<path
-										d="M 60 2 L 22 28 M 60 2 L 98 28"
-										class="mj-rope-line"
-										fill="none"
-									/>
-								</svg>
-
-								<div class="mj-polaroid-avatar-wrap">
-									<button
-										type="button"
-										class="mj-polaroid-photo-btn"
-										class:is-bouncing={avatarSecretActive}
-										aria-label="点击站长头像（连续点 5 次有彩蛋）"
-										onclick={handleAvatarTap}
-									>
-										<img src={profile.avatar} alt={profile.name} width="96" height="96" loading="lazy" decoding="async" />
-									</button>
-									<span class="mj-polaroid-sign" aria-hidden="true">
-										<span>LengxiQwQ</span>
-									</span>
-
-									{#if avatarSecretActive}
-										<div class="mj-secret-bubble" role="status">
-											被你点出小笼包彩蛋啦 OωO
-										</div>
-										{#key avatarBurstKey}
-											<div class="mj-avatar-confetti" aria-hidden="true">
-												{#each [
-													{ bx: "-46px", by: "-34px", c: "#DF7B97" },
-													{ bx: "48px", by: "-30px", c: "#63B496" },
-													{ bx: "-38px", by: "26px", c: "#E7C055" },
-													{ bx: "42px", by: "28px", c: "#6EAADC" },
-													{ bx: "0px", by: "-48px", c: "#A690DC" },
-												] as p}
-													<span style={`--bx:${p.bx}; --by:${p.by}; background:${p.c};`}></span>
-												{/each}
-											</div>
-										{/key}
-									{/if}
+							{#if avatarSecretActive}
+								<div class="mj-secret-bubble" role="status">
+									被你点出小笼包彩蛋啦 OωO
 								</div>
-							</div>
+								{#key avatarBurstKey}
+									<div class="mj-avatar-confetti" aria-hidden="true">
+										{#each [
+											{ bx: "-46px", by: "-34px", c: "#DF7B97" },
+											{ bx: "48px", by: "-30px", c: "#63B496" },
+											{ bx: "-38px", by: "26px", c: "#E7C055" },
+											{ bx: "42px", by: "28px", c: "#6EAADC" },
+											{ bx: "0px", by: "-48px", c: "#A690DC" },
+										] as p}
+											<span style={`--bx:${p.bx}; --by:${p.by}; background:${p.c};`}></span>
+										{/each}
+									</div>
+								{/key}
+							{/if}
 						</div>
-					{/if}
+					</div>
 				</div>
-			{/each}
+			</div>
 
 			<div class="mj-board-body">
 				<div class="mj-badge-name-row">
@@ -723,7 +717,7 @@ onMount(() => {
 		gap: 1.55rem;
 	}
 
-	@media (max-width: 959px) {
+	@media (width < 960px) {
 		.mj-left-rail {
 			height: auto;
 		}

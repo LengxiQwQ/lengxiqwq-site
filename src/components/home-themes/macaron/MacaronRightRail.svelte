@@ -18,7 +18,12 @@ import {
 	pickRandomOmikuji,
 	ZAKKA_GIFTS,
 } from "../services/omikujiPool";
-import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
+import { themeRuntime } from "../services/themeRuntime.svelte";
+import {
+	getMacaronSkinConfig,
+	getMacaronSkinCopyVariants,
+	resolveMacaronPartVariant,
+} from "../skins/macaronSkinRegistry.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import { stickyBottomRail } from "./stickyBottomRail";
 import type {
@@ -55,7 +60,14 @@ let {
 }: Props = $props();
 
 // 1. 热敏小票互动盖章 & 随机杂货铺赠品彩蛋（数据与缓存由 L1 liveWidgetsStore + omikujiPool 统一提供）
-const allSkins = getAllMacaronSkins();
+const skinCopyVariants = getMacaronSkinCopyVariants();
+let hydrated = $state(false);
+const isRightRailVisible = $derived(
+	themeRuntime.active &&
+		themeRuntime.layout !== "workspace" &&
+		themeRuntime.layout !== "single" &&
+		themeRuntime.layout !== "two-col-left",
+);
 const SEAL_ANGLES = [-9, -5, -13, -7, -11] as const;
 let giftIndex = $state(0);
 const todayVisitors = $derived(liveWidgetsState.todayVisitors);
@@ -200,15 +212,19 @@ function handleAvatarFallback(e: Event, seed: string) {
 
 const SLIP_TONES = ["pink", "mint", "lemon", "sky"] as const;
 
+$effect(() => {
+	if (!hydrated || !isRightRailVisible) return;
+	ensureVisitorStatsLoaded();
+	ensureRecentCommentsLoaded(commentConfig, authorName);
+});
+
 onMount(() => {
+	hydrated = true;
 	const dayNum = new Date().getDate();
 	giftIndex = dayNum % ZAKKA_GIFTS.length;
 	if (friends.length > FRIEND_SHOWCASE_LIMIT) {
 		shuffledFriends = pickRandomFriends(friends);
 	}
-
-	ensureVisitorStatsLoaded();
-	ensureRecentCommentsLoaded(commentConfig, authorName);
 
 	return () => {
 		if (omikujiTimer) clearTimeout(omikujiTimer);
@@ -236,8 +252,17 @@ onMount(() => {
 			</svg>
 			<div class="mj-receipt-shop">冷汐的杂货铺</div>
 			<div class="mj-receipt-sub mj-tabular">
-				{#each allSkins as skin (skin.skinId)}
-					<span data-skin-only={skin.skinId}>{skin.receiptSubLabel ?? "手账杂货铺盘点"}</span>
+				{#each skinCopyVariants as entry (entry.variant)}
+					<span
+						data-part-slot="skinCopy"
+						data-part-variant={entry.variant}
+					>
+						{entry.variant === "default" &&
+						hydrated &&
+						resolveMacaronPartVariant(themeRuntime.skin, "skinCopy") === "default"
+							? (getMacaronSkinConfig(themeRuntime.skin).receiptSubLabel ?? "手账杂货铺盘点")
+							: (entry.config.receiptSubLabel ?? "手账杂货铺盘点")}
+					</span>
 				{/each}
 				<span> · {todayKey}</span>
 			</div>
@@ -520,15 +545,17 @@ onMount(() => {
 						</span>
 
 						<div class="mj-slip-top">
-							<img
-								src={entry.avatar || getDiceBearGlassAvatar(entry.nick || "guest")}
-								alt={entry.nick}
-								width="24"
-								height="24"
-								loading="lazy"
-								decoding="async"
-								onerror={(e) => handleAvatarFallback(e, entry.nick)}
-							/>
+							{#if hydrated && isRightRailVisible}
+								<img
+									src={entry.avatar || getDiceBearGlassAvatar(entry.nick || "guest")}
+									alt={entry.nick}
+									width="24"
+									height="24"
+									loading="lazy"
+									decoding="async"
+									onerror={(e) => handleAvatarFallback(e, entry.nick)}
+								/>
+							{/if}
 							<span class="mj-slip-nick">{entry.nick}</span>
 							<span class="mj-slip-src">{extractSourceLabel(entry.url)}</span>
 						</div>
@@ -573,16 +600,18 @@ onMount(() => {
 							aria-label={`${f.title}${f.desc ? ` - ${f.desc}` : ""}`}
 						>
 							<span class="mj-friend-avatar">
-								<img
-									src={f.imgurl || getDiceBearGlassAvatar(f.title)}
-									alt={f.title}
-									width="30"
-									height="30"
-									loading="lazy"
-									decoding="async"
-									referrerpolicy="no-referrer"
-									onerror={(e) => handleAvatarFallback(e, f.title)}
-								/>
+								{#if hydrated && isRightRailVisible}
+									<img
+										src={f.imgurl || getDiceBearGlassAvatar(f.title)}
+										alt={f.title}
+										width="30"
+										height="30"
+										loading="lazy"
+										decoding="async"
+										referrerpolicy="no-referrer"
+										onerror={(e) => handleAvatarFallback(e, f.title)}
+									/>
+								{/if}
 							</span>
 							<span class="mj-friend-info">
 								<span class="mj-friend-name">{f.title}</span>
@@ -624,7 +653,9 @@ onMount(() => {
 					>
 						<span class={`mj-p-tape ${i === 0 ? "mj-tape-pink" : i === 1 ? "mj-tape-mint" : "mj-tape-sky"}`} aria-hidden="true"></span>
 						<div class="mj-p-frame">
-							<img src={album.cover} alt={album.name} loading="eager" decoding="async" />
+							{#if hydrated && isRightRailVisible}
+								<img src={album.cover} alt={album.name} loading="lazy" decoding="async" />
+							{/if}
 						</div>
 						<span class="mj-p-caption">{album.name.split("·")[0].trim()}</span>
 					</a>

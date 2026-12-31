@@ -3,7 +3,6 @@ import { flushSync, onMount, untrack } from "svelte";
 import type { HomePageData, HomeThemeComponent } from "./contract";
 import MacaronJournalHome from "./macaron/MacaronJournalHome.svelte";
 import {
-	DEFAULT_HOME_THEME,
 	getCachedThemeComponent,
 	getCachedThemeSkin,
 	getHomeThemeMeta,
@@ -23,13 +22,13 @@ interface Props {
 
 let { data }: Props = $props();
 
-// 首页启动即向常驻壳层仓库注水，使 Swup 外 Hero/导航/左右侧栏/页脚零请求立即就绪
+// 首页启动即向常驻壳层仓库注水，使 Swup 外常驻区域零请求立即就绪
 hydrateShellData(untrack(() => data));
 
-// 默认家族主题预注册以保证首屏零白屏 SSR；同家族衍生皮肤（如 macaron-v01）共享此主体并仅按需加载皮肤包
+// 默认家族首页组件预注册，保障首屏零白屏 SSR
 registerPreloadedThemeComponent("macaron-journal", MacaronJournalHome);
 
-let ActiveComponent = $state<HomeThemeComponent | null>(MacaronJournalHome);
+let ActiveComponent = $state.raw<HomeThemeComponent | null>(MacaronJournalHome);
 let activateRequestId = 0;
 
 function commitComponentAndRuntime(
@@ -52,8 +51,8 @@ function commitComponentAndRuntime(
 async function activateTheme(id: HomeThemeId, syncFlush = false) {
 	const reqId = ++activateRequestId;
 	const meta = getHomeThemeMeta(id);
-	if (meta.mode !== "custom-svelte") {
-		// 切回原版流萤时立即卸载自定义主题，释放全部事件监听、定时器、observer 与 DOM
+	// 按家族定义 `hasCustomHomeFeed` 独立决定首页主体，不再用单一常驻布尔捆绑
+	if (!meta.hasCustomHomeFeed) {
 		commitComponentAndRuntime(null, syncFlush);
 		return;
 	}
@@ -61,7 +60,6 @@ async function activateTheme(id: HomeThemeId, syncFlush = false) {
 	const needsAsyncSkin = Boolean(meta.skinLoader && !getCachedThemeSkin(id));
 	const cachedComp = getCachedThemeComponent(id);
 
-	// 快速同步路径：主体与皮肤均已预热就绪时，零 await 同步 flushSync，确保 View Transitions 新帧零空白闪烁！
 	if (cachedComp && !needsAsyncSkin) {
 		commitComponentAndRuntime(cachedComp, syncFlush);
 		return;
@@ -79,7 +77,6 @@ async function activateTheme(id: HomeThemeId, syncFlush = false) {
 }
 
 onMount(() => {
-	// 水合后按本地真实偏好同步（若用户偏好草莓则立即拉取草莓皮肤包；偏好原版则立即卸载）
 	void activateTheme(getStoredHomeTheme(), false);
 
 	const onThemeChange = (e: Event) => {

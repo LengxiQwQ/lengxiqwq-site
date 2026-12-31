@@ -404,8 +404,8 @@ html[data-theme-family="macaron"][data-home-theme-active="true"]
 html[data-theme-family="macaron"][data-home-theme-active="true"]
 	#swup-container
 	:is(#post-comments, #waline, .wl-waline) {
-	--waline-theme-color: var(--mj-accent);
-	--waline-active-color: var(--mj-accent-ink);
+	--waline-theme-color: var(--mj-accent-ink);
+	--waline-active-color: color-mix(in srgb, var(--mj-accent-ink) 86%, var(--mj-ink));
 	--waline-bgcolor: var(--ui-panel-bg, var(--mj-paper));
 	--waline-bgcolor-light: color-mix(in srgb, var(--mj-paper-warm) 42%, var(--mj-paper));
 	--waline-border-color: var(--mj-border);

@@ -1,7 +1,35 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import { getCommittedWallpaperId } from "@/core/selectionStore";
+import {
+	readThemeWallpaperPreferenceMap,
+	SITE_WALLPAPER_CHANGE_EVENT,
+	siteActions,
+} from "@/core/siteActions";
+import {
+	type EffectiveSiteWallpaper,
+	resolveEffectiveSiteWallpaper,
+} from "@/core/wallpaperSelector";
+import type {
+	SiteWallpaperAsset,
+	ThemeId,
+	WallpaperDevice,
+} from "@/themes/contracts";
+import {
+	DEFAULT_PUBLIC_THEME_ID,
+	PUBLIC_THEME_DECLARATIONS,
+	SITE_THEME_CHANGE_EVENT,
+} from "@/themes/registry";
+import { getWallpapersForTheme } from "@/themes/wallpaperBinding";
+import { getRuntimeSiteWallpaperAssets } from "@/themes/wallpaperCatalog";
+import { getRuntimeThemeCatalog } from "../registry";
 import { getSiteTodayDotStamp } from "../services/calendarModel";
-import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
+import { themeRuntime } from "../services/themeRuntime.svelte";
+import {
+	getMacaronSkinConfig,
+	getMacaronSkinCopyVariants,
+	resolveMacaronPartVariant,
+} from "../skins/macaronSkinRegistry.svelte";
 import {
 	CURATED_DEFAULT_INDICES,
 	CURATED_HERO_ANCHORS,
@@ -58,7 +86,7 @@ const HERO_QUICK_LINKS = [
 ] as const;
 
 const DOILY_TONES = ["pink", "mint", "lemon", "sky", "lavender"] as const;
-const allSkins = getAllMacaronSkins();
+const skinCopyVariants = getMacaronSkinCopyVariants();
 let swingingDoilyIdx = $state<number | null>(null);
 
 function triggerDoilySwing(idx: number) {
@@ -76,51 +104,17 @@ async function handleHeroSocialClick(e: MouseEvent, link: MacaronProfileLink) {
 	playZakkaSfx(handled ? "stamp" : "paper");
 }
 
-interface HeroWallpaper {
+interface HeroWallpaperDot {
 	id: string;
+	wallpaperId: string;
+	themeId?: ThemeId;
 	label: string;
-	src: string;
+	ariaLabel: string;
 	dot: string;
-	position?: string;
+	isActive: boolean;
 }
 
-const HERO_WALLPAPERS: HeroWallpaper[] = [
-	{
-		id: "sakura-slope",
-		label: "樱花坡道",
-		src: "/wallpapers/backup/clannad-nagisa.webp",
-		dot: "#F2A8BD",
-		position: "center 30%",
-	},
-	{
-		id: "miku-porch",
-		label: "绿植门廊",
-		src: "/wallpapers/backup/miku-garden-porch.webp",
-		dot: "#7FC8AE",
-		position: "center 35%",
-	},
-	{
-		id: "love-letter",
-		label: "夕阳信笺",
-		src: "/wallpapers/backup/miku-love-letter.webp",
-		dot: "#F0C57D",
-		position: "center 28%",
-	},
-	{
-		id: "macaron-room",
-		label: "甜点茶室",
-		src: "/wallpapers/desktop/inugami-korone.webp",
-		dot: "#F6BDD0",
-		position: "center 38%",
-	},
-	{
-		id: "bocchi-studio",
-		label: "奶油画室",
-		src: "/wallpapers/chat/center/center-bocchi-kita.webp",
-		dot: "#F3CCA2",
-		position: "center 25%",
-	},
-];
+const activeThemeCatalog = getRuntimeThemeCatalog();
 
 type StickerKind = "character" | "stamp";
 type TrayCategory = "all" | CuratedStickerItem["category"] | "stamps";
@@ -260,25 +254,169 @@ const SAFE_EDGE_SLOTS: Array<{ x: number; y: number }> = [
 	{ x: 89, y: 74 },
 ];
 
-const HERO_WP_STORAGE = "lengxi-hero-wallpaper-v2";
 const HERO_STICKERS_STORAGE =
 	CURATED_STICKER_STORAGE_KEY ?? "lengxi-hero-stickers-curated-v6";
 
-function readInitialWallpaperIndex(): number {
-	if (typeof window === "undefined") return 0;
-	try {
-		const savedWp = window.localStorage.getItem(HERO_WP_STORAGE);
-		if (savedWp) {
-			const idx = HERO_WALLPAPERS.findIndex((w) => w.id === savedWp);
-			if (idx >= 0) return idx;
-		}
-	} catch {}
-	return 0;
+let hydrated = $state(false);
+let wallpaperDevice = $state<WallpaperDevice>("desktop");
+let preferredWallpaperMap = $state<Record<string, string>>({});
+let failedAssetIds = $state<Set<string>>(new Set());
+let leavingWallpaper = $state<{
+	src: string;
+	position: string;
+} | null>(null);
+let activeImageReady = $state(true);
+let activeImgEl: HTMLImageElement | null = $state(null);
+let wpFadeTimer: ReturnType<typeof setTimeout> | null = null;
+let lastRenderedSrc: string | null = null;
+let lastRenderedPos = "center";
+
+const runtimeWallpaperAssets = $derived(
+	hydrated ? getRuntimeSiteWallpaperAssets() : getRuntimeSiteWallpaperAssets(),
+);
+
+const wallpaperAssetMap = $derived(
+	new Map<string, SiteWallpaperAsset>(
+		runtimeWallpaperAssets.map((asset) => [asset.id, asset]),
+	),
+);
+
+function resolvePreferredWallpaperId(themeId: ThemeId): string | null {
+	const committed = getCommittedWallpaperId(themeId);
+	if (committed) return committed;
+	const stored = readThemeWallpaperPreferenceMap()[themeId];
+	return stored || null;
 }
 
-let wpIndex = $state(0);
-let leavingWpId = $state<string | null>(null);
-let wpFadeTimer: ReturnType<typeof setTimeout> | null = null;
+function syncPreferredWallpapers(
+	themeId: ThemeId,
+	explicitWallpaperId?: string | null,
+) {
+	const nextMap = readThemeWallpaperPreferenceMap();
+	const preferred = explicitWallpaperId ?? resolvePreferredWallpaperId(themeId);
+	if (preferred) {
+		nextMap[themeId] = preferred;
+	}
+	preferredWallpaperMap = nextMap;
+}
+
+const effectiveThemeId = $derived<ThemeId>(
+	hydrated ? themeRuntime.themeId : DEFAULT_PUBLIC_THEME_ID,
+);
+
+const resolvedWallpaper = $derived<EffectiveSiteWallpaper>(
+	resolveEffectiveSiteWallpaper({
+		themeId: effectiveThemeId,
+		device: wallpaperDevice,
+		catalog: activeThemeCatalog,
+		assets: runtimeWallpaperAssets,
+		preferredMap: hydrated ? preferredWallpaperMap : undefined,
+		failedAssetIds,
+	}),
+);
+
+const activeFallbackBg = $derived(
+	hydrated && themeRuntime.isDark
+		? resolvedWallpaper.darkFallbackColor
+		: resolvedWallpaper.fallbackColor,
+);
+
+const isHeroSlotVisible = $derived(
+	themeRuntime.active &&
+		themeRuntime.isHome &&
+		themeRuntime.layout !== "workspace" &&
+		themeRuntime.layout !== "single",
+);
+
+const shouldRenderWallpaperImage = $derived(
+	hydrated &&
+		isHeroSlotVisible &&
+		resolvedWallpaper.status === "resolved" &&
+		Boolean(resolvedWallpaper.src),
+);
+
+const wallpaperDots = $derived.by<HeroWallpaperDot[]>(() => {
+	const themeWallpapers = getWallpapersForTheme(
+		effectiveThemeId,
+		activeThemeCatalog,
+		runtimeWallpaperAssets,
+	);
+	if (themeWallpapers.length > 1) {
+		return themeWallpapers.map((asset) => ({
+			id: asset.id,
+			wallpaperId: asset.id,
+			themeId: effectiveThemeId,
+			label: asset.label,
+			ariaLabel: `切换壁纸：${asset.label}`,
+			dot: asset.dot,
+			isActive: resolvedWallpaper.wallpaperId === asset.id,
+		}));
+	}
+	const dots: HeroWallpaperDot[] = [];
+	for (const theme of PUBLIC_THEME_DECLARATIONS) {
+		const asset = wallpaperAssetMap.get(theme.wallpapers.defaultWallpaperId);
+		if (!asset) continue;
+		dots.push({
+			id: `${theme.id}:${asset.id}`,
+			wallpaperId: asset.id,
+			themeId: theme.id,
+			label: `${theme.shortName} · ${asset.label}`,
+			ariaLabel: `切换到${theme.name}（${asset.label}）`,
+			dot: asset.dot,
+			isActive: effectiveThemeId === theme.id,
+		});
+	}
+	return dots;
+});
+
+$effect(() => {
+	if (!hydrated) return;
+	const currentTheme = themeRuntime.themeId;
+	syncPreferredWallpapers(currentTheme);
+});
+
+$effect(() => {
+	const nextSrc = shouldRenderWallpaperImage ? resolvedWallpaper.src : null;
+	const nextPos = resolvedWallpaper.position || "center";
+	untrack(() => {
+		if (nextSrc === lastRenderedSrc) {
+			lastRenderedPos = nextPos;
+			return;
+		}
+		if (wpFadeTimer) {
+			clearTimeout(wpFadeTimer);
+			wpFadeTimer = null;
+		}
+		if (lastRenderedSrc && nextSrc) {
+			leavingWallpaper = {
+				src: lastRenderedSrc,
+				position: lastRenderedPos,
+			};
+			activeImageReady = false;
+			wpFadeTimer = setTimeout(() => {
+				leavingWallpaper = null;
+				activeImageReady = true;
+				wpFadeTimer = null;
+			}, 720);
+		} else {
+			leavingWallpaper = null;
+			activeImageReady = true;
+		}
+		lastRenderedSrc = nextSrc;
+		lastRenderedPos = nextPos;
+	});
+});
+
+$effect(() => {
+	const el = activeImgEl;
+	if (!el || activeImageReady) return;
+	if (el.complete && el.naturalWidth > 0) {
+		requestAnimationFrame(() => {
+			activeImageReady = true;
+		});
+	}
+});
+
 let heroVisible = $state(true);
 let stickers = $state<HeroSticker[]>(createDefaultHeroStickers());
 let trayOpen = $state(false);
@@ -356,27 +494,32 @@ function saveStickersToStorage() {
 	} catch {}
 }
 
-function selectWallpaper(idx: number) {
-	const currentId =
-		(typeof document !== "undefined" &&
-			document.documentElement.getAttribute("data-hero-wp")) ||
-		HERO_WALLPAPERS[wpIndex]?.id ||
-		HERO_WALLPAPERS[0].id;
-	const nextWp = HERO_WALLPAPERS[idx];
-	if (!nextWp || nextWp.id === currentId) return;
-	if (wpFadeTimer) clearTimeout(wpFadeTimer);
-	leavingWpId = currentId;
-	wpIndex = idx;
-	if (typeof document !== "undefined") {
-		document.documentElement.setAttribute("data-hero-wp", nextWp.id);
-	}
+function handleWallpaperLoad() {
+	if (activeImageReady) return;
+	requestAnimationFrame(() => {
+		activeImageReady = true;
+	});
+}
+
+function handleWallpaperError(wallpaperId: string | null | undefined) {
+	if (!wallpaperId || failedAssetIds.has(wallpaperId)) return;
+	const next = new Set(failedAssetIds);
+	next.add(wallpaperId);
+	failedAssetIds = next;
+	leavingWallpaper = null;
+	activeImageReady = true;
+}
+
+async function handleSelectWallpaperDot(dot: HeroWallpaperDot) {
+	if (dot.isActive) return;
 	playZakkaSfx("paper");
-	try {
-		localStorage.setItem(HERO_WP_STORAGE, nextWp.id);
-	} catch {}
-	wpFadeTimer = setTimeout(() => {
-		leavingWpId = null;
-	}, 720);
+	const result = await siteActions.selectSiteWallpaper(
+		dot.wallpaperId,
+		dot.themeId,
+	);
+	if (!result.ok && result.reason === "failed") {
+		onCopyToast("主题或壁纸资源加载失败，已保留当前主题");
+	}
 }
 
 function triggerSparkleBurst(xPct: number, yPct: number) {
@@ -796,7 +939,34 @@ function removeUserSticker(id: string) {
 }
 
 onMount(() => {
-	wpIndex = readInitialWallpaperIndex();
+	hydrated = true;
+	const deviceMq = window.matchMedia("(width < 1024px)");
+	const syncWallpaperDevice = () => {
+		const nextDevice: WallpaperDevice = deviceMq.matches ? "mobile" : "desktop";
+		if (nextDevice !== wallpaperDevice) {
+			wallpaperDevice = nextDevice;
+			if (failedAssetIds.size > 0) {
+				failedAssetIds = new Set();
+			}
+		}
+	};
+	syncWallpaperDevice();
+	syncPreferredWallpapers(themeRuntime.themeId);
+
+	const onWallpaperChange = (e: Event) => {
+		const detail = (
+			e as CustomEvent<{ themeId?: ThemeId; wallpaperId?: string }>
+		).detail;
+		const targetTheme = detail?.themeId ?? themeRuntime.themeId;
+		syncPreferredWallpapers(targetTheme, detail?.wallpaperId);
+	};
+	const onThemeChange = () => {
+		syncPreferredWallpapers(themeRuntime.themeId);
+	};
+	deviceMq.addEventListener("change", syncWallpaperDevice);
+	window.addEventListener(SITE_WALLPAPER_CHANGE_EVENT, onWallpaperChange);
+	window.addEventListener(SITE_THEME_CHANGE_EVENT, onThemeChange);
+
 	const freshPhrase = pickFreshShopPostalPhrase();
 	try {
 		const savedStickers = localStorage.getItem(HERO_STICKERS_STORAGE);
@@ -973,6 +1143,9 @@ onMount(() => {
 		if (wpFadeTimer) clearTimeout(wpFadeTimer);
 		if (parallaxRaf) cancelAnimationFrame(parallaxRaf);
 		visObserver?.disconnect();
+		deviceMq.removeEventListener("change", syncWallpaperDevice);
+		window.removeEventListener(SITE_WALLPAPER_CHANGE_EVENT, onWallpaperChange);
+		window.removeEventListener(SITE_THEME_CHANGE_EVENT, onThemeChange);
 		document.removeEventListener("pointerdown", onDocPointerDown);
 		document.removeEventListener("keydown", onDocKeyDown);
 		document.removeEventListener("visibilitychange", onVisChange);
@@ -989,16 +1162,40 @@ onMount(() => {
 	onpointermove={handleStagePointerMove}
 	onpointerleave={handleStagePointerLeave}
 >
-	<!-- 1. 全宽按需挂载高清大壁纸层（由 html[data-hero-wp] 首帧纯 CSS 精准匹配唯一 1 张壁纸，零闪烁、零水合冲突、原版流萤零偷跑带宽） -->
-	<div class="mj-hero-bg-layer" aria-hidden="true">
-		{#each HERO_WALLPAPERS as wp (wp.id)}
-			<div
-				class="mj-hero-wallpaper"
-				class:is-leaving={leavingWpId === wp.id}
-				data-wp-id={wp.id}
-				style={`background-position:${wp.position || "center"}`}
-			></div>
-		{/each}
+	<!-- 1. 同源 M:N 站点主壁纸层（按当前主题 + 设备裁切解析；加载失败稳定回退同主题纯色兜底，原版流萤零偷跑带宽） -->
+	<div
+		class="mj-hero-bg-layer"
+		style={`background-color:${activeFallbackBg}`}
+		aria-hidden="true"
+	>
+		{#if leavingWallpaper}
+			<img
+				src={leavingWallpaper.src}
+				alt=""
+				class="mj-hero-wallpaper is-leaving"
+				style={`object-position:${leavingWallpaper.position}`}
+				decoding="async"
+				draggable="false"
+			/>
+		{/if}
+		{#if shouldRenderWallpaperImage && resolvedWallpaper.src}
+			{#key resolvedWallpaper.src}
+				<img
+					bind:this={activeImgEl}
+					src={resolvedWallpaper.src}
+					alt=""
+					class="mj-hero-wallpaper is-active"
+					class:is-ready={activeImageReady}
+					style={`object-position:${resolvedWallpaper.position || "center"}`}
+					data-wp-id={resolvedWallpaper.wallpaperId}
+					fetchpriority="high"
+					decoding="async"
+					draggable="false"
+					onload={handleWallpaperLoad}
+					onerror={() => handleWallpaperError(resolvedWallpaper.wallpaperId)}
+				/>
+			{/key}
+		{/if}
 	</div>
 
 	<div class="mj-hero-atmosphere" aria-hidden="true"></div>
@@ -1033,7 +1230,9 @@ onMount(() => {
 				</div>
 
 				<div class="mj-sheet-avatar">
-					<img src={avatar} alt={ownerName} width="66" height="66" decoding="async" />
+					{#if hydrated && isHeroSlotVisible}
+						<img src={avatar} alt={ownerName} width="66" height="66" decoding="async" />
+					{/if}
 				</div>
 
 				<!-- 昵称行：两侧 V02 双色波浪小线 + 昵称 -->
@@ -1134,7 +1333,7 @@ onMount(() => {
 		</div>
 	</div>
 
-	<!-- 4. 全屏自由拖拽站长亲选 82 枚贴纸 + 圆形朱红邮戳 -->
+	<!-- 4. 全屏自由拖拽站长亲选 56 枚贴纸 + 圆形朱红邮戳 -->
 	<div class="mj-hero-stickers">
 		{#each stickers as item (item.id)}
 			{@const isDragging = draggingId === item.id}
@@ -1163,7 +1362,9 @@ onMount(() => {
 			>
 				<div class="mj-sticker-visual">
 					{#if item.kind === "character" && item.src}
-						<img src={item.src} alt={item.label} class="mj-char-img" fetchpriority="low" decoding="async" draggable="false" />
+						{#if hydrated && isHeroSlotVisible}
+							<img src={item.src} alt={item.label} class="mj-char-img" fetchpriority="low" decoding="async" draggable="false" />
+						{/if}
 					{:else if item.kind === "stamp"}
 						<HeroZakkaStamp
 							stampId={item.stampId}
@@ -1225,25 +1426,36 @@ onMount(() => {
 		</div>
 	{/if}
 
-	<!-- 5. 底部中央清爽向下引导（文案随皮肤切换） + 右下角壁纸与精选贴纸袋工具条 -->
+	<!-- 5. 底部中央清爽向下引导（文案随皮肤切换并支持缺省回退） + 右下角壁纸与精选贴纸袋工具条 -->
 	<button type="button" class="v01-lace-btn mj-scroll-cue" onclick={onScrollToDesk}>
-		{#each allSkins as skin (skin.skinId)}
-			<span data-skin-only={skin.skinId}>{skin.heroScrollLabel ?? "翻开手账"}</span>
+		{#each skinCopyVariants as entry (entry.variant)}
+			<span
+				data-part-slot="skinCopy"
+				data-part-variant={entry.variant}
+			>
+				{entry.variant === "default" &&
+				hydrated &&
+				resolveMacaronPartVariant(themeRuntime.skin, "skinCopy") === "default"
+					? (getMacaronSkinConfig(themeRuntime.skin).heroScrollLabel ?? "翻开手账")
+					: (entry.config.heroScrollLabel ?? "翻开手账")}
+			</span>
 		{/each}
 		<span class="mj-scroll-arrow"><MacaronIcon name="arrow-down" size={13} /></span>
 	</button>
 
 	<div class="mj-hero-dock" role="toolbar" aria-label="壁纸与贴纸工具">
-		<div class="mj-wp-dots" role="group" aria-label="切换首屏大壁纸">
-			{#each HERO_WALLPAPERS as wp, idx (wp.id)}
+		<div class="mj-wp-dots" role="group" aria-label="切换首屏站点主壁纸">
+			{#each wallpaperDots as dot (dot.id)}
 				<button
 					type="button"
 					class="mj-wp-dot"
-					data-wp-dot={wp.id}
-					style={`--dot:${wp.dot}`}
-					aria-label={`切换壁纸：${wp.label}`}
-					title={wp.label}
-					onclick={() => selectWallpaper(idx)}
+					class:is-active={dot.isActive}
+					data-wp-dot={dot.wallpaperId}
+					style={`--dot:${dot.dot}`}
+					aria-label={dot.ariaLabel}
+					aria-pressed={dot.isActive}
+					title={dot.label}
+					onclick={() => void handleSelectWallpaperDot(dot)}
 				></button>
 			{/each}
 		</div>
@@ -1281,8 +1493,8 @@ onMount(() => {
 		</button>
 	</div>
 
-	<!-- 站长亲选 82 枚贴纸收纳袋抽屉（无花边清爽框） -->
-	{#if trayOpen}
+	<!-- 站长亲选 56 枚贴纸收纳袋抽屉（无花边清爽框） -->
+	{#if trayOpen && isHeroSlotVisible}
 		<div class="mj-hero-tray" role="dialog" aria-label="站长亲选贴纸收纳袋">
 			<div class="mj-tray-header">
 				<div class="mj-tray-tabs" role="tablist">
@@ -1388,49 +1600,30 @@ onMount(() => {
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		background-size: cover;
-		background-repeat: no-repeat;
-		opacity: 0;
-		z-index: 1;
-		transition: opacity 0.65s ease;
+		object-fit: cover;
+		display: block;
 		pointer-events: none;
 	}
 
 	.mj-hero-wallpaper.is-leaving {
-		opacity: 0;
+		opacity: 1;
 		z-index: 1;
 	}
 
-	:global(html[data-home-theme-active="true"]:not([data-hero-wp])) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
-	:global(html[data-home-theme-active="true"][data-hero-wp="sakura-slope"]) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
-	.mj-hero-wallpaper.is-leaving[data-wp-id="sakura-slope"] {
-		background-image: url("/wallpapers/backup/clannad-nagisa.webp");
-	}
-	:global(html[data-home-theme-active="true"][data-hero-wp="miku-porch"]) .mj-hero-wallpaper[data-wp-id="miku-porch"],
-	.mj-hero-wallpaper.is-leaving[data-wp-id="miku-porch"] {
-		background-image: url("/wallpapers/backup/miku-garden-porch.webp");
-	}
-	:global(html[data-home-theme-active="true"][data-hero-wp="love-letter"]) .mj-hero-wallpaper[data-wp-id="love-letter"],
-	.mj-hero-wallpaper.is-leaving[data-wp-id="love-letter"] {
-		background-image: url("/wallpapers/backup/miku-love-letter.webp");
-	}
-	:global(html[data-home-theme-active="true"][data-hero-wp="macaron-room"]) .mj-hero-wallpaper[data-wp-id="macaron-room"],
-	.mj-hero-wallpaper.is-leaving[data-wp-id="macaron-room"] {
-		background-image: url("/wallpapers/desktop/inugami-korone.webp");
-	}
-	:global(html[data-home-theme-active="true"][data-hero-wp="bocchi-studio"]) .mj-hero-wallpaper[data-wp-id="bocchi-studio"],
-	.mj-hero-wallpaper.is-leaving[data-wp-id="bocchi-studio"] {
-		background-image: url("/wallpapers/chat/center/center-bocchi-kita.webp");
+	.mj-hero-wallpaper.is-active {
+		opacity: 0;
+		z-index: 2;
+		transition: opacity 0.55s ease;
 	}
 
-	:global(html[data-home-theme-active="true"]:not([data-hero-wp])) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
-	:global(html[data-home-theme-active="true"][data-hero-wp="sakura-slope"]) .mj-hero-wallpaper[data-wp-id="sakura-slope"],
-	:global(html[data-home-theme-active="true"][data-hero-wp="miku-porch"]) .mj-hero-wallpaper[data-wp-id="miku-porch"],
-	:global(html[data-home-theme-active="true"][data-hero-wp="love-letter"]) .mj-hero-wallpaper[data-wp-id="love-letter"],
-	:global(html[data-home-theme-active="true"][data-hero-wp="macaron-room"]) .mj-hero-wallpaper[data-wp-id="macaron-room"],
-	:global(html[data-home-theme-active="true"][data-hero-wp="bocchi-studio"]) .mj-hero-wallpaper[data-wp-id="bocchi-studio"] {
+	.mj-hero-wallpaper.is-active.is-ready {
 		opacity: 1;
-		z-index: 2;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mj-hero-wallpaper.is-active {
+			transition: none;
+		}
 	}
 
 	.mj-hero-atmosphere {
@@ -2193,13 +2386,7 @@ onMount(() => {
 		transform: scale(1.12);
 	}
 
-	.mj-wp-dot.is-active,
-	:global(html:not([data-hero-wp])) .mj-wp-dot[data-wp-dot="sakura-slope"],
-	:global(html[data-hero-wp="sakura-slope"]) .mj-wp-dot[data-wp-dot="sakura-slope"],
-	:global(html[data-hero-wp="miku-porch"]) .mj-wp-dot[data-wp-dot="miku-porch"],
-	:global(html[data-hero-wp="love-letter"]) .mj-wp-dot[data-wp-dot="love-letter"],
-	:global(html[data-hero-wp="macaron-room"]) .mj-wp-dot[data-wp-dot="macaron-room"],
-	:global(html[data-hero-wp="bocchi-studio"]) .mj-wp-dot[data-wp-dot="bocchi-studio"] {
+	.mj-wp-dot.is-active {
 		transform: scale(1.04);
 		box-shadow:
 			0 0 0 1.5px var(--mj-paper),

@@ -276,3 +276,25 @@ html.dark[data-macaron-accent="lemon"] {
 	--mj-marker: color-mix(in srgb, var(--mj-accent) 16%, transparent);
 	--mj-marker-warm: color-mix(in srgb, var(--mj-lemon) 15%, transparent);
 }
+
+/* 手账家族中立语义色单点映射（实时从最终级联的 --mj-* / --ui-* 派生，自动覆盖亮暗双模、5 色强调色及全部保留与新增手账皮肤） */
+html[data-theme-family="macaron"] {
+	--site-canvas: var(--mj-bg);
+	--site-surface: var(--ui-panel-bg, var(--mj-paper));
+	--site-surface-warm: var(--mj-paper-warm);
+	--site-surface-inset: var(--mj-paper-inset);
+	--site-border: var(--mj-border);
+	--site-border-strong: var(--mj-border-strong);
+	--site-ink: var(--mj-ink);
+	--site-ink-dim: var(--mj-ink-2);
+	--site-ink-mute: var(--mj-ink-3);
+	--site-accent: var(--mj-accent);
+	--site-accent-solid: var(--mj-accent-solid);
+	--site-accent-soft: var(--mj-accent-soft);
+	--site-accent-ink: var(--mj-accent-ink);
+	--site-on-accent: var(--mj-on-accent);
+	--site-edge-bg: var(--ui-panel-bg, var(--mj-paper));
+	--site-chart-2: var(--mj-mint);
+	--site-chart-3: var(--mj-sky);
+	--site-chart-4: var(--mj-lemon);
+}

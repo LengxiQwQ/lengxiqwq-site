@@ -1,71 +1,17 @@
-<script lang="ts" module>
-import type { MacaronPost } from "./types";
-
-interface RemotePostMeta {
-	id: string;
-	title: string;
-	description?: string;
-	publishedDate?: string;
-	published?: number;
-	category?: string;
-	password?: boolean;
-	image?: string;
-	url: string;
-}
-
-// 跨组件实例共享的客户端轻量搜索索引缓存（同会话仅拉取一次 /api/allPostMeta.json）
-let cachedRemotePosts: MacaronPost[] | null = null;
-let inflightRemotePosts: Promise<MacaronPost[]> | null = null;
-
-async function fetchRemotePostsIndex(): Promise<MacaronPost[]> {
-	if (cachedRemotePosts) return cachedRemotePosts;
-	if (inflightRemotePosts) return inflightRemotePosts;
-
-	inflightRemotePosts = fetch("/api/allPostMeta.json", {
-		signal: AbortSignal.timeout(6000),
-	})
-		.then((res) => {
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return res.json() as Promise<RemotePostMeta[]>;
-		})
-		.then((list) => {
-			const mapped: MacaronPost[] = (Array.isArray(list) ? list : []).map(
-				(item) => ({
-					id: item.id,
-					title: item.title || "",
-					description: item.description || "",
-					url: item.url || "/",
-					published: item.publishedDate || "",
-					publishedTs: typeof item.published === "number" ? item.published : 0,
-					category: (item.category || "").trim(),
-					tags: [],
-					image: item.image || "",
-					pinned: false,
-					words: 0,
-					minutes: 0,
-					password: Boolean(item.password),
-				}),
-			);
-			cachedRemotePosts = mapped;
-			inflightRemotePosts = null;
-			return mapped;
-		})
-		.catch((err) => {
-			inflightRemotePosts = null;
-			throw err;
-		});
-
-	return inflightRemotePosts;
-}
-</script>
-
 <script lang="ts">
 import { tick, untrack } from "svelte";
+import { navigateSite } from "@/core/siteActions";
+import { acquireDocumentScrollLock } from "@/core/siteOverlayState.svelte";
+import {
+	fetchPostSearchIndex,
+	getCachedPostSearchIndex,
+	querySiteMetadataSearch,
+	type SiteSearchResultItem,
+} from "@/services/searchService";
 import { shellDataStore } from "../services/shellDataStore.svelte";
-import { acquireDocumentScrollLock } from "../services/themeRuntime.svelte";
 import { CURATED_SEARCH_EMPTY_STICKER } from "./curatedStickers";
 import MacaronIcon from "./MacaronIcon.svelte";
-import type { MacaronProject } from "./types";
+import type { MacaronPost, MacaronProject } from "./types";
 
 interface Props {
 	open: boolean;
@@ -85,9 +31,10 @@ let previousActiveEl: HTMLElement | null = null;
 let skipFocusRestore = false;
 
 // 子页面未内联全量 posts 时，优先复用 shellDataStore（首页已注水），否则首次打开按需懒加载 /api/allPostMeta.json
-let remotePosts = $state<MacaronPost[]>(cachedRemotePosts ?? []);
+const initialCachedPosts = getCachedPostSearchIndex();
+let remotePosts = $state<MacaronPost[]>(initialCachedPosts ?? []);
 let remoteStatus = $state<"idle" | "loading" | "ready" | "error">(
-	cachedRemotePosts ? "ready" : "idle",
+	initialCachedPosts ? "ready" : "idle",
 );
 
 const effectivePosts = $derived(
@@ -103,11 +50,17 @@ const effectiveProjects = $derived(
 
 function ensureRemotePosts(forceRetry = false) {
 	if (posts.length > 0 || shellDataStore.data?.posts?.length) return;
+	const cached = getCachedPostSearchIndex();
+	if (!forceRetry && cached) {
+		remotePosts = cached;
+		remoteStatus = "ready";
+		return;
+	}
 	if (!forceRetry && (remoteStatus === "loading" || remoteStatus === "ready")) {
 		return;
 	}
 	remoteStatus = "loading";
-	void fetchRemotePostsIndex()
+	void fetchPostSearchIndex(forceRetry)
 		.then((list) => {
 			remotePosts = list;
 			remoteStatus = "ready";
@@ -123,128 +76,14 @@ function closeForNavigation() {
 	onClose();
 }
 
-const QUICK_ROUTES = [
-	{
-		title: "互联茶室与点歌台",
-		desc: "站内实时闲聊 + Matrix 跨站互联大厅",
-		url: "/chat/",
-		kind: "页面",
-	},
-	{
-		title: "全部自制项目",
-		desc: "Live Photo Box、Playlist Out 与桌面小工具",
-		url: "/projects/",
-		kind: "页面",
-	},
-	{
-		title: "日常碎碎念",
-		desc: "杂货铺的碎片日常与照片打卡",
-		url: "/dynamic/",
-		kind: "页面",
-	},
-	{
-		title: "旅途相册",
-		desc: "布城、巴厘岛、滇池与毛孩子相册",
-		url: "/gallery/",
-		kind: "页面",
-	},
-	{
-		title: "友情链接",
-		desc: "常去串门的宝藏独立博客友邻",
-		url: "/friends/",
-		kind: "页面",
-	},
-	{
-		title: "留言板",
-		desc: "欢迎给冷汐的杂货铺留下一句脚印",
-		url: "/guestbook/",
-		kind: "页面",
-	},
-];
-
-interface SearchResultItem {
-	id: string;
-	title: string;
-	desc: string;
-	url: string;
-	kind: string;
-	meta?: string;
-}
-
-const results = $derived.by<SearchResultItem[]>(() => {
+const results = $derived.by<SiteSearchResultItem[]>(() => {
 	// 弹窗关闭时短路，零无效数组过滤与映射开销
 	if (!open) return [];
-	const q = query.trim().toLowerCase();
-	if (!q) {
-		const topPosts = effectivePosts.slice(0, 4).map((p) => ({
-			id: `post-${p.id}`,
-			title: p.title,
-			desc: p.description,
-			url: p.url,
-			kind: p.category || "文章",
-			meta: p.published,
-		}));
-		const topProjects = effectiveProjects.slice(0, 2).map((pr) => ({
-			id: `proj-${pr.id}`,
-			title: pr.title,
-			desc: pr.description,
-			url: pr.url,
-			kind: "项目",
-			meta: pr.statusLabel,
-		}));
-		if (topProjects.length === 0 && topPosts.length === 0) {
-			return QUICK_ROUTES.slice(0, 4).map((r) => ({
-				id: `route-${r.url}`,
-				title: r.title,
-				desc: r.desc,
-				url: r.url,
-				kind: r.kind,
-			}));
-		}
-		return [...topProjects, ...topPosts];
-	}
-
-	const matchedProjects = effectiveProjects
-		.filter((pr) => {
-			const hay =
-				`${pr.title} ${pr.description} ${pr.tags.join(" ")}`.toLowerCase();
-			return hay.includes(q);
-		})
-		.map((pr) => ({
-			id: `proj-${pr.id}`,
-			title: pr.title,
-			desc: pr.description,
-			url: pr.url,
-			kind: "项目",
-			meta: pr.tags.slice(0, 2).join(" · "),
-		}));
-
-	const matchedPosts = effectivePosts
-		.filter((p) => {
-			const hay =
-				`${p.title} ${p.description} ${p.category} ${p.tags.join(" ")}`.toLowerCase();
-			return hay.includes(q);
-		})
-		.map((p) => ({
-			id: `post-${p.id}`,
-			title: p.title,
-			desc: p.description,
-			url: p.url,
-			kind: p.category || "文章",
-			meta: p.published,
-		}));
-
-	const matchedRoutes = QUICK_ROUTES.filter((r) =>
-		`${r.title} ${r.desc}`.toLowerCase().includes(q),
-	).map((r) => ({
-		id: `route-${r.url}`,
-		title: r.title,
-		desc: r.desc,
-		url: r.url,
-		kind: r.kind,
-	}));
-
-	return [...matchedProjects, ...matchedPosts, ...matchedRoutes];
+	return querySiteMetadataSearch({
+		query,
+		posts: effectivePosts,
+		projects: effectiveProjects,
+	});
 });
 
 $effect(() => {
@@ -320,15 +159,8 @@ function handleKeydown(e: KeyboardEvent) {
 	} else if (e.key === "Enter" && results[activeIndex]) {
 		e.preventDefault();
 		const activeHref = results[activeIndex].url;
-		const swup = (
-			window as Window & { swup?: { navigate?: (url: string) => void } }
-		).swup;
 		closeForNavigation();
-		if (swup?.navigate) {
-			swup.navigate(activeHref);
-		} else {
-			window.location.href = activeHref;
-		}
+		navigateSite(activeHref);
 	}
 }
 

@@ -1,7 +1,6 @@
 export const VARIANT_ID = "v01" as const;
 
 export const BRAND_LOGO_STORAGE_KEY = "lengxi-macaron-brand-logo-v01";
-const FOOTER_LAST_PICK_STORAGE_KEY = "lengxi-macaron-footer-last-ids";
 
 export interface VariantMeta {
 	id: string;
@@ -306,55 +305,3 @@ export const FOOTER_MASCOTS: readonly FooterMascotItem[] = [
 		night: "星星出来了，晴天娃娃帮你守着明天的好天气，晚安 ♪",
 	},
 ] as const;
-
-function shuffleList<T>(items: readonly T[]): T[] {
-	const list = [...items];
-	for (let i = list.length - 1; i > 0; i--) {
-		const j = Math.floor(Math.random() * (i + 1));
-		[list[i], list[j]] = [list[j], list[i]];
-	}
-	return list;
-}
-
-/**
- * 每次进入/切换页面时，从 25 位不重复角色池中随机抽选 6 位上岗；
- * 优先避开上一页刚出现过的 6 位，让每次翻页都有新鲜感。
- */
-export function pickRandomFooterMascots(count = 6): FooterMascotItem[] {
-	let lastIds = new Set<string>();
-	if (typeof window !== "undefined") {
-		try {
-			const raw = window.sessionStorage.getItem(FOOTER_LAST_PICK_STORAGE_KEY);
-			if (raw) {
-				const parsed = JSON.parse(raw);
-				if (Array.isArray(parsed)) {
-					lastIds = new Set(
-						parsed.filter((item): item is string => typeof item === "string"),
-					);
-				}
-			}
-		} catch {
-			// 隐私模式下忽略 sessionStorage 异常
-		}
-	}
-
-	const freshPool = FOOTER_MASCOTS.filter((m) => !lastIds.has(m.id));
-	const recentPool = FOOTER_MASCOTS.filter((m) => lastIds.has(m.id));
-	const picked = [...shuffleList(freshPool), ...shuffleList(recentPool)].slice(
-		0,
-		count,
-	);
-
-	if (typeof window !== "undefined") {
-		try {
-			window.sessionStorage.setItem(
-				FOOTER_LAST_PICK_STORAGE_KEY,
-				JSON.stringify(picked.map((m) => m.id)),
-			);
-		} catch {
-			// 忽略写入异常
-		}
-	}
-
-	return picked;
-}

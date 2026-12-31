@@ -4,7 +4,7 @@ import {
 	BRAND_LOGO_LOCKUP,
 	type FooterMascotItem,
 } from "../macaron/variantAssets";
-import type { ThemeSkinId } from "../registry";
+import { getRuntimeThemeCatalog, type ThemeSkinId } from "../registry";
 import { ATELIER_V01_FOOTER_PEEKERS } from "./strawberry-lace/assets";
 
 export interface ProfileBoardSlotProps {
@@ -22,6 +22,13 @@ export interface PlayerStageSlotProps {
 	trackCounter: string;
 	onTogglePlay: () => void;
 }
+
+export type MacaronPartSlot =
+	| "profileBoard"
+	| "playerStage"
+	| "footerBell"
+	| "footerMascots"
+	| "skinCopy";
 
 export interface MacaronSkinConfig {
 	skinId: ThemeSkinId;
@@ -128,12 +135,13 @@ const STATIC_RETAINED_SKINS: Record<string, MacaronSkinConfig> = {
 	},
 };
 
-export const RETAINED_MACARON_SKIN_IDS = [
-	"zakka-paper",
-	"strawberry-lace",
-	"ocean-soda",
-	"cyber-vapor",
-] as const;
+export interface MacaronSkinCopyVariant {
+	variant: string;
+	config: MacaronSkinConfig;
+}
+
+export const DEFAULT_MACARON_SKIN_CONFIG: MacaronSkinConfig =
+	DEFAULT_ZAKKA_SKIN;
 
 export function hasRegisteredMacaronSkin(skinId: ThemeSkinId): boolean {
 	return Object.hasOwn(STATIC_RETAINED_SKINS, skinId);
@@ -143,8 +151,30 @@ export function getMacaronSkinConfig(skinId: ThemeSkinId): MacaronSkinConfig {
 	return STATIC_RETAINED_SKINS[skinId] ?? DEFAULT_ZAKKA_SKIN;
 }
 
-export function getAllMacaronSkins(): MacaronSkinConfig[] {
-	return RETAINED_MACARON_SKIN_IDS.map(
-		(id) => STATIC_RETAINED_SKINS[id] ?? { ...DEFAULT_ZAKKA_SKIN, skinId: id },
+/** 按部件槽位从运行时主题目录（ThemeDeclaration.visualParts）单一事实源解析变体，省略槽位自动回退 "default" */
+export function resolveMacaronPartVariant(
+	skinId: ThemeSkinId,
+	slot: MacaronPartSlot,
+): string {
+	const declaration = getRuntimeThemeCatalog().find(
+		(theme) => theme.skin === skinId,
 	);
+	return declaration?.visualParts?.[slot] ?? "default";
+}
+
+export function getAllMacaronSkins(): MacaronSkinConfig[] {
+	return Object.values(STATIC_RETAINED_SKINS);
+}
+
+/** 按 skinCopy 变体去重返回皮肤文案清单，确保 "default" 仅输出一份节点 */
+export function getMacaronSkinCopyVariants(): MacaronSkinCopyVariant[] {
+	const seen = new Set<string>();
+	const result: MacaronSkinCopyVariant[] = [];
+	for (const config of Object.values(STATIC_RETAINED_SKINS)) {
+		const variant = resolveMacaronPartVariant(config.skinId, "skinCopy");
+		if (seen.has(variant)) continue;
+		seen.add(variant);
+		result.push({ variant, config });
+	}
+	return result;
 }

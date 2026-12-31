@@ -1,5 +1,20 @@
 import { untrack } from "svelte";
 import { DARK_MODE, LIGHT_MODE } from "@/constants/constants";
+import { resolvePageDescriptor } from "@/core/pageDescriptor";
+import { isRealBrowserRuntime } from "@/core/selectionStore";
+import { siteActions } from "@/core/siteActions";
+import {
+	acquireDocumentScrollLock,
+	resetDocumentScrollLocks,
+	showSiteOverlayToast,
+} from "@/core/siteOverlayState.svelte";
+import { resolveFamilyPresentation } from "@/core/themeResolver";
+import type {
+	FamilyChromeHost,
+	PageRegionVisibility,
+	PageScrollOwner,
+	SiteTrack,
+} from "@/themes/contracts";
 import { setTheme } from "@/utils/setting-utils";
 import {
 	applyMotionPrefsToDom,
@@ -10,11 +25,7 @@ import {
 	createMusicBridge,
 	type MusicBridgeSnapshot,
 } from "../macaron/musicStore.svelte";
-import type {
-	MacaronAccentKey,
-	MacaronShellLayout,
-	MacaronTrack,
-} from "../macaron/types";
+import type { MacaronAccentKey, MacaronShellLayout } from "../macaron/types";
 import {
 	loadZakkaSfxEnabled,
 	playZakkaSfx,
@@ -22,59 +33,86 @@ import {
 } from "../macaron/zakkaSfx";
 import {
 	DEFAULT_HOME_THEME,
+	getCachedThemeSkin,
 	getHomeThemeMeta,
+	getRuntimeFamilyDefinitions,
 	HOME_THEME_CHANGE_EVENT,
 	type HomeThemeId,
+	loadThemeSkin,
 	type ThemeFamilyId,
 	type ThemeSkinId,
 } from "../registry";
 import {
-	getThemeLayoutForRoute,
-	isCustomThemeRoute,
-	isHomeThemeRoute,
-	normalizeThemePathname,
-} from "../routes";
-import { getStoredHomeTheme, HOME_THEME_ROUTE_SYNC_EVENT } from "../state";
+	ensureThemeStorageSyncListener,
+	getStoredHomeTheme,
+	HOME_THEME_ROUTE_SYNC_EVENT,
+	readDeclaredPageHintFromDom,
+	syncThemeSelectionFromExternalBoundary,
+} from "../state";
+
+export { acquireDocumentScrollLock, resetDocumentScrollLocks };
 
 export interface ThemeRuntimeState {
 	themeId: HomeThemeId;
 	family: ThemeFamilyId;
 	skin: ThemeSkinId;
+	chromeHost: FamilyChromeHost;
+	hasCustomHomeFeed: boolean;
 	active: boolean;
 	layout: MacaronShellLayout;
+	scrollOwner: PageScrollOwner;
+	regions: PageRegionVisibility;
 	currentPath: string;
 	isHome: boolean;
 	isDark: boolean;
 	sfxEnabled: boolean;
 	activeAccent: MacaronAccentKey;
-	searchOpen: boolean;
-	toastMessage: string | null;
 }
 
 const defaultMeta = getHomeThemeMeta(DEFAULT_HOME_THEME);
 
+const DEFAULT_HOME_REGIONS: PageRegionVisibility = {
+	hero: true,
+	topbar: true,
+	leftRail: true,
+	rightRail: true,
+	footer: true,
+	floatingControls: true,
+};
+
 function readInitialRuntimeState(): ThemeRuntimeState {
-	if (typeof window === "undefined" || typeof document === "undefined") {
+	if (!isRealBrowserRuntime()) {
 		return {
 			themeId: DEFAULT_HOME_THEME,
 			family: defaultMeta.family,
 			skin: defaultMeta.skin ?? "zakka-paper",
-			active: true,
+			chromeHost: defaultMeta.chromeHost,
+			hasCustomHomeFeed: defaultMeta.hasCustomHomeFeed,
+			active: defaultMeta.chromeHost === "persistent-slots",
 			layout: "three-col",
+			scrollOwner: "document",
+			regions: { ...DEFAULT_HOME_REGIONS },
 			currentPath: "/",
 			isHome: true,
 			isDark: false,
 			sfxEnabled: false,
 			activeAccent: "strawberry",
-			searchOpen: false,
-			toastMessage: null,
 		};
 	}
 
-	const nextPath = normalizeThemePathname(window.location.pathname || "/");
+	const page = resolvePageDescriptor(
+		window.location.pathname || "/",
+		readDeclaredPageHintFromDom(),
+	);
+	const nextPath = page.pathname;
 	const nextThemeId = getStoredHomeTheme();
 	const meta = getHomeThemeMeta(nextThemeId);
-	const isAdapted = isCustomThemeRoute(nextPath);
+	const presentation = resolveFamilyPresentation(
+		meta,
+		page,
+		getRuntimeFamilyDefinitions(),
+	);
+	const isAdapted = page.isAdapted;
 	const savedAccent = document.documentElement.getAttribute(
 		"data-macaron-accent",
 	);
@@ -89,17 +127,19 @@ function readInitialRuntimeState(): ThemeRuntimeState {
 
 	return {
 		themeId: nextThemeId,
-		family: meta.family,
+		family: presentation.family,
 		skin: meta.skin ?? "zakka-paper",
-		active: meta.mode === "custom-svelte" && isAdapted,
-		layout: getThemeLayoutForRoute(nextPath),
+		chromeHost: presentation.chromeHost,
+		hasCustomHomeFeed: presentation.hasCustomHomeFeed,
+		active: presentation.chromeHost === "persistent-slots" && isAdapted,
+		layout: presentation.effectiveLayout,
+		scrollOwner: presentation.scrollOwner,
+		regions: { ...presentation.regions },
 		currentPath: nextPath,
-		isHome: isHomeThemeRoute(nextPath),
+		isHome: page.isHome,
 		isDark: document.documentElement.classList.contains("dark"),
 		sfxEnabled: loadZakkaSfxEnabled(),
 		activeAccent,
-		searchOpen: false,
-		toastMessage: null,
 	};
 }
 
@@ -107,7 +147,7 @@ const GLOBAL_THEME_RUNTIME_KEY = Symbol.for("lengxi.themeRuntime.v2");
 const GLOBAL_MUSIC_BRIDGE_KEY = Symbol.for("lengxi.musicBridge.v2");
 
 function getOrCreateThemeRuntime(): ThemeRuntimeState {
-	if (typeof window !== "undefined") {
+	if (isRealBrowserRuntime()) {
 		const g = globalThis as unknown as Record<
 			symbol,
 			ThemeRuntimeState | undefined
@@ -124,45 +164,54 @@ function getOrCreateThemeRuntime(): ThemeRuntimeState {
 
 export const themeRuntime: ThemeRuntimeState = getOrCreateThemeRuntime();
 
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-let envSyncRefCount = 0;
-let envSyncCleanup: (() => void) | null = null;
-let mountRefCount = 0;
-let runtimeCleanup: (() => void) | null = null;
-let lastMotionAppliedActive: boolean | null = null;
-let docScrollLockCount = 0;
+interface ThemeRuntimeHandles {
+	envSyncRefCount: number;
+	envSyncCleanup: (() => void) | null;
+	mountRefCount: number;
+	runtimeCleanup: (() => void) | null;
+	musicBridgeRefCount: number;
+	musicBridgeUnmount: (() => void) | null;
+	lastMotionAppliedActive: boolean | null;
+}
 
-/** 引用计数文档滚动锁，彻底杜绝抽屉与搜索弹窗嵌套开启后关闭把 overflow 永久锁死在 hidden */
-export function acquireDocumentScrollLock(): () => void {
-	if (typeof document === "undefined") return () => {};
-	let released = false;
-	docScrollLockCount += 1;
-	if (docScrollLockCount === 1) {
-		document.documentElement.style.overflow = "hidden";
-	}
-	return () => {
-		if (released) return;
-		released = true;
-		docScrollLockCount = Math.max(0, docScrollLockCount - 1);
-		if (docScrollLockCount === 0) {
-			document.documentElement.style.overflow = "";
+const GLOBAL_THEME_HANDLES_KEY = Symbol.for("lengxi.themeRuntimeHandles.v1");
+const localThemeHandles: ThemeRuntimeHandles = {
+	envSyncRefCount: 0,
+	envSyncCleanup: null,
+	mountRefCount: 0,
+	runtimeCleanup: null,
+	musicBridgeRefCount: 0,
+	musicBridgeUnmount: null,
+	lastMotionAppliedActive: null,
+};
+
+function getThemeRuntimeHandles(): ThemeRuntimeHandles {
+	if (isRealBrowserRuntime()) {
+		const g = globalThis as unknown as Record<
+			symbol,
+			ThemeRuntimeHandles | undefined
+		>;
+		if (!g[GLOBAL_THEME_HANDLES_KEY]) {
+			g[GLOBAL_THEME_HANDLES_KEY] = {
+				envSyncRefCount: 0,
+				envSyncCleanup: null,
+				mountRefCount: 0,
+				runtimeCleanup: null,
+				musicBridgeRefCount: 0,
+				musicBridgeUnmount: null,
+				lastMotionAppliedActive: null,
+			};
 		}
-	};
-}
-
-export function resetDocumentScrollLocks(): void {
-	docScrollLockCount = 0;
-	if (typeof document !== "undefined") {
-		document.documentElement.style.overflow = "";
+		return g[GLOBAL_THEME_HANDLES_KEY];
 	}
+	return localThemeHandles;
 }
 
-// 单例音乐桥接（全站所有壳层与控件通过 globalThis Symbol 共享唯一播放态）
+// 单例音乐桥接（全站常驻手账壳层通过 globalThis Symbol 共享唯一音频视图快照，底层接入公共 audioService）
 let musicBridgeInstance: ReturnType<typeof createMusicBridge> | null = null;
-let musicBridgeUnmount: (() => void) | null = null;
 
 export function getSharedMusicBridge(): ReturnType<typeof createMusicBridge> {
-	if (typeof window !== "undefined") {
+	if (isRealBrowserRuntime()) {
 		const g = globalThis as unknown as Record<
 			symbol,
 			ReturnType<typeof createMusicBridge> | undefined
@@ -179,7 +228,7 @@ export function getSharedMusicBridge(): ReturnType<typeof createMusicBridge> {
 	return musicBridgeInstance;
 }
 
-export function seedSharedMusicPlaylist(playlist: MacaronTrack[]): void {
+export function seedSharedMusicPlaylist(playlist: SiteTrack[]): void {
 	if (!playlist || playlist.length === 0) return;
 	const bridge = getSharedMusicBridge();
 	if (bridge.state.playlist.length === 0) {
@@ -191,25 +240,19 @@ export function getSharedMusicSnapshot(): MusicBridgeSnapshot {
 	return getSharedMusicBridge().state;
 }
 
+/** 兼容转发：统一委托给全站宿主持有的公共浮层 Toast 状态 */
 export function showThemeToast(msg: string): void {
-	if (toastTimer) clearTimeout(toastTimer);
-	themeRuntime.toastMessage = msg;
-	toastTimer = setTimeout(() => {
-		themeRuntime.toastMessage = null;
-		toastTimer = null;
-	}, 2900);
+	showSiteOverlayToast(msg);
 }
 
+/** 兼容转发：统一委托给站点公共搜索动作 */
 export function openThemeSearch(): void {
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(new CustomEvent("mj:close-nav-menus"));
-		window.dispatchEvent(new CustomEvent("mj:close-style-switcher"));
-	}
-	themeRuntime.searchOpen = true;
+	siteActions.openSearch();
 }
 
+/** 兼容转发：统一委托给站点公共搜索关闭动作 */
 export function closeThemeSearch(): void {
-	themeRuntime.searchOpen = false;
+	siteActions.closeSearch();
 }
 
 export function toggleThemeDarkMode(): void {
@@ -265,34 +308,70 @@ export function scrollToThemeTop(): void {
 }
 
 export function syncThemeRuntimeFromEnvironment(pathname?: string): void {
-	if (typeof window === "undefined" || typeof document === "undefined") return;
-	const nextPath = normalizeThemePathname(
+	if (!isRealBrowserRuntime()) return;
+	const page = resolvePageDescriptor(
 		pathname ?? (window.location.pathname || "/"),
+		readDeclaredPageHintFromDom(),
 	);
+	const nextPath = page.pathname;
 	const nextThemeId = getStoredHomeTheme();
 	const meta = getHomeThemeMeta(nextThemeId);
-	const nextFamily = meta.family;
+	const presentation = resolveFamilyPresentation(
+		meta,
+		page,
+		getRuntimeFamilyDefinitions(),
+	);
+	const nextFamily = presentation.family;
 	const nextSkin: ThemeSkinId = meta.skin ?? "zakka-paper";
-	const isAdapted = isCustomThemeRoute(nextPath);
-	const nextIsHome = isHomeThemeRoute(nextPath);
-	const nextLayout = getThemeLayoutForRoute(nextPath);
-	const nextActive = meta.mode === "custom-svelte" && isAdapted;
+	const isAdapted = page.isAdapted;
+	const nextIsHome = page.isHome;
+	const nextLayout = presentation.effectiveLayout;
+	const nextScrollOwner = presentation.scrollOwner;
+	const nextActive =
+		presentation.chromeHost === "persistent-slots" && isAdapted;
 	const nextIsDark = document.documentElement.classList.contains("dark");
 
 	if (themeRuntime.themeId !== nextThemeId) themeRuntime.themeId = nextThemeId;
 	if (themeRuntime.family !== nextFamily) themeRuntime.family = nextFamily;
 	if (themeRuntime.skin !== nextSkin) themeRuntime.skin = nextSkin;
+	if (themeRuntime.chromeHost !== presentation.chromeHost) {
+		themeRuntime.chromeHost = presentation.chromeHost;
+	}
+	if (themeRuntime.hasCustomHomeFeed !== presentation.hasCustomHomeFeed) {
+		themeRuntime.hasCustomHomeFeed = presentation.hasCustomHomeFeed;
+	}
 	if (themeRuntime.currentPath !== nextPath) {
 		themeRuntime.currentPath = nextPath;
 	}
 	if (themeRuntime.isHome !== nextIsHome) themeRuntime.isHome = nextIsHome;
 	if (themeRuntime.layout !== nextLayout) themeRuntime.layout = nextLayout;
+	if (themeRuntime.scrollOwner !== nextScrollOwner) {
+		themeRuntime.scrollOwner = nextScrollOwner;
+	}
+	const prevRegions = themeRuntime.regions;
+	if (
+		!prevRegions ||
+		prevRegions.hero !== presentation.regions.hero ||
+		prevRegions.topbar !== presentation.regions.topbar ||
+		prevRegions.leftRail !== presentation.regions.leftRail ||
+		prevRegions.rightRail !== presentation.regions.rightRail ||
+		prevRegions.footer !== presentation.regions.footer ||
+		prevRegions.floatingControls !== presentation.regions.floatingControls
+	) {
+		themeRuntime.regions = { ...presentation.regions };
+	}
 	if (themeRuntime.active !== nextActive) themeRuntime.active = nextActive;
 	if (themeRuntime.isDark !== nextIsDark) themeRuntime.isDark = nextIsDark;
 
+	// 冷启动直达按需加载皮肤（例如 DEV 扩展主题刷新）时静默补齐皮肤样式，避免干净页面预载
+	if (meta.skinLoader && !getCachedThemeSkin(nextThemeId)) {
+		void loadThemeSkin(nextThemeId);
+	}
+
+	const handles = getThemeRuntimeHandles();
 	const shouldApplyMotion = nextActive && nextFamily === "macaron";
-	if (lastMotionAppliedActive !== shouldApplyMotion) {
-		lastMotionAppliedActive = shouldApplyMotion;
+	if (handles.lastMotionAppliedActive !== shouldApplyMotion) {
+		handles.lastMotionAppliedActive = shouldApplyMotion;
 		if (shouldApplyMotion) {
 			applyMotionPrefsToDom(readMotionPrefs());
 		} else {
@@ -306,13 +385,21 @@ export function syncThemeRuntimeFromEnvironment(pathname?: string): void {
  * 在原版流萤、未适配子页与 /chat/ 下零 MutationObserver、零音乐初始化、零快捷键劫持！
  */
 export function retainThemeEnvSync(): () => void {
-	envSyncRefCount += 1;
+	const handles = getThemeRuntimeHandles();
+	let released = false;
+	handles.envSyncRefCount += 1;
 
-	if (envSyncRefCount === 1 && typeof window !== "undefined") {
+	if (handles.envSyncRefCount === 1 && isRealBrowserRuntime()) {
 		untrack(() => {
+			ensureThemeStorageSyncListener();
+			syncThemeSelectionFromExternalBoundary();
 			syncThemeRuntimeFromEnvironment();
 		});
 		const onSync = () => {
+			syncThemeRuntimeFromEnvironment();
+		};
+		const onPopState = () => {
+			syncThemeSelectionFromExternalBoundary();
 			syncThemeRuntimeFromEnvironment();
 		};
 		const onRouteSync = (e: Event) => {
@@ -325,41 +412,43 @@ export function retainThemeEnvSync(): () => void {
 		};
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 		window.addEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
-		window.addEventListener("popstate", onSync);
+		window.addEventListener("popstate", onPopState);
 		document.addEventListener("swup:content:replace", onSwupSync);
-		envSyncCleanup = () => {
+		handles.envSyncCleanup = () => {
 			window.removeEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 			window.removeEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
-			window.removeEventListener("popstate", onSync);
+			window.removeEventListener("popstate", onPopState);
 			document.removeEventListener("swup:content:replace", onSwupSync);
 		};
 	}
 
 	return () => {
-		envSyncRefCount = Math.max(0, envSyncRefCount - 1);
-		if (envSyncRefCount === 0 && envSyncCleanup) {
-			envSyncCleanup();
-			envSyncCleanup = null;
+		if (released) return;
+		released = true;
+		handles.envSyncRefCount = Math.max(0, handles.envSyncRefCount - 1);
+		if (handles.envSyncRefCount === 0 && handles.envSyncCleanup) {
+			handles.envSyncCleanup();
+			handles.envSyncCleanup = null;
 		}
 	};
 }
 
 /**
- * 完整运行时引用计数挂载（仅当自定义主题真实激活时才调用）：
- * 无论同时挂载 1 个还是 4 个壳层 Island，全局 MutationObserver / Ctrl+K / MusicBridge 只注册唯一一份，
- * 切回原版流萤或进入 /chat/ 时引用计数归零并彻底释放全部资源！
+ * 家族常驻槽位按需挂载（仅监听暗色同步与手账动效偏好；
+ * 全局 Ctrl+K / 搜索 / Toast / 滚动锁均归宿主按文档寿命持有，站内音乐桥接由 `retainThemeMusicBridge` 独立门控）
  */
 export function retainThemeRuntime(
-	initialPlaylist: MacaronTrack[] = [],
+	initialPlaylist: SiteTrack[] = [],
 ): () => void {
 	const releaseEnvSync = retainThemeEnvSync();
+	const handles = getThemeRuntimeHandles();
 	untrack(() => {
 		seedSharedMusicPlaylist(initialPlaylist);
 	});
-	const bridge = getSharedMusicBridge();
-	mountRefCount += 1;
+	let released = false;
+	handles.mountRefCount += 1;
 
-	if (mountRefCount === 1 && typeof window !== "undefined") {
+	if (handles.mountRefCount === 1 && isRealBrowserRuntime()) {
 		untrack(() => {
 			themeRuntime.sfxEnabled = loadZakkaSfxEnabled();
 			const savedAccent = document.documentElement.getAttribute(
@@ -376,22 +465,12 @@ export function retainThemeRuntime(
 			}
 
 			syncThemeRuntimeFromEnvironment();
-			musicBridgeUnmount = bridge.mount();
 		});
 
 		const syncDark = () => {
 			const nextDark = document.documentElement.classList.contains("dark");
 			if (themeRuntime.isDark !== nextDark) {
 				themeRuntime.isDark = nextDark;
-			}
-		};
-		const onGlobalKey = (e: KeyboardEvent) => {
-			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-				if (!document.documentElement.hasAttribute("data-home-theme-active")) {
-					return;
-				}
-				e.preventDefault();
-				themeRuntime.searchOpen = !themeRuntime.searchOpen;
 			}
 		};
 
@@ -402,29 +481,56 @@ export function retainThemeRuntime(
 		});
 
 		window.addEventListener("theme-change", syncDark);
-		document.addEventListener("keydown", onGlobalKey);
 
-		runtimeCleanup = () => {
+		handles.runtimeCleanup = () => {
 			observer.disconnect();
 			window.removeEventListener("theme-change", syncDark);
-			document.removeEventListener("keydown", onGlobalKey);
-			musicBridgeUnmount?.();
-			musicBridgeUnmount = null;
 			clearMotionPrefsFromDom();
-			lastMotionAppliedActive = false;
-			if (toastTimer) {
-				clearTimeout(toastTimer);
-				toastTimer = null;
-			}
+			handles.lastMotionAppliedActive = false;
 		};
 	}
 
 	return () => {
+		if (released) return;
+		released = true;
 		releaseEnvSync();
-		mountRefCount = Math.max(0, mountRefCount - 1);
-		if (mountRefCount === 0 && runtimeCleanup) {
-			runtimeCleanup();
-			runtimeCleanup = null;
+		handles.mountRefCount = Math.max(0, handles.mountRefCount - 1);
+		if (handles.mountRefCount === 0 && handles.runtimeCleanup) {
+			handles.runtimeCleanup();
+			handles.runtimeCleanup = null;
+		}
+	};
+}
+
+/**
+ * 独立引用计数的站内音乐桥接挂载：
+ * 仅在非工作区且启用左栏播放器（或用户主动点击顶栏音乐键）时挂载，
+ * 避免 `/chat/` 工作区或 `/404/` 单栏页冷启动抢跑站内音乐引擎与歌词拉取。
+ */
+export function retainThemeMusicBridge(
+	initialPlaylist: SiteTrack[] = [],
+): () => void {
+	const handles = getThemeRuntimeHandles();
+	untrack(() => {
+		seedSharedMusicPlaylist(initialPlaylist);
+	});
+	const bridge = getSharedMusicBridge();
+	let released = false;
+	handles.musicBridgeRefCount += 1;
+
+	if (handles.musicBridgeRefCount === 1 && isRealBrowserRuntime()) {
+		untrack(() => {
+			handles.musicBridgeUnmount = bridge.mount();
+		});
+	}
+
+	return () => {
+		if (released) return;
+		released = true;
+		handles.musicBridgeRefCount = Math.max(0, handles.musicBridgeRefCount - 1);
+		if (handles.musicBridgeRefCount === 0 && handles.musicBridgeUnmount) {
+			handles.musicBridgeUnmount();
+			handles.musicBridgeUnmount = null;
 		}
 	};
 }

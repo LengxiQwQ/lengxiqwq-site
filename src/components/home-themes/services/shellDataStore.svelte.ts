@@ -1,20 +1,22 @@
-import type { MacaronBaseShellData } from "../macaron/types";
+import { isRealBrowserRuntime } from "@/core/selectionStore";
+import type { SiteShellData } from "@/themes/contracts";
 import { seedSharedMusicPlaylist } from "./themeRuntime.svelte";
 
 export interface ShellDataStoreState {
-	data: MacaronBaseShellData | null;
+	data: SiteShellData | null;
 	status: "idle" | "loading" | "ready" | "error";
+	hasFullSlices: boolean;
 }
 
 /**
- * 跨页跨主题单例外壳数据仓库：
+ * 跨页跨主题中立单例外壳数据仓库：
  * - 首页 SSR 注水后直接写入内存，后续 Swup 导航到任意子页 0ms 零请求复用；
- * - 子页面冷启动时单次拉取 /api/theme-shell.json（静态强缓存，避免每页内联 30KB 冗余 HTML）。
+ * - `/chat/` 或 `/404/` 按路由切片首屏免构建侧栏数据，Swup 返回常规博客页时自动单次拉取 `/api/theme-shell.json` 补全切片。
  */
 const GLOBAL_SHELL_STORE_KEY = Symbol.for("lengxi.shellDataStore.v2");
 
 function getOrCreateShellDataStore(): ShellDataStoreState {
-	if (typeof window !== "undefined") {
+	if (isRealBrowserRuntime()) {
 		const g = globalThis as unknown as Record<
 			symbol,
 			ShellDataStoreState | undefined
@@ -25,44 +27,88 @@ function getOrCreateShellDataStore(): ShellDataStoreState {
 		const created = $state<ShellDataStoreState>({
 			data: null,
 			status: "idle",
+			hasFullSlices: false,
 		});
 		g[GLOBAL_SHELL_STORE_KEY] = created;
 		return created;
 	}
-	return { data: null, status: "idle" };
+	return { data: null, status: "idle", hasFullSlices: false };
 }
 
 export const shellDataStore: ShellDataStoreState = getOrCreateShellDataStore();
 
-let inflightFetch: Promise<MacaronBaseShellData | null> | null = null;
+const GLOBAL_SHELL_FETCH_KEY = Symbol.for("lengxi.shellDataFetch.v1");
+const localFetchState: { inflight: Promise<SiteShellData | null> | null } = {
+	inflight: null,
+};
 
-/** 使用客户端已准备好的外壳数据直接注水（仅在浏览器端执行，避免 SSR 污染模块级单例） */
-export function hydrateShellData(data: MacaronBaseShellData): void {
-	if (typeof window === "undefined") return;
+function getShellFetchState(): {
+	inflight: Promise<SiteShellData | null> | null;
+} {
+	if (isRealBrowserRuntime()) {
+		const g = globalThis as unknown as Record<
+			symbol,
+			{ inflight: Promise<SiteShellData | null> | null } | undefined
+		>;
+		if (!g[GLOBAL_SHELL_FETCH_KEY]) {
+			g[GLOBAL_SHELL_FETCH_KEY] = { inflight: null };
+		}
+		return g[GLOBAL_SHELL_FETCH_KEY];
+	}
+	return localFetchState;
+}
+
+function mergeShellSlices(target: SiteShellData, source: SiteShellData): void {
+	if (!target.posts?.length && source.posts?.length) {
+		target.posts = source.posts;
+	}
+	if (!target.projects?.length && source.projects?.length) {
+		target.projects = source.projects;
+	}
+	if (!target.categories?.length && source.categories?.length) {
+		target.categories = source.categories;
+	}
+	if (!target.tags?.length && source.tags?.length) {
+		target.tags = source.tags;
+	}
+	if (!target.subtitles?.length && source.subtitles?.length) {
+		target.subtitles = source.subtitles;
+	}
+	if (!target.dynamics?.length && source.dynamics?.length) {
+		target.dynamics = source.dynamics;
+	}
+	if (!target.friends?.length && source.friends?.length) {
+		target.friends = source.friends;
+	}
+	if (!target.albums?.length && source.albums?.length) {
+		target.albums = source.albums;
+	}
+	if (
+		Object.keys(target.activityMap ?? {}).length === 0 &&
+		Object.keys(source.activityMap ?? {}).length > 0
+	) {
+		target.activityMap = source.activityMap;
+	}
+}
+
+/** 使用客户端已准备好的中立外壳数据直接注水（仅在真实浏览器执行，免疫 SSR 残缺垫片污染） */
+export function hydrateShellData(
+	data: SiteShellData,
+	isFullSlice = true,
+): void {
+	if (!isRealBrowserRuntime()) return;
 	const existing = shellDataStore.data;
 	if (!existing) {
 		shellDataStore.data = data;
 		shellDataStore.status = "ready";
+		shellDataStore.hasFullSlices = isFullSlice;
 		seedSharedMusicPlaylist(data.playlist);
 		return;
 	}
 
-	// 已就绪时绝不整体替换 shellDataStore.data 引用（避免回到首页时引发 5 大常驻槽位级联重渲染），
-	// 仅在冷启动于精简 /api/theme-shell.json 后首次进入首页时，按需原地补全缺失的可选字段
-	if (!existing.posts?.length && data.posts?.length) {
-		existing.posts = data.posts;
-	}
-	if (!existing.projects?.length && data.projects?.length) {
-		existing.projects = data.projects;
-	}
-	if (!existing.categories?.length && data.categories?.length) {
-		existing.categories = data.categories;
-	}
-	if (!existing.tags?.length && data.tags?.length) {
-		existing.tags = data.tags;
-	}
-	if (!existing.subtitles?.length && data.subtitles?.length) {
-		existing.subtitles = data.subtitles;
+	mergeShellSlices(existing, data);
+	if (isFullSlice) {
+		shellDataStore.hasFullSlices = true;
 	}
 	if (shellDataStore.status !== "ready") {
 		shellDataStore.status = "ready";
@@ -70,36 +116,40 @@ export function hydrateShellData(data: MacaronBaseShellData): void {
 	seedSharedMusicPlaylist(data.playlist);
 }
 
-/** 确保外壳数据已就绪（已注水或已缓存则立即返回，并发自动去重） */
+/** 确保外壳完整切片已就绪（已完整注水或缓存则立即返回，并发自动去重） */
 export async function ensureShellDataLoaded(
 	forceRetry = false,
-): Promise<MacaronBaseShellData | null> {
-	if (!forceRetry && shellDataStore.data) {
+): Promise<SiteShellData | null> {
+	if (!forceRetry && shellDataStore.data && shellDataStore.hasFullSlices) {
 		if (shellDataStore.status !== "ready") {
 			shellDataStore.status = "ready";
 		}
 		return shellDataStore.data;
 	}
-	if (typeof window === "undefined") return shellDataStore.data;
-	if (inflightFetch) return inflightFetch;
+	if (!isRealBrowserRuntime()) return shellDataStore.data;
+	const fetchState = getShellFetchState();
+	if (fetchState.inflight) return fetchState.inflight;
 
 	shellDataStore.status = "loading";
-	inflightFetch = fetch("/api/theme-shell.json", {
+	fetchState.inflight = fetch("/api/theme-shell.json", {
 		signal: AbortSignal.timeout(8000),
 	})
 		.then((res) => {
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return res.json() as Promise<MacaronBaseShellData>;
+			return res.json() as Promise<SiteShellData>;
 		})
 		.then((json) => {
 			if (forceRetry || !shellDataStore.data) {
 				shellDataStore.data = json;
+			} else {
+				mergeShellSlices(shellDataStore.data, json);
 			}
+			shellDataStore.hasFullSlices = true;
 			if (shellDataStore.status !== "ready") {
 				shellDataStore.status = "ready";
 			}
 			seedSharedMusicPlaylist(json.playlist);
-			inflightFetch = null;
+			fetchState.inflight = null;
 			return shellDataStore.data;
 		})
 		.catch((err) => {
@@ -108,9 +158,9 @@ export async function ensureShellDataLoaded(
 				err,
 			);
 			shellDataStore.status = "error";
-			inflightFetch = null;
+			fetchState.inflight = null;
 			return null;
 		});
 
-	return inflightFetch;
+	return fetchState.inflight;
 }

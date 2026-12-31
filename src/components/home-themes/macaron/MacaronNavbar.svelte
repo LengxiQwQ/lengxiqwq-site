@@ -1,10 +1,14 @@
 <script lang="ts">
-import { onMount, untrack } from "svelte";
-import "../skins/registerAllRetainedSkins";
+import { onMount, tick, untrack } from "svelte";
+import { acquireDocumentScrollLock } from "@/core/siteOverlayState.svelte";
 import { normalizeThemePathname } from "../routes";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
-import { acquireDocumentScrollLock } from "../services/themeRuntime.svelte";
-import { getAllMacaronSkins } from "../skins/macaronSkinRegistry.svelte";
+import { themeRuntime } from "../services/themeRuntime.svelte";
+import {
+	getMacaronSkinConfig,
+	getMacaronSkinCopyVariants,
+	resolveMacaronPartVariant,
+} from "../skins/macaronSkinRegistry.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type {
 	MacaronAccentKey,
@@ -52,7 +56,7 @@ let {
 	onChangeAccent,
 }: Props = $props();
 
-const allSkins = getAllMacaronSkins();
+const skinCopyVariants = getMacaronSkinCopyVariants();
 
 const ACCENT_PRESETS: Array<{
 	key: MacaronAccentKey;
@@ -70,12 +74,14 @@ let openDropdown = $state<string | null>(null);
 let siteMenuOpen = $state(false);
 let paletteOpen = $state(false);
 let mobileDrawerOpen = $state(false);
+let hydrated = $state(false);
 let isPinned = $state(untrack(() => initialPinned ?? !hasHero));
 let menuPlacement = $state<"up" | "down">(
 	untrack(() => ((initialPinned ?? !hasHero) ? "down" : "up")),
 );
 let sentinelEl: HTMLDivElement | null = $state(null);
 let headerEl: HTMLElement | null = $state(null);
+let mobileTriggerEl: HTMLButtonElement | null = $state(null);
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let navCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let scrollSyncRaf = 0;
@@ -91,6 +97,16 @@ function clearNavCloseTimer() {
 
 function closeDrawerForNavigation() {
 	mobileDrawerOpen = false;
+}
+
+function dismissMobileDrawer() {
+	if (!mobileDrawerOpen) return;
+	mobileDrawerOpen = false;
+	void tick().then(() => {
+		if (mobileTriggerEl?.isConnected) {
+			mobileTriggerEl.focus();
+		}
+	});
 }
 
 function isNavUrlActive(linkUrl: string, external?: boolean): boolean {
@@ -257,6 +273,7 @@ $effect(() => {
 });
 
 onMount(() => {
+	hydrated = true;
 	const onStyleSwitcherOpen = () => {
 		closeAllMenus();
 		mobileDrawerOpen = false;
@@ -278,7 +295,7 @@ onMount(() => {
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (e.key === "Escape") {
 			closeAllMenus();
-			mobileDrawerOpen = false;
+			dismissMobileDrawer();
 		}
 	};
 
@@ -557,8 +574,17 @@ onMount(() => {
 						<div class="mj-candy-body">
 							<div class="mj-menu-section">
 								<div class="mj-menu-head">
-									{#each allSkins as skin (skin.skinId)}
-										<span data-skin-only={skin.skinId}>{skin.paletteHeading ?? "主题配色盒"}</span>
+									{#each skinCopyVariants as entry (entry.variant)}
+										<span
+											data-part-slot="skinCopy"
+											data-part-variant={entry.variant}
+										>
+											{entry.variant === "default" &&
+											hydrated &&
+											resolveMacaronPartVariant(themeRuntime.skin, "skinCopy") === "default"
+												? (getMacaronSkinConfig(themeRuntime.skin).paletteHeading ?? "主题配色盒")
+												: (entry.config.paletteHeading ?? "主题配色盒")}
+										</span>
 									{/each}
 								</div>
 								<div class="mj-palette-grid">
@@ -591,6 +617,7 @@ onMount(() => {
 			<SiteStyleSwitcher variant="macaron" placement={menuPlacement} />
 
 			<button
+				bind:this={mobileTriggerEl}
 				type="button"
 				class="v01-lace-btn mj-tool-btn mj-mobile-trigger"
 				aria-label={mobileDrawerOpen ? "关闭导航菜单" : "展开导航菜单"}
@@ -616,7 +643,7 @@ onMount(() => {
 		class="mj-drawer-backdrop"
 		role="presentation"
 		onclick={(e) => {
-			if (e.target === e.currentTarget) mobileDrawerOpen = false;
+			if (e.target === e.currentTarget) dismissMobileDrawer();
 		}}
 	>
 		<div
@@ -642,7 +669,7 @@ onMount(() => {
 					type="button"
 					class="mj-soft-btn is-ghost mj-tool-btn"
 					aria-label="关闭导航菜单"
-					onclick={() => (mobileDrawerOpen = false)}
+					onclick={dismissMobileDrawer}
 				>
 					<MacaronIcon name="close" size={17} />
 				</button>
@@ -1718,8 +1745,7 @@ onMount(() => {
 		transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
 	}
 
-	.mj-drawer-sfx-btn:hover,
-	.mj-drawer-sfx-btn.is-on {
+	.mj-drawer-sfx-btn:hover {
 		border-color: color-mix(in srgb, var(--mj-mint) 48%, var(--mj-border));
 		background-color: color-mix(in srgb, var(--mj-mint-soft) 72%, var(--mj-paper));
 		color: var(--mj-mint-ink);

@@ -1,28 +1,36 @@
 <script lang="ts">
-import { onMount, untrack } from "svelte";
+import { type Component, onMount, untrack } from "svelte";
+import { siteActions } from "@/core/siteActions";
+import { siteAudioService } from "@/services/audioService";
+import type {
+	FamilyChromeSlotProps,
+	SiteActivityEntry,
+	SiteAlbumPreview,
+	SiteAnnouncementData,
+	SiteDynamicItem,
+	SiteFriendItem,
+	SiteNavItem,
+	SiteProfileData,
+	SiteProfileLink,
+	SiteProject,
+	SiteStatsData,
+	SiteSwitcherItem,
+	SiteTrack,
+} from "@/themes/contracts";
 import type { CommentConfig } from "@/types/commentConfig";
-import "./skins/registerAllRetainedSkins";
+import GenericPersistentChrome from "./GenericPersistentChrome.svelte";
 import MacaronFooter from "./macaron/MacaronFooter.svelte";
 import MacaronIcon from "./macaron/MacaronIcon.svelte";
 import MacaronLeftRail from "./macaron/MacaronLeftRail.svelte";
 import MacaronNavbar from "./macaron/MacaronNavbar.svelte";
 import MacaronRightRail from "./macaron/MacaronRightRail.svelte";
-import MacaronSearchModal from "./macaron/MacaronSearchModal.svelte";
-import type {
-	MacaronActivityEntry,
-	MacaronAlbumPreview,
-	MacaronAnnouncementData,
-	MacaronDynamicItem,
-	MacaronFriendItem,
-	MacaronNavItem,
-	MacaronProfileData,
-	MacaronProfileLink,
-	MacaronProject,
-	MacaronSiteSwitcherItem,
-	MacaronStatsData,
-	MacaronTrack,
-} from "./macaron/types";
 import ZakkaGrandHero from "./macaron/ZakkaGrandHero.svelte";
+import {
+	getCachedFamilyChromeSlot,
+	getHomeThemeMeta,
+	hasDeclaredFamilyChromeSlot,
+	loadFamilyChromeSlot,
+} from "./registry";
 import SiteStyleSwitcher from "./SiteStyleSwitcher.svelte";
 import {
 	ensureShellDataLoaded,
@@ -30,14 +38,12 @@ import {
 } from "./services/shellDataStore.svelte";
 import {
 	changeThemeAccent,
-	closeThemeSearch,
 	getSharedMusicBridge,
-	openThemeSearch,
 	retainThemeEnvSync,
+	retainThemeMusicBridge,
 	retainThemeRuntime,
 	scrollToThemeDesk,
 	scrollToThemeTop,
-	showThemeToast,
 	themeRuntime,
 	toggleThemeDarkMode,
 	toggleThemeSfx,
@@ -49,48 +55,45 @@ export interface HeroSlotData {
 	subtitles: string[];
 	avatar: string;
 	ownerName: string;
-	socialLinks: MacaronProfileLink[];
+	socialLinks: SiteProfileLink[];
 }
 
 export interface TopSlotData {
 	siteTitle: string;
 	siteLogo: string;
-	navLinks: MacaronNavItem[];
-	siteSwitcher: MacaronSiteSwitcherItem[];
+	navLinks: SiteNavItem[];
+	siteSwitcher: SiteSwitcherItem[];
 	initialPath: string;
 	initialPinned: boolean;
 	hasHero: boolean;
 }
 
 export interface LeftSlotData {
-	profile: MacaronProfileData;
-	announcement: MacaronAnnouncementData;
-	activityMap: Record<string, MacaronActivityEntry>;
-	playlist: MacaronTrack[];
+	profile: SiteProfileData;
+	announcement: SiteAnnouncementData;
+	activityMap: Record<string, SiteActivityEntry>;
+	playlist: SiteTrack[];
 }
 
 export interface RightSlotData {
-	dynamics: MacaronDynamicItem[];
-	friends: MacaronFriendItem[];
-	albums: MacaronAlbumPreview[];
-	stats: MacaronStatsData;
+	dynamics: SiteDynamicItem[];
+	friends: SiteFriendItem[];
+	albums: SiteAlbumPreview[];
+	stats: SiteStatsData;
 	commentConfig: CommentConfig;
 	authorName: string;
 }
 
 export interface BottomSlotData {
 	siteTitle: string;
-	projects?: MacaronProject[];
+	projects?: SiteProject[];
 }
 
 /**
- * Swup 外常驻主题壳层槽位（挂载于 MainGridLayout.astro 五大外围区域）
- *
- * 与原版「流萤」完全对标的首屏 SSR 同屏直出 + Swup 常驻热切架构：
- * - 非豁免页面：MainGridLayout 按槽位传入最小无重复切片 props，SSR 首帧同步输出完整 Hero、顶栏、左右侧栏与页脚（零客户端 fetch/import 瀑布流，五大区与正文同一帧呈现）；
- * - 豁免页面（如 /chat/、/console/）：deferOnExempt=true，SSR 输出 0 字节空壳与 0 图片请求；若用户通过 Swup 从聊天室软切回博客，自动由 /api/theme-shell.json 激活常驻外壳；
- * - 切页期间 Hero、顶栏、左右双侧栏与页脚 100% 永久挂载、零卸载、零闪烁、音乐不断音，仅 #swup-container 平滑替换；
- * - 切回原版流萤时（onMount 或主题切换后）立即释放监听器与隐藏外壳 DOM。
+ * 通用常驻外壳槽位宿主（挂载于 MainGridLayout.astro 五大外围区域）：
+ * - 直接消费家族呈现裁决结果 `themeRuntime.chromeHost` 与 `themeRuntime.regions`，不再维护任何硬编码家族白名单；
+ * - 改动任意家族定义的 `resolvePresentation` 即可真实决定对应槽位挂载与卸载；
+ * - 默认常驻家族（macaron）走静态导入保障首帧 SSR 同构；任意其他常驻家族按需通过单一静态组装表加载适配器，缺省自动回退通用常驻壳组件。
  */
 interface Props {
 	slot: "hero" | "top" | "left" | "right" | "bottom";
@@ -115,21 +118,41 @@ let {
 let hydrated = $state(false);
 let showBookmark = $state(false);
 let scrollPct = $state(0);
+let loadedChromeAdapter = $state.raw<Component<FamilyChromeSlotProps> | null>(
+	null,
+);
+let loadedChromeFamily = $state<string | null>(null);
+let adapterFailedFamily = $state<string | null>(null);
+let adapterRequestSeq = 0;
 
 // 桥接对象引用恒定，.state 本身是 Svelte 5 响应式对象（绝不在 SSR 期写入单例）
 const music = getSharedMusicBridge();
 
 const isPersistentChromeActive = $derived(
-	themeRuntime.active && themeRuntime.family === "macaron",
+	themeRuntime.active && themeRuntime.chromeHost === "persistent-slots",
+);
+
+const isSlotEnabledByFamily = $derived.by(() => {
+	const r = themeRuntime.regions;
+	if (!r) return true;
+	if (slot === "hero") return r.hero;
+	if (slot === "top") return r.topbar;
+	if (slot === "left") return r.leftRail;
+	if (slot === "right") return r.rightRail;
+	return r.footer;
+});
+
+const usesBuiltInMacaronSlot = $derived(
+	!hydrated || themeRuntime.family === "macaron",
 );
 
 /**
  * 严格保障 Svelte 5 SSR ⇄ Client hydrate() 首轮 DOM 100% 同构：
- * - 非豁免页：SSR 与 hydrate 首轮均保持 true（若用户选的是 classic-firefly，外层 .theme-chrome-only 已由 CSS display:none 隐藏；onMount 后 hydrated=true 立即卸载释放）；
- * - 豁免页（deferOnExempt）：SSR 与 hydrate 首轮均保持 false（空壳），仅当后续软导航进入适配页后才挂载。
+ * - 非豁免页：SSR 与 hydrate 首轮均保持 true（由首帧脚本 + shell-critical.css [data-region-*] 第 0 字节控制显隐）；
+ * - 客户端激活后严格依据 `isPersistentChromeActive && isSlotEnabledByFamily` 实时挂载/卸载。
  */
 const shouldRenderSlot = $derived(
-	hydrated ? isPersistentChromeActive : !deferOnExempt,
+	hydrated ? isPersistentChromeActive && isSlotEnabledByFamily : !deferOnExempt,
 );
 
 const storeData = $derived(shellDataStore.data);
@@ -156,14 +179,8 @@ const resolvedTop = $derived<TopSlotData | null>(
 					navLinks: storeData.navLinks,
 					siteSwitcher: storeData.siteSwitcher,
 					initialPath: themeRuntime.currentPath,
-					initialPinned:
-						!themeRuntime.isHome ||
-						themeRuntime.layout === "single" ||
-						themeRuntime.layout === "workspace",
-					hasHero:
-						themeRuntime.isHome &&
-						themeRuntime.layout !== "single" &&
-						themeRuntime.layout !== "workspace",
+					initialPinned: !themeRuntime.regions.hero,
+					hasHero: themeRuntime.regions.hero,
 				}
 			: null),
 );
@@ -221,14 +238,94 @@ const activeNavPath = $derived(
 );
 
 const activeHasHero = $derived(
-	hydrated
-		? themeRuntime.isHome &&
-				themeRuntime.layout !== "single" &&
-				themeRuntime.layout !== "workspace"
-		: (topData?.hasHero ?? true),
+	hydrated ? themeRuntime.regions.hero : (topData?.hasHero ?? true),
 );
 
-// 仅在客户端自定义主题真实激活态时挂载完整运行时（MutationObserver / MusicBridge / Ctrl+K）
+const genericChromeSiteTitle = $derived(
+	resolvedTop?.siteTitle ??
+		resolvedBottom?.siteTitle ??
+		storeData?.siteTitle ??
+		"",
+);
+
+const genericChromeNavLinks = $derived(
+	resolvedTop?.navLinks ?? storeData?.navLinks ?? [],
+);
+
+const genericChromeProfile = $derived(
+	resolvedLeft?.profile ?? storeData?.profile ?? null,
+);
+
+const genericChromeStats = $derived(
+	resolvedRight?.stats ?? storeData?.stats ?? null,
+);
+
+const resolvedCustomChromeAdapter = $derived.by(() => {
+	if (!hydrated || usesBuiltInMacaronSlot) return null;
+	const familyId = themeRuntime.family;
+	const cached = getCachedFamilyChromeSlot(familyId);
+	if (cached) return cached;
+	return loadedChromeFamily === familyId ? loadedChromeAdapter : null;
+});
+
+const isWaitingCustomChromeAdapter = $derived(
+	hydrated &&
+		!usesBuiltInMacaronSlot &&
+		!resolvedCustomChromeAdapter &&
+		hasDeclaredFamilyChromeSlot(themeRuntime.family) &&
+		adapterFailedFamily !== themeRuntime.family,
+);
+
+// 非默认常驻家族按需加载其声明的槽位适配器（已预热则由 $derived 同步命中，彻底避免同微任务瞬态挂载兜底壳）
+$effect(() => {
+	if (
+		!hydrated ||
+		!isPersistentChromeActive ||
+		!isSlotEnabledByFamily ||
+		usesBuiltInMacaronSlot
+	) {
+		return;
+	}
+	const familyId = themeRuntime.family;
+	if (getCachedFamilyChromeSlot(familyId)) {
+		return;
+	}
+	if (!hasDeclaredFamilyChromeSlot(familyId)) {
+		return;
+	}
+	const reqId = ++adapterRequestSeq;
+	void loadFamilyChromeSlot(familyId).then((loaded) => {
+		if (reqId !== adapterRequestSeq) return;
+		if (loaded) {
+			loadedChromeAdapter = loaded;
+			loadedChromeFamily = familyId;
+			adapterFailedFamily = null;
+		} else {
+			adapterFailedFamily = familyId;
+		}
+	});
+});
+
+const shouldMountThemeMusicBridge = $derived.by(() => {
+	if (!hydrated || !isPersistentChromeActive) return false;
+	if (themeRuntime.scrollOwner === "workspace") return false;
+	if (themeRuntime.regions.leftRail) return true;
+	if (siteAudioService.getState().initialized) return true;
+	return false;
+});
+
+let manualMusicMountRelease: (() => void) | null = null;
+
+function handleTopbarToggleMusic() {
+	if (!manualMusicMountRelease) {
+		manualMusicMountRelease = retainThemeMusicBridge(
+			leftData?.playlist ?? storeData?.playlist ?? [],
+		);
+	}
+	music.togglePlay();
+}
+
+// 仅在客户端常驻外壳真实激活态时挂载暗色与动效运行时（不强制初始化站内音乐）
 $effect(() => {
 	if (!hydrated || !isPersistentChromeActive) return;
 	const playlistSeed = leftData?.playlist ?? storeData?.playlist ?? [];
@@ -238,16 +335,39 @@ $effect(() => {
 	};
 });
 
-// 当从 /chat/ 等豁免空壳页软导航回博客时，按需一次性补齐外壳数据
+// 站内音乐桥接仅在非工作区且启用左栏（或音乐引擎已初始化）时自动挂载，避免 /chat/ 与 /404/ 冷启动抢跑歌词请求
 $effect(() => {
-	if (!hydrated || !isPersistentChromeActive || hasCurrentSlotData) return;
+	if (!shouldMountThemeMusicBridge) return;
+	const playlistSeed = leftData?.playlist ?? storeData?.playlist ?? [];
+	const release = untrack(() => retainThemeMusicBridge(playlistSeed));
+	return () => {
+		release();
+	};
+});
+
+// 仅当当前路由真正启用该槽位且尚未获得数据时，才按需单次拉取 /api/theme-shell.json（保护 B5 路由切片冷启动 0 冗余请求）
+$effect(() => {
+	if (
+		!hydrated ||
+		!isPersistentChromeActive ||
+		!isSlotEnabledByFamily ||
+		hasCurrentSlotData
+	) {
+		return;
+	}
 	untrack(() => {
 		void ensureShellDataLoaded();
 	});
 });
 
 $effect(() => {
-	if (!hydrated || !isPersistentChromeActive || slot !== "bottom") {
+	if (
+		!hydrated ||
+		!isPersistentChromeActive ||
+		!usesBuiltInMacaronSlot ||
+		!isSlotEnabledByFamily ||
+		slot !== "bottom"
+	) {
 		showBookmark = false;
 		return;
 	}
@@ -307,37 +427,70 @@ onMount(() => {
 	const releaseEnv = retainThemeEnvSync();
 	hydrated = true;
 
-	// 在 /chat/ 等豁免页空闲时静默预热 /api/theme-shell.json（仅由 top 槽位发起 1 次），确保点击返回博客 0ms 瞬切
+	// 在豁免页空闲时静默预热 /api/theme-shell.json（仅由 top 槽位发起 1 次）
 	if (
 		deferOnExempt &&
 		slot === "top" &&
-		getStoredHomeTheme() !== "classic-firefly" &&
+		getHomeThemeMeta(getStoredHomeTheme()).chromeHost === "persistent-slots" &&
 		!shellDataStore.data
 	) {
 		const scheduleIdle =
 			window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 600));
 		scheduleIdle(() => {
-			if (getStoredHomeTheme() !== "classic-firefly" && !shellDataStore.data) {
+			if (
+				getHomeThemeMeta(getStoredHomeTheme()).chromeHost ===
+					"persistent-slots" &&
+				!shellDataStore.data
+			) {
 				void ensureShellDataLoaded();
 			}
 		});
 	}
 
 	return () => {
+		manualMusicMountRelease?.();
+		manualMusicMountRelease = null;
 		releaseEnv();
 	};
 });
 </script>
 
 {#if shouldRenderSlot && hasCurrentSlotData}
-	{#if slot === "hero" && resolvedHero}
+	{#if !usesBuiltInMacaronSlot}
+		{#if resolvedCustomChromeAdapter}
+			{@const ActiveAdapter = resolvedCustomChromeAdapter}
+			<ActiveAdapter
+				{slot}
+				siteTitle={genericChromeSiteTitle}
+				navLinks={genericChromeNavLinks}
+				currentPath={activeNavPath}
+				isDark={themeRuntime.isDark}
+				onToggleDark={toggleThemeDarkMode}
+				shellData={storeData}
+				profile={genericChromeProfile}
+				stats={genericChromeStats}
+			/>
+		{:else if !isWaitingCustomChromeAdapter}
+			<GenericPersistentChrome
+				{slot}
+				siteTitle={genericChromeSiteTitle}
+				navLinks={genericChromeNavLinks}
+				currentPath={activeNavPath}
+				isDark={themeRuntime.isDark}
+				onToggleDark={toggleThemeDarkMode}
+				shellData={storeData}
+				profile={genericChromeProfile}
+				stats={genericChromeStats}
+			/>
+		{/if}
+	{:else if slot === "hero" && resolvedHero}
 		<ZakkaGrandHero
 			siteTitle={resolvedHero.siteTitle}
 			subtitles={resolvedHero.subtitles}
 			avatar={resolvedHero.avatar}
 			ownerName={resolvedHero.ownerName}
 			socialLinks={resolvedHero.socialLinks}
-			onCopyToast={showThemeToast}
+			onCopyToast={siteActions.showToast}
 			onScrollToDesk={scrollToThemeDesk}
 		/>
 	{:else if slot === "top" && resolvedTop}
@@ -353,8 +506,8 @@ onMount(() => {
 			isPlayingMusic={music.state.isPlaying}
 			sfxEnabled={themeRuntime.sfxEnabled}
 			activeAccent={themeRuntime.activeAccent}
-			onOpenSearch={openThemeSearch}
-			onToggleMusic={() => music.togglePlay()}
+			onOpenSearch={() => siteActions.openSearch()}
+			onToggleMusic={handleTopbarToggleMusic}
 			onToggleDark={toggleThemeDarkMode}
 			onToggleSfx={toggleThemeSfx}
 			onChangeAccent={changeThemeAccent}
@@ -366,7 +519,7 @@ onMount(() => {
 			activityMap={resolvedLeft.activityMap}
 			musicState={music.state}
 			initialPlaylist={resolvedLeft.playlist}
-			onCopyToast={showThemeToast}
+			onCopyToast={siteActions.showToast}
 			onTogglePlay={() => music.togglePlay()}
 			onPrevTrack={() => music.playPrev()}
 			onNextTrack={() => music.playNext()}
@@ -387,7 +540,7 @@ onMount(() => {
 			authorName={resolvedRight.authorName}
 			playlist={music.state.playlist}
 			onSelectTrack={(idx: number) => music.playTrackEnsure(idx)}
-			onToast={showThemeToast}
+			onToast={siteActions.showToast}
 		/>
 	{:else if slot === "bottom" && resolvedBottom}
 		<MacaronFooter siteTitle={resolvedBottom.siteTitle} />
@@ -407,19 +560,6 @@ onMount(() => {
 				<a href="/chat/" class="mj-pbm-btn is-tea" aria-label="去互联茶室">
 					<MacaronIcon name="tea" size={14} />
 				</a>
-			</div>
-		{/if}
-
-		<MacaronSearchModal
-			open={themeRuntime.searchOpen}
-			posts={storeData?.posts ?? []}
-			projects={resolvedBottom.projects ?? []}
-			onClose={closeThemeSearch}
-		/>
-
-		{#if themeRuntime.toastMessage}
-			<div class="mj-persistent-toast" role="status" aria-live="polite">
-				{themeRuntime.toastMessage}
 			</div>
 		{/if}
 	{/if}
@@ -546,23 +686,5 @@ onMount(() => {
 	.mj-pbm-line {
 		width: 1.4rem;
 		border-top: 1px solid var(--mj-border);
-	}
-
-	.mj-persistent-toast {
-		position: fixed;
-		left: 50%;
-		bottom: 1.65rem;
-		transform: translateX(-50%);
-		z-index: 160;
-		padding: 0.56rem 1.08rem;
-		border-radius: 10px;
-		border: 1px solid var(--mj-border-strong);
-		background-color: var(--ui-panel-bg, var(--mj-paper));
-		background-image: var(--ui-paper-grain, none);
-		background-size: 180px 180px;
-		color: var(--mj-ink);
-		font-size: 0.84rem;
-		font-weight: 600;
-		box-shadow: var(--mj-shadow-float);
 	}
 </style>

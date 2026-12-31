@@ -4,7 +4,7 @@
    确保对原版流萤 classic-firefly 与未适配子页面 0 污染、0 冲突。
    ========================================================================== */
 
-html[data-home-theme][data-home-theme-active="true"]:not([data-chat-page]) #top-row,
+html[data-home-theme][data-home-theme-active="true"] #top-row,
 html[data-home-theme][data-home-theme-active="true"] #banner-wrapper,
 html[data-home-theme][data-home-theme-active="true"] #wallpaper-wrapper,
 html[data-home-theme][data-home-theme-active="true"] #overlay-wallpaper,
@@ -21,22 +21,12 @@ html[data-home-theme][data-home-theme-active="true"] #heatmap-tooltip,
 html[data-home-theme][data-home-theme-active="true"]:not([data-chat-page]) #nav-menu-panel,
 html[data-home-theme][data-home-theme-active="true"] .site-footer,
 html[data-home-theme][data-home-theme-active="true"] #content-panel-inner > footer,
-html[data-home-theme][data-home-theme-active="true"] .classic-home-content,
 html[data-home-theme][data-home-theme-active="true"] .top-gradient-highlight {
 	display: none !important;
 }
 
-/* 轨道 2 子页面专属覆盖安全门控（兼容 Astro <astro-island> 包装层）：
-   只有当 ThemePageHost 真正匹配并挂载了当前主题/家族的定制视图（写入 data-subpage-override="active"）时，
-   才隐藏兄弟节点 .classic-theme-fallback —— 彻底杜绝白屏与双份叠加！ */
-html[data-home-theme][data-home-theme-active="true"]
-	:is(
-		[data-subpage-override="active"],
-		astro-island:has([data-subpage-override="active"])
-	)
-	~ .classic-theme-fallback,
-html[data-home-theme][data-home-theme-active="true"][data-subpage-override="active"]
-	.classic-theme-fallback {
+/* 由家族声明的 hasCustomHomeFeed（data-theme-home-feed="custom"）独立决定是否隐藏原生首页流 */
+html[data-theme-home-feed="custom"] .classic-home-content {
 	display: none !important;
 }
 
@@ -62,8 +52,22 @@ html[data-home-theme][data-home-theme-active="true"] #content-panel {
 }
 
 html[data-home-theme][data-home-theme-active="true"] #content-panel-inner,
-html[data-home-theme][data-home-theme-active="true"] #main-grid,
 html[data-home-theme][data-home-theme-active="true"] #content-column {
+	display: block !important;
+	width: 100% !important;
+	max-width: none !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	gap: 0 !important;
+	overflow: visible !important;
+	transform: none !important;
+	animation: none !important;
+	filter: none !important;
+}
+
+/* 仅手账家族或非 persistent 壳层将 #main-grid 重置为全宽块容器，避免抢占未知常驻家族的中立宿主网格（host-persistent-grid.css） */
+html[data-theme-family="macaron"][data-home-theme-active="true"] #main-grid,
+html[data-home-theme][data-home-theme-active="true"]:not([data-theme-chrome="persistent"]) #main-grid {
 	display: block !important;
 	width: 100% !important;
 	max-width: none !important;
@@ -127,175 +131,13 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-the
 	box-shadow: var(--mj-shadow-card);
 }
 
-/* ==========================================================================
-   /chat/ 聊天室 Workspace 空间融合模式：
-   保留上方唯一常驻的自定义主题顶栏（MacaronNavbar），彻底干掉 Hero、左右双侧栏与页脚面板，
-   下部 #content-panel-inner 自动弹性占满剩余视口高度（100dvh - 顶栏高度），下拉菜单零裁剪！
-   ========================================================================== */
-html[data-home-theme-active="true"][data-theme-layout="workspace"] :is(
-	#theme-hero-top,
-	#theme-rail-left,
-	#theme-rail-right,
-	#theme-chrome-bottom,
-	.floating-controls-container
-) {
-	display: none !important;
-}
-
-/* 在 /chat/ 自定义主题模式下将原版 #top-row 设为 0 高透明隐形浮窗宿主（不使用 display: none 销毁子树），
-   仅在用户打开 #display-setting 或 #theme-mode-panel 时显式设为 visibility: visible 固定弹出，
-   确保手机端聊天室「...」菜单中的“网站外观设置”与“切换明暗模式”100% 可见可点！ */
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] body #top-row {
-	display: block !important;
-	position: fixed !important;
-	top: 0 !important;
-	left: 0 !important;
-	right: 0 !important;
-	height: 0 !important;
-	min-height: 0 !important;
-	max-height: 0 !important;
-	overflow: visible !important;
-	visibility: hidden !important;
-	pointer-events: none !important;
-	transform: none !important;
-	filter: none !important;
-	backdrop-filter: none !important;
-	z-index: 140 !important;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row :is(
-	#navbar-wrapper,
-	#navbar,
-	#navbar > div:not(#display-setting)
-) {
-	height: 0 !important;
-	min-height: 0 !important;
-	padding: 0 !important;
-	margin: 0 !important;
-	border: 0 !important;
-	background: transparent !important;
-	box-shadow: none !important;
-	overflow: visible !important;
-	visibility: hidden !important;
-	pointer-events: none !important;
-	transform: none !important;
-	filter: none !important;
-	backdrop-filter: none !important;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row #navbar > div::before {
-	content: none !important;
-	display: none !important;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row :is(#display-setting, #theme-mode-panel):not(.float-panel-closed) {
-	display: block !important;
-	visibility: visible !important;
-	opacity: 1 !important;
-	pointer-events: auto !important;
-	position: fixed !important;
-	top: 3.75rem !important;
-	right: 0.75rem !important;
-	left: auto !important;
-	max-width: calc(100vw - 1.5rem) !important;
-	max-height: calc(100dvh - 4.75rem) !important;
-	overflow-y: auto !important;
-	transform: none !important;
-	z-index: 145 !important;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #top-row :is(#display-setting, #theme-mode-panel).float-panel-closed {
-	visibility: hidden !important;
-	opacity: 0 !important;
-	pointer-events: none !important;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] body #content-panel {
-	position: fixed !important;
-	inset: 0 !important;
-	top: 0 !important;
-	width: 100% !important;
-	height: 100dvh !important;
-	min-height: 0 !important;
-	max-height: 100dvh !important;
-	display: flex !important;
-	flex-direction: column !important;
-	overflow: visible !important;
-	z-index: 40 !important;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #theme-chrome-top {
-	flex: 0 0 auto;
-	position: relative !important;
-	top: 0 !important;
-	margin: 0 !important;
-	padding: 0 !important;
-	z-index: 90 !important;
-	width: 100%;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] body #content-panel > #content-panel-inner {
-	flex: 1 1 0% !important;
-	min-height: 0 !important;
-	height: auto !important;
-	width: 100% !important;
-	max-width: none !important;
-	overflow: hidden !important;
-	position: relative !important;
-}
-
-html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] :is(
-	#main-grid,
-	#content-column,
-	#swup-container,
-	#content-wrapper
-) {
-	display: block !important;
-	width: 100% !important;
-	max-width: none !important;
-	height: 100% !important;
-	min-height: 0 !important;
-	margin: 0 !important;
-	padding: 0 !important;
-	gap: 0 !important;
-	grid-template-columns: none !important;
-	grid-template-areas: none !important;
-	align-self: stretch !important;
-}
-
-@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
-	html[data-chat-page][data-home-theme-active="true"][data-theme-layout="workspace"] #theme-chrome-top {
-		display: none !important;
-	}
-}
-
-/* Swup 顶部进度条在自定义主题下跟随当前主题强调色 */
+/* Swup 顶部进度条在手账家族下跟随当前主题强调色（/chat/ 工作区宿主外壳规则已收口至 src/styles/host-workspace.css） */
 html[data-theme-family="macaron"][data-home-theme-active="true"] #progress-bar {
 	background: var(--mj-accent) !important;
 	box-shadow: 0 0 8px color-mix(in srgb, var(--mj-accent) 55%, transparent) !important;
 }
 
-/* ==========================================================================
-   同构多皮肤插槽与顶栏状态图标首帧零闪烁显隐（SSR 与客户端 hydrate DOM 100% 一致）
-   严格使用 display: none，杜绝隐藏皮肤中的读屏器播报、转盘动画空转与懒加载图片请求
-   ========================================================================== */
-html:not([data-theme-skin]) [data-skin-only]:not([data-skin-only="zakka-paper"]),
-html[data-theme-skin="zakka-paper"] [data-skin-only]:not([data-skin-only="zakka-paper"]),
-html[data-theme-skin="strawberry-lace"] [data-skin-only]:not([data-skin-only="strawberry-lace"]),
-html[data-theme-skin="ocean-soda"] [data-skin-only]:not([data-skin-only="ocean-soda"]),
-html[data-theme-skin="cyber-vapor"] [data-skin-only]:not([data-skin-only="cyber-vapor"]) {
-	display: none !important;
-}
-
-html:not([data-home-theme]) [data-theme-id-only]:not([data-theme-id-only="macaron-journal"]),
-html[data-home-theme="macaron-journal"] [data-theme-id-only]:not([data-theme-id-only="macaron-journal"]),
-html[data-home-theme="macaron-v01"] [data-theme-id-only]:not([data-theme-id-only="macaron-v01"]),
-html[data-home-theme="theme-ocean-soda"] [data-theme-id-only]:not([data-theme-id-only="theme-ocean-soda"]),
-html[data-home-theme="theme-cyber-vapor"] [data-theme-id-only]:not([data-theme-id-only="theme-cyber-vapor"]),
-html[data-home-theme="classic-firefly"] [data-theme-id-only]:not([data-theme-id-only="classic-firefly"]) {
-	display: none !important;
-}
-
+/* 顶栏明暗与音效状态图标首帧零闪烁显隐（按部件槽位 [data-part-slot] 的皮肤互斥显隐已由 HomeThemeInit.astro 同源生成） */
 html.dark .mj-only-light,
 html:not(.dark) .mj-only-dark,
 html[data-mj-sfx="on"] .mj-only-sfx-off,
@@ -326,21 +168,21 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-chrom
 	min-height: var(--mj-nav-h, 66px);
 }
 
-/* 常驻子页模式下把悬浮目录上移避让右下角和纸进度书签，并在窄屏/2dppx 下与书签右缘保持对齐 */
-html[data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
+/* 手账家族常驻子页模式下把悬浮目录上移避让右下角和纸进度书签，并在窄屏/2dppx 下与书签右缘保持对齐 */
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
 	right: 18px;
 	bottom: 9.2rem;
 }
 
 @media (max-width: 1560px) {
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
 		right: 0.35rem;
 		bottom: 9rem;
 	}
 }
 
 @media (max-width: 680px) {
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"] .floating-controls-container {
 		right: 0.25rem;
 		bottom: 9.4rem;
 	}
@@ -366,7 +208,7 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-th
 	margin-bottom: 0 !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
 	display: grid !important;
 	max-width: 1460px !important;
 	margin: 1.45rem auto 0 !important;
@@ -376,81 +218,81 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-th
 	grid-template-rows: auto !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
 	grid-template-columns: var(--mj-grid-cols, 280px minmax(0, 1fr) 280px) !important;
 	grid-template-areas: var(--mj-grid-areas, "rail-start main rail-end") !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
 	grid-template-columns: 280px minmax(0, 1fr) !important;
 	grid-template-areas: "rail-start main" !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
 	grid-template-columns: minmax(0, 1fr) 280px !important;
 	grid-template-areas: "main rail-end" !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="single"] #main-grid {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="single"] #main-grid {
 	max-width: 1080px !important;
 	grid-template-columns: minmax(0, 1fr) !important;
 	grid-template-areas: "main" !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left {
 	grid-area: rail-start !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column {
 	grid-area: main !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
 	grid-area: rail-end !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left,
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column,
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left,
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column,
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
 	min-width: 0;
 	contain: style;
 	overflow: visible !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left,
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left,
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
 	align-self: stretch !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column {
 	align-self: start;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="two-col-right"], [data-theme-layout="single"]) #theme-rail-left {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="two-col-right"], [data-theme-layout="single"]) #theme-rail-left {
 	display: none !important;
 }
 
-html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="two-col-left"], [data-theme-layout="single"]) #theme-rail-right {
+html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-theme-layout="two-col-left"], [data-theme-layout="single"]) #theme-rail-right {
 	display: none !important;
 }
 
-@media (max-width: 1340px) {
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
+@media (width <= 1340px) {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
 		gap: 1.1rem !important;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
 		grid-template-columns: 260px minmax(0, 1fr) 260px !important;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
 		grid-template-columns: 260px minmax(0, 1fr) !important;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
 		grid-template-columns: minmax(0, 1fr) 260px !important;
 	}
 }
 
-@media (min-width: 1200px) {
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+@media (width >= 1200px) {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
 		:is(#theme-rail-left .mj-left-rail, #theme-rail-right .mj-right-rail) {
 		position: sticky;
 		top: var(--mj-rail-sticky-top, calc(var(--mj-nav-h, 66px) + 1.1rem));
@@ -458,24 +300,24 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-the
 	}
 }
 
-@media (max-width: 1199px) {
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+@media (width < 1200px) {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
 		grid-template-columns: 270px minmax(0, 1fr) !important;
 		grid-template-areas:
 			"rail-start main"
 			"rail-end rail-end" !important;
 		gap: 1.2rem !important;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail {
 		display: block;
 		column-count: 2;
 		column-gap: 1.2rem;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail > section {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail > section {
 		break-inside: avoid;
 		margin-bottom: 1.2rem;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
 		#theme-rail-right
 		.mj-right-rail {
 		position: static;
@@ -483,15 +325,15 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-the
 	}
 }
 
-@media (min-width: 960px) and (max-width: 1199px) {
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+@media (960px <= width < 1200px) {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
 		#theme-rail-left
 		.mj-left-rail {
 		position: sticky;
 		top: var(--mj-rail-sticky-top, calc(var(--mj-nav-h, 66px) + 1.1rem));
 		height: fit-content;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
 		#theme-rail-right
 		.mj-right-rail {
 		position: static;
@@ -499,8 +341,8 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-the
 	}
 }
 
-@media (max-width: 959px) {
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout]:not([data-theme-layout="workspace"]) #main-grid {
+@media (width < 960px) {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout]:not([data-theme-layout="workspace"]) #main-grid {
 		grid-template-columns: minmax(0, 1fr) !important;
 		grid-template-areas:
 			"main"
@@ -510,16 +352,16 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"]:is([data-the
 		margin-top: 1.05rem !important;
 		gap: 1.2rem !important;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail {
 		display: flex;
 		flex-direction: column;
 		align-items: stretch;
 		column-count: auto;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail > section {
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"] #theme-rail-right .mj-right-rail > section {
 		margin-bottom: 0;
 	}
-	html[data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"])
 		:is(#theme-rail-left .mj-left-rail, #theme-rail-right .mj-right-rail) {
 		position: static;
 		top: auto;
@@ -548,22 +390,6 @@ html[data-theme-family="macaron"][data-home-theme-active="true"] body {
 html.dark[data-theme-family="macaron"][data-home-theme-active="true"] body {
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1.1' fill='%23ebceda' fill-opacity='0.14'/%3E%3C/svg%3E") !important;
 }
-
-/* 保留的 4 套自定义主题首帧底纸兜底（Frame 0 零白屏闪烁） */
-html[data-home-theme="macaron-v01"][data-home-theme-active="true"],
-html[data-home-theme="macaron-v01"][data-home-theme-active="true"] body { background-color: #faf2f1 !important; }
-html.dark[data-home-theme="macaron-v01"][data-home-theme-active="true"],
-html.dark[data-home-theme="macaron-v01"][data-home-theme-active="true"] body { background-color: #1c1622 !important; }
-
-html[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"],
-html[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"] body { background-color: #eff7fc !important; }
-html.dark[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"],
-html.dark[data-home-theme="theme-ocean-soda"][data-home-theme-active="true"] body { background-color: #111b26 !important; }
-
-html[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"],
-html[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"] body { background-color: #f3f1fc !important; }
-html.dark[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"],
-html.dark[data-home-theme="theme-cyber-vapor"][data-home-theme-active="true"] body { background-color: #131024 !important; }
 
 /* 主题切换瞬间精准冻结表面与按钮容器的颜色过渡并临时关闭 SVG 毛边滤镜，避免匹配代码块数千个 <span> 造成长文章重排卡顿 */
 html.is-theme-switching :is(

@@ -1,11 +1,10 @@
 /* ==========================================================================
    Macaron Family Baseline Craft Tokens (原 Variant v01 工艺层收口升级)
-   统一挂载到 [data-theme-family="macaron"]，同时保留 [data-macaron-variant="v01"] 兼容别名。
+   统一挂载到规范家族属性 [data-theme-family="macaron"]（不再消费旧内部属性 data-macaron-variant）。
    所有 --ui-* 语义工艺变量在此提供基线默认值，具体皮肤（如 strawberry-lace）只需按需覆写差异。
    ========================================================================== */
 
-html[data-theme-family="macaron"],
-html[data-macaron-variant="v01"] {
+html[data-theme-family="macaron"] {
 	/* 跨主题统一 UI 控件与工艺语义变量（单一事实源） */
 	--ui-ease: var(--v01-ease);
 	--ui-spring: var(--v01-spring);
@@ -116,28 +115,23 @@ html[data-macaron-variant="v01"] {
 	--v01-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
 }
 
-html[data-theme-family="macaron"][data-macaron-accent="mint"],
-html[data-macaron-variant="v01"][data-macaron-accent="mint"] {
+html[data-theme-family="macaron"][data-macaron-accent="mint"] {
 	--v01-wave-accent: var(--v01-wave-mint);
 }
 
-html[data-theme-family="macaron"][data-macaron-accent="sky"],
-html[data-macaron-variant="v01"][data-macaron-accent="sky"] {
+html[data-theme-family="macaron"][data-macaron-accent="sky"] {
 	--v01-wave-accent: var(--v01-wave-sky);
 }
 
-html[data-theme-family="macaron"][data-macaron-accent="lavender"],
-html[data-macaron-variant="v01"][data-macaron-accent="lavender"] {
+html[data-theme-family="macaron"][data-macaron-accent="lavender"] {
 	--v01-wave-accent: var(--v01-wave-lavender);
 }
 
-html[data-theme-family="macaron"][data-macaron-accent="lemon"],
-html[data-macaron-variant="v01"][data-macaron-accent="lemon"] {
+html[data-theme-family="macaron"][data-macaron-accent="lemon"] {
 	--v01-wave-accent: var(--v01-wave-lemon);
 }
 
-html.dark[data-theme-family="macaron"],
-html.dark[data-macaron-variant="v01"] {
+html.dark[data-theme-family="macaron"] {
 	--v01-lace-outer: var(--mj-stitch-accent);
 	--v01-lace-inner: var(--mj-stitch-soft);
 	--v01-lace-cocoa: rgba(232, 206, 218, 0.16);

@@ -1,16 +1,23 @@
 /* ==========================================================================
    常驻壳层首帧零 FOUC 关键几何契约（SSR 第 0 字节同步生效）
-   - 非首页（data-mj-is-home !== "true"）从第 0 字节起彻底收起全屏 Hero，
-     天然 scrollY = 0 直出顶栏 + 三栏工作区，从物理上根绝子页刷新闪壁纸或乱跳。
-   - 首页（data-mj-is-home === "true"）预锁定 Hero 容器首帧几何高度与裁剪，
-     防止 Vite dev 模式下 .svelte 样式尚未注入前内部多张壁纸/贴纸纵向撑出超高坍缩。
+   - 区域显隐直接由家族呈现裁决输出的 data-region-{hero,topbar,left,right,footer} 驱动；
+   - 首页是否隐藏原生文章流由 data-theme-home-feed="custom|native" 独立决定；
+   - 仅当 data-region-hero="on" 时预锁定 Hero 容器首帧几何高度与裁剪，避免无 Hero 家族闪烁占位。
    ========================================================================== */
 
+html[data-region-hero="off"] #theme-hero-top,
 html[data-home-theme-active="true"]:not([data-mj-is-home="true"]) #theme-hero-top {
 	display: none !important;
 }
 
-html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top {
+html[data-theme-chrome="persistent"][data-region-topbar="off"] #theme-chrome-top,
+html[data-theme-chrome="persistent"][data-region-left="off"] #theme-rail-left,
+html[data-theme-chrome="persistent"][data-region-right="off"] #theme-rail-right,
+html[data-theme-chrome="persistent"][data-region-footer="off"] #theme-chrome-bottom {
+	display: none !important;
+}
+
+html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top {
 	display: block;
 	width: 100%;
 	min-height: 540px;
@@ -18,7 +25,7 @@ html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top {
 	overflow: hidden;
 }
 
-html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top .mj-grand-hero {
+html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top .mj-grand-hero {
 	position: relative;
 	width: 100%;
 	height: calc(100dvh - var(--mj-nav-h, 66px));
@@ -28,12 +35,12 @@ html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top .mj-
 }
 
 @media (max-width: 720px) {
-	html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top {
+	html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top {
 		min-height: 500px;
 		max-height: 760px;
 	}
 
-	html[data-home-theme-active="true"][data-mj-is-home="true"] #theme-hero-top .mj-grand-hero {
+	html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top .mj-grand-hero {
 		min-height: 500px;
 		max-height: 760px;
 	}
