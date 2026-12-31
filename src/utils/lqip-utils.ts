@@ -92,12 +92,20 @@ export function initImageLoadFadeIn(): void {
 		if (!img) return;
 
 		if (img.complete && img.naturalWidth > 0) {
-			img.style.opacity = "1";
+			placeholder.style.transition = "none";
 			placeholder.classList.add("loaded");
+			img.style.transition = "none";
+			img.classList.remove("opacity-0");
+			img.style.opacity = "1";
+			// 下一帧还原行内 transition，保留悬停缩放等既有交互过渡
+			requestAnimationFrame(() => {
+				img.style.transition = "";
+			});
 		} else {
 			img.addEventListener(
 				"load",
 				() => {
+					img.classList.remove("opacity-0");
 					img.style.opacity = "1";
 					placeholder.classList.add("loaded");
 				},

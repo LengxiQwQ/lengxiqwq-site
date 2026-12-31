@@ -268,7 +268,7 @@ const wallpaperPosition = state.isFullscreenMode
                         img.setAttribute('fetchpriority', 'high');
                         // 这张是 LCP 元素，不做淡入：图片没下完时 <img> 本来就不画东西，
                         // 那 500ms 过渡只是把已经能看的画面又藏半秒，Chrome 会把 LCP 往后记。
-                        img.classList.remove('opacity-0', 'transition-opacity', 'duration-500', 'ease-out');
+                        img.classList.remove('opacity-0', 'transition-opacity', 'duration-150', 'duration-500', 'ease-out');
                         img.style.opacity = '1';
                     }
                     // LQIP 占位层是 absolute + z-index:0，盖在 img 上面，
@@ -946,7 +946,7 @@ const wallpaperPosition = state.isFullscreenMode
                     img.setAttribute('fetchpriority', 'high');
                     // 这张是 LCP 元素，不做淡入：图片没下完时 <img> 本来就不画东西，
                     // 那 500ms 过渡只是把已经能看的画面又藏半秒，Chrome 会把 LCP 往后记。
-                    img.classList.remove('opacity-0', 'transition-opacity', 'duration-500', 'ease-out');
+                    img.classList.remove('opacity-0', 'transition-opacity', 'duration-150', 'duration-500', 'ease-out');
                     img.style.opacity = '1';
                     // LQIP 占位层盖在 img 上面（z-index:0），它那 0.5s 淡出同样会挡住 LCP
                     if (phFrag) phFrag.style.transition = 'none';

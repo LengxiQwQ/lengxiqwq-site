@@ -279,3 +279,14 @@ html.dark[data-theme-family="macaron"][data-home-theme-active="true"] body {
 }
 
 /* 按钮底座已统一收敛至 src/styles/home-themes/kit.css（单一事实源） */
+
+/* 移动端与触屏统一清零实时 SVG <feTurbulence> 程序噪声，保留轻量 20×20 圆点底纸，根治快滑/回滚瓦片白屏（桌面端完整保留） */
+@media (width < 768px), (hover: none) and (pointer: coarse) {
+	html[data-theme-family="macaron"] {
+		--ui-paper-grain: none !important;
+		--v01-paper-grain: none !important;
+		--av01-cotton-grain: none !important;
+		--os-paper-grain: none !important;
+		--cv-poster-grain: none !important;
+	}
+}

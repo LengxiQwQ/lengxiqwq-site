@@ -196,9 +196,8 @@ html {
         transition-duration: 0.2s;
     }
 
-    /* 长文章离屏代码块、大型表格与评论区渲染隔离：屏幕外节点跳过实时样式重算与布局，立降 75%+ 长文换肤/切暗色主线程开销 */
-    #swup-container .markdown-content :is(.expressive-code, table, details),
-    #swup-container #post-comments {
+    /* 仅对离屏代码块启用渲染隔离，守住长文换肤主线程性能，同时避免表格/折叠块/评论区在移动端快滚或回滚时被浏览器释放重排 */
+    #swup-container .markdown-content .expressive-code {
         content-visibility: auto;
         contain-intrinsic-size: auto 240px;
     }
@@ -298,7 +297,7 @@ html {
     /* LQIP 占位渐变 */
     .lqip-placeholder {
         z-index: 0;
-        transition: opacity 0.5s ease-out;
+        transition: opacity 0.15s ease-out;
     }
     .lqip-placeholder.loaded {
         opacity: 0;

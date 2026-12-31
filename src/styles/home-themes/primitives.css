@@ -61,6 +61,19 @@ html.dark .mj-journal-sheet::before {
 	filter: url("#mj-paper-edge");
 }
 
+/* 移动端与触屏关闭 4 级 SVG 纸边滤镜，改用轻量纸面描边，消除快滑/回滚 GPU 瓦片驱逐重绘延迟（桌面端完整保留） */
+@media (width < 768px), (hover: none) and (pointer: coarse) {
+	.mj-journal-sheet::before {
+		filter: none;
+		border: 1px solid var(--mj-border);
+	}
+
+	html.dark .mj-journal-sheet::before {
+		filter: none;
+		border-color: rgba(255, 245, 240, 0.08);
+	}
+}
+
 /* 3. 五色花纹半透明手撕和纸胶带（两侧轻微柔化羽化，告别生硬 1px 锯齿截断） */
 .mj-tape {
 	position: absolute;

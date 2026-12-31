@@ -57,7 +57,7 @@ const isPublic = src.startsWith("/");
 
 // 图片样式
 const imageClass =
-	"w-full h-full object-cover opacity-0 transition-opacity duration-500 ease-out";
+	"w-full h-full object-cover opacity-0 transition-opacity duration-150 ease-out";
 const imageStyle = `object-position: ${position};`;
 
 // LQIP 渐变占位
@@ -237,11 +237,21 @@ const remoteReferrerPolicy =
 				try { apiUrls = JSON.parse(apiUrlsAttr); } catch (_e) { /* ignore */ }
 			}
 
-			const hideLoading = () => {
+			const hideLoading = (instant = false) => {
 				container.setAttribute('data-loading', 'false');
-				img.style.opacity = '1';
 				const placeholder = container.querySelector('.lqip-placeholder') as HTMLElement | null;
+				if (instant) {
+					img.style.transition = 'none';
+					if (placeholder) placeholder.style.transition = 'none';
+				}
+				img.classList.remove('opacity-0');
+				img.style.opacity = '1';
 				if (placeholder) placeholder.classList.add('loaded');
+				if (instant) {
+					requestAnimationFrame(() => {
+						img.style.transition = '';
+					});
+				}
 			};
 
 			const showError = () => {
@@ -255,7 +265,7 @@ const remoteReferrerPolicy =
 
 				if (currentApiIndex < apiUrls.length) {
 					// 先绑定好事件，再更换src
-					img.addEventListener('load', hideLoading, { once: true });
+					img.addEventListener('load', () => hideLoading(false), { once: true });
 					img.addEventListener('error', onError, { once: true });
 					img.src = apiUrls[currentApiIndex];
 					currentApiIndex++;
@@ -266,12 +276,12 @@ const remoteReferrerPolicy =
 
 			if (img.complete) {
 				if (img.naturalWidth > 0) {
-					hideLoading();
+					hideLoading(true);
 				} else {
 					onError();
 				}
 			} else {
-				img.addEventListener('load', hideLoading, { once: true });
+				img.addEventListener('load', () => hideLoading(false), { once: true });
 				img.addEventListener('error', onError, { once: true });
 			}
 		});
