@@ -1,0 +1,39 @@
+/* 阶段 7 仅限开发/测试的新手账皮肤样例（dev-macaron-matcha / matcha-cream）
+ * 仅覆盖视觉变量，不提供任何专属部件、不改导航、不改 isolation.css、不改聊天 CSS。
+ * 验证：缺少专属装饰自动回退手账家族默认部件，且聊天室自动继承语义配色。 */
+
+html[data-theme-family="macaron"][data-theme-skin="matcha-cream"] {
+	--mj-bg: #f0f5ee;
+	--mj-paper: #fcfff9;
+	--mj-paper-warm: #e6f0e2;
+	--mj-paper-inset: #edf4ea;
+	--mj-border: #cddcc8;
+	--mj-border-strong: #a7bfa0;
+	--mj-ink: #27332a;
+	--mj-ink-2: #4b5e4f;
+	--mj-ink-3: #6a7d6e;
+	--mj-accent: #529b76;
+	--mj-accent-soft: #dff0e5;
+	--mj-accent-ink: #256444;
+	--mj-accent-solid: #3a815e;
+	--mj-on-accent: #fcfff9;
+	--ui-panel-bg: #fcfff9;
+}
+
+html.dark[data-theme-family="macaron"][data-theme-skin="matcha-cream"] {
+	--mj-bg: #121b16;
+	--mj-paper: #19241e;
+	--mj-paper-warm: #202e26;
+	--mj-paper-inset: #16201b;
+	--mj-border: #2c3f34;
+	--mj-border-strong: #3d5647;
+	--mj-ink: #e8f2ea;
+	--mj-ink-2: #b9cbbd;
+	--mj-ink-3: #8ea393;
+	--mj-accent: #7ecba2;
+	--mj-accent-soft: #223b2e;
+	--mj-accent-ink: #9fe0bd;
+	--mj-accent-solid: #69b88e;
+	--mj-on-accent: #102018;
+	--ui-panel-bg: #19241e;
+}

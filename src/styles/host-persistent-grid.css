@@ -1,0 +1,95 @@
+/* ==========================================================================
+   宿主中立常驻外壳网格（src/styles/host-persistent-grid.css）
+   - 为任意声明 `chromeHost: "persistent-slots"` 的未知/异构家族提供开箱即用的四类非工作区布局
+     （single / two-col-left / two-col-right / three-col）及平板/手机响应式收起；
+   - 重置流萤 layout-base.css 遗留的 `grid-template-rows: max-content 1fr`，杜绝平板 16px 底部空隙；
+   - 家族只需按需覆写 `--host-grid-max-width` / `--host-grid-gap` / `--host-grid-mt`，手账家族
+     在 isolation.css 的 `[data-theme-family="macaron"]` 层叠加专属双侧栏宽度与锁底粘性规则。
+   ========================================================================== */
+
+html[data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
+	display: grid !important;
+	width: 100% !important;
+	max-width: var(--host-grid-max-width, 1280px) !important;
+	margin: var(--host-grid-mt, 1.5rem) auto 0 !important;
+	padding: 0 var(--host-grid-px, 1.1rem) !important;
+	gap: var(--host-grid-gap, 1.25rem) !important;
+	align-items: start !important;
+	grid-template-rows: auto !important;
+	box-sizing: border-box !important;
+}
+
+html[data-theme-chrome="persistent"][data-theme-layout="single"] #main-grid {
+	max-width: var(--host-grid-max-width, 1080px) !important;
+	grid-template-columns: minmax(0, 1fr) !important;
+	grid-template-areas: "main" !important;
+	row-gap: 0 !important;
+}
+
+html[data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
+	grid-template-columns: var(--host-rail-width, 280px) minmax(0, 1fr) !important;
+	grid-template-areas: "rail-start main" !important;
+}
+
+html[data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
+	grid-template-columns: minmax(0, 1fr) var(--host-rail-width, 280px) !important;
+	grid-template-areas: "main rail-end" !important;
+}
+
+html[data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+	grid-template-columns: var(--host-rail-width, 280px) minmax(0, 1fr) var(--host-rail-width, 280px) !important;
+	grid-template-areas: "rail-start main rail-end" !important;
+}
+
+html[data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-left {
+	grid-area: rail-start !important;
+	min-width: 0;
+}
+
+html[data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #content-column {
+	grid-area: main !important;
+	min-width: 0;
+	width: 100%;
+}
+
+html[data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid > #theme-rail-right {
+	grid-area: rail-end !important;
+	min-width: 0;
+}
+
+@media (width < 1200px) {
+	html[data-theme-chrome="persistent"][data-theme-layout="three-col"] #main-grid {
+		grid-template-columns: 270px minmax(0, 1fr) !important;
+		grid-template-areas:
+			"rail-start main"
+			"rail-end rail-end" !important;
+	}
+}
+
+@media (width < 960px) {
+	html[data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) #main-grid {
+		grid-template-columns: minmax(0, 1fr) !important;
+		grid-template-areas:
+			"main"
+			"rail-start"
+			"rail-end" !important;
+		padding: 0 0.75rem !important;
+		margin-top: 1rem !important;
+	}
+
+	html[data-theme-chrome="persistent"][data-theme-layout="two-col-left"] #main-grid {
+		grid-template-areas:
+			"main"
+			"rail-start" !important;
+	}
+
+	html[data-theme-chrome="persistent"][data-theme-layout="two-col-right"] #main-grid {
+		grid-template-areas:
+			"main"
+			"rail-end" !important;
+	}
+
+	html[data-theme-chrome="persistent"][data-theme-layout="single"] #main-grid {
+		grid-template-areas: "main" !important;
+	}
+}

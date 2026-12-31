@@ -1,0 +1,289 @@
+/* ==========================================================================
+   宿主工作区外壳契约（src/styles/host-workspace.css）
+   - 统一负责 astro-static（如流萤）与 persistent-slots（如手账/影院/未来未知家族）在
+     workspace 路由（/chat/）下的视口锁定、外层容器接管、非工作区区域隐藏、顶栏占位与浮层定位；
+   - 聊天室内部样式（src/styles/pages/chat/）只消费可用视口并管理内部滚动、键盘与局部弹窗，
+     不再直接重置主站 #main-grid / #swup-container / #top-row / #left-sidebar 等宿主结构。
+   ========================================================================== */
+
+html[data-chat-page],
+html[data-chat-page] body {
+	background-color: var(--chat-edge-bg, var(--site-edge-bg));
+	transition: none !important;
+	overflow: hidden !important;
+	overflow: clip !important;
+	overscroll-behavior: none !important;
+	scroll-behavior: auto !important;
+	scrollbar-gutter: auto !important;
+	height: 100dvh !important;
+	min-height: 0 !important;
+	max-height: 100dvh !important;
+}
+
+/* 移动端导航抽屉未打开时避免 100lvh 撑出 body 隐式可滚区域 */
+html[data-chat-page] #nav-menu-panel.float-panel-closed {
+	max-height: 100%;
+	overflow: clip;
+}
+
+html[data-chat-page] #nav-menu-panel .mobile-menu-glass,
+html[data-chat-page] #nav-menu-panel::after {
+	background: var(--skin-surface, var(--site-surface));
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+/* Astro 静态外壳工作区（如流萤 /chat/）：固定内容视口至顶栏下方 */
+html[data-chat-page] body #content-panel {
+	position: fixed !important;
+	top: var(--site-topbar-h, 4.5rem) !important;
+	left: 0 !important;
+	right: 0 !important;
+	bottom: 0 !important;
+	width: 100% !important;
+	height: auto !important;
+	overflow: hidden !important;
+	overflow: clip !important;
+	min-height: 0 !important;
+	max-height: none !important;
+	margin-top: 0 !important;
+	z-index: 30 !important;
+	transform: none !important;
+	transition: none !important;
+	pointer-events: auto !important;
+}
+
+html[data-chat-page] #content-panel-inner,
+html[data-chat-page] #main-grid,
+html[data-chat-page] #content-column,
+html[data-chat-page] #swup-container,
+html[data-chat-page] #content-wrapper {
+	width: 100% !important;
+	max-width: none !important;
+	height: 100% !important;
+	min-height: 0 !important;
+	display: block !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	grid-column: 1 / -1 !important;
+	transition: none !important;
+}
+
+html[data-chat-page] #content-wrapper {
+	opacity: 1;
+	animation: none !important;
+}
+
+html[data-chat-page]:not([data-layout-init]) #swup-container.transition-main {
+	transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+html[data-chat-page]:not([data-layout-init]).is-animating #swup-container.transition-main {
+	opacity: 0;
+	transform: none;
+}
+
+html[data-chat-page]:not([data-layout-init]).is-animating.is-leaving #content-wrapper.transition-leaving {
+	opacity: 0;
+	transform: none;
+	transition: opacity 110ms ease-out !important;
+}
+
+html[data-chat-page][data-layout-init] #content-wrapper {
+	opacity: 1 !important;
+	animation: none !important;
+	transform: none !important;
+	transition: none !important;
+}
+
+/* 隐藏工作区不需要的站点区域与横幅装饰 */
+html[data-chat-page] :is(
+	#search-bar,
+	#search-switch,
+	#search-panel,
+	#music-player-switch,
+	#music-nav-panel,
+	#left-sidebar,
+	#right-sidebar,
+	#mobile-bottom-sidebar,
+	#category-bar-wrapper,
+	.site-footer,
+	[data-region="footer"],
+	.floating-controls-container,
+	#spine-model-container,
+	#l2d-widget-container,
+	#pio-message-box,
+	#header-waves,
+	#wallpaper-gradient,
+	.banner-home-text-overlay,
+	.banner-page-title-overlay,
+	.banner-post-meta-overlay,
+	.scroll-down-indicator
+) {
+	display: none !important;
+}
+
+html[data-chat-page] #wallpaper-wrapper,
+html[data-chat-page] #banner-dim-container {
+	visibility: hidden !important;
+	opacity: 0 !important;
+	display: none !important;
+}
+
+/* 流萤静态外壳顶栏固定与实底 */
+html[data-chat-page] body #top-row {
+	position: fixed !important;
+	top: 0 !important;
+	left: 0 !important;
+	right: 0 !important;
+	height: var(--site-topbar-h, 4.5rem) !important;
+	width: 100% !important;
+	max-width: none !important;
+	padding: 0 !important;
+	z-index: 80 !important;
+	transition: none !important;
+}
+
+html[data-chat-page] body #top-row #navbar-wrapper {
+	position: static !important;
+	transform: none !important;
+	translate: none !important;
+	transition: none !important;
+}
+
+html[data-chat-page] #top-row #navbar > div {
+	height: var(--site-topbar-h, 4.5rem) !important;
+	padding-inline: 1rem !important;
+	background: var(--chat-navbar-bg, var(--site-edge-bg)) !important;
+	border: 0 !important;
+	border-bottom: 1px solid var(--skin-line-soft, var(--site-border)) !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	transition: none !important;
+}
+
+html[data-chat-page] #navbar > div::before {
+	content: none;
+}
+
+html[data-chat-page] #navbar-wrapper,
+html[data-chat-page] #navbar {
+	background: transparent !important;
+	box-shadow: none !important;
+}
+
+html[data-chat-page] #site-switcher-container > :is(a, button) > div {
+	color: var(--skin-text, var(--site-ink));
+}
+
+/* 常驻槽位家族工作区（手账/影院/任意未来常驻家族）：保留顶部常驻顶栏，下部占满剩余 100dvh */
+html[data-theme-chrome="persistent"][data-theme-layout="workspace"] :is(
+	#theme-hero-top,
+	#theme-rail-left,
+	#theme-rail-right,
+	#theme-chrome-bottom,
+	.floating-controls-container
+) {
+	display: none !important;
+}
+
+html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] body #content-panel {
+	position: fixed !important;
+	inset: 0 !important;
+	top: 0 !important;
+	width: 100% !important;
+	height: 100dvh !important;
+	min-height: 0 !important;
+	max-height: 100dvh !important;
+	display: flex !important;
+	flex-direction: column !important;
+	overflow: visible !important;
+	z-index: 40 !important;
+}
+
+html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] #theme-chrome-top {
+	flex: 0 0 auto;
+	position: relative !important;
+	top: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	z-index: 90 !important;
+	width: 100%;
+}
+
+html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] body #content-panel > #content-panel-inner {
+	flex: 1 1 0% !important;
+	min-height: 0 !important;
+	height: auto !important;
+	width: 100% !important;
+	max-width: none !important;
+	overflow: hidden !important;
+	position: relative !important;
+}
+
+html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] :is(
+	#main-grid,
+	#content-column,
+	#swup-container,
+	#content-wrapper
+) {
+	display: block !important;
+	width: 100% !important;
+	max-width: none !important;
+	height: 100% !important;
+	min-height: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	gap: 0 !important;
+	grid-template-columns: none !important;
+	grid-template-areas: none !important;
+	align-self: stretch !important;
+}
+
+/* 工作区独立浮层面板（#display-setting / 导航下拉）定位与实底 */
+html[data-chat-page] #top-row :is(.dropdown-content, .float-panel),
+html[data-chat-page] #site-overlay-layer #display-setting {
+	background: var(--skin-surface, var(--site-surface)) !important;
+	border: 1px solid var(--skin-line, var(--site-border)) !important;
+	color: var(--skin-text, var(--site-ink));
+	box-shadow: var(--shadow-md) !important;
+	-webkit-backdrop-filter: none !important;
+	backdrop-filter: none !important;
+}
+
+html[data-chat-page] #site-overlay-layer #display-setting:not(.float-panel-closed) {
+	display: block !important;
+	visibility: visible !important;
+	opacity: 1 !important;
+	pointer-events: auto !important;
+	position: fixed !important;
+	top: 4.75rem !important;
+	right: 0.75rem !important;
+	left: auto !important;
+	max-width: calc(100vw - 1.5rem) !important;
+	max-height: calc(100dvh - 5.5rem) !important;
+	overflow-y: auto !important;
+	transform: none !important;
+	z-index: 165 !important;
+}
+
+html[data-chat-page] #site-overlay-layer #display-setting.float-panel-closed {
+	position: fixed !important;
+	top: 4.75rem !important;
+	right: 0.75rem !important;
+	visibility: hidden !important;
+	opacity: 0 !important;
+	pointer-events: none !important;
+}
+
+/* 手机 / 触屏横屏工作区：隐藏外层顶栏保护软键盘视口 */
+@media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
+	html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] #theme-chrome-top {
+		display: none !important;
+	}
+
+	html[data-chat-page] #site-overlay-layer #display-setting:not(.float-panel-closed) {
+		top: 3.75rem !important;
+		max-height: calc(100dvh - 4.75rem) !important;
+	}
+}

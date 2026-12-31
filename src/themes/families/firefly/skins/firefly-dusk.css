@@ -1,0 +1,23 @@
+/* 阶段 4 & 阶段 7 仅限开发/测试的流萤分支皮肤（dev-firefly-dusk）
+ * 证明：复用原版流萤全部 DOM、导航、壁纸、目录、搜索与音乐功能，同族换肤零外壳重建。 */
+
+html[data-theme-family="firefly"][data-theme-skin="firefly-dusk"] {
+	--card-bg: color-mix(in oklab, oklch(0.985 0.012 45) 92%, white);
+	--page-bg: oklch(0.945 0.018 48);
+	--line-divider: color-mix(in oklab, oklch(0.68 0.08 42) 22%, transparent);
+}
+
+html.dark[data-theme-family="firefly"][data-theme-skin="firefly-dusk"] {
+	--card-bg: color-mix(in oklab, oklch(0.215 0.022 36) 94%, black);
+	--page-bg: oklch(0.155 0.02 32);
+	--line-divider: color-mix(in oklab, oklch(0.75 0.09 45) 20%, transparent);
+}
+
+html[data-theme-family="firefly"][data-theme-skin="firefly-dusk"] .card-base {
+	border-color: color-mix(in oklab, var(--primary) 24%, transparent);
+	box-shadow: 0 8px 24px rgba(90, 52, 24, 0.08);
+}
+
+html.dark[data-theme-family="firefly"][data-theme-skin="firefly-dusk"] .card-base {
+	box-shadow: 0 10px 28px rgba(10, 6, 4, 0.42);
+}

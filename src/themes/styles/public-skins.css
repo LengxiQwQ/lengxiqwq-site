@@ -1,0 +1,5 @@
+/* 公开保留皮肤的单一静态样式清单（由 macaron-journal.css 单点引入，避免多处手抄枚举） */
+@import "../../components/home-themes/skins/zakka-paper/skin.css";
+@import "../../components/home-themes/skins/strawberry-lace/skin.css";
+@import "../../components/home-themes/skins/ocean-soda/skin.css";
+@import "../../components/home-themes/skins/cyber-vapor/skin.css";

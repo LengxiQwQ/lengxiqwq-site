@@ -1,0 +1,65 @@
+/* 无侧栏全屏异构家族样例（cinema / cinema-noir）：仅声明中立 --site-* 语义色与宿主网格尺寸变量，零 --mj-* 依赖 */
+
+html[data-theme-family="cinema"][data-theme-chrome="persistent"] {
+	--site-canvas: #f4f1ea;
+	--site-surface: #fbf9f5;
+	--site-surface-warm: #ece6dc;
+	--site-surface-inset: #f0ebe2;
+	--site-border: #d7cfc2;
+	--site-border-strong: #bdb2a0;
+	--site-ink: #1e1b18;
+	--site-ink-dim: #544d45;
+	--site-ink-mute: #786f65;
+	--site-accent: #b8843b;
+	--site-accent-soft: #f2e4ce;
+	--site-accent-ink: #7a5219;
+	--site-accent-solid: #8f5f1e;
+	--site-on-accent: #fbf9f5;
+	--site-edge-bg: #fbf9f5;
+	--ui-panel-bg: var(--site-surface);
+	background-color: var(--site-canvas) !important;
+}
+
+html.dark[data-theme-family="cinema"][data-theme-chrome="persistent"] {
+	--site-canvas: #0f1014;
+	--site-surface: #171920;
+	--site-surface-warm: #1f222c;
+	--site-surface-inset: #13151b;
+	--site-border: #2a2e3b;
+	--site-border-strong: #3d4356;
+	--site-ink: #f1ede6;
+	--site-ink-dim: #beb8ae;
+	--site-ink-mute: #8c867c;
+	--site-accent: #dfb06a;
+	--site-accent-soft: #2e2618;
+	--site-accent-ink: #f3cc8c;
+	--site-accent-solid: #c9974c;
+	--site-on-accent: #14110b;
+	--site-edge-bg: #171920;
+	--ui-panel-bg: var(--site-surface);
+	background-color: var(--site-canvas) !important;
+}
+
+html[data-theme-family="cinema"][data-theme-chrome="persistent"] body {
+	background-color: var(--site-canvas) !important;
+	background-image: none !important;
+	color: var(--site-ink) !important;
+}
+
+/* 复用宿主中立常驻网格（host-persistent-grid.css），仅覆写画幅宽度与上边距语义变量 */
+html[data-theme-family="cinema"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) {
+	--host-grid-max-width: 1120px;
+	--host-grid-mt: 1.75rem;
+	--host-grid-px: 1.25rem;
+}
+
+html[data-theme-family="cinema"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) .card-base {
+	background-color: var(--site-surface) !important;
+	border: 1px solid var(--site-border) !important;
+	color: var(--site-ink) !important;
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08) !important;
+}
+
+html.dark[data-theme-family="cinema"][data-theme-chrome="persistent"]:not([data-theme-layout="workspace"]) .card-base {
+	box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42) !important;
+}

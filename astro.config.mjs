@@ -973,6 +973,40 @@ function contentRepoWatcher() {
 	};
 }
 
+/**
+ * 开发扩展样例虚拟模块桥梁（virtual:lengxi-dev-themes）：
+ * - 生产构建（command === "build"）输出零引用空实现，确保 src/themes/dev/* 与 Cinema*.svelte 零字节进入生产包；
+ * - 本地开发（command === "serve"）仅同步重导出 100% 纯 TS 的 declarations.ts（零 .svelte / .css 边），
+ *   彻底避免 Astro SSR crawlGraph 在干净页面注入开发样例样式。
+ */
+function devThemesVirtualPlugin() {
+	const virtualId = "virtual:lengxi-dev-themes";
+	const resolvedId = `\0${virtualId}`;
+	let isBuild = false;
+	return {
+		name: "lengxi-dev-themes-virtual",
+		configResolved(config) {
+			isBuild = config.command === "build";
+		},
+		resolveId(id) {
+			if (id === virtualId) return resolvedId;
+		},
+		load(id) {
+			if (id !== resolvedId) return;
+			if (isBuild) {
+				return [
+					"export const DEV_FAMILY_DEFINITIONS = [];",
+					"export const DEV_FAMILIES_WITH_CUSTOM_CHROME = [];",
+					"export const DEV_EXTENSION_THEME_DECLARATIONS = [];",
+					'export const DEV_THEMES_STORAGE_KEY = "lengxi-dev-themes";',
+					"export function isDevThemesEnabledInBrowser() { return false; }",
+				].join("\n");
+			}
+			return 'export * from "/src/themes/dev/declarations.ts";';
+		},
+	};
+}
+
 // https://astro.build/config
 export default defineConfig({
 	site: siteConfig.site_url,
@@ -1316,6 +1350,7 @@ export default defineConfig({
 	vite: {
 		plugins: [
 			tailwindcss(),
+			devThemesVirtualPlugin(),
 			contentRepoWatcher(),
 			devServerLockPlugin(),
 			friendsAuditDevApiPlugin(),

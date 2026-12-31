@@ -1,3 +1,4 @@
+import type { SiteAudioService } from "./services/audioService";
 import type { SakuraManagerLike } from "./types/sakura-worker";
 import type { WavesManagerLike } from "./types/waves";
 
@@ -29,6 +30,8 @@ declare global {
 		/** 按需加载 pagefind.js，由 Navbar.astro 的内联脚本挂载；幂等 */
 		__loadPagefind?: () => Promise<void>;
 		__pagefindLoading?: Promise<void>;
+		/** 公共音频服务边界（由 src/services/audioService.ts 挂载，供内联视图脚本复用） */
+		__lengxiAudioService?: SiteAudioService;
 		__fireflyMusic?: {
 			init: () => Promise<void>;
 			getState: () => {
