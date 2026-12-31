@@ -24,10 +24,9 @@ if (
 </Layout>
 
 <script>
-	import {
-		applyHomeThemeToDocument,
-		getStoredHomeTheme,
-	} from "@/components/home-themes/state";
+	import { ensureThemeStorageSyncListener } from "@/components/home-themes/state";
+
+	ensureThemeStorageSyncListener();
 
 	// 兜底防护：该页面仅作为 iframe 嵌入动态详情评论使用；若缺少 ?path= 参数直接在浏览器打开，自动重定向至动态聚合主页
 	if (!new URLSearchParams(window.location.search).get("path")) {
@@ -46,9 +45,7 @@ if (
 	});
 
 	window.addEventListener("storage", (event) => {
-		if (event.key === "lengxi-home-theme") {
-			applyHomeThemeToDocument(getStoredHomeTheme());
-		} else if (event.key === "lengxi-macaron-accent" && event.newValue) {
+		if (event.key === "lengxi-macaron-accent" && event.newValue) {
 			document.documentElement.setAttribute(
 				"data-macaron-accent",
 				event.newValue,

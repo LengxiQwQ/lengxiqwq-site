@@ -5,24 +5,88 @@ export const FLOATING_PANEL_CLOSE_EVENT = "floating-panel:close";
 
 const panelObservers = new Map<HTMLElement, MutationObserver>();
 const panelOpenStates = new WeakMap<HTMLElement, boolean>();
+const panelDynamicTriggers = new Map<string, HTMLElement>();
+const panelSameTickOpenGuard = new Set<string>();
 let escapeListenerAttached = false;
+
+/**
+ * 标记面板在当前点击事件 tick 中被程序化打开：
+ * 1. 让 setClickOutsideToClose 在同一次 click 冒泡中直接跳过关闭；
+ * 2. 在上级 EventTarget（window）的冒泡阶段挂一次性恢复守卫——严格晚于 document 上的
+ *    Svelte 5 委托监听器与 Navbar.astro 旧 document click 监听，彻底免疫同步秒关。
+ */
+export function guardFloatingPanelOpenThisTick(panelId: string): void {
+	if (
+		!panelId ||
+		typeof window === "undefined" ||
+		typeof document === "undefined"
+	) {
+		return;
+	}
+	panelSameTickOpenGuard.add(panelId);
+
+	let cleaned = false;
+	const cleanup = () => {
+		if (cleaned) return;
+		cleaned = true;
+		panelSameTickOpenGuard.delete(panelId);
+		window.removeEventListener("click", onWindowBubble);
+	};
+
+	const onWindowBubble = () => {
+		const panel = document.getElementById(panelId);
+		if (panel && panelSameTickOpenGuard.has(panelId)) {
+			panel.classList.remove(CLOSED_CLASS);
+		}
+		cleanup();
+	};
+
+	window.addEventListener("click", onWindowBubble, { once: true });
+	window.setTimeout(cleanup, 0);
+}
+
+/** 注册面板本次打开的动态触发元素（如聊天室手机端按钮），关闭时自动归还焦点，避免篡改 DOM dataset */
+export function setFloatingPanelDynamicTrigger(
+	panelId: string,
+	triggerEl: HTMLElement | null,
+): void {
+	if (!panelId) return;
+	if (triggerEl) {
+		panelDynamicTriggers.set(panelId, triggerEl);
+	} else {
+		panelDynamicTriggers.delete(panelId);
+	}
+}
+
+function getPanelTriggers(panel: HTMLElement): HTMLElement[] {
+	const results: HTMLElement[] = [];
+	if (panel.id) {
+		const dynamicTrigger = panelDynamicTriggers.get(panel.id);
+		if (dynamicTrigger?.isConnected) {
+			results.push(dynamicTrigger);
+		}
+	}
+	const triggerIds = panel.dataset.floatingPanelTrigger
+		?.split(/\s+/)
+		.filter(Boolean);
+
+	if (triggerIds) {
+		for (const id of triggerIds) {
+			const el = document.getElementById(id);
+			if (el && !results.includes(el)) {
+				results.push(el);
+			}
+		}
+	}
+
+	return results;
+}
+
 const mobileMenuViewports = new WeakMap<
 	HTMLElement,
 	{ width: number; scale: number; orientation: string }
 >();
 const scrollUnlockCleanup = new WeakMap<HTMLElement, () => void>();
-
-function getPanelTriggers(panel: HTMLElement): HTMLElement[] {
-	const triggerIds = panel.dataset.floatingPanelTrigger
-		?.split(/\s+/)
-		.filter(Boolean);
-
-	if (!triggerIds) return [];
-
-	return triggerIds
-		.map((id) => document.getElementById(id))
-		.filter((trigger): trigger is HTMLElement => trigger !== null);
-}
 
 function isVisible(element: HTMLElement): boolean {
 	const style = window.getComputedStyle(element);
@@ -69,23 +133,54 @@ function updateMobileMenuBounds(panel: HTMLElement, force = false): void {
 	panel.style.setProperty("--mobile-menu-visible-height", `${visibleHeight}px`);
 }
 
+function restoreFocusBeforeHidingPanel(panel: HTMLElement): void {
+	const activeEl = document.activeElement;
+	if (!(activeEl instanceof HTMLElement) || !panel.contains(activeEl)) {
+		return;
+	}
+	const triggers = getPanelTriggers(panel);
+	const trigger = triggers.find(isVisible);
+	if (trigger) {
+		try {
+			trigger.setAttribute(FOCUS_RETURN_ATTRIBUTE, "");
+			trigger.focus({ preventScroll: true });
+		} finally {
+			trigger.removeAttribute(FOCUS_RETURN_ATTRIBUTE);
+		}
+		return;
+	}
+	activeEl.blur();
+}
+
 function syncFloatingPanelState(panel: HTMLElement): void {
 	const isOpen = !panel.classList.contains(CLOSED_CLASS);
 	const wasOpen = panelOpenStates.get(panel);
 	if (isOpen && wasOpen !== true) updateMobileMenuBounds(panel, true);
 
+	// 关闭面板设置 aria-hidden / inert 之前，先移出面板内部焦点，彻底消除 WAI-ARIA aria-hidden 焦点告警
+	if (!isOpen) {
+		restoreFocusBeforeHidingPanel(panel);
+	}
+
 	panel.inert = !isOpen;
 	panel.setAttribute("aria-hidden", String(!isOpen));
 
+	const stateChanged = wasOpen === undefined || wasOpen !== isOpen;
 	for (const trigger of getPanelTriggers(panel)) {
 		if (panel.id) trigger.setAttribute("aria-controls", panel.id);
-		if (!trigger.hasAttribute("data-floating-panel-no-expanded")) {
+		if (
+			stateChanged &&
+			!trigger.hasAttribute("data-floating-panel-no-expanded")
+		) {
 			trigger.setAttribute("aria-expanded", String(isOpen));
 		}
 	}
 
 	panelOpenStates.set(panel, isOpen);
 	if (wasOpen === true && !isOpen) {
+		if (panel.id) {
+			panelDynamicTriggers.delete(panel.id);
+		}
 		panel.dispatchEvent(new Event(FLOATING_PANEL_CLOSE_EVENT));
 	}
 
@@ -152,8 +247,9 @@ function handleEscape(event: KeyboardEvent): void {
 	const openPanels = Array.from(
 		document.querySelectorAll<HTMLElement>(PANEL_SELECTOR),
 	).filter((panel) => !panel.classList.contains(CLOSED_CLASS));
+	if (openPanels.length === 0) return;
 
-	const activePanel = openPanels.find((panel) => {
+	let activePanel = openPanels.find((panel) => {
 		if (!target) return false;
 		return (
 			panel.contains(target) ||
@@ -161,18 +257,26 @@ function handleEscape(event: KeyboardEvent): void {
 		);
 	});
 
+	// 若原触发菜单项销毁导致焦点回落至 body/documentElement，兜底关闭最顶层已打开浮层并归还焦点
+	if (
+		!activePanel &&
+		(!target || target === document.body || target === document.documentElement)
+	) {
+		activePanel = openPanels[openPanels.length - 1];
+	}
+
 	if (!activePanel) return;
 
 	event.preventDefault();
+	const triggers = getPanelTriggers(activePanel);
 	setFloatingPanelOpen(activePanel, false);
 
-	const triggers = getPanelTriggers(activePanel);
 	const trigger = triggers.find(isVisible) ?? triggers[0];
 	if (!trigger) return;
 
 	try {
 		trigger.setAttribute(FOCUS_RETURN_ATTRIBUTE, "");
-		trigger.focus();
+		trigger.focus({ preventScroll: true });
 	} finally {
 		trigger.removeAttribute(FOCUS_RETURN_ATTRIBUTE);
 	}
@@ -227,13 +331,21 @@ export function initializeFloatingPanels(root: ParentNode = document): void {
 	}
 }
 
-/** 点击指定面板及其忽略元素之外时，将其关闭（从 Layout.astro 迁出） */
+/** 点击指定面板及其忽略元素之外时，将其关闭（支持动态注册的触发元素与同 tick 打开免疫） */
 export function setClickOutsideToClose(panel: string, ignores: string[]): void {
 	document.addEventListener("click", (event) => {
+		if (panelSameTickOpenGuard.has(panel)) return;
 		const panelDom = document.getElementById(panel);
-		if (!panelDom) return;
+		if (!panelDom || panelDom.classList.contains(CLOSED_CLASS)) return;
 		const tDom = event.target;
-		if (!(tDom instanceof Node)) return; // Ensure the event target is an HTML Node
+		if (!(tDom instanceof Node)) return;
+		const dynamicTrigger = panelDynamicTriggers.get(panel);
+		if (
+			dynamicTrigger &&
+			(dynamicTrigger === tDom || dynamicTrigger.contains(tDom))
+		) {
+			return;
+		}
 		for (const ig of ignores) {
 			const ie = document.getElementById(ig);
 			if (ie === tDom || ie?.contains(tDom)) {

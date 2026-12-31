@@ -4,12 +4,12 @@ import { Icon } from "astro-icon/components";
 import Pagination from "@/components/common/Pagination.astro";
 import HomeFeaturedProjects from "@/components/home/HomeFeaturedProjects.astro";
 import HomeThemeHost from "@/components/home-themes/HomeThemeHost.svelte";
-import { buildMacaronHomeData } from "@/components/home-themes/macaron/buildHomeData";
 import PostPage from "@/components/layout/PostPage.astro";
 import { siteConfig } from "@/config";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
+import { buildSiteHomeData } from "@/services/siteData";
 import "@/styles/banner-home.css";
 import { getSortedPosts, getSortedProjects } from "@/utils/content-utils";
 export const getStaticPaths = (async ({ paginate }) => {
@@ -36,7 +36,7 @@ const featuredProjects = showFeaturedProjects
 	? (await getSortedProjects()).slice(0, 2)
 	: [];
 
-const homePageData = await buildMacaronHomeData(page.currentPage);
+const homePageData = await buildSiteHomeData(page.currentPage);
 ---
 
 <MainGridLayout heading={heading}>

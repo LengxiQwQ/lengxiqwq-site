@@ -7,24 +7,23 @@ import HeaderTopRow from "@components/layout/HeaderTopRow.astro";
 import NavMenuPanel from "@components/layout/NavMenuPanel.astro";
 import SideBar from "@components/layout/SideBar.astro";
 import type { MarkdownHeading } from "astro";
+import DisplaySettingsIntegrated from "@/components/controls/DisplaySettingsIntegrated.svelte";
 import FloatingControls from "@/components/controls/FloatingControls.astro";
-import { buildMacaronSubpageShellData } from "@/components/home-themes/macaron/buildShellData";
-import {
-	getThemeLayoutForRoute,
-	isExemptThemeRoute,
-	isHomeThemeRoute,
-	normalizeThemePathname,
-} from "@/components/home-themes/routes";
 import ThemeChromeSlot from "@/components/home-themes/ThemeChromeSlot.svelte";
 import CategoryBar from "@/components/layout/CategoryBar.astro";
 import SidebarColumn from "@/components/layout/SidebarColumn.astro";
+import SiteOverlayHost from "@/components/layout/SiteOverlayHost.svelte";
 import WallpaperSection from "@/components/layout/WallpaperSection.astro";
 import {
+	displaySettingsConfig,
 	live2dWidgetConfig,
 	navbarMode,
 	sidebarLayoutConfig,
 	siteConfig,
 } from "@/config";
+import { resolvePageDescriptor } from "@/core/pageDescriptor";
+import { buildSiteSubpageShellData } from "@/services/siteData";
+import type { PageKind, SiteLayoutMode } from "@/themes/contracts";
 import { getBannerVisibilityState } from "@/utils/banner-visibility-utils";
 import { getBackgroundImages, isHomePage } from "@/utils/layout-utils";
 import { resolveNavMenuLinks } from "@/utils/nav-menu-utils";
@@ -55,6 +54,8 @@ interface Props {
 		minutes?: number;
 	};
 	heading?: string;
+	pageKind?: PageKind;
+	pageLayout?: SiteLayoutMode;
 }
 
 const backgroundImages = getBackgroundImages();
@@ -74,6 +75,8 @@ const {
 	encrypted = false,
 	bannerPostMeta,
 	heading,
+	pageKind,
+	pageLayout,
 } = Astro.props;
 
 const isHomePageCheck = isHomePage(Astro.url.pathname);
@@ -100,30 +103,41 @@ const {
 	gridDataAttrs,
 } = sidebar;
 
-const isExemptTheme = isExemptThemeRoute(Astro.url.pathname);
-const initialThemePath = normalizeThemePathname(Astro.url.pathname);
-const initialIsHomeTheme = isHomeThemeRoute(initialThemePath);
-const initialThemeLayout = getThemeLayoutForRoute(initialThemePath);
+const initialPageDescriptor = resolvePageDescriptor(Astro.url.pathname, {
+	kind: pageKind,
+	layout: pageLayout,
+});
+const isExemptTheme = initialPageDescriptor.isExempt;
+const initialThemePath = initialPageDescriptor.pathname;
+const initialIsHomeTheme = initialPageDescriptor.isHome;
+const initialThemeLayout = initialPageDescriptor.layout;
 const initialHasHero =
 	initialThemeLayout !== "single" && initialThemeLayout !== "workspace";
+const needsLeftRailSlice =
+	initialThemeLayout === "three-col" || initialThemeLayout === "two-col-left";
+const needsRightRailSlice =
+	initialThemeLayout === "three-col" || initialThemeLayout === "two-col-right";
+const needsHeroSlice = initialIsHomeTheme && initialHasHero;
+const needsBottomSlice = initialThemeLayout !== "workspace";
 
 const themeShell = isExemptTheme
 	? null
-	: await buildMacaronSubpageShellData({
-			includeActivityMap: true,
-			includeRightRailData: true,
+	: await buildSiteSubpageShellData({
+			includeActivityMap: needsLeftRailSlice,
+			includeRightRailData: needsRightRailSlice,
 			includeProjects: true,
 		});
 
-const heroSlotData = themeShell
-	? {
-			siteTitle: themeShell.siteTitle,
-			subtitles: themeShell.subtitles ?? [],
-			avatar: themeShell.profile.avatar,
-			ownerName: themeShell.profile.name,
-			socialLinks: themeShell.profile.links,
-		}
-	: undefined;
+const heroSlotData =
+	themeShell && needsHeroSlice
+		? {
+				siteTitle: themeShell.siteTitle,
+				subtitles: themeShell.subtitles ?? [],
+				avatar: themeShell.profile.avatar,
+				ownerName: themeShell.profile.name,
+				socialLinks: themeShell.profile.links,
+			}
+		: undefined;
 
 const topSlotData = themeShell
 	? {
@@ -137,35 +151,38 @@ const topSlotData = themeShell
 		}
 	: undefined;
 
-const leftSlotData = themeShell
-	? {
-			profile: themeShell.profile,
-			announcement: themeShell.announcement,
-			activityMap: themeShell.activityMap,
-			playlist: themeShell.playlist,
-		}
-	: undefined;
+const leftSlotData =
+	themeShell && needsLeftRailSlice
+		? {
+				profile: themeShell.profile,
+				announcement: themeShell.announcement,
+				activityMap: themeShell.activityMap,
+				playlist: themeShell.playlist,
+			}
+		: undefined;
 
-const rightSlotData = themeShell
-	? {
-			dynamics: themeShell.dynamics,
-			friends: themeShell.friends,
-			albums: themeShell.albums,
-			stats: themeShell.stats,
-			commentConfig: themeShell.commentConfig,
-			authorName: themeShell.profile.name,
-		}
-	: undefined;
+const rightSlotData =
+	themeShell && needsRightRailSlice
+		? {
+				dynamics: themeShell.dynamics,
+				friends: themeShell.friends,
+				albums: themeShell.albums,
+				stats: themeShell.stats,
+				commentConfig: themeShell.commentConfig,
+				authorName: themeShell.profile.name,
+			}
+		: undefined;
 
-const bottomSlotData = themeShell
-	? {
-			siteTitle: themeShell.siteTitle,
-			projects: themeShell.projects,
-		}
-	: undefined;
+const bottomSlotData =
+	themeShell && needsBottomSlice
+		? {
+				siteTitle: themeShell.siteTitle,
+				projects: themeShell.projects,
+			}
+		: undefined;
 ---
 
-<Layout title={title} description={description} lang={lang} setOGTypeArticle={setOGTypeArticle} postSlug={postSlug} postCoverImage={postCoverImage} ogImageWidth={ogImageWidth} ogImageHeight={ogImageHeight} ogImageAlt={ogImageAlt} hasWallpaper={hasWallpaper}>
+<Layout title={title} description={description} lang={lang} setOGTypeArticle={setOGTypeArticle} postSlug={postSlug} postCoverImage={postCoverImage} ogImageWidth={ogImageWidth} ogImageHeight={ogImageHeight} ogImageAlt={ogImageAlt} hasWallpaper={hasWallpaper} pageKind={pageKind} pageLayout={pageLayout}>
 
 <slot slot="head" name="head" />
 <HeaderTopRow navbarMode={navbarMode} navbarWidthFull={navbarWidthFull} />
@@ -219,6 +236,8 @@ const bottomSlotData = themeShell
                     id="swup-container"
                     class="transition-main"
                     data-current-post-category={postCategory || ""}
+                    data-page-kind-declared={pageKind}
+                    data-page-layout-declared={pageLayout}
                 >
                 {/* 为每个页面提供一个隐藏的h1标题，用于SEO和可访问性 */}
                 <h1 class="sr-only">{heading || title}</h1>
@@ -270,6 +289,12 @@ const bottomSlotData = themeShell
 
 <!-- 移动端导航抽屉：渲染为 <body> 直系子元素，脱离导航栏的 transform 包含块才能铺满视口 -->
 <NavMenuPanel links={resolveNavMenuLinks()} />
+
+<!-- 全站独立浮层层（搜索弹窗、全站设置面板、明暗浮层与全局 Toast 均由宿主唯一挂载一次，永不被工作区或流萤隐藏） -->
+<div id="site-overlay-layer">
+	<SiteOverlayHost client:load projects={themeShell?.projects ?? []} />
+	{displaySettingsConfig.enable && <DisplaySettingsIntegrated client:idle />}
+</div>
 
 <!-- 聊天室弹窗和全屏遮罩共用一层，位于导航栏和内容容器之外。 -->
 <div id="chat-modal-layer"></div>

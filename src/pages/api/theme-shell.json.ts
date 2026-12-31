@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { buildMacaronSubpageShellData } from "@/components/home-themes/macaron/buildShellData";
+import { buildSiteSubpageShellData } from "@/services/siteData";
 
 export const prerender = true;
 
@@ -9,7 +9,7 @@ export const prerender = true;
  * 避免把导航、侧栏、歌单、友链（~30KB）重复内联序列化进几十上百个子页静态 HTML。
  */
 export const GET: APIRoute = async () => {
-	const data = await buildMacaronSubpageShellData({
+	const data = await buildSiteSubpageShellData({
 		includeActivityMap: true,
 		includeRightRailData: true,
 		includeProjects: true,

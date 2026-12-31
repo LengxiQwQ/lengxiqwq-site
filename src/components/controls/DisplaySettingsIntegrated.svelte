@@ -38,6 +38,9 @@ import {
 	getThemeHueMode,
 	getWallpaperHuePresets,
 	normalizeWallpaperKey,
+	safeGetStorageItem,
+	safeRemoveStorageItem,
+	safeSetStorageItem,
 	saveWallpaperPresetHue,
 	setBannerCarouselEnabled,
 	setBannerTitleEnabled,
@@ -58,6 +61,7 @@ import {
 } from "@utils/setting-utils";
 import { onMount } from "svelte";
 import Icon from "@/components/common/Icon.svelte";
+import { themeRuntime } from "@/components/home-themes/services/themeRuntime.svelte";
 import {
 	applyChatAppearanceToDocument,
 	CHAT_PANEL_SLOTS,
@@ -68,6 +72,7 @@ import {
 	type ChatPanelSlot,
 	type ChatWallpaperConfig,
 	type ChatWallpaperDisplayMode,
+	type ChatWallpaperItem,
 	clearDevPanelWallpaperPreview,
 	DEFAULT_CHAT_HUE,
 	DEFAULT_CHAT_PANEL_TRANSFORM,
@@ -85,20 +90,30 @@ import {
 	saveDevPanelWallpaperPreview,
 	setRuntimeChatWallpaperCatalog,
 } from "@/components/pages/chat/chatAppearance";
-import { downloadMusicTrace } from "@/components/pages/chat/musicTrace";
 import {
-	CHAT_LAYOUT_STORAGE_KEY,
-	CHAT_THEME_STORAGE_KEY,
+	CHAT_APPEARANCE_CHANGE_EVENT,
+	CHAT_LAYOUT_PRESET_CHANGE_EVENT,
+	CHAT_THEME_PRESET_CHANGE_EVENT,
 	DEFAULT_CHAT_LAYOUT_PRESET,
 	DEFAULT_CHAT_THEME_PRESET,
 	getChatLayoutPresets,
 	getChatThemePresets,
-} from "@/components/pages/chat/stores/chatTheme.svelte";
+	normalizeChatLayoutPreset,
+	normalizeChatThemePreset,
+	readStoredChatLayoutPreset,
+	readStoredChatThemePreset,
+	syncChatPresetAttributesToDocument,
+	updateChatAppearancePreferences,
+	writeChatLayoutPreset,
+	writeChatThemePreset,
+} from "@/components/pages/chat/chatPreferences";
+import { downloadMusicTrace } from "@/components/pages/chat/musicTrace";
 import {
 	backgroundWallpaper,
 	displaySettingsConfig,
 	siteConfig,
 } from "@/config";
+import { SITE_SETTINGS_SCOPE_EVENT } from "@/core/siteActions";
 import type { FullscreenWallpaperLayout, WALLPAPER_MODE } from "@/types/config";
 import {
 	extractDominantHue,
@@ -245,73 +260,22 @@ const isChatLayoutDefault = $derived.by(() => {
 	);
 });
 
-function readStoredChatPreset(
-	key: string,
-	validIds: readonly string[],
-	fallback: string,
-): string {
-	if (typeof window === "undefined") return fallback;
-	try {
-		const raw = localStorage.getItem(key)?.trim();
-		if (raw && validIds.includes(raw)) return raw;
-	} catch {
-		// Ignore storage access errors
-	}
-	return fallback;
-}
-
 function updateChatThemePreset(id: string) {
-	const validIds = chatThemePresets.map((p) => p.id);
-	const next = validIds.includes(id) ? id : DEFAULT_CHAT_THEME_PRESET;
-	chatThemePreset = next;
-	if (typeof window !== "undefined") {
-		try {
-			localStorage.setItem(CHAT_THEME_STORAGE_KEY, next);
-		} catch {
-			// Ignore
-		}
-	}
-	if (typeof document !== "undefined") {
-		document.documentElement.setAttribute("data-chat-theme", next);
-	}
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(
-			new CustomEvent("chat-theme-preset-change", { detail: { id: next } }),
-		);
-	}
+	chatThemePreset = writeChatThemePreset(id);
 }
 
 function updateChatLayoutPreset(id: string) {
-	const validIds = chatLayoutPresets.map((p) => p.id);
-	const next = validIds.includes(id) ? id : DEFAULT_CHAT_LAYOUT_PRESET;
-	chatLayoutPreset = next;
-	if (typeof window !== "undefined") {
-		try {
-			localStorage.setItem(CHAT_LAYOUT_STORAGE_KEY, next);
-		} catch {
-			// Ignore
-		}
-	}
-	if (typeof document !== "undefined") {
-		document.documentElement.setAttribute("data-chat-layout", next);
-	}
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(
-			new CustomEvent("chat-layout-preset-change", { detail: { id: next } }),
-		);
-	}
+	chatLayoutPreset = writeChatLayoutPreset(id);
 }
 
 function updateChatSetting<K extends keyof ChatAppearanceSettings>(
 	key: K,
 	value: ChatAppearanceSettings[K],
 ) {
-	const next: ChatAppearanceSettings = { ...chatAppearance, [key]: value };
-	chatAppearance = next;
-	applyChatAppearanceToDocument(next, true, devPreviewPanels);
-	window.dispatchEvent(
-		new CustomEvent("chatAppearanceChange", { detail: next }),
-	);
+	chatAppearance = updateChatAppearancePreferences({ [key]: value }, true, {
+		current: chatAppearance,
+		devPreviewSlots: devPreviewPanels,
+	});
 	requestAnimationFrame(refreshAllRangeProgress);
 }
 
@@ -394,16 +358,14 @@ async function resetChatBackground() {
 		await clearDevPanelWallpaperPreview();
 	}
 	const defaults = getDefaultChatAppearance();
-	const next: ChatAppearanceSettings = {
-		...chatAppearance,
-		chatBgStyle: defaults.chatBgStyle,
-		selectedWallpapers: { ...defaults.selectedWallpapers },
-		devItemTransforms: {},
-	};
-	chatAppearance = next;
-	applyChatAppearanceToDocument(next, true, {});
-	window.dispatchEvent(
-		new CustomEvent("chatAppearanceChange", { detail: next }),
+	chatAppearance = updateChatAppearancePreferences(
+		{
+			chatBgStyle: defaults.chatBgStyle,
+			selectedWallpapers: { ...defaults.selectedWallpapers },
+			devItemTransforms: {},
+		},
+		true,
+		{ current: chatAppearance, devPreviewSlots: {} },
 	);
 	requestAnimationFrame(refreshAllRangeProgress);
 }
@@ -486,18 +448,16 @@ async function saveChatWallpapersToRepo() {
 
 		setRuntimeChatWallpaperCatalog(nextConfig);
 		chatCatalog = nextConfig;
-		const nextAppearance: ChatAppearanceSettings = {
-			...chatAppearance,
-			selectedWallpapers: nextSelected,
-			devItemTransforms: nextOverrides,
-		};
-		chatAppearance = nextAppearance;
-		applyChatAppearanceToDocument(nextAppearance, true, {});
 		window.dispatchEvent(
 			new CustomEvent("chat-wallpapers-catalog-change", { detail: nextConfig }),
 		);
-		window.dispatchEvent(
-			new CustomEvent("chatAppearanceChange", { detail: nextAppearance }),
+		chatAppearance = updateChatAppearancePreferences(
+			{
+				selectedWallpapers: nextSelected,
+				devItemTransforms: nextOverrides,
+			},
+			true,
+			{ current: chatAppearance, devPreviewSlots: {} },
 		);
 		chatWallpaperSaveStatus = "✅ 已保存到仓库配置";
 	} catch (err) {
@@ -513,15 +473,13 @@ async function saveChatWallpapersToRepo() {
 
 function resetChatLayout() {
 	const defaults = getDefaultChatAppearance();
-	const next: ChatAppearanceSettings = {
-		...chatAppearance,
-		chatFontSize: defaults.chatFontSize,
-		chatDensity: defaults.chatDensity,
-	};
-	chatAppearance = next;
-	applyChatAppearanceToDocument(next, true, devPreviewPanels);
-	window.dispatchEvent(
-		new CustomEvent("chatAppearanceChange", { detail: next }),
+	chatAppearance = updateChatAppearancePreferences(
+		{
+			chatFontSize: defaults.chatFontSize,
+			chatDensity: defaults.chatDensity,
+		},
+		true,
+		{ current: chatAppearance, devPreviewSlots: devPreviewPanels },
 	);
 	updateChatThemePreset(DEFAULT_CHAT_THEME_PRESET);
 	updateChatLayoutPreset(DEFAULT_CHAT_LAYOUT_PRESET);
@@ -647,9 +605,10 @@ function selectWallpaper(wp: WallpaperOption) {
 	}
 	// 若该壁纸暂无预设，先保持当前色相不闪烁，等待壁纸节点就绪提取或由用户手动调色
 
+	// 明确标记 previewOnly: true：仅在流萤开发调色面板内临时预览指定壁纸色相，绝不篡改正式站点主题或壁纸偏好
 	window.dispatchEvent(
 		new CustomEvent("switchWallpaper", {
-			detail: { index: wp.index, src: wp.src },
+			detail: { index: wp.index, src: wp.src, previewOnly: true },
 		}),
 	);
 	requestAnimationFrame(refreshAllRangeProgress);
@@ -661,10 +620,7 @@ function switchThemeHueMode(mode: ThemeHueMode) {
 	followWallpaperHue = mode !== "custom";
 
 	if (mode === "custom") {
-		const storedCustom =
-			typeof window !== "undefined" && window.localStorage
-				? localStorage.getItem("customHue")
-				: null;
+		const storedCustom = safeGetStorageItem("customHue");
 		const targetHue = storedCustom
 			? Number.parseInt(storedCustom, 10)
 			: defaultHue;
@@ -714,7 +670,7 @@ function getCurrentWallpaperIndex(): number {
 		(w) =>
 			w.src === selectedWallpaperSrc ||
 			(selectedWallpaperSrc && w.src.endsWith(selectedWallpaperSrc)) ||
-			(selectedWallpaperSrc && selectedWallpaperSrc.endsWith(w.src)),
+			selectedWallpaperSrc?.endsWith(w.src),
 	);
 	return idx >= 0 ? idx : 0;
 }
@@ -1009,7 +965,11 @@ let visibleTabs = $derived.by(() => {
 			icon: "mdi:flower-poppy",
 			label: i18n(I18nKey.settingsTabEffects),
 		});
-	tabs.push({ key: "developer", icon: "material-symbols:build-outline", label: i18n(I18nKey.settingsTabDeveloper) });
+	tabs.push({
+		key: "developer",
+		icon: "material-symbols:build-outline",
+		label: i18n(I18nKey.settingsTabDeveloper),
+	});
 	return tabs;
 });
 
@@ -1094,21 +1054,17 @@ let isHueDefault = $derived.by(() => {
 	if (themeHueMode !== "custom") return true;
 
 	// 自定义模式下：只有当用户手动设置的自定义色相不等于系统兜底默认值 355 时，才激活并展示恢复默认按钮
-	if (typeof window !== "undefined" && window.localStorage) {
-		const storedCustom = localStorage.getItem("customHue");
-		if (storedCustom && Number.parseInt(storedCustom, 10) !== defaultHue) {
-			return false;
-		}
+	const storedCustom = safeGetStorageItem("customHue");
+	if (storedCustom && Number.parseInt(storedCustom, 10) !== defaultHue) {
+		return false;
 	}
 	return hue === defaultHue;
 });
 
 function resetHue() {
-	if (typeof window !== "undefined" && window.localStorage) {
-		// 自定义色相重置为兜底默认值 355
-		localStorage.setItem("customHue", String(defaultHue));
-		localStorage.setItem("hue", String(defaultHue));
-	}
+	// 自定义色相重置为兜底默认值 355
+	safeSetStorageItem("customHue", String(defaultHue));
+	safeSetStorageItem("hue", String(defaultHue));
 	hue = defaultHue;
 	setHue(defaultHue);
 	// 重置后切回“壁纸预设”模式，按壁纸专属预设颜色显示
@@ -1134,7 +1090,7 @@ function switchFullscreenLayout(layout: FullscreenWallpaperLayout) {
 
 function resetLayout() {
 	currentLayout = effectiveDefaultLayout;
-	localStorage.removeItem("postListLayout");
+	safeRemoveStorageItem("postListLayout");
 
 	// 触发自定义事件，通知页面布局已改变
 	const event = new CustomEvent("layoutChange", {
@@ -1303,7 +1259,7 @@ function switchLayout() {
 
 	isSwitching = true;
 	currentLayout = currentLayout === "list" ? "grid" : "list";
-	localStorage.setItem("postListLayout", currentLayout);
+	safeSetStorageItem("postListLayout", currentLayout);
 
 	// 触发自定义事件，通知页面布局已改变
 	const event = new CustomEvent("layoutChange", {
@@ -1322,21 +1278,12 @@ onMount(() => {
 	checkScreenSize();
 	isChatPage = document.documentElement.hasAttribute("data-chat-page");
 	chatAppearance = loadChatAppearanceSettings();
-	chatThemePreset = readStoredChatPreset(
-		CHAT_THEME_STORAGE_KEY,
-		chatThemePresets.map((p) => p.id),
-		DEFAULT_CHAT_THEME_PRESET,
-	);
-	chatLayoutPreset = readStoredChatPreset(
-		CHAT_LAYOUT_STORAGE_KEY,
-		chatLayoutPresets.map((p) => p.id),
-		DEFAULT_CHAT_LAYOUT_PRESET,
-	);
+	chatThemePreset = readStoredChatThemePreset();
+	chatLayoutPreset = readStoredChatLayoutPreset();
 
 	if (isChatPage) {
 		applyChatAppearanceToDocument(chatAppearance, false);
-		document.documentElement.setAttribute("data-chat-theme", chatThemePreset);
-		document.documentElement.setAttribute("data-chat-layout", chatLayoutPreset);
+		syncChatPresetAttributesToDocument(chatThemePreset, chatLayoutPreset);
 		requestAnimationFrame(refreshAllRangeProgress);
 	}
 
@@ -1349,16 +1296,8 @@ onMount(() => {
 		isChatPage = nextIsChat;
 		if (nextIsChat) {
 			chatAppearance = loadChatAppearanceSettings();
-			chatThemePreset = readStoredChatPreset(
-				CHAT_THEME_STORAGE_KEY,
-				chatThemePresets.map((p) => p.id),
-				DEFAULT_CHAT_THEME_PRESET,
-			);
-			chatLayoutPreset = readStoredChatPreset(
-				CHAT_LAYOUT_STORAGE_KEY,
-				chatLayoutPresets.map((p) => p.id),
-				DEFAULT_CHAT_LAYOUT_PRESET,
-			);
+			chatThemePreset = readStoredChatThemePreset();
+			chatLayoutPreset = readStoredChatLayoutPreset();
 		} else {
 			themeHueMode = getThemeHueMode();
 			hue = getHue();
@@ -1376,30 +1315,16 @@ onMount(() => {
 
 	const handleChatThemePresetSync = (event: Event) => {
 		const ce = event as CustomEvent<{ id?: string } | undefined>;
-		const raw = ce.detail?.id?.trim();
-		const validIds = chatThemePresets.map((p) => p.id);
-		chatThemePreset =
-			raw && validIds.includes(raw)
-				? raw
-				: readStoredChatPreset(
-						CHAT_THEME_STORAGE_KEY,
-						validIds,
-						DEFAULT_CHAT_THEME_PRESET,
-					);
+		chatThemePreset = ce.detail?.id
+			? normalizeChatThemePreset(ce.detail.id)
+			: readStoredChatThemePreset();
 	};
 
 	const handleChatLayoutPresetSync = (event: Event) => {
 		const ce = event as CustomEvent<{ id?: string } | undefined>;
-		const raw = ce.detail?.id?.trim();
-		const validIds = chatLayoutPresets.map((p) => p.id);
-		chatLayoutPreset =
-			raw && validIds.includes(raw)
-				? raw
-				: readStoredChatPreset(
-						CHAT_LAYOUT_STORAGE_KEY,
-						validIds,
-						DEFAULT_CHAT_LAYOUT_PRESET,
-					);
+		chatLayoutPreset = ce.detail?.id
+			? normalizeChatLayoutPreset(ce.detail.id)
+			: readStoredChatLayoutPreset();
 	};
 
 	const handleDevBgPreviewSync = (event: Event) => {
@@ -1431,13 +1356,16 @@ onMount(() => {
 	}
 
 	window.addEventListener("chatPageChange", handleChatPageChange);
-	window.addEventListener("chatAppearanceChange", handleChatAppearanceSync);
 	window.addEventListener(
-		"chat-theme-preset-change",
+		CHAT_APPEARANCE_CHANGE_EVENT,
+		handleChatAppearanceSync,
+	);
+	window.addEventListener(
+		CHAT_THEME_PRESET_CHANGE_EVENT,
 		handleChatThemePresetSync,
 	);
 	window.addEventListener(
-		"chat-layout-preset-change",
+		CHAT_LAYOUT_PRESET_CHANGE_EVENT,
 		handleChatLayoutPresetSync,
 	);
 
@@ -1472,7 +1400,7 @@ onMount(() => {
 	overlayCardOpacity = getStoredOverlayCardOpacity();
 
 	// 从localStorage读取用户偏好布局
-	const savedLayout = localStorage.getItem("postListLayout");
+	const savedLayout = safeGetStorageItem("postListLayout");
 	if (savedLayout && (savedLayout === "list" || savedLayout === "grid")) {
 		currentLayout = savedLayout;
 	} else {
@@ -1483,10 +1411,41 @@ onMount(() => {
 	// 监听窗口大小变化
 	window.addEventListener("resize", checkScreenSize);
 
+	const applySettingsScope = (scope: "site" | "chat") => {
+		const domIsChat = document.documentElement.hasAttribute("data-chat-page");
+		if (scope === "chat") {
+			if (domIsChat) {
+				isChatPage = true;
+			}
+			activeTab = "appearance";
+			requestAnimationFrame(refreshAllRangeProgress);
+			return;
+		}
+		isChatPage = domIsChat;
+		if (
+			!visibleTabs.some((t) => t.key === activeTab) &&
+			visibleTabs.length > 0
+		) {
+			activeTab = visibleTabs[0].key;
+		}
+		requestAnimationFrame(refreshAllRangeProgress);
+	};
+
+	const handleSettingsScope = (event: Event) => {
+		const detail = (event as CustomEvent<{ scope?: "site" | "chat" }>).detail;
+		if (detail?.scope === "chat" || detail?.scope === "site") {
+			applySettingsScope(detail.scope);
+		}
+	};
+
 	// 仅在面板至少被打开过一次后再挂载聊天壁纸缩略图 <img>，避免 .float-panel-closed 处于视口内导致首屏偷跑请求
 	let panelOpenObserver: MutationObserver | null = null;
 	const displaySettingEl = document.getElementById("display-setting");
 	if (displaySettingEl) {
+		const initialScope = displaySettingEl.dataset.settingsScope;
+		if (initialScope === "chat" || initialScope === "site") {
+			applySettingsScope(initialScope);
+		}
 		if (!displaySettingEl.classList.contains("float-panel-closed")) {
 			panelEverOpened = true;
 		} else {
@@ -1504,9 +1463,12 @@ onMount(() => {
 		}
 	}
 
+	window.addEventListener(SITE_SETTINGS_SCOPE_EVENT, handleSettingsScope);
+
 	return () => {
 		panelOpenObserver?.disconnect();
 		panelOpenObserver = null;
+		window.removeEventListener(SITE_SETTINGS_SCOPE_EVENT, handleSettingsScope);
 		if (isDev) {
 			window.removeEventListener(
 				"chat-bg-preview-change",
@@ -1515,15 +1477,15 @@ onMount(() => {
 		}
 		window.removeEventListener("chatPageChange", handleChatPageChange);
 		window.removeEventListener(
-			"chatAppearanceChange",
+			CHAT_APPEARANCE_CHANGE_EVENT,
 			handleChatAppearanceSync,
 		);
 		window.removeEventListener(
-			"chat-theme-preset-change",
+			CHAT_THEME_PRESET_CHANGE_EVENT,
 			handleChatThemePresetSync,
 		);
 		window.removeEventListener(
-			"chat-layout-preset-change",
+			CHAT_LAYOUT_PRESET_CHANGE_EVENT,
 			handleChatLayoutPresetSync,
 		);
 		window.removeEventListener("resize", checkScreenSize);
@@ -1699,12 +1661,8 @@ $effect(() => {
 	if (isChatPage) return;
 	if (currentHue || currentHue === 0) {
 		setHue(currentHue);
-		if (
-			currentMode === "custom" &&
-			typeof window !== "undefined" &&
-			window.localStorage
-		) {
-			localStorage.setItem("customHue", String(currentHue));
+		if (currentMode === "custom") {
+			safeSetStorageItem("customHue", String(currentHue));
 		}
 	}
 });
@@ -1742,7 +1700,7 @@ $effect(() => {
 </script>
 
 {#if hasAnyContent}
-<div id="display-setting" class="float-panel float-panel-closed absolute transition-all w-80 right-4 px-3 pt-0 pb-3 max-h-[80vh] overflow-y-auto custom-scrollbar" data-floating-panel data-floating-panel-trigger="display-settings-switch" inert aria-hidden="true">
+<div id="display-setting" class="float-panel float-panel-closed fixed top-18 right-4 z-[145] transition-all w-80 max-w-[calc(100vw-1.5rem)] px-3 pt-0 pb-3 max-h-[calc(100dvh-5.25rem)] overflow-y-auto custom-scrollbar" data-floating-panel data-floating-panel-trigger="display-settings-switch" data-active-scope={isChatPage ? "chat" : "site"} inert aria-hidden="true">
 	<!-- Tab Bar -->
 	{#if showTabBar}
 	<div class="flex gap-1 border-b border-black/5 dark:border-white/10 pt-3 pb-1 mb-3">
@@ -2127,6 +2085,7 @@ $effect(() => {
 		<div>
 			<div class="section-title">
 				{i18n(I18nKey.themeColor)}
+				{#if themeRuntime.family === "firefly"}
 				<button
 					aria-label="重置聊天室主题色为 175"
 					class="btn-regular rounded-md active:scale-90"
@@ -2144,8 +2103,10 @@ $effect(() => {
 				font-bold items-center text-(--btn-content)">
 					{chatAppearance.chatHue}
 				</div>
+				{/if}
 			</div>
 
+			{#if themeRuntime.family === "firefly"}
 			<div class="text-[11px] text-(--btn-content) opacity-70 mb-2 flex items-center gap-1.5 px-0.5">
 				<Icon icon="material-symbols:palette" class="w-3.5 h-3.5 text-(--primary) shrink-0"></Icon>
 				<span>仅对聊天室生效（默认绿色 {DEFAULT_CHAT_HUE}）</span>
@@ -2165,6 +2126,12 @@ $effect(() => {
 					style="width: 100%"
 				/>
 			</div>
+			{:else}
+			<div class="text-[11px] text-(--btn-content) opacity-75 mb-2 flex items-center gap-1.5 px-0.5">
+				<Icon icon="material-symbols:palette" class="w-3.5 h-3.5 text-(--primary) shrink-0"></Icon>
+				<span>当前配色自动跟随全站主题，切换至原版流萤可自定义色相</span>
+			</div>
+			{/if}
 		</div>
 
 		<!-- 3. 消息与界面 -->
@@ -2852,3 +2819,33 @@ $effect(() => {
 	{/if}
 </div>
 {/if}
+
+<style>
+	/* 由 MainGridLayout.astro 原生挂载于 #site-overlay-layer 内：保持与流萤桌面顶栏右缘对齐，同时在聊天室实底呈现 */
+	:global(#site-overlay-layer #display-setting) {
+		right: max(1rem, calc((100vw - min(92vw, var(--page-width, 90rem))) / 2 + 1rem));
+	}
+
+	@media (max-width: 1279px) {
+		:global(#site-overlay-layer #display-setting) {
+			right: 1rem;
+		}
+	}
+
+	:global(html[data-chat-page] #site-overlay-layer #display-setting) {
+		right: 0.75rem;
+		top: 4.5rem;
+		background-color: var(--skin-surface, var(--float-panel-bg, #ffffff)) !important;
+		border: 1px solid var(--skin-line, rgba(148, 163, 184, 0.28)) !important;
+		color: var(--skin-text, inherit);
+		backdrop-filter: none !important;
+		-webkit-backdrop-filter: none !important;
+		box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+	}
+
+	@media (max-width: 767px) {
+		:global(html[data-chat-page] #site-overlay-layer #display-setting) {
+			top: 3.75rem;
+		}
+	}
+</style>

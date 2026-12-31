@@ -28,11 +28,54 @@ const stickerPackUrls = (commentConfig.waline?.emoji ?? []).filter(
 );
 ---
 
-<MainGridLayout title="聊天室" description="实时聊天室">
+<MainGridLayout
+    title="聊天室"
+    description="实时聊天室"
+    pageKind="chat"
+    pageLayout="workspace"
+>
     {chatServerOrigin && <link slot="head" rel="dns-prefetch" href={chatServerOrigin} />}
     {chatServerOrigin && <link slot="head" rel="preconnect" href={chatServerOrigin} crossorigin />}
 
     <div id="chat-page" class="chat-page-container">
+        <div
+            id="chat-boot-skeleton"
+            class="chat-boot-skeleton"
+            role="status"
+            aria-live="polite"
+            aria-label="正在准备聊天室工作区"
+        >
+            <div class="chat-boot-col chat-boot-col--left" aria-hidden="true">
+                <div class="chat-boot-header-bar"></div>
+                <div class="chat-boot-pill chat-boot-pill--lg"></div>
+                <div class="chat-boot-pill"></div>
+                <div class="chat-boot-pill chat-boot-pill--sm"></div>
+            </div>
+            <div class="chat-boot-col chat-boot-col--center">
+                <div class="chat-boot-header-bar" aria-hidden="true"></div>
+                <div class="chat-boot-center-body">
+                    <div class="chat-boot-card" data-chat-boot-state="loading">
+                        <div class="chat-boot-spinner" aria-hidden="true"></div>
+                        <p class="chat-boot-title" data-chat-boot-title>正在载入茶室工作区…</p>
+                        <p class="chat-boot-desc" data-chat-boot-desc>
+                            界面与站点导航已就绪，正在挂载聊天与点歌台组件。
+                        </p>
+                        <div class="chat-boot-actions" data-chat-boot-actions hidden>
+                            <button type="button" class="chat-boot-btn chat-boot-btn--primary" data-chat-boot-retry>
+                                重试加载
+                            </button>
+                            <a href="/" class="chat-boot-btn">返回首页</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="chat-boot-col chat-boot-col--right" aria-hidden="true">
+                <div class="chat-boot-header-bar"></div>
+                <div class="chat-boot-pill chat-boot-pill--lg"></div>
+                <div class="chat-boot-pill"></div>
+            </div>
+        </div>
+
         <ChatApp
             client:only="svelte"
             chatServerUrl={chatConfig.serverURL}
@@ -48,3 +91,124 @@ const stickerPackUrls = (commentConfig.waline?.emoji ?? []).filter(
         />
     </div>
 </MainGridLayout>
+
+<script>
+    const BOOT_TIMEOUT_MS = 10000;
+    const WATCHDOG_KEY = Symbol.for("lengxi.chatBootWatchdog.v1");
+
+    type WatchdogState = {
+        timer: number | null;
+        cleanup: (() => void) | null;
+    };
+
+    const g = globalThis as unknown as Record<symbol, WatchdogState | undefined>;
+    if (!g[WATCHDOG_KEY]) {
+        g[WATCHDOG_KEY] = { timer: null, cleanup: null };
+    }
+
+    function clearWatchdog(): void {
+        const state = g[WATCHDOG_KEY];
+        if (!state) return;
+        if (state.timer !== null) {
+            window.clearTimeout(state.timer);
+            state.timer = null;
+        }
+        state.cleanup?.();
+        state.cleanup = null;
+    }
+
+    function showBootFailure(skeleton: HTMLElement, reason: string): void {
+        const card = skeleton.querySelector<HTMLElement>("[data-chat-boot-state]");
+        const titleEl = skeleton.querySelector<HTMLElement>("[data-chat-boot-title]");
+        const descEl = skeleton.querySelector<HTMLElement>("[data-chat-boot-desc]");
+        const actionsEl = skeleton.querySelector<HTMLElement>("[data-chat-boot-actions]");
+        if (card) card.dataset.chatBootState = "error";
+        if (titleEl) titleEl.textContent = "聊天室组件加载失败";
+        if (descEl) descEl.textContent = reason;
+        if (actionsEl) actionsEl.hidden = false;
+    }
+
+    function armChatBootWatchdog(): void {
+        clearWatchdog();
+        const chatPage = document.getElementById("chat-page");
+        const skeleton = document.getElementById("chat-boot-skeleton");
+        if (!chatPage || !skeleton || chatPage.hasAttribute("data-chat-hydrated")) {
+            return;
+        }
+
+        const retryBtn = skeleton.querySelector<HTMLButtonElement>("[data-chat-boot-retry]");
+        const onRetry = () => {
+            window.location.reload();
+        };
+        retryBtn?.addEventListener("click", onRetry);
+
+        const observer = new MutationObserver(() => {
+            if (chatPage.hasAttribute("data-chat-hydrated") || !chatPage.isConnected) {
+                clearWatchdog();
+            }
+        });
+        observer.observe(chatPage, { attributes: true, attributeFilter: ["data-chat-hydrated"] });
+
+        const isChatBootFailureText = (text: string): boolean =>
+            /dynamically imported module|importing a module script|failed to fetch|loading chunk|chatapp|components\/pages\/chat/i.test(
+                text,
+            );
+
+        const onWindowError = (event: ErrorEvent) => {
+            if (chatPage.hasAttribute("data-chat-hydrated") || !chatPage.isConnected) {
+                clearWatchdog();
+                return;
+            }
+            const msg = String(event.message || "");
+            const src = String(event.filename || "");
+            if (src.includes("chat") || isChatBootFailureText(`${msg} ${src}`)) {
+                clearWatchdog();
+                showBootFailure(skeleton, "脚本加载异常，请检查网络后重试加载，或先返回首页继续浏览。");
+            }
+        };
+
+        const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+            if (chatPage.hasAttribute("data-chat-hydrated") || !chatPage.isConnected) {
+                clearWatchdog();
+                return;
+            }
+            const reason = event.reason;
+            const detail =
+                reason instanceof Error
+                    ? `${reason.message} ${reason.stack ?? ""}`
+                    : String(reason ?? "");
+            if (isChatBootFailureText(detail)) {
+                clearWatchdog();
+                showBootFailure(skeleton, "脚本加载异常，请检查网络后重试加载，或先返回首页继续浏览。");
+            }
+        };
+
+        window.addEventListener("error", onWindowError);
+        window.addEventListener("unhandledrejection", onUnhandledRejection);
+
+        const state = g[WATCHDOG_KEY]!;
+        state.cleanup = () => {
+            retryBtn?.removeEventListener("click", onRetry);
+            observer.disconnect();
+            window.removeEventListener("error", onWindowError);
+            window.removeEventListener("unhandledrejection", onUnhandledRejection);
+        };
+        state.timer = window.setTimeout(() => {
+            if (chatPage.isConnected && !chatPage.hasAttribute("data-chat-hydrated")) {
+                showBootFailure(skeleton, "加载超时，可能受网络波动影响。你可以重试加载或返回首页。");
+            }
+            if (state.timer !== null) {
+                state.timer = null;
+            }
+        }, BOOT_TIMEOUT_MS);
+    }
+
+    const BOUND_KEY = Symbol.for("lengxi.chatBootWatchdogBound.v1");
+    const gb = globalThis as unknown as Record<symbol, boolean | undefined>;
+    if (!gb[BOUND_KEY]) {
+        gb[BOUND_KEY] = true;
+        document.addEventListener("swup:content:replace", armChatBootWatchdog);
+        document.addEventListener("astro:page-load", armChatBootWatchdog);
+    }
+    armChatBootWatchdog();
+</script>

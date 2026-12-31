@@ -1,3 +1,6 @@
+import { initBrowserChrome } from "@/core/browserChrome";
+import { ensureSiteHostAdapterRegistered } from "@/layouts/siteHostAdapter";
+import { installSiteAudioServiceGlobal } from "@/services/audioService";
 import {
 	// initHeaderThemeFollower,
 	initWallpaperHueFollower,
@@ -34,6 +37,9 @@ export function initLayout(): void {
 	if (window.__fireflyLayoutInit) return;
 	window.__fireflyLayoutInit = true;
 
+	ensureSiteHostAdapterRegistered();
+	installSiteAudioServiceGlobal();
+	initBrowserChrome();
 	initWallpaperHueFollower();
 	// initHeaderThemeFollower(); // 暂禁用根据壁纸深浅自适应切换导航栏文字深浅功能
 	initializeFloatingPanels();
@@ -56,6 +62,10 @@ export function initLayout(): void {
 	setClickOutsideToClose("theme-mode-panel", [
 		"theme-mode-panel",
 		"scheme-switch",
+	]);
+	setClickOutsideToClose("music-nav-panel", [
+		"music-nav-panel",
+		"music-player-switch",
 	]);
 
 	setupSwupTransitions();

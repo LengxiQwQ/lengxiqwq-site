@@ -16,9 +16,8 @@ import ConfigCarrier from "@components/layout/ConfigCarrier.astro";
 import DevWallpaperPreview from "@/components/dev/DevWallpaperPreview.astro";
 import HomeThemeInit from "@/components/home-themes/HomeThemeInit.astro";
 import MacaronSvgDefs from "@/components/home-themes/macaron/MacaronSvgDefs.astro";
-import { isHomeThemeRoute } from "@/components/home-themes/routes";
 import BrowserChrome from "@/components/layout/BrowserChrome.astro";
-
+import { getSerializableChatPreferenceDefaults } from "@/components/pages/chat/chatPreferences";
 import {
 	analyticsConfig,
 	backgroundWallpaper,
@@ -38,6 +37,15 @@ import {
 	PAGE_WIDTH,
 } from "@/constants/constants";
 import { defaultFavicons } from "@/constants/icon";
+import { resolvePageDescriptor } from "@/core/pageDescriptor";
+import { buildSerializableWallpaperRuntimeConfig } from "@/core/wallpaperSelector";
+import { getConfiguredSiteWallpaperAssets } from "@/services/siteWallpaperCatalog";
+import type { PageKind, SiteLayoutMode } from "@/themes/contracts";
+import { getDevExtensionDeclarations } from "@/themes/dev/runtimeRegistry";
+import {
+	getThemeCatalog,
+	SITE_THEME_WALLPAPER_MAP_KEY,
+} from "@/themes/registry";
 import type { Favicon } from "@/types/config";
 import { isHomePage } from "@/utils/layout-utils";
 import { getAuthorAvatarUrl, getSiteLogo } from "@/utils/schema-image";
@@ -48,6 +56,8 @@ import { getCanonicalUrl, url } from "@/utils/url-utils";
 import "@/styles/main.css";
 import "@/styles/immersive-reading.css";
 import "@/styles/variables.styl";
+import "@/styles/host-persistent-grid.css";
+import "@/styles/host-workspace.css";
 import "@/styles/home-themes/macaron-journal.css";
 import "@rehype-callouts-theme";
 
@@ -62,6 +72,8 @@ interface Props {
 	ogImageHeight?: number;
 	ogImageAlt?: string;
 	hasWallpaper?: boolean;
+	pageKind?: PageKind;
+	pageLayout?: SiteLayoutMode;
 }
 
 let {
@@ -75,12 +87,26 @@ let {
 	ogImageHeight: propsOgImageHeight,
 	ogImageAlt: propsOgImageAlt,
 	hasWallpaper = false,
+	pageKind,
+	pageLayout,
 } = Astro.props;
 
 // apply a class to the body element to decide the height of the banner, only used for initial page load
 // Swup can update the body for each page visit, but it's after the page transition, causing a delay for banner height change
 // so use Swup hooks instead to change the height immediately when a link is clicked
 const isHomePageCheck = isHomePage(Astro.url.pathname);
+const chatPrefDefaults = getSerializableChatPreferenceDefaults();
+const pageDescriptor = resolvePageDescriptor(Astro.url.pathname, {
+	kind: pageKind,
+	layout: pageLayout,
+});
+const siteWallpaperRuntimeConfig = buildSerializableWallpaperRuntimeConfig(
+	getThemeCatalog(
+		import.meta.env.DEV ? getDevExtensionDeclarations() : undefined,
+	),
+	getConfiguredSiteWallpaperAssets(),
+	SITE_THEME_WALLPAPER_MAP_KEY,
+);
 
 // defines global css variables
 // why doing this in Layout instead of GlobalStyles: https://github.com/withastro/astro/issues/6728#issuecomment-1502203757
@@ -167,7 +193,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
 ---
 
 <!doctype html>
-<html lang={siteLang} class="bg-(--page-bg) text-[14px] md:text-[16px]" data-mj-is-home={isHomeThemeRoute(Astro.url.pathname) ? "true" : "false"} data-wallpaper-mode={backgroundWallpaper.mode} data-fullscreen-layout={fullscreenLayout} data-has-wallpaper={hasWallpaper ? "" : undefined} data-tag-style={siteConfig.tagStyle ?? "pill"} data-category-style={siteConfig.categoryStyle ?? "rectangle"} style={`--hue:${configHue}`}>
+<html lang={siteLang} class="bg-(--page-bg) text-[14px] md:text-[16px]" data-page-kind={pageDescriptor.kind} data-page-kind-declared={pageKind} data-page-layout-declared={pageLayout} data-scroll-owner={pageDescriptor.scrollOwner} data-mj-is-home={pageDescriptor.isHome ? "true" : "false"} data-wallpaper-mode={backgroundWallpaper.mode} data-fullscreen-layout={fullscreenLayout} data-has-wallpaper={hasWallpaper ? "" : undefined} data-tag-style={siteConfig.tagStyle ?? "pill"} data-category-style={siteConfig.categoryStyle ?? "rectangle"} style={`--hue:${configHue}`}>
   <head>
     <link rel="manifest" href="/site.webmanifest" />
     <meta charset="UTF-8" />
@@ -382,7 +408,9 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         fullscreenLayout,
         wallpaperHuePresets: backgroundWallpaper.wallpaperHuePresets || {},
         wallpaperSrcList: backgroundWallpaper.src,
+        siteWallpaperRuntimeConfig,
         chatWallpapers: chatConfig.wallpapers ?? null,
+        chatPrefDefaults,
         isChatDevEnv: import.meta.env.DEV,
       }}
     >
@@ -436,48 +464,110 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         isDark ? darkTheme : lightTheme
       );
 
+      // 全站唯一首帧/运行时壁纸决策器（无论首屏落点是博客页还是 /chat/ 均预先挂载，供 Layout 与 WallpaperSection 多图/单图同源共用）
+      window.__lengxiWallpaperRuntimeConfig = siteWallpaperRuntimeConfig;
+      window.__lengxiResolveEffectiveWallpaper = function (themeIdOverride, isDesktopOverride) {
+        var cfg = siteWallpaperRuntimeConfig;
+        if (!cfg) return null;
+        var activeId =
+          themeIdOverride ||
+          document.documentElement.getAttribute("data-site-theme") ||
+          document.documentElement.getAttribute("data-home-theme") ||
+          "";
+        var themeCfg = activeId ? cfg.themes[activeId] : null;
+        if (!themeCfg) return null;
+        var isLg =
+          typeof isDesktopOverride === "boolean"
+            ? isDesktopOverride
+            : (window.matchMedia ? window.matchMedia("(min-width: 1024px)").matches : window.innerWidth >= 1024);
+        var preferredId = "";
+        var sessionMap = window.__lengxiSessionWallpapers;
+        if (
+          sessionMap &&
+          typeof sessionMap === "object" &&
+          typeof sessionMap[activeId] === "string" &&
+          themeCfg.wallpaperIds.indexOf(sessionMap[activeId]) !== -1
+        ) {
+          preferredId = sessionMap[activeId];
+        } else {
+          try {
+            var rawMap = localStorage.getItem(cfg.mapKey);
+            if (rawMap) {
+              var parsed = JSON.parse(rawMap);
+              if (
+                parsed &&
+                typeof parsed === "object" &&
+                typeof parsed[activeId] === "string" &&
+                themeCfg.wallpaperIds.indexOf(parsed[activeId]) !== -1
+              ) {
+                preferredId = parsed[activeId];
+              }
+            }
+          } catch (_) {}
+        }
+        var wpId = preferredId || themeCfg.defaultWallpaperId;
+        var asset = wpId ? cfg.assets[wpId] : null;
+        var allowedSrcs = [];
+        for (var i = 0; i < themeCfg.wallpaperIds.length; i++) {
+          var a = cfg.assets[themeCfg.wallpaperIds[i]];
+          if (!a) continue;
+          var s = isLg ? a.desktopSrc : a.mobileSrc;
+          if (s && allowedSrcs.indexOf(s) === -1) allowedSrcs.push(s);
+        }
+        return {
+          themeId: activeId,
+          wallpaperId: asset ? wpId : null,
+          src: asset ? (isLg ? asset.desktopSrc : asset.mobileSrc) : "",
+          defaultHue: asset ? asset.defaultHue : undefined,
+          allowedWallpaperIds: themeCfg.wallpaperIds,
+          allowedSrcs: allowedSrcs,
+        };
+      };
+
       const isChatRoute = /^\/chat\/?$/.test(window.location.pathname || "");
 
       if (isChatRoute) {
         const chatRoot = document.documentElement;
         chatRoot.setAttribute("data-chat-page", "true");
-        const wpCfg = chatWallpapers && typeof chatWallpapers === "object" ? chatWallpapers : { defaultOpacity: 0.42, defaults: {}, items: [] };
+        const wpCfg = chatWallpapers && typeof chatWallpapers === "object" ? chatWallpapers : { defaultOpacity: chatPrefDefaults.defaultWallpaperOpacity, defaults: {}, items: [] };
         const wpItems = Array.isArray(wpCfg.items) ? wpCfg.items : [];
-        let chatHueNum = 175;
-        let chatBgVal = "wallpaper";
-        let chatDensityVal = "comfortable";
-        let chatFontVal = "md";
+        const chatSlots = chatPrefDefaults.panelSlots;
+        let chatHueNum = chatPrefDefaults.defaultHue;
+        let chatBgVal = chatPrefDefaults.defaultBgStyle;
+        let chatDensityVal = chatPrefDefaults.defaultDensity;
+        let chatFontVal = chatPrefDefaults.defaultFontSize;
+        let chatThemeVal = chatPrefDefaults.defaultThemePreset;
+        let chatLayoutVal = chatPrefDefaults.defaultLayoutPreset;
         let selectedMap = Object.assign({ left: "", center: "", right: "", input: "" }, wpCfg.defaults || {});
         let devOverrides = null;
         try {
-          const chatTheme = localStorage.getItem("fireflyChatThemePreset")?.trim();
-          if (chatTheme === "glass" || chatTheme === "minimal") {
-            chatRoot.setAttribute("data-chat-theme", chatTheme);
+          const rawChatTheme = (localStorage.getItem(chatPrefDefaults.themeStorageKey) || "").trim();
+          if (rawChatTheme && rawChatTheme !== "classic" && chatPrefDefaults.validThemePresets.indexOf(rawChatTheme) !== -1) {
+            chatThemeVal = rawChatTheme;
           }
-          const rawChat = localStorage.getItem("fireflyChatAppearance");
+          const rawChatLayout = (localStorage.getItem(chatPrefDefaults.layoutStorageKey) || "").trim();
+          if (rawChatLayout && chatPrefDefaults.validLayoutPresets.indexOf(rawChatLayout) !== -1) {
+            chatLayoutVal = rawChatLayout;
+          }
+          const rawChat = localStorage.getItem(chatPrefDefaults.appearanceStorageKey);
           if (rawChat) {
             const chatPrefs = JSON.parse(rawChat);
             if (typeof chatPrefs.chatHue === "number" && Number.isFinite(chatPrefs.chatHue)) {
               chatHueNum = Math.min(360, Math.max(0, Math.round(chatPrefs.chatHue)));
             }
-            if (
-              chatPrefs.chatBgStyle === "wallpaper" ||
-              chatPrefs.chatBgStyle === "solid" ||
-              chatPrefs.chatBgStyle === "dots" ||
-              chatPrefs.chatBgStyle === "glow"
-            ) {
+            if (chatPrefDefaults.validBgStyles.indexOf(chatPrefs.chatBgStyle) !== -1) {
               chatBgVal = chatPrefs.chatBgStyle;
             } else if (chatPrefs.chatWallpaperEnabled === false) {
               chatBgVal = "solid";
             }
-            if (chatPrefs.chatDensity === "compact") {
-              chatDensityVal = "compact";
+            if (chatPrefDefaults.validDensities.indexOf(chatPrefs.chatDensity) !== -1) {
+              chatDensityVal = chatPrefs.chatDensity;
             }
-            if (chatPrefs.chatFontSize === "sm" || chatPrefs.chatFontSize === "lg") {
+            if (chatPrefDefaults.validFontSizes.indexOf(chatPrefs.chatFontSize) !== -1) {
               chatFontVal = chatPrefs.chatFontSize;
             }
             if (chatPrefs.selectedWallpapers && typeof chatPrefs.selectedWallpapers === "object") {
-              ["left", "center", "right", "input"].forEach(function (slot) {
+              chatSlots.forEach(function (slot) {
                 const candidate = chatPrefs.selectedWallpapers[slot];
                 if (candidate === "") {
                   selectedMap[slot] = "";
@@ -492,6 +582,8 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
           }
         } catch (_) {}
 
+        chatRoot.setAttribute("data-chat-theme", chatThemeVal);
+        chatRoot.setAttribute("data-chat-layout", chatLayoutVal);
         chatRoot.removeAttribute("data-chat-scheme");
         chatRoot.removeAttribute("data-chat-wallpaper");
         chatRoot.style.removeProperty("--chat-bg-dim");
@@ -501,7 +593,7 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         chatRoot.setAttribute("data-chat-density", chatDensityVal);
         chatRoot.setAttribute("data-chat-font-size", chatFontVal);
         chatRoot.setAttribute("data-chat-custom-hue", "true");
-        ["left", "center", "right", "input"].forEach(function (slot) {
+        chatSlots.forEach(function (slot) {
           const itemId = selectedMap[slot] || "";
           const baseItem = wpItems.find(function (i) { return i.id === itemId && i.slot === slot; }) || null;
           const override = isChatDevEnv && devOverrides ? (devOverrides[itemId] || null) : null;
@@ -510,17 +602,17 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
           const fit = src && (src.fit === "contain" || src.fit === "cover") ? src.fit : (mode === "sticker" ? "contain" : "cover");
           const opacity = src && typeof src.opacity === "number" && Number.isFinite(src.opacity)
             ? Math.min(1, Math.max(0.05, src.opacity))
-            : 0.2;
+            : chatPrefDefaults.defaultWallpaperOpacity;
           const scale = src && typeof src.scale === "number" && Number.isFinite(src.scale)
             ? Math.min(3.5, Math.max(0.15, src.scale))
-            : 1;
+            : chatPrefDefaults.defaultTransform.scale;
           const offsetX = src && typeof src.offsetX === "number" && Number.isFinite(src.offsetX)
             ? Math.min(200, Math.max(-200, Math.round(src.offsetX)))
-            : 0;
+            : chatPrefDefaults.defaultTransform.offsetX;
           const offsetY = src && typeof src.offsetY === "number" && Number.isFinite(src.offsetY)
             ? Math.min(200, Math.max(-200, Math.round(src.offsetY)))
-            : 0;
-          const blurEnabled = src && typeof src.blurEnabled === "boolean" ? src.blurEnabled : false;
+            : chatPrefDefaults.defaultTransform.offsetY;
+          const blurEnabled = src && typeof src.blurEnabled === "boolean" ? src.blurEnabled : chatPrefDefaults.defaultTransform.blurEnabled;
           const blur = src && typeof src.blur === "number" && Number.isFinite(src.blur)
             ? Math.min(30, Math.max(0, src.blur))
             : 0;
@@ -534,12 +626,6 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
           chatRoot.style.setProperty("--chat-bg-" + slot + "-blur", (blurEnabled ? blur : 0) + "px");
         });
         chatRoot.style.setProperty("--chat-hue", String(chatHueNum));
-        if (
-          !chatRoot.hasAttribute("data-theme-skin") ||
-          chatRoot.getAttribute("data-theme-skin") === "firefly"
-        ) {
-          chatRoot.style.setProperty("--hue", String(chatHueNum));
-        }
         const browserThemeMeta = document.querySelector('meta[name="theme-color"]');
         if (browserThemeMeta && getComputedStyle(chatRoot).getPropertyValue("--chat-edge-bg")) {
           browserThemeMeta.setAttribute("content", getComputedStyle(chatRoot).backgroundColor);
@@ -560,58 +646,68 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
             ? (storedCustom || ((storedHue && storedHue !== "165") ? storedHue : configHue))
             : configHue;
 
-        // 若处于非自定义模式（即预设模式或跟随壁纸模式），在首屏解析时直接选定随机壁纸并秒开对应的预设色相
-        if (hueMode !== "custom" && wallpaperSrcList) {
+        // 首屏确定性解析当前主题站点主壁纸（直接调用唯一决策器，不再各自手写）
+        if (wallpaperSrcList || siteWallpaperRuntimeConfig) {
           try {
             const isMobile = window.innerWidth < 1024;
-            let dtList = [];
-            let mbList = [];
-            if (typeof wallpaperSrcList === "object" && wallpaperSrcList !== null) {
-              if (Array.isArray(wallpaperSrcList)) {
-                dtList = wallpaperSrcList;
-              } else {
-                dtList = Array.isArray(wallpaperSrcList.desktop)
-                  ? wallpaperSrcList.desktop
-                  : (typeof wallpaperSrcList.desktop === "string" ? [wallpaperSrcList.desktop] : []);
-                mbList = Array.isArray(wallpaperSrcList.mobile)
-                  ? wallpaperSrcList.mobile
-                  : (typeof wallpaperSrcList.mobile === "string" ? [wallpaperSrcList.mobile] : []);
-              }
-            } else if (typeof wallpaperSrcList === "string") {
-              dtList = [wallpaperSrcList];
-              mbList = [wallpaperSrcList];
-            }
-            const activeList = isMobile
-              ? (mbList.length > 0 ? mbList : dtList)
-              : (dtList.length > 0 ? dtList : mbList);
+            const resolvedWp = window.__lengxiResolveEffectiveWallpaper("", !isMobile);
+            let chosenSrc = resolvedWp ? resolvedWp.src : "";
+            let assetDefaultHue = resolvedWp ? resolvedWp.defaultHue : undefined;
 
-            if (activeList.length > 0) {
-              const chosenSrc = activeList[Math.floor(Math.random() * activeList.length)];
+            if (!chosenSrc && wallpaperSrcList) {
+              let dtList = [];
+              let mbList = [];
+              if (typeof wallpaperSrcList === "object" && wallpaperSrcList !== null) {
+                if (Array.isArray(wallpaperSrcList)) {
+                  dtList = wallpaperSrcList;
+                } else {
+                  dtList = Array.isArray(wallpaperSrcList.desktop)
+                    ? wallpaperSrcList.desktop
+                    : (typeof wallpaperSrcList.desktop === "string" ? [wallpaperSrcList.desktop] : []);
+                  mbList = Array.isArray(wallpaperSrcList.mobile)
+                    ? wallpaperSrcList.mobile
+                    : (typeof wallpaperSrcList.mobile === "string" ? [wallpaperSrcList.mobile] : []);
+                }
+              } else if (typeof wallpaperSrcList === "string") {
+                dtList = [wallpaperSrcList];
+                mbList = [wallpaperSrcList];
+              }
+              const activeList = isMobile
+                ? (mbList.length > 0 ? mbList : dtList)
+                : (dtList.length > 0 ? dtList : mbList);
+              if (activeList.length > 0) {
+                chosenSrc = activeList[0];
+              }
+            }
+
+            if (chosenSrc) {
               window.__initialWallpaperSrc = chosenSrc;
 
-              let clean = chosenSrc.split("?")[0].split("#")[0];
-              try {
-                if (clean.startsWith("http://") || clean.startsWith("https://")) {
-                  clean = new URL(clean).pathname;
-                }
-              } catch (_) {}
-              try {
-                clean = decodeURIComponent(clean);
-              } catch (_) {}
-              const file = clean.split("/").pop() || "";
-              const name = file.replace(/\.[^.]+$/, "");
+              if (hueMode !== "custom") {
+                let clean = chosenSrc.split("?")[0].split("#")[0];
+                try {
+                  if (clean.startsWith("http://") || clean.startsWith("https://")) {
+                    clean = new URL(clean).pathname;
+                  }
+                } catch (_) {}
+                try {
+                  clean = decodeURIComponent(clean);
+                } catch (_) {}
+                const file = clean.split("/").pop() || "";
+                const name = file.replace(/\.[^.]+$/, "");
 
-              if (hueMode === "auto") {
-                const extractedHues = JSON.parse(localStorage.getItem("extractedWallpaperHues") || "{}");
-                const cached = extractedHues[clean] ?? extractedHues[file] ?? extractedHues[name];
-                if (typeof cached === "number") hue = String(cached);
-              } else {
-                // 默认预设模式：直接读取已配好的壁纸预设色相（支持用户本地预设与项目级预设）
-                const userPresets = JSON.parse(localStorage.getItem("wallpaperHuePresets") || "{}");
-                const preset =
-                  userPresets[clean] ?? userPresets[file] ?? userPresets[name] ??
-                  wallpaperHuePresets[clean] ?? wallpaperHuePresets[file] ?? wallpaperHuePresets[name];
-                if (typeof preset === "number") hue = String(preset);
+                if (hueMode === "auto") {
+                  const extractedHues = JSON.parse(localStorage.getItem("extractedWallpaperHues") || "{}");
+                  const cached = extractedHues[clean] ?? extractedHues[file] ?? extractedHues[name];
+                  if (typeof cached === "number") hue = String(cached);
+                } else {
+                  const userPresets = JSON.parse(localStorage.getItem("wallpaperHuePresets") || "{}");
+                  const preset =
+                    userPresets[clean] ?? userPresets[file] ?? userPresets[name] ??
+                    wallpaperHuePresets[clean] ?? wallpaperHuePresets[file] ?? wallpaperHuePresets[name] ??
+                    assetDefaultHue;
+                  if (typeof preset === "number") hue = String(preset);
+                }
               }
             }
           } catch (_) {}
@@ -640,7 +736,9 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         ? localStorage.getItem("fullscreenLayout")
         : null;
       if (!isFullscreenLayoutSwitchable) {
-        localStorage.removeItem("fullscreenLayout");
+        try {
+          localStorage.removeItem("fullscreenLayout");
+        } catch (_) {}
       }
       const userFullscreenLayout =
         storedFullscreenLayout === "hero" || storedFullscreenLayout === "classic"

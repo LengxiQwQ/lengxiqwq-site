@@ -196,7 +196,7 @@ const wallpaperPosition = state.isFullscreenMode
     </div>
     )}
 
-    <!-- 壁纸轮播脚本（基于 CSS transition） -->
+    <!-- 壁纸轮播脚本（基于 CSS transition，消费 Layout 挂载的唯一壁纸决策器） -->
     {state.hasMultipleImages && (
     <script is:inline data-swup-ignore-script>
         (function initBannerCarousel() {
@@ -212,9 +212,13 @@ const wallpaperPosition = state.isFullscreenMode
 
             function isCarouselEnabled() {
                 if (!switchable) return defaultEnabled;
-                var stored = localStorage.getItem('bannerCarouselEnabled');
-                if (stored === null) return defaultEnabled;
-                return stored === 'true';
+                try {
+                    var stored = localStorage.getItem('bannerCarouselEnabled');
+                    if (stored === null) return defaultEnabled;
+                    return stored === 'true';
+                } catch (_) {
+                    return defaultEnabled;
+                }
             }
 
             function isBannerWallpaperMode() {
@@ -243,13 +247,18 @@ const wallpaperPosition = state.isFullscreenMode
             }
 
             // 把 <template> 里的图片实例化进 DOM —— 插入的那一刻才开始下载
-            function materialize(slideEl, high) {
+            function materialize(slideEl, high, overrideSrc) {
                 if (!slideEl) return false;
                 var tpl = slideEl.querySelector('template');
                 if (!tpl) return false;
                 var frag = tpl.content.cloneNode(true);
                 var img = frag.querySelector('img');
                 if (img) {
+                    if (overrideSrc) {
+                        img.removeAttribute('srcset');
+                        img.setAttribute('src', overrideSrc);
+                        img.setAttribute('data-wallpaper-src', overrideSrc);
+                    }
                     img.setAttribute('draggable', 'false');
                     img.addEventListener('dragstart', function (e) { e.preventDefault(); });
                 }
@@ -327,8 +336,71 @@ const wallpaperPosition = state.isFullscreenMode
                 }
             }
 
-            function activateSpecificSlide(slideEl, immediate, forceVisible) {
+            function srcMatches(candidate, target) {
+                if (!candidate || !target) return false;
+                return candidate === target || target.indexOf(candidate) !== -1 || candidate.indexOf(target) !== -1;
+            }
+
+            function isSrcInList(src, list) {
+                if (!src || !Array.isArray(list)) return false;
+                for (var i = 0; i < list.length; i++) {
+                    if (srcMatches(src, list[i])) return true;
+                }
+                return false;
+            }
+
+            function isSlideAlreadyActiveWithSrc(slideEl, desiredSrc, expectedForceVisible) {
+                if (!slideEl || !slideEl.classList.contains('active')) return false;
+                if (Boolean(expectedForceVisible) !== slideEl.classList.contains('chat-force-visible')) return false;
+                if (slideEl.querySelector('template')) return false;
+                var activeSlides = container.querySelectorAll('.slide-item.active');
+                if (activeSlides.length !== 1 || activeSlides[0] !== slideEl) return false;
+                var activeImg = slideEl.querySelector('img');
+                if (!activeImg) return false;
+                if (desiredSrc) {
+                    var slideSrc = slideEl.getAttribute('data-wallpaper-src') || '';
+                    var imgAttrSrc = activeImg.getAttribute('data-wallpaper-src') || '';
+                    if (!srcMatches(slideSrc, desiredSrc)) return false;
+                    if (imgAttrSrc && !srcMatches(imgAttrSrc, desiredSrc)) return false;
+                    if (!imgAttrSrc && slideEl.getAttribute('data-original-wallpaper-src')) {
+                        if (!srcMatches(activeImg.getAttribute('src') || '', desiredSrc)) return false;
+                    }
+                    if (!srcMatches(window.__currentWallpaperSrc || '', desiredSrc)) return false;
+                }
+                return true;
+            }
+
+            /**
+             * 为不在预设 <template> 列表中的非预设壁纸挑选覆盖载体：
+             * 1. 优先复用已承载 targetSrc 的 slide；
+             * 2. 其次挑选原生图不属于当前主题 allowedSrcs 的 slide（保留同主题允许预设图不被覆写且支持平滑切图）；
+             * 3. 兜底当前 active slide（配合 changeToSlide 优先还原逻辑零死锁）。
+             */
+            function pickFallbackOverrideSlide(slides, allowedSrcs, targetSrc) {
+                if (!slides || !slides.length) return null;
+                for (var i = 0; i < slides.length; i++) {
+                    if (targetSrc && srcMatches(slides[i].getAttribute('data-wallpaper-src'), targetSrc)) {
+                        return slides[i];
+                    }
+                }
+                for (var j = 0; j < slides.length; j++) {
+                    var nativeSrc =
+                        slides[j].getAttribute('data-original-wallpaper-src') ||
+                        slides[j].getAttribute('data-wallpaper-src');
+                    if (!isSrcInList(nativeSrc, allowedSrcs)) {
+                        return slides[j];
+                    }
+                }
+                return slides[getCurrentIndex(slides)] || slides[0];
+            }
+
+            function activateSpecificSlide(slideEl, immediate, forceVisible, overrideSrc) {
                 if (!slideEl) return;
+                var origSrc = slideEl.getAttribute('data-original-wallpaper-src');
+                var desiredSrc = overrideSrc || origSrc || slideEl.getAttribute('data-wallpaper-src') || '';
+                if (isSlideAlreadyActiveWithSrc(slideEl, desiredSrc, forceVisible)) {
+                    return;
+                }
                 var allSlides = container.querySelectorAll('.slide-item');
                 if (immediate) slideEl.style.transition = 'none';
                 for (var a = 0; a < allSlides.length; a++) {
@@ -337,8 +409,25 @@ const wallpaperPosition = state.isFullscreenMode
                 if (forceVisible) {
                     slideEl.classList.add('chat-force-visible');
                 }
+                if (overrideSrc) {
+                    if (!origSrc) {
+                        slideEl.setAttribute('data-original-wallpaper-src', slideEl.getAttribute('data-wallpaper-src') || '');
+                    }
+                    slideEl.setAttribute('data-wallpaper-src', overrideSrc);
+                } else if (origSrc && slideEl.getAttribute('data-wallpaper-src') !== origSrc) {
+                    slideEl.setAttribute('data-wallpaper-src', origSrc);
+                }
                 slideEl.classList.add('active');
-                materialize(slideEl, Boolean(immediate));
+                var materializedNow = materialize(slideEl, Boolean(immediate), overrideSrc);
+                if (!materializedNow) {
+                    var activeImg = slideEl.querySelector('img');
+                    var targetImgSrc = overrideSrc || origSrc || '';
+                    if (activeImg && targetImgSrc && activeImg.getAttribute('src') !== targetImgSrc) {
+                        activeImg.removeAttribute('srcset');
+                        activeImg.setAttribute('src', targetImgSrc);
+                        activeImg.setAttribute('data-wallpaper-src', targetImgSrc);
+                    }
+                }
                 notifyWallpaperChange(slideEl);
                 if (immediate) {
                     requestAnimationFrame(function () {
@@ -350,8 +439,10 @@ const wallpaperPosition = state.isFullscreenMode
             function findSlideIndexBySrc(slideList, targetSrc) {
                 if (!targetSrc) return -1;
                 for (var i = 0; i < slideList.length; i++) {
-                    var s = slideList[i].getAttribute('data-wallpaper-src');
-                    if (s === targetSrc || (s && targetSrc.indexOf(s) !== -1) || (s && s.indexOf(targetSrc) !== -1)) {
+                    var nativeSrc =
+                        slideList[i].getAttribute('data-original-wallpaper-src') ||
+                        slideList[i].getAttribute('data-wallpaper-src');
+                    if (srcMatches(nativeSrc, targetSrc)) {
                         return i;
                     }
                 }
@@ -360,30 +451,96 @@ const wallpaperPosition = state.isFullscreenMode
 
             function changeToSlide(targetIndex, resetProgress) {
                 var slides = getVisibleSlides();
-                if (slides.length <= 1) return;
+                if (!slides.length) return;
                 if (transitioning) return;
+
+                var nextIndex = targetIndex;
+                if (nextIndex >= slides.length) nextIndex = 0;
+                else if (nextIndex < 0) nextIndex = slides.length - 1;
+
+                var targetSlide = slides[nextIndex];
+                var origPresetSrc = targetSlide.getAttribute('data-original-wallpaper-src');
+                var needsPresetRestore = Boolean(
+                    origPresetSrc && targetSlide.getAttribute('data-wallpaper-src') !== origPresetSrc
+                );
+
+                if (slides.length <= 1 && !needsPresetRestore) return;
 
                 var allSlides = container.querySelectorAll('.slide-item');
                 for (var c = 0; c < allSlides.length; c++) {
                     allSlides[c].classList.remove('chat-force-visible');
                 }
 
-                var nextIndex = targetIndex;
-                if (nextIndex >= slides.length) nextIndex = 0;
-                else if (nextIndex < 0) nextIndex = slides.length - 1;
-
                 var currentIndex = getCurrentIndex(slides);
-                if (nextIndex === currentIndex && slides[nextIndex].classList.contains('active')) return;
+                if (!needsPresetRestore && nextIndex === currentIndex && targetSlide.classList.contains('active')) {
+                    return;
+                }
+
+                // 若目标预设 slide 曾被非预设覆盖图覆写，先无损还原其原生预设图（早于早退判定，杜绝轮播死锁）
+                if (needsPresetRestore) {
+                    targetSlide.setAttribute('data-wallpaper-src', origPresetSrc);
+                    var presetImg = targetSlide.querySelector('img');
+                    if (presetImg && presetImg.getAttribute('src') !== origPresetSrc) {
+                        presetImg.removeAttribute('srcset');
+                        presetImg.setAttribute('src', origPresetSrc);
+                        presetImg.setAttribute('data-wallpaper-src', origPresetSrc);
+                    }
+                }
 
                 // 目标图可能还躺在 <template> 里，先实例化再切
-                materialize(slides[nextIndex], false);
+                materialize(targetSlide, false);
                 materializeAhead(slides, nextIndex);
 
                 applySlideChange(slides, nextIndex);
-                notifyWallpaperChange(slides[nextIndex], false);
+                notifyWallpaperChange(targetSlide);
 
                 if (resetProgress !== false && appState.isPlaying) {
                     startAutoPlay();
+                }
+            }
+
+            /** 在当前主题允许的壁纸集合内轮播/切图（单图主题保持锁定在绑定图且不冗余广播，多图主题仅在允许集合内循环） */
+            function cycleAllowedThemeWallpaper(step, resetProgress) {
+                var resolved = resolveEffectiveWallpaperForActiveTheme();
+                var allowedSrcs = resolved && Array.isArray(resolved.allowedSrcs) ? resolved.allowedSrcs : [];
+                if (allowedSrcs.length <= 1) {
+                    if (appState.isPreviewingWallpaper) return;
+                    if (allowedSrcs.length === 1) {
+                        var curSlides = getVisibleSlides();
+                        var curActiveSlide = curSlides[getCurrentIndex(curSlides)];
+                        if (
+                            curActiveSlide &&
+                            isSlideAlreadyActiveWithSrc(curActiveSlide, allowedSrcs[0], false)
+                        ) {
+                            return;
+                        }
+                        syncBoundThemeWallpaper(false);
+                    }
+                    return;
+                }
+                appState.isPreviewingWallpaper = false;
+                var currentSrc = window.__currentWallpaperSrc || (resolved ? resolved.src : '');
+                var curIdx = -1;
+                for (var i = 0; i < allowedSrcs.length; i++) {
+                    if (srcMatches(currentSrc, allowedSrcs[i])) {
+                        curIdx = i;
+                        break;
+                    }
+                }
+                var nextIdx = ((curIdx < 0 ? 0 : curIdx) + step + allowedSrcs.length) % allowedSrcs.length;
+                var nextSrc = allowedSrcs[nextIdx];
+                var slides = getVisibleSlides();
+                var visIdx = findSlideIndexBySrc(slides, nextSrc);
+                if (visIdx >= 0) {
+                    changeToSlide(visIdx, resetProgress);
+                    return;
+                }
+                if (slides.length > 0) {
+                    var fallbackSlide = pickFallbackOverrideSlide(slides, allowedSrcs, nextSrc);
+                    activateSpecificSlide(fallbackSlide, false, false, nextSrc);
+                    if (resetProgress !== false && appState.isPlaying) {
+                        startAutoPlay();
+                    }
                 }
             }
 
@@ -403,21 +560,34 @@ const wallpaperPosition = state.isFullscreenMode
                 isPlaying: false,
                 autoPlayTimer: null,
                 touchStartX: 0,
-                touchEndX: 0
+                touchEndX: 0,
+                isPreviewingWallpaper: false,
+                manuallyPaused: false
             };
+
+            function hasMultipleAllowedWallpapers() {
+                var resolved = resolveEffectiveWallpaperForActiveTheme();
+                if (!resolved || !Array.isArray(resolved.allowedSrcs)) return true;
+                return resolved.allowedSrcs.length > 1;
+            }
 
             function startAutoPlay() {
                 stopAutoPlay();
                 if (document.documentElement.hasAttribute('data-chat-page')) return;
+                if (document.documentElement.hasAttribute('data-home-theme-active')) return;
+                if (appState.isPreviewingWallpaper || appState.manuallyPaused) return;
                 if (!isCarouselEnabled()) return;
                 if (!isBannerWallpaperMode()) return;
+                if (!hasMultipleAllowedWallpapers()) return;
 
                 appState.isPlaying = true;
                 appState.autoPlayTimer = setTimeout(function advance() {
                     if (!appState.isPlaying) return;
-                    var slides = getVisibleSlides();
-                    var currentIdx = getCurrentIndex(slides);
-                    changeToSlide(currentIdx + 1, false);
+                    if (!hasMultipleAllowedWallpapers() || appState.isPreviewingWallpaper) {
+                        stopAutoPlay();
+                        return;
+                    }
+                    cycleAllowedThemeWallpaper(1, false);
                     appState.autoPlayTimer = setTimeout(advance, interval);
                 }, interval);
             }
@@ -430,22 +600,42 @@ const wallpaperPosition = state.isFullscreenMode
                 }
             }
 
-            // 键盘控制
+            function reconcileAutoPlay() {
+                if (
+                    !document.documentElement.hasAttribute('data-home-theme-active') &&
+                    !document.documentElement.hasAttribute('data-chat-page') &&
+                    !appState.isPreviewingWallpaper &&
+                    !appState.manuallyPaused &&
+                    isCarouselEnabled() &&
+                    isBannerWallpaperMode() &&
+                    hasMultipleAllowedWallpapers()
+                ) {
+                    if (!appState.isPlaying) startAutoPlay();
+                } else {
+                    stopAutoPlay();
+                }
+            }
+
+            // 键盘控制（严格限定在当前主题允许壁纸集合内，保留原有 Space 暂停/恢复）
             document.addEventListener('keydown', function(e) {
                 if (!isBannerWallpaperMode() || !isCarouselEnabled()) return;
                 if (e.key === 'ArrowRight') {
-                    var slides = getVisibleSlides();
-                    changeToSlide(getCurrentIndex(slides) + 1);
+                    cycleAllowedThemeWallpaper(1, true);
                 } else if (e.key === 'ArrowLeft') {
-                    var slides2 = getVisibleSlides();
-                    changeToSlide(getCurrentIndex(slides2) - 1);
+                    cycleAllowedThemeWallpaper(-1, true);
                 } else if (e.key === ' ') {
                     e.preventDefault();
-                    appState.isPlaying ? stopAutoPlay() : startAutoPlay();
+                    if (appState.isPlaying) {
+                        appState.manuallyPaused = true;
+                        stopAutoPlay();
+                    } else {
+                        appState.manuallyPaused = false;
+                        startAutoPlay();
+                    }
                 }
             });
 
-            // 触屏滑动
+            // 触屏滑动（严格限定在当前主题允许壁纸集合内）
             document.addEventListener('touchstart', function(e) {
                 appState.touchStartX = e.changedTouches[0].screenX;
             }, { passive: true });
@@ -454,19 +644,23 @@ const wallpaperPosition = state.isFullscreenMode
                 appState.touchEndX = e.changedTouches[0].screenX;
                 var diff = appState.touchEndX - appState.touchStartX;
                 if (Math.abs(diff) > 50) {
-                    var slides = getVisibleSlides();
-                    if (diff > 0) changeToSlide(getCurrentIndex(slides) - 1);
-                    else changeToSlide(getCurrentIndex(slides) + 1);
+                    if (diff > 0) cycleAllowedThemeWallpaper(-1, true);
+                    else cycleAllowedThemeWallpaper(1, true);
                 }
             }, { passive: true });
 
             // 事件监听
             window.addEventListener('bannerCarouselChange', function(e) {
-                e.detail && e.detail.enabled ? startAutoPlay() : stopAutoPlay();
+                if (e.detail && e.detail.enabled) {
+                    appState.manuallyPaused = false;
+                    startAutoPlay();
+                } else {
+                    stopAutoPlay();
+                }
             });
             window.addEventListener('wallpaperModeChange', function(e) {
                 if (e.detail && (e.detail.mode === 'banner' || e.detail.mode === 'fullscreen')) {
-                    if (isCarouselEnabled()) startAutoPlay();
+                    reconcileAutoPlay();
                 } else {
                     stopAutoPlay();
                 }
@@ -478,22 +672,39 @@ const wallpaperPosition = state.isFullscreenMode
                     stopAutoPlay();
                 }
                 if (e.detail.restoreBlogDefault) {
+                    appState.isPreviewingWallpaper = false;
                     if (slides.length > 0) {
-                        var restoreIdx = slides.length > 1 ? Math.floor(Math.random() * slides.length) : 0;
-                        activateSpecificSlide(slides[restoreIdx], Boolean(e.detail.immediate), false);
-                        if (isCarouselEnabled() && isBannerWallpaperMode()) {
-                            startAutoPlay();
+                        var boundRestoreSrc = resolveBoundWallpaperSrcForActiveTheme();
+                        if (boundRestoreSrc) {
+                            syncBoundThemeWallpaper(Boolean(e.detail.immediate));
+                        } else {
+                            activateSpecificSlide(slides[0], Boolean(e.detail.immediate), false);
                         }
+                        reconcileAutoPlay();
                     }
                     return;
                 }
+                if (e.detail.previewOnly) {
+                    appState.isPreviewingWallpaper = true;
+                    stopAutoPlay();
+                } else if (e.detail.src) {
+                    appState.isPreviewingWallpaper = false;
+                }
                 if (!slides.length && !e.detail.src) return;
                 if (e.detail.action === 'prev') {
-                    changeToSlide(getCurrentIndex(slides) - 1);
+                    if (e.detail.previewOnly) {
+                        changeToSlide(getCurrentIndex(slides) - 1);
+                    } else {
+                        cycleAllowedThemeWallpaper(-1, true);
+                    }
                     return;
                 }
                 if (e.detail.action === 'next') {
-                    changeToSlide(getCurrentIndex(slides) + 1);
+                    if (e.detail.previewOnly) {
+                        changeToSlide(getCurrentIndex(slides) + 1);
+                    } else {
+                        cycleAllowedThemeWallpaper(1, true);
+                    }
                     return;
                 }
                 if (e.detail.src) {
@@ -505,8 +716,8 @@ const wallpaperPosition = state.isFullscreenMode
                         } else {
                             changeToSlide(visIdx);
                         }
-                        if (!e.detail.pauseCarousel && e.detail.resumeCarousel && isCarouselEnabled() && isBannerWallpaperMode()) {
-                            startAutoPlay();
+                        if (!e.detail.previewOnly && !e.detail.pauseCarousel && e.detail.resumeCarousel) {
+                            reconcileAutoPlay();
                         }
                         return;
                     }
@@ -517,15 +728,60 @@ const wallpaperPosition = state.isFullscreenMode
                         return;
                     }
                 }
-                if (typeof e.detail.index === 'number') {
+                if (typeof e.detail.index === 'number' && e.detail.previewOnly) {
                     changeToSlide(e.detail.index);
                 }
             });
 
+            function resolveEffectiveWallpaperForActiveTheme() {
+                if (typeof window.__lengxiResolveEffectiveWallpaper === 'function') {
+                    return window.__lengxiResolveEffectiveWallpaper();
+                }
+                return null;
+            }
+
+            function resolveBoundWallpaperSrcForActiveTheme() {
+                var resolved = resolveEffectiveWallpaperForActiveTheme();
+                return resolved && resolved.src ? resolved.src : '';
+            }
+
+            function syncBoundThemeWallpaper(immediate) {
+                if (
+                    document.documentElement.hasAttribute('data-home-theme-active') ||
+                    document.documentElement.hasAttribute('data-chat-page') ||
+                    document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
+                ) return;
+                var resolved = resolveEffectiveWallpaperForActiveTheme();
+                var targetSrc = resolved && resolved.src ? resolved.src : '';
+                if (!targetSrc) return;
+                var slides = getVisibleSlides();
+                var visIdx = findSlideIndexBySrc(slides, targetSrc);
+                if (visIdx >= 0) {
+                    activateSpecificSlide(slides[visIdx], Boolean(immediate), false);
+                    if (isCarouselEnabled()) materializeAhead(slides, visIdx);
+                    return;
+                }
+                var allSlides = container.querySelectorAll('.slide-item');
+                var anyIdx = findSlideIndexBySrc(allSlides, targetSrc);
+                if (anyIdx >= 0) {
+                    activateSpecificSlide(allSlides[anyIdx], Boolean(immediate), true);
+                    return;
+                }
+                // 目标壁纸不在原流萤 <template> 列表时（例如开发样例或备选目录图），挑选非同主题允许预设 slide 覆写
+                if (slides.length > 0) {
+                    var allowedSrcs = resolved && Array.isArray(resolved.allowedSrcs) ? resolved.allowedSrcs : [];
+                    var fallbackSlide = pickFallbackOverrideSlide(slides, allowedSrcs, targetSrc);
+                    activateSpecificSlide(fallbackSlide, Boolean(immediate), false, targetSrc);
+                }
+            }
+
             var firstSlideMaterialized = false;
 
             function initFirstSlideIfAllowed() {
-                if (firstSlideMaterialized) return;
+                if (firstSlideMaterialized) {
+                    syncBoundThemeWallpaper(false);
+                    return;
+                }
                 if (
                     document.documentElement.hasAttribute('data-home-theme-active') ||
                     document.documentElement.hasAttribute('data-chat-page') ||
@@ -534,30 +790,34 @@ const wallpaperPosition = state.isFullscreenMode
                 ) return;
                 firstSlideMaterialized = true;
 
-                // 随机首张：只有被抽中的这一张会真的下载，其余仍留在 <template> 里
-                // 优先与 <head> 中秒开预选的壁纸同步，确保首帧主题色与壁纸零闪烁秒对齐
-                var slides = getVisibleSlides();
-                var firstSlide = null;
-                var isForcedMobileSlide = false;
-                if (window.__initialWallpaperSrc) {
-                    var initVisIdx = findSlideIndexBySrc(slides, window.__initialWallpaperSrc);
-                    if (initVisIdx >= 0) {
-                        firstSlide = slides[initVisIdx];
-                    } else {
-                        var initAllSlides = container.querySelectorAll('.slide-item');
-                        var initAnyIdx = findSlideIndexBySrc(initAllSlides, window.__initialWallpaperSrc);
-                        if (initAnyIdx >= 0) {
-                            firstSlide = initAllSlides[initAnyIdx];
-                            isForcedMobileSlide = true;
+                // 优先解析当前主题固定/选定的站点主壁纸（确定性首图，含备选/开发目录非预设图兜底，不再随机跳图）
+                var boundInitSrc = resolveBoundWallpaperSrcForActiveTheme();
+                if (boundInitSrc) {
+                    syncBoundThemeWallpaper(true);
+                } else {
+                    var slides = getVisibleSlides();
+                    var firstSlide = null;
+                    var isForcedMobileSlide = false;
+                    var preferredSrc = window.__initialWallpaperSrc;
+                    if (preferredSrc) {
+                        var initVisIdx = findSlideIndexBySrc(slides, preferredSrc);
+                        if (initVisIdx >= 0) {
+                            firstSlide = slides[initVisIdx];
+                        } else {
+                            var initAllSlides = container.querySelectorAll('.slide-item');
+                            var initAnyIdx = findSlideIndexBySrc(initAllSlides, preferredSrc);
+                            if (initAnyIdx >= 0) {
+                                firstSlide = initAllSlides[initAnyIdx];
+                                isForcedMobileSlide = true;
+                            }
                         }
                     }
+                    if (!firstSlide && slides.length > 0) {
+                        firstSlide = slides[0];
+                    }
+                    // .slide-item 自带 1000ms 的 opacity 过渡，首张不该吃它（它是 LCP 元素）。
+                    activateSpecificSlide(firstSlide, true, isForcedMobileSlide);
                 }
-                if (!firstSlide && slides.length > 0) {
-                    var randIdx = slides.length > 1 ? Math.floor(Math.random() * slides.length) : 0;
-                    firstSlide = slides[randIdx];
-                }
-                // .slide-item 自带 1000ms 的 opacity 过渡，首张不该吃它（它是 LCP 元素）。
-                activateSpecificSlide(firstSlide, true, isForcedMobileSlide);
 
                 // 空闲时预取下一张（轮播关掉时其余图片永远不会显示，一张都不下）
                 if (isCarouselEnabled()) {
@@ -580,8 +840,21 @@ const wallpaperPosition = state.isFullscreenMode
 
             initFirstSlideIfAllowed();
 
-            document.addEventListener('swup:content:replace', initFirstSlideIfAllowed);
-            window.addEventListener('lengxi:home-theme-change', initFirstSlideIfAllowed);
+            document.addEventListener('swup:content:replace', function () {
+                initFirstSlideIfAllowed();
+                reconcileAutoPlay();
+            });
+            window.addEventListener('lengxi:home-theme-change', function () {
+                appState.isPreviewingWallpaper = false;
+                appState.manuallyPaused = false;
+                initFirstSlideIfAllowed();
+                reconcileAutoPlay();
+            });
+            window.addEventListener('lengxi:site-wallpaper-change', function () {
+                appState.isPreviewingWallpaper = false;
+                syncBoundThemeWallpaper(false);
+                reconcileAutoPlay();
+            });
             window.addEventListener('wallpaperModeChange', initFirstSlideIfAllowed);
 
             // 断点跨过 1024px 时，另一侧那组还没有实例化过的 active，需要补上
@@ -589,12 +862,18 @@ const wallpaperPosition = state.isFullscreenMode
                 var lgQuery = window.matchMedia('(min-width: 1024px)');
                 var onBreakpointChange = function () {
                     if (
+                        document.documentElement.hasAttribute('data-home-theme-active') ||
                         document.documentElement.hasAttribute('data-chat-page') ||
                         document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
                         document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
                     ) return;
                     var s = getVisibleSlides();
                     if (!s.length) return;
+                    var boundSrc = resolveBoundWallpaperSrcForActiveTheme();
+                    if (boundSrc) {
+                        syncBoundThemeWallpaper(true);
+                        return;
+                    }
                     var hasActive = false;
                     for (var i = 0; i < s.length; i++) {
                         if (s[i].classList.contains('active')) { hasActive = true; break; }
@@ -610,9 +889,7 @@ const wallpaperPosition = state.isFullscreenMode
             }
 
             // 启动
-            if (isCarouselEnabled() && isBannerWallpaperMode()) {
-                startAutoPlay();
-            }
+            reconcileAutoPlay();
 
             container.addEventListener('dragstart', function (e) { e.preventDefault(); });
             var wrapper = document.getElementById('wallpaper-wrapper');
@@ -623,12 +900,20 @@ const wallpaperPosition = state.isFullscreenMode
     </script>
     )}
 
-    <!-- 单图模式：只实例化当前断点匹配的那一侧 -->
+    <!-- 单图模式：只实例化当前断点匹配的那一侧，消费 Layout 挂载的唯一壁纸决策器 -->
     {!state.hasMultipleImages && (
     <script is:inline data-swup-ignore-script>
         (function initBannerSingle() {
             var container = document.getElementById('banner-images-container');
             if (!container) return;
+
+            function resolveBoundSingleSrc() {
+                if (typeof window.__lengxiResolveEffectiveWallpaper === 'function') {
+                    var resolved = window.__lengxiResolveEffectiveWallpaper();
+                    return resolved && resolved.src ? resolved.src : '';
+                }
+                return '';
+            }
 
             function notify(slot) {
                 if (!slot) return;
@@ -642,12 +927,17 @@ const wallpaperPosition = state.isFullscreenMode
                 }));
             }
 
-            function materialize(slot, high) {
+            function materialize(slot, high, overrideSrc) {
                 var tpl = slot.querySelector('template');
-                if (!tpl) return;
+                if (!tpl) return false;
                 var frag = tpl.content.cloneNode(true);
                 var img = frag.querySelector('img');
                 if (img) {
+                    if (overrideSrc) {
+                        img.removeAttribute('srcset');
+                        img.setAttribute('src', overrideSrc);
+                        img.setAttribute('data-wallpaper-src', overrideSrc);
+                    }
                     img.setAttribute('draggable', 'false');
                     img.addEventListener('dragstart', function (e) { e.preventDefault(); });
                 }
@@ -665,7 +955,7 @@ const wallpaperPosition = state.isFullscreenMode
                 tpl.remove();
                 // Layout 的全局淡入只扫解析期的图片，克隆进来的要自己接管
                 var ph = slot.querySelector('.lqip-placeholder');
-                if (!img) return;
+                if (!img) return true;
                 function done() {
                     img.style.opacity = '1';
                     if (ph) ph.classList.add('loaded');
@@ -677,27 +967,53 @@ const wallpaperPosition = state.isFullscreenMode
                         if (ph) ph.classList.add('loaded');
                     }, { once: true });
                 }
+                return true;
             }
 
             function sync() {
                 if (
                     document.documentElement.hasAttribute('data-home-theme-active') ||
-                    document.documentElement.hasAttribute('data-chat-page')
+                    document.documentElement.hasAttribute('data-chat-page') ||
+                    document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
+                    document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
                 ) return;
+                var boundSrc = resolveBoundSingleSrc();
                 var all = container.querySelectorAll('.banner-image-slot');
                 var isLg = window.matchMedia ? window.matchMedia('(min-width: 1024px)').matches : window.innerWidth >= 1024;
                 for (var i = 0; i < all.length; i++) {
                     var el = all[i];
                     if (isLg && el.classList.contains('lg:hidden')) continue;
                     if (!isLg && el.classList.contains('hidden') && !el.classList.contains('lg:hidden')) continue;
-                    materialize(el, true);
-                    notify(el);
+                    var prevSrc = el.getAttribute('data-wallpaper-src') || '';
+                    var materializedNow = materialize(el, true, boundSrc);
+                    var srcChanged = false;
+                    if (boundSrc) {
+                        if (prevSrc !== boundSrc) {
+                            el.setAttribute('data-wallpaper-src', boundSrc);
+                            srcChanged = true;
+                        }
+                        if (!materializedNow) {
+                            var img = el.querySelector('img');
+                            if (img && img.getAttribute('src') !== boundSrc) {
+                                img.removeAttribute('srcset');
+                                img.setAttribute('src', boundSrc);
+                                img.setAttribute('data-wallpaper-src', boundSrc);
+                                srcChanged = true;
+                            }
+                        }
+                    }
+                    var effectiveSlotSrc = el.getAttribute('data-wallpaper-src') || '';
+                    if (materializedNow || srcChanged || window.__currentWallpaperSrc !== effectiveSlotSrc) {
+                        notify(el);
+                    }
                 }
             }
 
             sync();
             document.addEventListener('swup:content:replace', sync);
             window.addEventListener('lengxi:home-theme-change', sync);
+            window.addEventListener('lengxi:site-wallpaper-change', sync);
+            window.addEventListener('wallpaperModeChange', sync);
 
             if (window.matchMedia) {
                 var lgQuery = window.matchMedia('(min-width: 1024px)');

@@ -8,6 +8,23 @@ import {
 	type ThemeHueMode,
 } from "./setting-utils";
 
+let currentExtractionToken = 0;
+let currentHeaderThemeToken = 0;
+let activeHueAnimationId: number | null = null;
+
+/** 立即作废在途异步壁纸取色与色相过渡动画，防止旧图晚到或切入聊天室后覆盖当前状态 */
+export function invalidateWallpaperColorExtraction(): void {
+	currentExtractionToken += 1;
+	currentHeaderThemeToken += 1;
+	if (
+		activeHueAnimationId !== null &&
+		typeof cancelAnimationFrame === "function"
+	) {
+		cancelAnimationFrame(activeHueAnimationId);
+		activeHueAnimationId = null;
+	}
+}
+
 /**
  * 将 RGB 转换为 HSL
  * r, g, b 范围: [0, 255]
@@ -119,12 +136,20 @@ export async function extractDominantHue(
 ): Promise<number> {
 	const readyImg = await waitForImage(img);
 	if (!readyImg?.naturalWidth || !readyImg?.naturalHeight) {
-		// 若初次提取超时，但在页面停留期间图片最终加载完成，自动重试一次色彩提取
+		// 若初次提取超时，但在页面停留期间图片最终加载完成，仅当该图仍是当前活跃壁纸且未进入聊天室时再重试
 		if (img && (img.src || img.currentSrc)) {
+			const scheduledToken = currentExtractionToken;
 			const retryOnLateLoad = () => {
 				img.removeEventListener("load", retryOnLateLoad);
-				if (getFollowWallpaperHue()) {
-					handleWallpaperChange(img, true);
+				if (scheduledToken !== currentExtractionToken) return;
+				if (
+					typeof document !== "undefined" &&
+					document.documentElement.hasAttribute("data-chat-page")
+				) {
+					return;
+				}
+				if (getFollowWallpaperHue() && getActiveWallpaperImg() === img) {
+					void handleWallpaperChange(img, true);
 				}
 			};
 			img.addEventListener("load", retryOnLateLoad, { once: true });
@@ -230,8 +255,6 @@ export async function extractDominantHue(
 	}
 }
 
-let activeHueAnimationId: number | null = null;
-
 /**
  * 沿最短角度平滑过渡 CSS 变量 --hue (0 ~ 360)
  */
@@ -286,10 +309,8 @@ export function animateHue(targetHue: number, duration = 700): void {
 	activeHueAnimationId = requestAnimationFrame(step);
 }
 
-let currentExtractionToken = 0;
-
 /**
- * 处理壁纸切换时的色彩自适应或预设切换
+ * 处理壁纸切换时的色彩自适应或预设切换（含全链路过期 token 防旧图晚到覆盖）
  */
 export async function handleWallpaperChange(
 	img: HTMLImageElement | null,
@@ -300,10 +321,14 @@ export async function handleWallpaperChange(
 		typeof document !== "undefined" &&
 		document.documentElement.hasAttribute("data-chat-page")
 	) {
+		invalidateWallpaperColorExtraction();
 		return;
 	}
 	const mode = getThemeHueMode();
-	if (mode === "custom") return;
+	if (mode === "custom") {
+		invalidateWallpaperColorExtraction();
+		return;
+	}
 	if (!img && !explicitSrc) return;
 
 	// 记录并获取当前壁纸路径
@@ -315,6 +340,9 @@ export async function handleWallpaperChange(
 					.__currentWallpaperSrc
 			: null) ||
 		(img ? img.currentSrc || img.src : "");
+
+	// 每次切换立即推进 token，作废先前任何尚未完成的异步取色
+	const token = ++currentExtractionToken;
 
 	// 1. 若为壁纸预设模式：优先查找预设色相
 	if (mode === "preset" && wallpaperSrc) {
@@ -349,9 +377,28 @@ export async function handleWallpaperChange(
 		activeHueAnimationId = null;
 	}
 
-	const token = ++currentExtractionToken;
 	const targetHue = await extractDominantHue(img);
+	// 异步提取返回后严格二次校验：token 未过期、未切进聊天室、未切为 custom、且目标壁纸仍匹配当前活跃壁纸
 	if (token !== currentExtractionToken) return;
+	if (
+		typeof document !== "undefined" &&
+		document.documentElement.hasAttribute("data-chat-page")
+	) {
+		return;
+	}
+	if (getThemeHueMode() === "custom") return;
+	const latestSrc =
+		typeof window !== "undefined"
+			? (window as unknown as { __currentWallpaperSrc?: string })
+					.__currentWallpaperSrc
+			: undefined;
+	if (
+		latestSrc &&
+		wallpaperSrc &&
+		normalizeWallpaperKey(latestSrc) !== normalizeWallpaperKey(wallpaperSrc)
+	) {
+		return;
+	}
 
 	// 缓存动态提取到的色相，供后续刷新时首屏首帧秒开命中，杜绝闪烁
 	if (wallpaperSrc && typeof window !== "undefined") {
@@ -472,6 +519,16 @@ export function initWallpaperHueFollower(): void {
 	) => {
 		if (e.detail?.mode === "auto" || e.detail?.mode === "preset") {
 			applyCurrentWallpaperHue(false);
+		} else {
+			invalidateWallpaperColorExtraction();
+		}
+	}) as EventListener);
+
+	window.addEventListener("chatPageChange", ((
+		e: CustomEvent<{ isChatPage?: boolean }>,
+	) => {
+		if (e.detail?.isChatPage) {
+			invalidateWallpaperColorExtraction();
 		}
 	}) as EventListener);
 
@@ -647,7 +704,9 @@ export async function applyHeaderThemeFromWallpaper(
 		if (match) dimOpacity = Number.parseFloat(match[1]);
 	}
 
+	const headerToken = ++currentHeaderThemeToken;
 	const theme = await extractHeaderThemeFromWallpaper(targetImg, dimOpacity);
+	if (headerToken !== currentHeaderThemeToken) return;
 	navbar.setAttribute("data-header-theme", theme);
 	window.dispatchEvent(
 		new CustomEvent("headerThemeChange", { detail: { theme } }),

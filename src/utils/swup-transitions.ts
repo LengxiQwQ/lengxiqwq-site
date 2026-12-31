@@ -1,5 +1,9 @@
-import { HOME_THEME_CHANGE_EVENT } from "@/components/home-themes/registry";
+import {
+	getHomeThemeMeta,
+	HOME_THEME_CHANGE_EVENT,
+} from "@/components/home-themes/registry";
 import { isCustomThemeRoute } from "@/components/home-themes/routes";
+import { resetDocumentScrollLocks } from "@/components/home-themes/services/themeRuntime.svelte";
 import {
 	getStoredHomeTheme,
 	syncHomeThemeForRoute,
@@ -10,6 +14,12 @@ import {
 	loadChatAppearanceSettings,
 } from "@/components/pages/chat/chatAppearance";
 import { expressiveCodeConfig, navbarMode, siteConfig } from "@/config";
+import {
+	bumpPageInstance,
+	resetThemeSwitchVisualLock,
+} from "@/core/selectionStore";
+import { closeAllSiteOverlays, resetSiteChromeInert } from "@/core/siteActions";
+import type { FamilyChromeHost, PageScrollOwner } from "@/themes/contracts";
 import type { WALLPAPER_MODE } from "@/types/config";
 import { applyCurrentWallpaperHue } from "@/utils/color-extract-utils";
 import { scheduleContentOverflowEnhancements } from "@/utils/content-overflow-utils";
@@ -446,10 +456,19 @@ function registerSwupHooks(): void {
 		pendingPreSwapSnapshot = captureSwupPreSwapSnapshot();
 	});
 
-	window.swup.hooks.on("visit:abort", () => {
+	const cleanupInterruptedVisit = () => {
 		pendingPreSwapSnapshot = null;
 		cancelSwupNavScroll();
-	});
+		finishProgressBar();
+		document.documentElement.classList.remove("is-page-transitioning");
+		resetThemeSwitchVisualLock();
+		resetDocumentScrollLocks();
+		resetSiteChromeInert();
+	};
+
+	window.swup.hooks.on("visit:abort", cleanupInterruptedVisit);
+	window.swup.hooks.on("fetch:error", cleanupInterruptedVisit);
+	window.swup.hooks.on("fetch:timeout", cleanupInterruptedVisit);
 
 	window.swup.hooks.replace(
 		"scroll:top",
@@ -514,23 +533,37 @@ function registerSwupHooks(): void {
 		}) => {
 			const snapshot = pendingPreSwapSnapshot;
 			pendingPreSwapSnapshot = null;
+			// 每次 Swup 容器替换立即推进页面实例号，防止换肤在途旧滚动回调跨页回写
+			bumpPageInstance();
+			resetThemeSwitchVisualLock();
 			const rootEl = document.documentElement;
 			const wasCustomActive =
 				snapshot?.wasCustomActive ??
-				rootEl.hasAttribute("data-home-theme-active");
-			const wasChatPage =
-				snapshot?.wasChatPage ?? rootEl.hasAttribute("data-chat-page");
+				rootEl.getAttribute("data-theme-chrome") === "persistent";
+			const wasWorkspace =
+				snapshot?.wasChatPage ??
+				rootEl.getAttribute("data-scroll-owner") === "workspace";
 
 			const targetUrl = visit?.to?.url || window.location.pathname;
 			const isPopState = Boolean(visit?.history?.popstate);
 
-			// 先执行聊天室运行时与原版壁纸幕布切换（保证 classic-firefly 下可采到旧壁纸 FIRST 快照），再同步主题路由布局
-			transitionChatPageWithWallpaper(visit?.to?.url);
+			// 先清理上一页残留的全站浮层与背景阻塞锁，避免进出或反向返回残留遮罩
+			closeAllSiteOverlays();
+			resetSiteChromeInert();
+
+			// 先执行聊天室运行时与原版壁纸幕布切换（隔离存储或外部辅助异常，绝不阻断核心主题路由同步）
+			try {
+				transitionChatPageWithWallpaper(visit?.to?.url);
+			} catch (err) {
+				console.error("[Swup] transitionChatPageWithWallpaper failed:", err);
+			}
 			syncHomeThemeForRoute(targetUrl);
 
-			const nowCustomActive = rootEl.hasAttribute("data-home-theme-active");
-			const nowChatPage = rootEl.hasAttribute("data-chat-page");
-			const classicIsHome = !nowChatPage && pathsEqual(targetUrl, url("/"));
+			const nowCustomActive =
+				rootEl.getAttribute("data-theme-chrome") === "persistent";
+			const nowWorkspace =
+				rootEl.getAttribute("data-scroll-owner") === "workspace";
+			const classicIsHome = !nowWorkspace && pathsEqual(targetUrl, url("/"));
 
 			// 补齐浏览器前进/后退（popstate 跳过 link:click 与 animation:out:start）下的原版顶栏与 body.is-home 同步
 			document.body.classList.toggle("is-home", classicIsHome);
@@ -546,7 +579,7 @@ function registerSwupHooks(): void {
 
 			if (
 				!nowCustomActive &&
-				((isPopState && wasChatPage !== nowChatPage) ||
+				((isPopState && wasWorkspace !== nowWorkspace) ||
 					(!isPopState && wasCustomActive))
 			) {
 				window.scrollTo({ top: 0, behavior: "instant" });
@@ -563,7 +596,7 @@ function registerSwupHooks(): void {
 
 				runSwupPostSwapScroll(snapshot, {
 					nowCustomActive,
-					nowChatPage,
+					nowChatPage: nowWorkspace,
 					isPopState,
 					hasLiveHashAnchor,
 					liveHashTarget,
@@ -572,7 +605,7 @@ function registerSwupHooks(): void {
 			}
 
 			// 全站所有主题共享同一套 GPU 合成层入场动画（新中心页从下方轻盈上移淡入）
-			if (!isPopState && !nowChatPage) {
+			if (!isPopState && !nowWorkspace) {
 				playCenterContentEnterAnimation();
 			}
 
@@ -585,7 +618,7 @@ function registerSwupHooks(): void {
 					initIconLoader();
 				});
 			};
-			if (nowCustomActive && !isPopState && !nowChatPage) {
+			if (nowCustomActive && !isPopState && !nowWorkspace) {
 				window.setTimeout(runDeferredEnhancements, 220);
 			} else {
 				runDeferredEnhancements();
@@ -627,8 +660,8 @@ function registerSwupHooks(): void {
 				"data-home-theme-active",
 			);
 			const customOnTarget =
-				getStoredHomeTheme() !== "classic-firefly" &&
-				isCustomThemeRoute(visit.to?.url || "/");
+				getHomeThemeMeta(getStoredHomeTheme()).chromeHost ===
+					"persistent-slots" && isCustomThemeRoute(visit.to?.url || "/");
 			if ((customOnSource || customOnTarget) && visit.scroll) {
 				visit.scroll.reset = false;
 			}
@@ -846,15 +879,26 @@ export function setupSwupTransitions(): void {
 	if (typeof window !== "undefined") {
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, (e) => {
 			cancelSwupNavScroll();
-			const detail = (e as CustomEvent<{ themeId?: string }>).detail;
+			const detail = (
+				e as CustomEvent<{
+					themeId?: string;
+					family?: string;
+					chromeHost?: FamilyChromeHost;
+					scrollOwner?: PageScrollOwner;
+				}>
+			).detail;
 			document.documentElement.style.overflow = "";
 			document.documentElement.classList.remove("is-page-transitioning");
-			if (detail?.themeId !== "classic-firefly") return;
+			// 按中立 chromeHost === "astro-static" 判定静态宿主刷新，不再硬编码具体家族名
+			if (detail?.chromeHost !== "astro-static") return;
+			const isWorkspace =
+				detail?.scrollOwner === "workspace" ||
+				document.documentElement.getAttribute("data-scroll-owner") ===
+					"workspace";
 			revealClassicNavbarAndSyncScroll();
 			document.body.classList.toggle(
 				"is-home",
-				!document.documentElement.hasAttribute("data-chat-page") &&
-					pathsEqual(window.location.pathname, url("/")),
+				!isWorkspace && pathsEqual(window.location.pathname, url("/")),
 			);
 			requestAnimationFrame(() => {
 				revealClassicNavbarAndSyncScroll();
