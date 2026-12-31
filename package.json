@@ -20,6 +20,7 @@
 		"preview": "astro preview",
 		"astro": "astro",
 		"type-check": "tsc --noEmit --isolatedDeclarations",
+		"test:refactor": "tsx --test tests/refactor/*.test.ts",
 		"new-dynamic": "tsx scripts/new-dynamic.js",
 		"new-d": "tsx scripts/new-dynamic.js",
 		"new-post": "tsx scripts/new-post.js",
