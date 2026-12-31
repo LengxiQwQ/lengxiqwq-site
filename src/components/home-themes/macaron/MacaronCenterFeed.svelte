@@ -212,7 +212,7 @@ function goPage(p: number, shouldScroll = true) {
 					<article class="mj-journal-sheet mj-project-card">
 						<a href={proj.url} class="mj-project-cover">
 							{#if proj.image}
-								<img src={proj.image} alt={proj.title} loading="lazy" decoding="async" />
+								<img src={proj.image} alt={proj.title} loading="eager" decoding="async" />
 							{/if}
 							<!-- 糖纸穿孔小吊牌状态标 -->
 							<span class="mj-hang-tag" class:is-dev={proj.status === "developing"}>
@@ -509,7 +509,7 @@ function goPage(p: number, shouldScroll = true) {
 
 						{#if post.image}
 							<a href={post.url} class="mj-post-cover" aria-label={post.title}>
-								<img src={post.image} alt={post.title} loading="lazy" decoding="async" />
+								<img src={post.image} alt={post.title} loading={pIdx < 2 ? "eager" : "lazy"} decoding="async" />
 							</a>
 						{/if}
 					</article>
@@ -892,7 +892,7 @@ function goPage(p: number, shouldScroll = true) {
 
 	/* 筛选索引条 */
 	.mj-articles-section {
-		scroll-margin-top: calc(var(--mj-nav-h) + 1.2rem);
+		scroll-margin-top: calc(var(--mj-nav-h, 66px) + 1.2rem);
 	}
 
 	.mj-filter-strip {

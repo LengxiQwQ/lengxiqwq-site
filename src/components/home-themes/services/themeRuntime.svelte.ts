@@ -291,12 +291,28 @@ export function scrollToThemeDesk(): void {
 	const desk =
 		document.getElementById("mj-zakka-desk") ??
 		document.getElementById("main-grid");
-	if (desk) {
-		desk.scrollIntoView({
-			behavior: prefersReducedMotion() ? "instant" : "smooth",
-			block: "start",
-		});
-	}
+	if (!desk || typeof window === "undefined") return;
+	const topbar = document.getElementById("theme-chrome-top");
+	const mainGrid = document.getElementById("main-grid");
+	const navHeight =
+		topbar && topbar.offsetHeight > 0 ? topbar.offsetHeight : 66;
+	const rawMarginTop = mainGrid
+		? Number.parseFloat(window.getComputedStyle(mainGrid).marginTop)
+		: Number.NaN;
+	const clearance =
+		Number.isFinite(rawMarginTop) && rawMarginTop > 0
+			? Math.min(28, Math.max(12, Math.round(rawMarginTop)))
+			: 18;
+	const targetTop = Math.max(
+		0,
+		Math.round(
+			desk.getBoundingClientRect().top + window.scrollY - navHeight - clearance,
+		),
+	);
+	window.scrollTo({
+		top: targetTop,
+		behavior: prefersReducedMotion() ? "instant" : "smooth",
+	});
 }
 
 export function scrollToThemeTop(): void {

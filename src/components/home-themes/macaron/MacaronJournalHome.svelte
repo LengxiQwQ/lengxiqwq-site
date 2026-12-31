@@ -66,3 +66,9 @@ function handleSelectTag(tag: string | null) {
 		onOpenSearch={() => siteActions.openSearch()}
 	/>
 </div>
+
+<style>
+	.mj-home-feed-host {
+		scroll-margin-top: calc(var(--mj-nav-h, 66px) + 1rem);
+	}
+</style>
