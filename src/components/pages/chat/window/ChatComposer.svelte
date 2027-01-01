@@ -1,14 +1,29 @@
 <script module lang="ts">
 import type { ChatDraft } from "../chatMentions";
 import type { ImageAttachment } from "../chatTypes";
+import {
+	createScopedAttachmentCache,
+	purgeOwnedEntriesFromMap,
+	registerOwnerScopedCleanup,
+} from "./chatDraftScope";
+
+type PendingImageSourceEntry = { file: File; prefer: "waline" | "chat" };
 
 interface ThreadComposerDraftEntry {
 	draft: ChatDraft;
 	pendingImages: ImageAttachment[];
-	pendingImageSources: Map<string, { file: File; prefer: "waline" | "chat" }>;
+	pendingImageSources: Map<string, PendingImageSourceEntry>;
 }
 
 const threadComposerDrafts = new Map<string, ThreadComposerDraftEntry>();
+const roomAttachmentDrafts = createScopedAttachmentCache<
+	ImageAttachment,
+	PendingImageSourceEntry
+>();
+registerOwnerScopedCleanup((ownerKey) => {
+	purgeOwnedEntriesFromMap(threadComposerDrafts, ownerKey);
+	roomAttachmentDrafts.purgeOwner(ownerKey);
+});
 
 type ChatShareModalComponent =
 	typeof import("../ChatShareModal.svelte").default;
@@ -18,7 +33,7 @@ let inflightShareModalImport: Promise<ChatShareModalComponent> | null = null;
 </script>
 
 <script lang="ts">
-import { onMount, tick } from "svelte";
+import { onMount, tick, untrack } from "svelte";
 import ChatAvatar from "../ChatAvatar.svelte";
 import ChatMarkdownContent from "../ChatMarkdownContent.svelte";
 import ChatStickerPicker from "../ChatStickerPicker.svelte";
@@ -62,6 +77,23 @@ import {
 	LOTTIE_SPRITE_URL,
 } from "../stickerLoader";
 import { useChat } from "../stores/chatContext.svelte";
+import {
+	assertAttachmentsMatchScope,
+	buildActiveAttachmentScopeTag,
+	buildComposerScopeKey,
+	buildThreadScopeKey,
+	type ChatComposerMutationSnapshot,
+	type ChatComposerScope,
+	clearScopedRoomDraft,
+	hasComposerDraftContent,
+	isComposerMutationSnapshotCurrent,
+	normalizeChatDraftOwnerKey,
+	purgeAllOwnerScopedCaches,
+	readScopedRoomDraft,
+	resolveComposerScopeTransition,
+	shouldClearDraftAfterSend,
+	writeScopedRoomDraft,
+} from "./chatDraftScope";
 import { formatCandidateMentionName, formatOfflineTime } from "./windowHelpers";
 
 interface Props {
@@ -104,8 +136,10 @@ let isInputEmpty = $state(true);
 let hasCoarsePointer = $state(false);
 let hasAnyCoarsePointer = $state(false);
 let pendingImages = $state<ImageAttachment[]>([]);
-let isUploadingImage = $state(false);
-let isUploadingMedia = $state(false);
+let activeImageUploadCount = $state(0);
+let activeMediaUploadCount = $state(0);
+const isUploadingImage = $derived(activeImageUploadCount > 0);
+const isUploadingMedia = $derived(activeMediaUploadCount > 0);
 let isSendingAttachments = $state(false);
 let isPreviewingMarkdown = $state(false);
 let isAndroidDevice = $state(false);
@@ -126,17 +160,20 @@ let mentionActiveIndex = $state(-1);
 
 let typingTimer: ReturnType<typeof setTimeout> | null = null;
 let lastTypingSentAt = 0;
+let composerEpoch = 0;
+let sendUploadSeq = 0;
 let inputDragCounter = 0;
 let mentionSavedRange: Range | null = null;
 let emojiRange: Range | null = null;
 let lastMentionSeq = 0;
 let isComposing = false;
 let lastCompositionEndAt = 0;
-let pendingImageSources = new Map<
-	string,
-	{ file: File; prefer: "waline" | "chat" }
->();
+let pendingImageSources = new Map<string, PendingImageSourceEntry>();
+let pendingAttachmentsScopeTag: string | null = null;
 
+const activeUserKey = $derived(
+	normalizeChatDraftOwnerKey(session.currentUser?.userKey),
+);
 const isThreadMode = $derived(Boolean(threadRootUid));
 const effectiveRoomId = $derived(threadRoomId || room.currentRoom);
 const isSoftKeyboardDevice = $derived(
@@ -199,52 +236,67 @@ const typingDisplayText = $derived.by<string>(() => {
 	return `${count} 人正在输入...`;
 });
 
-function getDraftStorageKey(rId: string): string {
-	return `chat_input_draft:${rId || "chat"}`;
+function captureComposerMutationSnapshot(): ChatComposerMutationSnapshot {
+	return {
+		epoch: composerEpoch,
+		ownerKey: activeUserKey,
+		roomId: effectiveRoomId,
+		threadUid: threadRootUid,
+	};
 }
 
-function saveRoomDraft(rId: string, draft: ChatDraft): void {
-	if (typeof window === "undefined" || !rId || editingMessage) return;
-	const key = getDraftStorageKey(rId);
-	if (!draft.content.trim()) {
-		try {
-			localStorage.removeItem(key);
-		} catch {}
+function isMutationSnapshotCurrent(
+	snapshot: ChatComposerMutationSnapshot,
+): boolean {
+	return isComposerMutationSnapshotCurrent(
+		snapshot,
+		captureComposerMutationSnapshot(),
+	);
+}
+
+function applyLoadedDraft(draft: ChatDraft): void {
+	if (!inputEl) return;
+	emojiRange = null;
+	mentionSavedRange = null;
+	mentionMenuOpen = false;
+	mentionQuery = "";
+	mentionActiveIndex = -1;
+	writeChatComposer(inputEl, draft);
+	const synced = readChatComposer(inputEl);
+	inputText = synced.content;
+	inputMentionEntities = synced.mentionEntities;
+	const hasPills = inputEl.querySelector(".chat-mention-pill") !== null;
+	const isVisuallyEmpty = !hasPills && inputText.length === 0;
+	isInputEmpty = isVisuallyEmpty;
+	if (isVisuallyEmpty) {
+		inputEl.dataset.empty = "true";
 	} else {
-		try {
-			localStorage.setItem(key, JSON.stringify({ version: 2, ...draft }));
-		} catch {}
+		delete inputEl.dataset.empty;
 	}
 }
 
-function loadRoomDraft(rId: string): void {
-	if (typeof window === "undefined" || !rId) return;
-	try {
-		const saved = localStorage.getItem(getDraftStorageKey(rId));
-		if (saved?.trim()) {
-			let draft: ChatDraft = { content: saved, mentionEntities: [] };
-			try {
-				const parsed = JSON.parse(saved);
-				if (
-					parsed?.version === 2 &&
-					typeof parsed.content === "string" &&
-					Array.isArray(parsed.mentionEntities)
-				) {
-					draft = parsed;
-				}
-			} catch {}
-			setInputDraft(draft, false);
-		} else if (inputEl && !editingMessage) {
-			clearInput();
-		}
-	} catch {}
+function saveRoomDraft(ownerKey: string, rId: string, draft: ChatDraft): void {
+	if (typeof window === "undefined" || !rId || editingMessage) return;
+	writeScopedRoomDraft(ownerKey, rId, draft);
 }
 
-function clearRoomDraft(rId: string): void {
+function loadRoomDraft(
+	ownerKey: string,
+	rId: string,
+	ignoreEditingGuard = false,
+): void {
 	if (typeof window === "undefined" || !rId) return;
-	try {
-		localStorage.removeItem(getDraftStorageKey(rId));
-	} catch {}
+	const saved = readScopedRoomDraft(ownerKey, rId);
+	if (saved) {
+		applyLoadedDraft(saved);
+	} else if (inputEl && (ignoreEditingGuard || !editingMessage)) {
+		clearInput();
+	}
+}
+
+function clearRoomDraft(ownerKey: string, rId: string): void {
+	if (typeof window === "undefined" || !rId) return;
+	clearScopedRoomDraft(ownerKey, rId);
 }
 
 export function focusInput(toEnd = true): void {
@@ -291,39 +343,116 @@ function placeCaretAfter(node: Node): void {
 	sel.addRange(range);
 }
 
-function loadScopeDraft(scopeRoomId: string, scopeThreadUid: string): void {
+function syncCurrentRoomAttachmentsCache(
+	ownerKey: string = activeUserKey,
+	scopeRoomId: string = effectiveRoomId,
+	scopeThreadUid: string = threadRootUid,
+): void {
+	if (pendingImages.length > 0) {
+		pendingAttachmentsScopeTag = buildActiveAttachmentScopeTag(
+			ownerKey,
+			scopeRoomId,
+			scopeThreadUid,
+		);
+	} else {
+		pendingAttachmentsScopeTag = null;
+	}
+	if (scopeThreadUid) return;
+	const scopeKey = buildComposerScopeKey(ownerKey, scopeRoomId, "");
+	if (!scopeKey) return;
+	if (pendingImages.length > 0) {
+		roomAttachmentDrafts.save(scopeKey, pendingImages, pendingImageSources);
+	} else {
+		roomAttachmentDrafts.clear(scopeKey);
+	}
+}
+
+function restoreScopeAttachmentsOnly(
+	ownerKey: string,
+	scopeRoomId: string,
+	scopeThreadUid: string,
+): ThreadComposerDraftEntry | undefined {
 	if (scopeThreadUid) {
-		const cached = threadComposerDrafts.get(`${scopeRoomId}:${scopeThreadUid}`);
-		if (cached) {
+		const scopeKey = buildThreadScopeKey(ownerKey, scopeRoomId, scopeThreadUid);
+		const cached = scopeKey ? threadComposerDrafts.get(scopeKey) : undefined;
+		if (cached && cached.pendingImages.length > 0) {
 			pendingImages = [...cached.pendingImages];
 			pendingImageSources = new Map(cached.pendingImageSources);
+			pendingAttachmentsScopeTag = buildActiveAttachmentScopeTag(
+				ownerKey,
+				scopeRoomId,
+				scopeThreadUid,
+			);
 			uploadNote = describePendingImages();
 			uploadError = "";
-			if (cached.draft.content || cached.draft.mentionEntities.length > 0) {
-				setInputDraft(cached.draft, false);
-			} else if (inputEl && !editingMessage) {
-				clearInput();
-			}
 		} else {
 			pendingImages = [];
 			pendingImageSources = new Map();
+			pendingAttachmentsScopeTag = null;
 			uploadNote = "";
 			uploadError = "";
-			if (inputEl && !editingMessage) clearInput();
+		}
+		return cached;
+	}
+
+	const roomScopeKey = buildComposerScopeKey(ownerKey, scopeRoomId, "");
+	const cachedRoomAttachments = roomAttachmentDrafts.load(roomScopeKey);
+	if (cachedRoomAttachments && cachedRoomAttachments.pendingImages.length > 0) {
+		pendingImages = [...cachedRoomAttachments.pendingImages];
+		pendingImageSources = new Map(cachedRoomAttachments.pendingImageSources);
+		pendingAttachmentsScopeTag = buildActiveAttachmentScopeTag(
+			ownerKey,
+			scopeRoomId,
+			"",
+		);
+		uploadNote = describePendingImages();
+		uploadError = "";
+	} else {
+		pendingImages = [];
+		pendingImageSources = new Map();
+		pendingAttachmentsScopeTag = null;
+		uploadNote = "";
+		uploadError = "";
+	}
+	return undefined;
+}
+
+function loadScopeDraft(
+	ownerKey: string,
+	scopeRoomId: string,
+	scopeThreadUid: string,
+	options?: { ignoreEditingGuard?: boolean },
+): void {
+	const ignoreEditingGuard = options?.ignoreEditingGuard ?? false;
+	const cachedThread = restoreScopeAttachmentsOnly(
+		ownerKey,
+		scopeRoomId,
+		scopeThreadUid,
+	);
+	if (scopeThreadUid) {
+		if (
+			cachedThread &&
+			(cachedThread.draft.content ||
+				cachedThread.draft.mentionEntities.length > 0)
+		) {
+			applyLoadedDraft(cachedThread.draft);
+		} else if (inputEl && (ignoreEditingGuard || !editingMessage)) {
+			clearInput();
 		}
 		return;
 	}
-	loadRoomDraft(scopeRoomId);
+	loadRoomDraft(ownerKey, scopeRoomId, ignoreEditingGuard);
 }
 
-function saveThreadDraft(scopeKey: string): void {
+function saveThreadDraft(
+	ownerKey: string,
+	scopeRoomId: string,
+	scopeThreadUid: string,
+): void {
+	const scopeKey = buildThreadScopeKey(ownerKey, scopeRoomId, scopeThreadUid);
 	if (!scopeKey || editingMessage || !inputEl) return;
 	const draft = readChatComposer(inputEl);
-	if (
-		draft.content.trim() ||
-		draft.mentionEntities.length > 0 ||
-		pendingImages.length > 0
-	) {
+	if (hasComposerDraftContent(draft, pendingImages.length)) {
 		threadComposerDrafts.set(scopeKey, {
 			draft,
 			pendingImages: [...pendingImages],
@@ -332,6 +461,53 @@ function saveThreadDraft(scopeKey: string): void {
 	} else {
 		threadComposerDrafts.delete(scopeKey);
 	}
+}
+
+function saveThreadAttachmentsOnly(
+	ownerKey: string,
+	scopeRoomId: string,
+	scopeThreadUid: string,
+): void {
+	const scopeKey = buildThreadScopeKey(ownerKey, scopeRoomId, scopeThreadUid);
+	if (!scopeKey) return;
+	const existing = threadComposerDrafts.get(scopeKey);
+	const draft = existing?.draft ?? { content: "", mentionEntities: [] };
+	if (hasComposerDraftContent(draft, pendingImages.length)) {
+		threadComposerDrafts.set(scopeKey, {
+			draft,
+			pendingImages: [...pendingImages],
+			pendingImageSources: new Map(pendingImageSources),
+		});
+	} else {
+		threadComposerDrafts.delete(scopeKey);
+	}
+}
+
+function resetComposerForAccountTransition(prevOwnerKey: string): void {
+	composerEpoch += 1;
+	sendUploadSeq += 1;
+	if (typingTimer) {
+		clearTimeout(typingTimer);
+		typingTimer = null;
+	}
+	lastTypingSentAt = 0;
+	activeImageUploadCount = 0;
+	activeMediaUploadCount = 0;
+	isSendingAttachments = false;
+	isPreviewingMarkdown = false;
+	clearInput();
+	pendingImages = [];
+	pendingImageSources = new Map();
+	pendingAttachmentsScopeTag = null;
+	uploadError = "";
+	uploadNote = "";
+	activePopover = "none";
+	mentionMenuOpen = false;
+	// 回复/编辑态生命周期由父组件（ChatWindow / ChatThreadView）单一负责，
+	// 避免跨账号切换时误抹除父组件刚为新账号恢复的线程回复目标。
+	purgeOwnedEntriesFromMap(threadComposerDrafts, prevOwnerKey);
+	roomAttachmentDrafts.purgeOwner(prevOwnerKey);
+	purgeAllOwnerScopedCaches(prevOwnerKey);
 }
 
 function triggerTyping(): void {
@@ -415,9 +591,9 @@ function syncInputState(): void {
 		triggerTyping();
 	}
 	if (isThreadMode) {
-		saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+		saveThreadDraft(activeUserKey, effectiveRoomId, threadRootUid);
 	} else {
-		saveRoomDraft(room.currentRoom, draft);
+		saveRoomDraft(activeUserKey, effectiveRoomId, draft);
 	}
 	if (!isComposing) {
 		syncMentionTrigger();
@@ -618,12 +794,16 @@ async function uploadImageAttachment(
 	file: File,
 	prefer: "waline" | "chat",
 	quality: ChatImageQuality = imageQuality,
+	guardSnapshot?: ChatComposerMutationSnapshot,
 ): Promise<{
 	attachment: ImageAttachment;
 	originalSize: number;
 	outputSize: number;
-}> {
+} | null> {
 	const prepared = await prepareChatImageForSend(file, quality);
+	if (guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) {
+		return null;
+	}
 	const chatBase = (
 		config.normalizedChatServer || "https://chat-server.lengxiqwq.com"
 	).trim();
@@ -637,6 +817,9 @@ async function uploadImageAttachment(
 			prepared.file,
 			config.walineServerUrl,
 		);
+		if (guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) {
+			return null;
+		}
 		return {
 			attachment: {
 				type: "image",
@@ -659,6 +842,9 @@ async function uploadImageAttachment(
 		chatBase,
 		session.walineToken,
 	);
+	if (guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) {
+		return null;
+	}
 	return {
 		attachment: {
 			type: "image",
@@ -673,11 +859,14 @@ async function uploadImageAttachment(
 	};
 }
 
-async function uploadPendingOriginals(): Promise<ImageAttachment[]> {
+async function uploadPendingOriginals(
+	guardSnapshot: ChatComposerMutationSnapshot,
+): Promise<ImageAttachment[] | null> {
+	const sourceImages = [...pendingImages];
+	const sourceMap = new Map(pendingImageSources);
 	const uploaded: ImageAttachment[] = [];
-	for (const att of pendingImages) {
-		const source =
-			att.type === "image" ? pendingImageSources.get(att.url) : null;
+	for (const att of sourceImages) {
+		const source = att.type === "image" ? sourceMap.get(att.url) : null;
 		if (!source) {
 			uploaded.push(att);
 			continue;
@@ -686,7 +875,11 @@ async function uploadPendingOriginals(): Promise<ImageAttachment[]> {
 			source.file,
 			source.prefer,
 			"original",
+			guardSnapshot,
 		);
+		if (!result || !isMutationSnapshotCurrent(guardSnapshot)) {
+			return null;
+		}
 		uploaded.push({
 			...result.attachment,
 			width: result.attachment.width ?? att.width,
@@ -723,26 +916,44 @@ export async function processImageFiles(
 		return;
 	}
 
+	const snapshot = captureComposerMutationSnapshot();
 	uploadError = "";
 	uploadNote = "";
-	isUploadingImage = true;
+	activeImageUploadCount += 1;
 	try {
 		for (const file of list.slice(0, remaining)) {
-			const result = await uploadImageAttachment(file, "waline");
+			const result = await uploadImageAttachment(
+				file,
+				"waline",
+				imageQuality,
+				snapshot,
+			);
+			if (!result || !isMutationSnapshotCurrent(snapshot)) {
+				return;
+			}
 			pendingImages = [...pendingImages, result.attachment];
 			pendingImageSources.set(result.attachment.url, {
 				file,
 				prefer: "waline",
 			});
 			uploadNote = describePendingImages();
-		}
-		if (isThreadMode) {
-			saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+			syncCurrentRoomAttachmentsCache(
+				snapshot.ownerKey,
+				snapshot.roomId,
+				snapshot.threadUid,
+			);
+			if (snapshot.threadUid) {
+				saveThreadDraft(snapshot.ownerKey, snapshot.roomId, snapshot.threadUid);
+			}
 		}
 	} catch (err) {
-		uploadError = err instanceof Error ? err.message : "图片上传失败";
+		if (isMutationSnapshotCurrent(snapshot)) {
+			uploadError = err instanceof Error ? err.message : "图片上传失败";
+		}
 	} finally {
-		isUploadingImage = false;
+		if (isMutationSnapshotCurrent(snapshot)) {
+			activeImageUploadCount = Math.max(0, activeImageUploadCount - 1);
+		}
 	}
 }
 
@@ -754,18 +965,18 @@ export async function processMediaFiles(
 		return;
 	}
 	const list = Array.from(files);
+	if (mediaFileInputEl) {
+		mediaFileInputEl.value = "";
+	}
+	if (galleryFileInputEl) {
+		galleryFileInputEl.value = "";
+	}
 	if (list.length === 0) return;
 
 	const MAX_FILE_SIZE = 100 * 1024 * 1024;
 	const oversized = list.find((f) => f.size > MAX_FILE_SIZE);
 	if (oversized) {
 		uploadError = `文件“${oversized.name}”超过 100MB 上传限制`;
-		if (mediaFileInputEl) {
-			mediaFileInputEl.value = "";
-		}
-		if (galleryFileInputEl) {
-			galleryFileInputEl.value = "";
-		}
 		return;
 	}
 
@@ -775,9 +986,10 @@ export async function processMediaFiles(
 		return;
 	}
 
+	const snapshot = captureComposerMutationSnapshot();
 	uploadError = "";
 	uploadNote = "";
-	isUploadingMedia = true;
+	activeMediaUploadCount += 1;
 	const chatBase =
 		config.normalizedChatServer || "https://chat-server.lengxiqwq.com";
 	try {
@@ -786,11 +998,17 @@ export async function processMediaFiles(
 			const prepared = isImage
 				? await prepareChatImageForSend(file, imageQuality)
 				: null;
+			if (!isMutationSnapshotCurrent(snapshot)) {
+				return;
+			}
 			const res = await uploadChatMedia(
 				prepared?.file ?? file,
 				chatBase,
 				session.walineToken,
 			);
+			if (!isMutationSnapshotCurrent(snapshot)) {
+				return;
+			}
 			const attachment: ImageAttachment = {
 				type: res.type,
 				url: res.url,
@@ -804,19 +1022,22 @@ export async function processMediaFiles(
 				pendingImageSources.set(attachment.url, { file, prefer: "chat" });
 				uploadNote = describePendingImages();
 			}
-		}
-		if (isThreadMode) {
-			saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+			syncCurrentRoomAttachmentsCache(
+				snapshot.ownerKey,
+				snapshot.roomId,
+				snapshot.threadUid,
+			);
+			if (snapshot.threadUid) {
+				saveThreadDraft(snapshot.ownerKey, snapshot.roomId, snapshot.threadUid);
+			}
 		}
 	} catch (err) {
-		uploadError = err instanceof Error ? err.message : "附件上传失败";
-	} finally {
-		isUploadingMedia = false;
-		if (mediaFileInputEl) {
-			mediaFileInputEl.value = "";
+		if (isMutationSnapshotCurrent(snapshot)) {
+			uploadError = err instanceof Error ? err.message : "附件上传失败";
 		}
-		if (galleryFileInputEl) {
-			galleryFileInputEl.value = "";
+	} finally {
+		if (isMutationSnapshotCurrent(snapshot)) {
+			activeMediaUploadCount = Math.max(0, activeMediaUploadCount - 1);
 		}
 	}
 }
@@ -828,8 +1049,9 @@ function removePendingImage(index: number) {
 	}
 	pendingImages = pendingImages.filter((_, i) => i !== index);
 	uploadNote = describePendingImages();
+	syncCurrentRoomAttachmentsCache();
 	if (isThreadMode) {
-		saveThreadDraft(`${effectiveRoomId}:${threadRootUid}`);
+		saveThreadDraft(activeUserKey, effectiveRoomId, threadRootUid);
 	}
 }
 
@@ -938,8 +1160,19 @@ async function handleSend() {
 		return;
 	}
 
+	const sendSnapshot = captureComposerMutationSnapshot();
+	const currentScopeTag = buildActiveAttachmentScopeTag(
+		sendSnapshot.ownerKey,
+		sendSnapshot.roomId,
+		sendSnapshot.threadUid,
+	);
+	const replyToUid = replyingTo?.msgUid || "";
+
 	if (!isThreadMode) {
-		if (typingTimer) clearTimeout(typingTimer);
+		if (typingTimer) {
+			clearTimeout(typingTimer);
+			typingTimer = null;
+		}
 		engine.sendTyping(false);
 		lastTypingSentAt = 0;
 	}
@@ -948,52 +1181,126 @@ async function handleSend() {
 		engine.editMessage(editingMessage.msgUid, trimmed, mentionEntities);
 		onClearEdit();
 		clearInput();
-		loadScopeDraft(effectiveRoomId, threadRootUid);
 		pendingImages = [];
 		pendingImageSources = new Map();
+		pendingAttachmentsScopeTag = null;
 		uploadNote = "";
+		loadScopeDraft(
+			sendSnapshot.ownerKey,
+			sendSnapshot.roomId,
+			sendSnapshot.threadUid,
+			{ ignoreEditingGuard: true },
+		);
 		onClearReply();
 		return;
 	}
 
-	let attachments = pendingImages;
+	const hasValidScopedAttachments = assertAttachmentsMatchScope(
+		pendingAttachmentsScopeTag,
+		currentScopeTag,
+		pendingImages.length,
+	);
+	if (!hasValidScopedAttachments) {
+		pendingImages = [];
+		pendingImageSources = new Map();
+		pendingAttachmentsScopeTag = null;
+		uploadNote = "";
+		if (!trimmed) {
+			return;
+		}
+	}
+
+	let attachments: ImageAttachment[] = hasValidScopedAttachments
+		? [...pendingImages]
+		: [];
 	if (
+		attachments.length > 0 &&
 		imageQuality === "original" &&
-		pendingImages.some(
+		attachments.some(
 			(att) => att.type === "image" && pendingImageSources.has(att.url),
 		)
 	) {
+		const uploadSeq = ++sendUploadSeq;
 		isSendingAttachments = true;
 		uploadError = "";
 		uploadNote = "正在上传原图…";
 		try {
-			attachments = await uploadPendingOriginals();
+			const uploaded = await uploadPendingOriginals(sendSnapshot);
+			if (!uploaded || !isMutationSnapshotCurrent(sendSnapshot)) {
+				return;
+			}
+			attachments = uploaded;
 		} catch (err) {
-			uploadError = err instanceof Error ? err.message : "原图上传失败";
-			uploadNote = describePendingImages();
+			if (isMutationSnapshotCurrent(sendSnapshot)) {
+				uploadError = err instanceof Error ? err.message : "原图上传失败";
+				uploadNote = describePendingImages();
+			}
 			return;
 		} finally {
-			isSendingAttachments = false;
+			if (
+				isMutationSnapshotCurrent(sendSnapshot) &&
+				sendUploadSeq === uploadSeq
+			) {
+				isSendingAttachments = false;
+			}
 		}
 	}
 
-	const replyToUid = replyingTo?.msgUid || "";
-	engine.sendMessage(
+	const preSendScopeTag = buildActiveAttachmentScopeTag(
+		activeUserKey,
+		effectiveRoomId,
+		threadRootUid,
+	);
+	if (
+		!isMutationSnapshotCurrent(sendSnapshot) ||
+		!assertAttachmentsMatchScope(
+			pendingAttachmentsScopeTag,
+			preSendScopeTag,
+			attachments.length,
+		)
+	) {
+		return;
+	}
+
+	const sent = engine.sendMessage(
 		trimmed,
 		attachments,
 		mentionEntities,
 		replyToUid || undefined,
-		threadRootUid || undefined,
+		sendSnapshot.threadUid || undefined,
 	);
+	if (
+		!shouldClearDraftAfterSend(
+			sent,
+			sendSnapshot,
+			captureComposerMutationSnapshot(),
+		)
+	) {
+		if (isMutationSnapshotCurrent(sendSnapshot)) {
+			uploadNote = describePendingImages();
+		}
+		return;
+	}
 	onDidSend?.();
 	clearInput();
-	if (isThreadMode) {
-		threadComposerDrafts.delete(`${effectiveRoomId}:${threadRootUid}`);
+	if (sendSnapshot.threadUid) {
+		const threadKey = buildThreadScopeKey(
+			sendSnapshot.ownerKey,
+			sendSnapshot.roomId,
+			sendSnapshot.threadUid,
+		);
+		if (threadKey) {
+			threadComposerDrafts.delete(threadKey);
+		}
 	} else {
-		clearRoomDraft(room.currentRoom);
+		clearRoomDraft(sendSnapshot.ownerKey, sendSnapshot.roomId);
+		roomAttachmentDrafts.clear(
+			buildComposerScopeKey(sendSnapshot.ownerKey, sendSnapshot.roomId, ""),
+		);
 	}
 	pendingImages = [];
 	pendingImageSources = new Map();
+	pendingAttachmentsScopeTag = null;
 	isPreviewingMarkdown = false;
 	onClearReply();
 	uploadError = "";
@@ -1009,13 +1316,14 @@ function handleShareBlogContent(payload: string) {
 		return;
 	}
 	const replyToUid = replyingTo?.msgUid || "";
-	engine.sendMessage(
+	const sent = engine.sendMessage(
 		payload,
 		[],
 		[],
 		replyToUid || undefined,
 		threadRootUid || undefined,
 	);
+	if (!sent) return;
 	onDidSend?.();
 	onClearReply();
 }
@@ -1099,7 +1407,9 @@ function handleKeydown(e: KeyboardEvent) {
 			e.stopPropagation();
 			onClearEdit();
 			clearInput();
-			loadScopeDraft(effectiveRoomId, threadRootUid);
+			loadScopeDraft(activeUserKey, effectiveRoomId, threadRootUid, {
+				ignoreEditingGuard: true,
+			});
 			return;
 		}
 		if (replyingTo) {
@@ -1241,24 +1551,179 @@ $effect(() => {
 	}
 });
 
-let lastDraftScopeKey = "";
+let lastComposerScope: ChatComposerScope | null = null;
+let hadEditingInScope = false;
+
 $effect(() => {
-	const scopeRoomId = effectiveRoomId;
-	const scopeThreadUid = threadRootUid;
-	const scopeKey = scopeThreadUid
-		? `thread:${scopeRoomId}:${scopeThreadUid}`
-		: `room:${scopeRoomId}`;
+	const nextScope: ChatComposerScope = {
+		ownerKey: activeUserKey,
+		roomId: effectiveRoomId,
+		threadUid: threadRootUid,
+	};
 	const el = inputEl;
 	if (!el) return;
-	if (scopeKey !== lastDraftScopeKey) {
-		if (lastDraftScopeKey.startsWith("thread:")) {
-			saveThreadDraft(lastDraftScopeKey.slice("thread:".length));
-		}
-		lastDraftScopeKey = scopeKey;
-		if (!editingMessage) {
-			loadScopeDraft(scopeRoomId, scopeThreadUid);
-		}
+
+	const prevScope = lastComposerScope;
+	const isEditingNow = untrack(() => Boolean(editingMessage));
+	const pendingCount = untrack(() => pendingImages.length);
+	const liveDraft = readChatComposer(el);
+	const hasUnsavedContent = hasComposerDraftContent(liveDraft, pendingCount);
+
+	const action = resolveComposerScopeTransition(prevScope, nextScope, {
+		hasUnsavedComposerContent: hasUnsavedContent,
+		isEditing: isEditingNow,
+	});
+	lastComposerScope = nextScope;
+
+	if (action.kind === "noop") {
+		return;
 	}
+
+	if (action.kind === "initial-load") {
+		untrack(() => {
+			loadScopeDraft(
+				action.scope.ownerKey,
+				action.scope.roomId,
+				action.scope.threadUid,
+			);
+		});
+		return;
+	}
+
+	if (action.kind === "login-preserve-and-claim") {
+		untrack(() => {
+			if (isEditingNow) return;
+			if (action.scope.threadUid) {
+				syncCurrentRoomAttachmentsCache(
+					action.scope.ownerKey,
+					action.scope.roomId,
+					action.scope.threadUid,
+				);
+				saveThreadDraft(
+					action.scope.ownerKey,
+					action.scope.roomId,
+					action.scope.threadUid,
+				);
+			} else {
+				syncCurrentRoomAttachmentsCache(
+					action.scope.ownerKey,
+					action.scope.roomId,
+					"",
+				);
+				saveRoomDraft(action.scope.ownerKey, action.scope.roomId, liveDraft);
+			}
+		});
+		return;
+	}
+
+	if (action.kind === "login-load-saved") {
+		untrack(() => {
+			loadScopeDraft(
+				action.scope.ownerKey,
+				action.scope.roomId,
+				action.scope.threadUid,
+			);
+		});
+		return;
+	}
+
+	if (action.kind === "account-clear") {
+		untrack(() => {
+			resetComposerForAccountTransition(action.prevOwnerKey);
+			if (action.shouldLoadNext) {
+				loadScopeDraft(
+					action.nextScope.ownerKey,
+					action.nextScope.roomId,
+					action.nextScope.threadUid,
+					{ ignoreEditingGuard: true },
+				);
+			}
+		});
+		return;
+	}
+
+	if (action.kind === "scope-switch") {
+		untrack(() => {
+			composerEpoch += 1;
+			sendUploadSeq += 1;
+			activeImageUploadCount = 0;
+			activeMediaUploadCount = 0;
+			isSendingAttachments = false;
+
+			const prevScopeTag = buildActiveAttachmentScopeTag(
+				action.prevScope.ownerKey,
+				action.prevScope.roomId,
+				action.prevScope.threadUid,
+			);
+			const attachmentsBelongToPrev = assertAttachmentsMatchScope(
+				pendingAttachmentsScopeTag,
+				prevScopeTag,
+				pendingImages.length,
+			);
+
+			if (action.prevScope.ownerKey) {
+				if (action.prevScope.threadUid) {
+					if (!isEditingNow && !hadEditingInScope) {
+						saveThreadDraft(
+							action.prevScope.ownerKey,
+							action.prevScope.roomId,
+							action.prevScope.threadUid,
+						);
+					} else if (attachmentsBelongToPrev) {
+						saveThreadAttachmentsOnly(
+							action.prevScope.ownerKey,
+							action.prevScope.roomId,
+							action.prevScope.threadUid,
+						);
+					}
+				} else {
+					if (attachmentsBelongToPrev) {
+						const prevRoomAttachKey = buildComposerScopeKey(
+							action.prevScope.ownerKey,
+							action.prevScope.roomId,
+							"",
+						);
+						if (prevRoomAttachKey) {
+							if (pendingImages.length > 0) {
+								roomAttachmentDrafts.save(
+									prevRoomAttachKey,
+									pendingImages,
+									pendingImageSources,
+								);
+							} else {
+								roomAttachmentDrafts.clear(prevRoomAttachKey);
+							}
+						}
+					}
+					if (!isEditingNow && !hadEditingInScope) {
+						saveRoomDraft(
+							action.prevScope.ownerKey,
+							action.prevScope.roomId,
+							liveDraft,
+						);
+					}
+				}
+			}
+
+			if (isEditingNow) {
+				restoreScopeAttachmentsOnly(
+					action.nextScope.ownerKey,
+					action.nextScope.roomId,
+					action.nextScope.threadUid,
+				);
+			} else {
+				loadScopeDraft(
+					action.nextScope.ownerKey,
+					action.nextScope.roomId,
+					action.nextScope.threadUid,
+				);
+			}
+		});
+	}
+});
+
+$effect(() => {
+	hadEditingInScope = Boolean(editingMessage);
 });
 
 $effect(() => {
@@ -1298,9 +1763,14 @@ onMount(() => {
 	const spriteImg = new Image();
 	spriteImg.src = LOTTIE_SPRITE_URL;
 	return () => {
+		composerEpoch += 1;
+		sendUploadSeq += 1;
 		coarseQuery.removeEventListener("change", syncPointerCapabilities);
 		anyCoarseQuery.removeEventListener("change", syncPointerCapabilities);
-		if (typingTimer) clearTimeout(typingTimer);
+		if (typingTimer) {
+			clearTimeout(typingTimer);
+			typingTimer = null;
+		}
 	};
 });
 </script>
@@ -1560,7 +2030,9 @@ onMount(() => {
           onclick={() => {
             onClearEdit();
             clearInput();
-            loadScopeDraft(effectiveRoomId, threadRootUid);
+            loadScopeDraft(activeUserKey, effectiveRoomId, threadRootUid, {
+              ignoreEditingGuard: true,
+            });
           }}
         >
           ×

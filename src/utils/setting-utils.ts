@@ -8,6 +8,7 @@ import {
 	WALLPAPER_NONE,
 	WALLPAPER_OVERLAY,
 } from "@constants/constants";
+import { getCommittedPathname } from "@/core/selectionStore";
 import type {
 	FullscreenWallpaperLayout,
 	LIGHT_DARK_MODE,
@@ -64,45 +65,84 @@ export function resolveTheme(theme: LIGHT_DARK_MODE): LIGHT_DARK_MODE {
 	return theme;
 }
 
-export function safeGetStorageItem(key: string): string | null {
-	if (
-		typeof localStorage === "undefined" ||
-		typeof localStorage.getItem !== "function"
-	) {
+const SESSION_STORAGE_FALLBACK_KEY = Symbol.for(
+	"lengxi.sessionStorageFallback.v1",
+);
+
+function getSessionStorageFallback(): Map<string, string | null> | null {
+	if (typeof window === "undefined" || typeof document === "undefined") {
 		return null;
 	}
+	const g = globalThis as Record<
+		symbol,
+		Map<string, string | null> | undefined
+	>;
+	if (!g[SESSION_STORAGE_FALLBACK_KEY]) {
+		g[SESSION_STORAGE_FALLBACK_KEY] = new Map<string, string | null>();
+	}
+	return g[SESSION_STORAGE_FALLBACK_KEY];
+}
+
+export function resetSessionStorageFallback(): void {
+	getSessionStorageFallback()?.clear();
+}
+
+function getSafeLocalStorage(): Storage | null {
 	try {
-		return localStorage.getItem(key);
+		if (typeof globalThis === "undefined") return null;
+		const storage = (globalThis as { localStorage?: Storage }).localStorage;
+		if (!storage || typeof storage.getItem !== "function") {
+			return null;
+		}
+		return storage;
 	} catch {
 		return null;
+	}
+}
+
+export function safeGetStorageItem(key: string): string | null {
+	const fallback = getSessionStorageFallback();
+	if (fallback?.has(key)) {
+		return fallback.get(key) ?? null;
+	}
+	try {
+		const storage = getSafeLocalStorage();
+		if (!storage) return null;
+		return storage.getItem(key);
+	} catch {
+		return fallback?.get(key) ?? null;
 	}
 }
 
 export function safeSetStorageItem(key: string, value: string): void {
-	if (
-		typeof localStorage === "undefined" ||
-		typeof localStorage.setItem !== "function"
-	) {
-		return;
-	}
+	const fallback = getSessionStorageFallback();
 	try {
-		localStorage.setItem(key, value);
+		const storage = getSafeLocalStorage();
+		if (!storage || typeof storage.setItem !== "function") {
+			fallback?.set(key, value);
+			return;
+		}
+		storage.setItem(key, value);
+		fallback?.delete(key);
 	} catch {
-		// 隐私模式或存储配额受限时保留当前会话与 DOM 生效，绝不抛错中断导航或事件同步
+		// 隐私模式或存储配额受限时保留当前会话内存态，确保切页与设置读取不丢当次选择
+		fallback?.set(key, value);
 	}
 }
 
 export function safeRemoveStorageItem(key: string): void {
-	if (
-		typeof localStorage === "undefined" ||
-		typeof localStorage.removeItem !== "function"
-	) {
-		return;
-	}
+	const fallback = getSessionStorageFallback();
 	try {
-		localStorage.removeItem(key);
+		const storage = getSafeLocalStorage();
+		if (!storage || typeof storage.removeItem !== "function") {
+			fallback?.set(key, null);
+			return;
+		}
+		storage.removeItem(key);
+		fallback?.delete(key);
 	} catch {
-		// 隐私模式或存储受限时安全降级
+		// 隐私模式或存储受限时在当前会话标记为已移除
+		fallback?.set(key, null);
 	}
 }
 
@@ -182,7 +222,11 @@ export function getWallpaperHuePresets(): Record<string, number> {
 		return {};
 	}
 	try {
-		return JSON.parse(stored);
+		const parsed: unknown = JSON.parse(stored);
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			return parsed as Record<string, number>;
+		}
+		return {};
 	} catch {
 		return {};
 	}
@@ -488,7 +532,7 @@ export function syncBannerHomeTextVisibility(): void {
 	) as HTMLElement | null;
 	if (!overlay) return;
 	const mode = document.documentElement.getAttribute("data-wallpaper-mode");
-	const isHome = checkIsHomePage(window.location.pathname);
+	const isHome = checkIsHomePage(getCommittedPathname());
 	const show =
 		isHome && (mode === WALLPAPER_BANNER || mode === WALLPAPER_FULLSCREEN);
 	overlay.classList.toggle("hidden", !show);
@@ -597,7 +641,7 @@ export function updateNavbarTransparency(mode: WALLPAPER_MODE): void {
 		blurAmount = 0;
 	} else if (mode === WALLPAPER_FULLSCREEN) {
 		// 全屏壁纸：首页 + semifull 动态透明，其余半透明玻璃
-		const isHomePage = checkIsHomePage(window.location.pathname);
+		const isHomePage = checkIsHomePage(getCommittedPathname());
 		const fsMode =
 			backgroundWallpaper.fullscreen?.navbar?.transparentMode || "semifull";
 		const glassBlur = backgroundWallpaper.fullscreen?.navbar?.blur ?? 20;
@@ -605,7 +649,7 @@ export function updateNavbarTransparency(mode: WALLPAPER_MODE): void {
 		blurAmount = glassBlur;
 	} else {
 		// Banner模式：semifull 仅首页动态，非首页与 fullscreen 一致为半透明
-		const isHomePage = checkIsHomePage(window.location.pathname);
+		const isHomePage = checkIsHomePage(getCommittedPathname());
 		const tMode = backgroundWallpaper.banner?.navbar?.transparentMode || "semi";
 		transparentMode = tMode === "semifull" && !isHomePage ? "semi" : tMode;
 		blurAmount = backgroundWallpaper.banner?.navbar?.blur ?? 20;

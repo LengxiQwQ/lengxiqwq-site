@@ -70,39 +70,65 @@ const homePageData = await buildSiteHomeData(page.currentPage);
 </MainGridLayout>
 
 <script>
-  // 响应式分页处理脚本
-  document.addEventListener("DOMContentLoaded", function () {
-    // 如果启用了响应式分页，添加相应的CSS类
-    const responsiveEnabled = true; // ${siteConfig.pagination.responsive}
-    if (responsiveEnabled) {
-      const deviceType = getDeviceType();
-      document.body.classList.add(`device-${deviceType}`);
+  // 响应式分页处理脚本（单次全局守卫，防止 Swup 重访重复绑定 resize 监听与定时器泄漏）
+  type HomeDeviceType = "mobile" | "tablet" | "desktop";
 
-      // 监听窗口大小变化
-      let resizeTimeout: any;
-      window.addEventListener("resize", function () {
-        clearTimeout(resizeTimeout);
-        resizeTimeout = setTimeout(function () {
-          const newDeviceType = getDeviceType();
-          const currentDeviceType = document.body.className.match(
-            /device-(mobile|tablet|desktop)/
-          )?.[1];
-
-          if (currentDeviceType !== newDeviceType) {
-            document.body.classList.remove(`device-${currentDeviceType}`);
-            document.body.classList.add(`device-${newDeviceType}`);
-          }
-        }, 250);
-      });
-    }
-  });
-
-  function getDeviceType() {
+  function getDeviceType(): HomeDeviceType {
     if (typeof window === "undefined") return "desktop";
 
     const width = window.innerWidth;
     if (width < 768) return "mobile";
     if (width < 1024) return "tablet";
     return "desktop";
+  }
+
+  function syncHomeDeviceClass(): void {
+    if (typeof document === "undefined" || !document.body) return;
+    const newDeviceType = getDeviceType();
+    const currentDeviceType = document.body.className.match(
+      /device-(mobile|tablet|desktop)/,
+    )?.[1];
+
+    if (currentDeviceType !== newDeviceType) {
+      if (currentDeviceType) {
+        document.body.classList.remove(`device-${currentDeviceType}`);
+      }
+      document.body.classList.add(`device-${newDeviceType}`);
+    }
+  }
+
+  const win = window as Window & { __homeDeviceClassInit?: boolean };
+  if (!win.__homeDeviceClassInit) {
+    win.__homeDeviceClassInit = true;
+    const responsiveEnabled = true;
+
+    if (responsiveEnabled) {
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", syncHomeDeviceClass, {
+          once: true,
+        });
+      } else {
+        syncHomeDeviceClass();
+      }
+
+      let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
+      window.addEventListener(
+        "resize",
+        () => {
+          if (resizeTimeout !== null) {
+            clearTimeout(resizeTimeout);
+          }
+          resizeTimeout = setTimeout(() => {
+            resizeTimeout = null;
+            syncHomeDeviceClass();
+          }, 250);
+        },
+        { passive: true },
+      );
+
+      document.addEventListener("swup:content:replace", syncHomeDeviceClass);
+    }
+  } else {
+    syncHomeDeviceClass();
   }
 </script>

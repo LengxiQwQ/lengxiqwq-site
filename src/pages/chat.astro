@@ -98,23 +98,36 @@ const stickerPackUrls = (commentConfig.waline?.emoji ?? []).filter(
 
     type WatchdogState = {
         timer: number | null;
-        cleanup: (() => void) | null;
+        disarmSensors: (() => void) | null;
+        cleanupRetry: (() => void) | null;
     };
 
     const g = globalThis as unknown as Record<symbol, WatchdogState | undefined>;
     if (!g[WATCHDOG_KEY]) {
-        g[WATCHDOG_KEY] = { timer: null, cleanup: null };
+        g[WATCHDOG_KEY] = {
+            timer: null,
+            disarmSensors: null,
+            cleanupRetry: null,
+        };
     }
 
-    function clearWatchdog(): void {
+    function disarmWatchdogSensors(): void {
         const state = g[WATCHDOG_KEY];
         if (!state) return;
         if (state.timer !== null) {
             window.clearTimeout(state.timer);
             state.timer = null;
         }
-        state.cleanup?.();
-        state.cleanup = null;
+        state.disarmSensors?.();
+        state.disarmSensors = null;
+    }
+
+    function clearWatchdog(): void {
+        disarmWatchdogSensors();
+        const state = g[WATCHDOG_KEY];
+        if (!state) return;
+        state.cleanupRetry?.();
+        state.cleanupRetry = null;
     }
 
     function showBootFailure(skeleton: HTMLElement, reason: string): void {
@@ -149,10 +162,37 @@ const stickerPackUrls = (commentConfig.waline?.emoji ?? []).filter(
         });
         observer.observe(chatPage, { attributes: true, attributeFilter: ["data-chat-hydrated"] });
 
-        const isChatBootFailureText = (text: string): boolean =>
-            /dynamically imported module|importing a module script|failed to fetch|loading chunk|chatapp|components\/pages\/chat/i.test(
-                text,
-            );
+        const CHAT_MODULE_LOAD_RE =
+            /dynamically imported module|importing a module script|loading (?:css )?chunk|chunkloaderror/i;
+        const CHAT_SOURCE_PATH_RE =
+            /(?:\/_astro\/[^\s"'()]*chat[^\s"'()]*\.m?js\b|(?:^|[/\\])components\/pages\/chat\/|\bchatapp(?:\.[a-z0-9_-]+)?\.(?:svelte|m?js)\b)/i;
+        const CHAT_ISLAND_DEPENDENCY_RE =
+            /(?:\/_astro\/[^\s"'()]*(?:chat|svelte|client|index|chunk)[^\s"'()]*\.m?js\b|(?:^|[/\\])components\/pages\/chat\/|\bchatapp\b|@astrojs\/svelte|astro-island)/i;
+        const GENERIC_RESOURCE_FETCH_RE =
+            /\b(?:failed to fetch|load failed|networkerror when attempting to fetch resource)\b/i;
+
+        const isChatBootFailure = (detail: string, sourceUrl = ""): boolean => {
+            const combined = `${detail} ${sourceUrl}`.trim();
+            if (!combined) return false;
+
+            if (CHAT_MODULE_LOAD_RE.test(combined)) {
+                const urlMatch = combined.match(/(?:https?:\/\/|\/_astro\/|\/src\/)[^\s"'()]+/i);
+                if (!urlMatch) return true;
+                return CHAT_ISLAND_DEPENDENCY_RE.test(urlMatch[0]);
+            }
+
+            if (
+                CHAT_SOURCE_PATH_RE.test(sourceUrl) ||
+                CHAT_SOURCE_PATH_RE.test(detail)
+            ) {
+                if (GENERIC_RESOURCE_FETCH_RE.test(detail)) {
+                    return false;
+                }
+                return true;
+            }
+
+            return false;
+        };
 
         const onWindowError = (event: ErrorEvent) => {
             if (chatPage.hasAttribute("data-chat-hydrated") || !chatPage.isConnected) {
@@ -160,9 +200,11 @@ const stickerPackUrls = (commentConfig.waline?.emoji ?? []).filter(
                 return;
             }
             const msg = String(event.message || "");
+            const stack =
+                event.error instanceof Error ? String(event.error.stack || "") : "";
             const src = String(event.filename || "");
-            if (src.includes("chat") || isChatBootFailureText(`${msg} ${src}`)) {
-                clearWatchdog();
+            if (isChatBootFailure(`${msg} ${stack}`, src)) {
+                disarmWatchdogSensors();
                 showBootFailure(skeleton, "脚本加载异常，请检查网络后重试加载，或先返回首页继续浏览。");
             }
         };
@@ -177,8 +219,8 @@ const stickerPackUrls = (commentConfig.waline?.emoji ?? []).filter(
                 reason instanceof Error
                     ? `${reason.message} ${reason.stack ?? ""}`
                     : String(reason ?? "");
-            if (isChatBootFailureText(detail)) {
-                clearWatchdog();
+            if (isChatBootFailure(detail)) {
+                disarmWatchdogSensors();
                 showBootFailure(skeleton, "脚本加载异常，请检查网络后重试加载，或先返回首页继续浏览。");
             }
         };
@@ -186,20 +228,24 @@ const stickerPackUrls = (commentConfig.waline?.emoji ?? []).filter(
         window.addEventListener("error", onWindowError);
         window.addEventListener("unhandledrejection", onUnhandledRejection);
 
-        const state = g[WATCHDOG_KEY]!;
-        state.cleanup = () => {
-            retryBtn?.removeEventListener("click", onRetry);
+        const state = g[WATCHDOG_KEY];
+        if (!state) return;
+        state.disarmSensors = () => {
             observer.disconnect();
             window.removeEventListener("error", onWindowError);
             window.removeEventListener("unhandledrejection", onUnhandledRejection);
         };
+        state.cleanupRetry = () => {
+            retryBtn?.removeEventListener("click", onRetry);
+        };
         state.timer = window.setTimeout(() => {
-            if (chatPage.isConnected && !chatPage.hasAttribute("data-chat-hydrated")) {
-                showBootFailure(skeleton, "加载超时，可能受网络波动影响。你可以重试加载或返回首页。");
+            state.timer = null;
+            if (!chatPage.isConnected || chatPage.hasAttribute("data-chat-hydrated")) {
+                clearWatchdog();
+                return;
             }
-            if (state.timer !== null) {
-                state.timer = null;
-            }
+            disarmWatchdogSensors();
+            showBootFailure(skeleton, "加载超时，可能受网络波动影响。你可以重试加载或返回首页。");
         }, BOOT_TIMEOUT_MS);
     }
 

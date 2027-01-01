@@ -1,3 +1,5 @@
+import type { SiteWallpaperAsset } from "@/themes/contracts";
+
 export type FullscreenWallpaperLayout = "classic" | "hero";
 
 export type BackgroundWallpaperConfig = {
@@ -20,6 +22,10 @@ export type BackgroundWallpaperConfig = {
 	 * }
 	 */
 	wallpaperHuePresets?: Record<string, number>;
+	/** 按预设壁纸 ID 局部覆写站点壁纸资产属性（内容仓覆盖默认图源、位置或色相） */
+	assetOverrides?: Readonly<Record<string, Partial<SiteWallpaperAsset>>>;
+	/** 内容仓追加扩展站点壁纸资产（不覆盖已有同 ID 预设） */
+	extraAssets?: readonly SiteWallpaperAsset[];
 	// 横幅壁纸和全屏壁纸共享配置
 	common?: {
 		dimOpacity?: number; // 横幅文字遮罩暗度，0-1之间，值越大越暗，默认0.15

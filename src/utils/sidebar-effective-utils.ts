@@ -1,4 +1,5 @@
 import { sidebarLayoutConfig } from "@/config";
+import type { SiteLayoutMode } from "@/themes/contracts";
 import {
 	computeGridColumns,
 	getResponsiveSidebarConfig,
@@ -7,6 +8,7 @@ import {
 
 export interface EffectiveSidebarContext {
 	isPostPage: boolean;
+	pageLayout?: SiteLayoutMode;
 }
 
 export interface EffectiveSidebarState {
@@ -27,25 +29,38 @@ export interface EffectiveSidebarState {
 export function getEffectiveSidebarState(
 	ctx: EffectiveSidebarContext,
 ): EffectiveSidebarState {
-	const { isPostPage } = ctx;
+	const { isPostPage, pageLayout } = ctx;
 
 	const sidebarConfig = getResponsiveSidebarConfig();
 
 	const hideSidebarOnPostPage =
 		sidebarLayoutConfig.hideSidebarOnPostPage === true;
+	const layoutAllowsLeft =
+		pageLayout !== "single" &&
+		pageLayout !== "workspace" &&
+		pageLayout !== "two-col-right";
+	const layoutAllowsRight =
+		pageLayout !== "single" &&
+		pageLayout !== "workspace" &&
+		pageLayout !== "two-col-left";
 
 	const gridColumnVars = computeGridColumns({
-		enabled: sidebarLayoutConfig.enable,
+		enabled:
+			sidebarLayoutConfig.enable && (layoutAllowsLeft || layoutAllowsRight),
 		position: sidebarLayoutConfig.position,
 		tabletSidebar: sidebarConfig.tabletSidebar,
 		hideSidebarOnPostPage,
 		isPostPage,
-		hasLeftWidgets: isPostPage
-			? sidebarConfig.hasLeftWidgetsOnPost
-			: sidebarConfig.hasLeftWidgetsOnNonPost,
-		hasRightWidgets: isPostPage
-			? sidebarConfig.hasRightWidgetsOnPost
-			: sidebarConfig.hasRightWidgetsOnNonPost,
+		hasLeftWidgets:
+			layoutAllowsLeft &&
+			(isPostPage
+				? sidebarConfig.hasLeftWidgetsOnPost
+				: sidebarConfig.hasLeftWidgetsOnNonPost),
+		hasRightWidgets:
+			layoutAllowsRight &&
+			(isPostPage
+				? sidebarConfig.hasRightWidgetsOnPost
+				: sidebarConfig.hasRightWidgetsOnNonPost),
 		noSidebarContentWidth: sidebarLayoutConfig.noSidebarContentWidth,
 	});
 

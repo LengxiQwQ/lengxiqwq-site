@@ -1,4 +1,11 @@
+import {
+	createScrollLockCoordinator,
+	type OverlayLockHandle,
+	type ScrollLockCoordinator,
+} from "./overlayCoordinator";
 import { isRealBrowserRuntime } from "./selectionStore";
+
+export type { OverlayLockHandle, ScrollLockCoordinator };
 
 export interface SiteOverlayState {
 	searchOpen: boolean;
@@ -34,13 +41,19 @@ export const siteOverlayState: SiteOverlayState = getOrCreateOverlayState();
 
 interface OverlayRuntimeHandles {
 	toastTimer: ReturnType<typeof setTimeout> | null;
-	docScrollLockCount: number;
+	scrollCoordinator: ScrollLockCoordinator;
 }
 
-const GLOBAL_OVERLAY_HANDLES_KEY = Symbol.for("lengxi.siteOverlayHandles.v1");
+const GLOBAL_OVERLAY_HANDLES_KEY = Symbol.for("lengxi.siteOverlayHandles.v2");
+
+function applyDocumentScrollLock(locked: boolean): void {
+	if (typeof document === "undefined") return;
+	document.documentElement.style.overflow = locked ? "hidden" : "";
+}
+
 const localOverlayHandles: OverlayRuntimeHandles = {
 	toastTimer: null,
-	docScrollLockCount: 0,
+	scrollCoordinator: createScrollLockCoordinator(applyDocumentScrollLock),
 };
 
 function getOverlayHandles(): OverlayRuntimeHandles {
@@ -52,7 +65,7 @@ function getOverlayHandles(): OverlayRuntimeHandles {
 		if (!g[GLOBAL_OVERLAY_HANDLES_KEY]) {
 			g[GLOBAL_OVERLAY_HANDLES_KEY] = {
 				toastTimer: null,
-				docScrollLockCount: 0,
+				scrollCoordinator: createScrollLockCoordinator(applyDocumentScrollLock),
 			};
 		}
 		return g[GLOBAL_OVERLAY_HANDLES_KEY];
@@ -98,30 +111,44 @@ export function toggleSiteOverlaySearch(): boolean {
 }
 
 /**
- * 引用计数文档滚动锁（归全站宿主持有，而非手账家族运行时）：
- * 杜绝导航抽屉与搜索弹窗嵌套开关后把 documentElement.style.overflow 永久锁死在 hidden。
+ * 独立句柄化文档滚动锁（归全站宿主持有，而非手账家族运行时）：
+ * 同 owner 多次获取各自独立且幂等释放，杜绝导航抽屉、搜索弹窗与聊天模态嵌套开关后把
+ * documentElement.style.overflow 误解锁或永久锁死。
  */
-export function acquireDocumentScrollLock(): () => void {
-	if (typeof document === "undefined") return () => {};
-	const handles = getOverlayHandles();
-	let released = false;
-	handles.docScrollLockCount += 1;
-	if (handles.docScrollLockCount === 1) {
-		document.documentElement.style.overflow = "hidden";
+export function acquireDocumentScrollLockHandle(
+	owner = "site-overlay",
+): OverlayLockHandle {
+	if (typeof document === "undefined") {
+		let released = false;
+		return {
+			id: 0,
+			owner,
+			get active() {
+				return !released;
+			},
+			release() {
+				if (released) return false;
+				released = true;
+				return true;
+			},
+		};
 	}
+	return getOverlayHandles().scrollCoordinator.acquireHandle(owner);
+}
+
+export function acquireDocumentScrollLock(owner = "site-overlay"): () => void {
+	const handle = acquireDocumentScrollLockHandle(owner);
 	return () => {
-		if (released) return;
-		released = true;
-		handles.docScrollLockCount = Math.max(0, handles.docScrollLockCount - 1);
-		if (handles.docScrollLockCount === 0) {
-			document.documentElement.style.overflow = "";
-		}
+		handle.release();
 	};
 }
 
+export function getDocumentScrollLockCount(): number {
+	return getOverlayHandles().scrollCoordinator.count;
+}
+
 export function resetDocumentScrollLocks(): void {
-	const handles = getOverlayHandles();
-	handles.docScrollLockCount = 0;
+	getOverlayHandles().scrollCoordinator.reset();
 	if (typeof document !== "undefined") {
 		document.documentElement.style.overflow = "";
 	}

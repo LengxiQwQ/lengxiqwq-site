@@ -73,6 +73,21 @@ import { url } from "@/utils/url-utils";
   // 全局变量，防止重复初始化
   window.spineModelInitialized = window.spineModelInitialized || false;
   window.spinePlayerInstance = window.spinePlayerInstance || null;
+  window.__spineIdleIntervalId = window.__spineIdleIntervalId ?? null;
+
+  function isWorkspaceDocument() {
+    return (
+      document.documentElement.hasAttribute("data-chat-page") ||
+      document.documentElement.getAttribute("data-scroll-owner") === "workspace"
+    );
+  }
+
+  function clearSpineIdleInterval() {
+    if (window.__spineIdleIntervalId !== null && window.__spineIdleIntervalId !== undefined) {
+      clearInterval(window.__spineIdleIntervalId);
+      window.__spineIdleIntervalId = null;
+    }
+  }
 
   // 消息显示函数 - 使用公共消息框组件
   function showMessage(message) {
@@ -107,6 +122,9 @@ import { url } from "@/utils/url-utils";
   function cleanupSpineModel() {
     console.log("🧹 Cleaning up existing Spine model...");
 
+    // 清理待机动画轮播定时器，防止销毁或切入聊天工作区后泄漏
+    clearSpineIdleInterval();
+
     // 清理消息显示（使用公共组件）
     if (window.clearModelMessage) {
       window.clearModelMessage();
@@ -138,8 +156,8 @@ import { url } from "@/utils/url-utils";
   async function initSpineModel() {
     if (!spineModelConfig.enable) return;
 
-    // 聊天室全屏页隐藏看板娘，跳过运行时与模型下载
-    if (document.documentElement.hasAttribute("data-chat-page")) {
+    // 聊天室全屏页/工作区隐藏看板娘，跳过运行时与模型下载
+    if (isWorkspaceDocument()) {
       return;
     }
 
@@ -230,8 +248,20 @@ import { url } from "@/utils/url-utils";
       // 首先加载 Spine 运行时
       await loadSpineRuntime();
 
+      // 异步加载期间若已切入聊天工作区，立即中止防竞态误挂载
+      if (document.documentElement.hasAttribute("data-chat-page") || isWorkspaceDocument()) {
+        window.__spineModelInitializing = false;
+        return;
+      }
+
       // 然后等待 Spine 对象可用
       await waitForSpine();
+
+      // 等待运行时期间若已切入聊天工作区，立即中止防竞态误挂载
+      if (document.documentElement.hasAttribute("data-chat-page") || isWorkspaceDocument()) {
+        window.__spineModelInitializing = false;
+        return;
+      }
 
       // 标记为已初始化
       window.spineModelInitialized = true;
@@ -247,6 +277,13 @@ import { url } from "@/utils/url-utils";
         alpha: true,
         premultipliedAlpha: false,
         success: (player) => {
+          if (document.documentElement.hasAttribute("data-chat-page") || isWorkspaceDocument()) {
+            try {
+              if (player && player.dispose) player.dispose();
+            } catch (_err) {}
+            cleanupSpineModel();
+            return;
+          }
           console.log("🎉 Spine model loaded successfully!");
 
           // 保存播放器实例引用
@@ -378,9 +415,18 @@ import { url } from "@/utils/url-utils";
                 }, 500);
               });
 
-              // 设置待机动画循环（仅在至少两个有效待机动画时启用）
+              // 设置待机动画循环（仅在至少两个有效待机动画时启用），保存句柄以便销毁或切入聊天工作区时 clearInterval
               if (validIdleAnims.length > 1) {
-                setInterval(() => {
+                clearSpineIdleInterval();
+                window.__spineIdleIntervalId = setInterval(() => {
+                  if (
+                    document.documentElement.hasAttribute("data-chat-page") ||
+                    isWorkspaceDocument() ||
+                    !window.spinePlayerInstance
+                  ) {
+                    clearSpineIdleInterval();
+                    return;
+                  }
                   const randomIdle = pickRandom(validIdleAnims);
                   safeSetAnimation(randomIdle, true);
                 }, spineModelConfig.interactive.idleInterval);
@@ -434,11 +480,19 @@ import { url } from "@/utils/url-utils";
 
     // 监听页面卸载事件，清理资源
     window.addEventListener("beforeunload", cleanupSpineModel);
+    window.addEventListener("pagehide", cleanupSpineModel);
 
-    // 监听 Swup 页面切换事件与聊天室退出事件
+    // 监听 Swup 页面切换事件与聊天室进出事件
     const handlePostNavigation = () => {
       setTimeout(() => {
-        if (!window.spineModelInitialized && !window.__spineModelInitializing && !document.documentElement.hasAttribute("data-chat-page")) {
+        if (document.documentElement.hasAttribute("data-chat-page") || isWorkspaceDocument()) {
+          clearSpineIdleInterval();
+          if (window.spineModelInitialized || window.spinePlayerInstance) {
+            cleanupSpineModel();
+          }
+          return;
+        }
+        if (!window.spineModelInitialized && !window.__spineModelInitializing) {
           initSpineModel();
         } else {
           updateResponsiveDisplay();
@@ -454,7 +508,12 @@ import { url } from "@/utils/url-utils";
     bindSwupHook();
     document.addEventListener("swup:enable", bindSwupHook, { once: true });
     window.addEventListener("chatPageChange", (e) => {
-      if (!e?.detail?.isChatPage) {
+      if (e?.detail?.isChatPage) {
+        clearSpineIdleInterval();
+        if (window.spineModelInitialized || window.spinePlayerInstance) {
+          cleanupSpineModel();
+        }
+      } else {
         handlePostNavigation();
       }
     });

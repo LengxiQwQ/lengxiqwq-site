@@ -1,5 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
+import { getCommittedPathname } from "@/core/selectionStore";
 import { siteActions } from "@/core/siteActions";
 import { isDevThemesEnabledInBrowser } from "@/themes/dev/runtimeRegistry";
 import {
@@ -30,7 +32,33 @@ let switchingTo = $state<HomeThemeId | null>(null);
 let onAdaptedRoute = $state(true);
 let showDevSamples = $state(false);
 let rootEl: HTMLDivElement | null = $state(null);
+let triggerBtnEl: HTMLButtonElement | null = $state(null);
 let popoverEl: HTMLDivElement | null = $state(null);
+
+function isElementVisible(
+	el: HTMLElement | null | undefined,
+): el is HTMLElement {
+	if (
+		!el?.isConnected ||
+		typeof window === "undefined" ||
+		el.closest("[inert]")
+	) {
+		return false;
+	}
+	const style = window.getComputedStyle(el);
+	return (
+		style.display !== "none" &&
+		style.visibility !== "hidden" &&
+		el.getClientRects().length > 0
+	);
+}
+
+function isSearchOverlayOpen(): boolean {
+	if (typeof document === "undefined") return false;
+	return isElementVisible(
+		document.querySelector<HTMLElement>(".mj-search-overlay"),
+	);
+}
 
 const visibleThemes = $derived(getSelectableThemes(showDevSamples));
 const buttonFaces = $derived(
@@ -82,7 +110,7 @@ function syncState() {
 	activeTheme = getStoredHomeTheme();
 	showDevSamples = isDevThemesEnabledInBrowser();
 	if (typeof window !== "undefined") {
-		onAdaptedRoute = isCustomThemeRoute(window.location.pathname);
+		onAdaptedRoute = isCustomThemeRoute(getCommittedPathname());
 	}
 }
 
@@ -149,8 +177,20 @@ onMount(() => {
 	};
 
 	const handleKeydown = (e: KeyboardEvent) => {
-		if (e.key === "Escape" && isOpen) {
-			isOpen = false;
+		if (
+			e.key !== "Escape" ||
+			!isOpen ||
+			e.defaultPrevented ||
+			e.isComposing ||
+			hasActiveBlockingModal(document) ||
+			isSearchOverlayOpen()
+		) {
+			return;
+		}
+		e.preventDefault();
+		isOpen = false;
+		if (isElementVisible(triggerBtnEl)) {
+			triggerBtnEl.focus({ preventScroll: true });
 		}
 	};
 
@@ -185,6 +225,7 @@ onMount(() => {
 
 <div class="site-style-switcher" class:is-classic={variant === "classic"} class:is-macaron={variant === "macaron"} class:is-chat={variant === "chat"} bind:this={rootEl}>
 	<button
+		bind:this={triggerBtnEl}
 		type="button"
 		class={variant === "classic"
 			? "btn-plain scale-animation rounded-lg h-11 w-11 flex items-center justify-center active:scale-90"

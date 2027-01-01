@@ -1,7 +1,15 @@
 import { untrack } from "svelte";
 import { DARK_MODE, LIGHT_MODE } from "@/constants/constants";
-import { resolvePageDescriptor } from "@/core/pageDescriptor";
-import { isRealBrowserRuntime } from "@/core/selectionStore";
+import {
+	normalizeRoutePathname,
+	resolvePageDescriptor,
+} from "@/core/pageDescriptor";
+import {
+	getCommittedPathname,
+	hasCommittedPathname,
+	isRealBrowserRuntime,
+	setCommittedPathname,
+} from "@/core/selectionStore";
 import { siteActions } from "@/core/siteActions";
 import {
 	acquireDocumentScrollLock,
@@ -43,6 +51,7 @@ import {
 	type ThemeSkinId,
 } from "../registry";
 import {
+	applyExternalThemeBoundary,
 	ensureThemeStorageSyncListener,
 	getStoredHomeTheme,
 	HOME_THEME_ROUTE_SYNC_EVENT,
@@ -100,8 +109,13 @@ function readInitialRuntimeState(): ThemeRuntimeState {
 		};
 	}
 
+	if (!hasCommittedPathname()) {
+		setCommittedPathname(
+			`${window.location.pathname || "/"}${window.location.search || ""}`,
+		);
+	}
 	const page = resolvePageDescriptor(
-		window.location.pathname || "/",
+		getCommittedPathname(),
 		readDeclaredPageHintFromDom(),
 	);
 	const nextPath = page.pathname;
@@ -326,7 +340,7 @@ export function scrollToThemeTop(): void {
 export function syncThemeRuntimeFromEnvironment(pathname?: string): void {
 	if (!isRealBrowserRuntime()) return;
 	const page = resolvePageDescriptor(
-		pathname ?? (window.location.pathname || "/"),
+		pathname ?? getCommittedPathname(),
 		readDeclaredPageHintFromDom(),
 	);
 	const nextPath = page.pathname;
@@ -407,6 +421,11 @@ export function retainThemeEnvSync(): () => void {
 
 	if (handles.envSyncRefCount === 1 && isRealBrowserRuntime()) {
 		untrack(() => {
+			if (!hasCommittedPathname()) {
+				setCommittedPathname(
+					`${window.location.pathname || "/"}${window.location.search || ""}`,
+				);
+			}
 			ensureThemeStorageSyncListener();
 			syncThemeSelectionFromExternalBoundary();
 			syncThemeRuntimeFromEnvironment();
@@ -415,8 +434,28 @@ export function retainThemeEnvSync(): () => void {
 			syncThemeRuntimeFromEnvironment();
 		};
 		const onPopState = () => {
-			syncThemeSelectionFromExternalBoundary();
-			syncThemeRuntimeFromEnvironment();
+			// 若 Swup 尚未完成跨页替换（pathname 已变但 committedPathname 仍为旧页），不提前以投机 URL 重算旧 DOM
+			const currentWindowPath = normalizeRoutePathname(
+				window.location.pathname || "/",
+			);
+			const committed = getCommittedPathname();
+			if (currentWindowPath !== normalizeRoutePathname(committed)) {
+				return;
+			}
+			const fullUrl = `${window.location.pathname || "/"}${window.location.search || ""}`;
+			setCommittedPathname(fullUrl);
+			applyExternalThemeBoundary(fullUrl);
+			syncThemeRuntimeFromEnvironment(getCommittedPathname());
+		};
+		const onPageShow = (event: PageTransitionEvent) => {
+			if (!event.persisted) return;
+			const fullUrl = `${window.location.pathname || "/"}${window.location.search || ""}`;
+			setCommittedPathname(fullUrl);
+			applyExternalThemeBoundary(fullUrl, {
+				recheckStorage: true,
+				skipPersist: true,
+			});
+			syncThemeRuntimeFromEnvironment(getCommittedPathname());
 		};
 		const onRouteSync = (e: Event) => {
 			const detail = (e as CustomEvent<{ pathname?: string }>).detail;
@@ -429,11 +468,13 @@ export function retainThemeEnvSync(): () => void {
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 		window.addEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
 		window.addEventListener("popstate", onPopState);
+		window.addEventListener("pageshow", onPageShow);
 		document.addEventListener("swup:content:replace", onSwupSync);
 		handles.envSyncCleanup = () => {
 			window.removeEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 			window.removeEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
 			window.removeEventListener("popstate", onPopState);
+			window.removeEventListener("pageshow", onPageShow);
 			document.removeEventListener("swup:content:replace", onSwupSync);
 		};
 	}

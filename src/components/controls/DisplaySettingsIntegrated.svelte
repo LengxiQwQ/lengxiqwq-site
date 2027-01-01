@@ -61,6 +61,7 @@ import {
 } from "@utils/setting-utils";
 import { onMount } from "svelte";
 import Icon from "@/components/common/Icon.svelte";
+import { HOME_THEME_CHANGE_EVENT } from "@/components/home-themes/registry";
 import { themeRuntime } from "@/components/home-themes/services/themeRuntime.svelte";
 import {
 	applyChatAppearanceToDocument,
@@ -113,12 +114,16 @@ import {
 	displaySettingsConfig,
 	siteConfig,
 } from "@/config";
-import { SITE_SETTINGS_SCOPE_EVENT } from "@/core/siteActions";
+import {
+	SITE_SETTINGS_SCOPE_EVENT,
+	SITE_WALLPAPER_CHANGE_EVENT,
+} from "@/core/siteActions";
 import type { FullscreenWallpaperLayout, WALLPAPER_MODE } from "@/types/config";
 import {
 	extractDominantHue,
 	getActiveWallpaperImg,
 } from "@/utils/color-extract-utils";
+import { FLOATING_PANEL_CLOSE_EVENT } from "@/utils/floating-panel-utils";
 import PlaybackDiagnostics from "./PlaybackDiagnostics.svelte";
 
 type OverlaySliderItem = {
@@ -153,6 +158,9 @@ let wallpaperOptions = $state(parseWallpaperOptions());
 let activeWallpaperSrc = $state<string>("");
 let selectedWallpaperSrc = $state<string>("");
 let userPinnedSelection = $state<boolean>(false);
+let isDevHuePreviewActive = $state<boolean>(false);
+let savedHueBeforePreview: number | null = null;
+let suppressHuePersistOnce = false;
 let isSavingConfig = $state<boolean>(false);
 let saveStatusMessage = $state<string>("");
 let isMobileViewport = $state(false);
@@ -593,15 +601,84 @@ function getWallpaperHue(src: string): number {
 	return typeof hue === "number" ? hue : defaultHue;
 }
 
+function applyPreviewHueToDocument(nextHue: number) {
+	if (typeof document === "undefined") return;
+	document.documentElement.style.setProperty("--hue", String(nextHue));
+}
+
+function beginDevHuePreview() {
+	if (isDevHuePreviewActive) return;
+	const rawStoredHue = safeGetStorageItem("hue");
+	const parsedStored =
+		rawStoredHue && rawStoredHue !== "165"
+			? Number.parseInt(rawStoredHue, 10)
+			: Number.NaN;
+	savedHueBeforePreview = Number.isFinite(parsedStored)
+		? parsedStored
+		: getHue();
+	isDevHuePreviewActive = true;
+}
+
+function exitDevHuePreviewWithoutRestore(restoreWallpaper = false) {
+	const wasPreviewing =
+		isDevHuePreviewActive || savedHueBeforePreview !== null;
+	isDevHuePreviewActive = false;
+	savedHueBeforePreview = null;
+	userPinnedSelection = false;
+	if (restoreWallpaper && wasPreviewing && typeof window !== "undefined") {
+		window.dispatchEvent(
+			new CustomEvent("switchWallpaper", {
+				detail: { restoreBlogDefault: true, immediate: true },
+			}),
+		);
+	}
+}
+
+function isWorkspacePageActive(): boolean {
+	if (isChatPage) return true;
+	if (typeof document === "undefined") return false;
+	const root = document.documentElement;
+	return (
+		root.hasAttribute("data-chat-page") ||
+		root.getAttribute("data-scroll-owner") === "workspace"
+	);
+}
+
+function restoreHueFromPreview(restoreWallpaper = true) {
+	if (!isDevHuePreviewActive && savedHueBeforePreview === null) return;
+	const restoreTarget = savedHueBeforePreview;
+	isDevHuePreviewActive = false;
+	savedHueBeforePreview = null;
+	userPinnedSelection = false;
+	// 切入聊天工作区后仅清理本地预览标志，严禁回写 --hue 覆写聊天室隔离色或派发 switchWallpaper
+	if (isWorkspacePageActive()) {
+		return;
+	}
+	if (typeof restoreTarget === "number" && Number.isFinite(restoreTarget)) {
+		suppressHuePersistOnce = true;
+		hue = restoreTarget;
+		applyPreviewHueToDocument(restoreTarget);
+		requestAnimationFrame(refreshAllRangeProgress);
+	}
+	if (restoreWallpaper && typeof window !== "undefined") {
+		window.dispatchEvent(
+			new CustomEvent("switchWallpaper", {
+				detail: { restoreBlogDefault: true, immediate: true },
+			}),
+		);
+	}
+}
+
 function selectWallpaper(wp: WallpaperOption) {
 	if (isSavingConfig) return;
+	beginDevHuePreview();
 	selectedWallpaperSrc = wp.src;
 	userPinnedSelection = true;
 	const preset = getPresetHueForWallpaper(wp.src);
 	if (typeof preset === "number") {
-		// 若已有该壁纸专属预设，直接无缝切入预设色
+		// 仅在开发调色面板内临时预览该壁纸预设色，绝不调用 setHue() 写入 localStorage 篡改正式用户主题色
 		hue = preset;
-		setHue(preset);
+		applyPreviewHueToDocument(preset);
 	}
 	// 若该壁纸暂无预设，先保持当前色相不闪烁，等待壁纸节点就绪提取或由用户手动调色
 
@@ -615,6 +692,9 @@ function selectWallpaper(wp: WallpaperOption) {
 }
 
 function switchThemeHueMode(mode: ThemeHueMode) {
+	if (isDevHuePreviewActive && mode !== "preset") {
+		exitDevHuePreviewWithoutRestore(true);
+	}
 	themeHueMode = mode;
 	setThemeHueMode(mode);
 	followWallpaperHue = mode !== "custom";
@@ -660,6 +740,9 @@ function switchThemeHueMode(mode: ThemeHueMode) {
 function handleHueInput() {
 	if (themeHueMode === "auto") {
 		switchThemeHueMode("custom");
+	} else if (isDev && themeHueMode === "preset") {
+		beginDevHuePreview();
+		applyPreviewHueToDocument(hue);
 	}
 }
 
@@ -719,6 +802,7 @@ async function savePresetsToProject() {
 			allPresets[clean] = targetHue;
 			saveWallpaperPresetHue(targetSrc, targetHue);
 			wallpaperPresets = getWallpaperHuePresets();
+			exitDevHuePreviewWithoutRestore(false);
 			hue = targetHue;
 			setHue(targetHue);
 		}
@@ -1062,6 +1146,7 @@ let isHueDefault = $derived.by(() => {
 });
 
 function resetHue() {
+	exitDevHuePreviewWithoutRestore(true);
 	// 自定义色相重置为兜底默认值 355
 	safeSetStorageItem("customHue", String(defaultHue));
 	safeSetStorageItem("hue", String(defaultHue));
@@ -1439,8 +1524,14 @@ onMount(() => {
 	};
 
 	// 仅在面板至少被打开过一次后再挂载聊天壁纸缩略图 <img>，避免 .float-panel-closed 处于视口内导致首屏偷跑请求
+	// 同时在面板关闭或 Swup 换页时自动恢复未保存的开发壁纸色相预览
 	let panelOpenObserver: MutationObserver | null = null;
 	const displaySettingEl = document.getElementById("display-setting");
+	const handlePreviewExitOnClose = () => {
+		if (isDevHuePreviewActive) {
+			restoreHueFromPreview();
+		}
+	};
 	if (displaySettingEl) {
 		const initialScope = displaySettingEl.dataset.settingsScope;
 		if (initialScope === "chat" || initialScope === "site") {
@@ -1448,26 +1539,41 @@ onMount(() => {
 		}
 		if (!displaySettingEl.classList.contains("float-panel-closed")) {
 			panelEverOpened = true;
-		} else {
-			panelOpenObserver = new MutationObserver(() => {
-				if (!displaySettingEl.classList.contains("float-panel-closed")) {
-					panelEverOpened = true;
-					panelOpenObserver?.disconnect();
-					panelOpenObserver = null;
-				}
-			});
-			panelOpenObserver.observe(displaySettingEl, {
-				attributes: true,
-				attributeFilter: ["class"],
-			});
 		}
+		panelOpenObserver = new MutationObserver(() => {
+			if (!displaySettingEl.classList.contains("float-panel-closed")) {
+				panelEverOpened = true;
+			} else if (isDevHuePreviewActive) {
+				restoreHueFromPreview();
+			}
+		});
+		panelOpenObserver.observe(displaySettingEl, {
+			attributes: true,
+			attributeFilter: ["class"],
+		});
+		displaySettingEl.addEventListener(
+			FLOATING_PANEL_CLOSE_EVENT,
+			handlePreviewExitOnClose,
+		);
 	}
 
+	document.addEventListener("swup:content:replace", handlePreviewExitOnClose);
 	window.addEventListener(SITE_SETTINGS_SCOPE_EVENT, handleSettingsScope);
 
 	return () => {
+		if (isDevHuePreviewActive) {
+			restoreHueFromPreview();
+		}
 		panelOpenObserver?.disconnect();
 		panelOpenObserver = null;
+		displaySettingEl?.removeEventListener(
+			FLOATING_PANEL_CLOSE_EVENT,
+			handlePreviewExitOnClose,
+		);
+		document.removeEventListener(
+			"swup:content:replace",
+			handlePreviewExitOnClose,
+		);
 		window.removeEventListener(SITE_SETTINGS_SCOPE_EVENT, handleSettingsScope);
 		if (isDev) {
 			window.removeEventListener(
@@ -1543,7 +1649,7 @@ onMount(() => {
 
 onMount(() => {
 	const handleHueChange = (event: Event) => {
-		if (isSavingConfig || isChatPage) return; // 正在保存配置或位于聊天室隔离页时，不覆盖站点主题色
+		if (isSavingConfig || isChatPage || isDevHuePreviewActive) return; // 正在保存配置、预览调色或位于聊天室隔离页时，不覆盖站点主题色
 		const customEvent = event as CustomEvent<{ hue: number }>;
 		if (typeof customEvent.detail?.hue === "number") {
 			hue = customEvent.detail.hue;
@@ -1566,16 +1672,19 @@ onMount(() => {
 		wallpaperPresets = getWallpaperHuePresets();
 	};
 	const handleWpChange = (event: Event) => {
+		const customEvent = event as CustomEvent<{
+			img: HTMLImageElement;
+			src?: string;
+			previewOnly?: boolean;
+		}>;
+		// 开发预览切换事件绝不篡改正式 activeWallpaperSrc
+		if (customEvent.detail?.previewOnly) return;
 		if (
 			isSavingConfig ||
 			isChatPage ||
 			document.documentElement.hasAttribute("data-chat-page")
 		)
 			return; // 正在保存配置或位于聊天室时，不接受外部壁纸切换事件干扰
-		const customEvent = event as CustomEvent<{
-			img: HTMLImageElement;
-			src?: string;
-		}>;
 		const src =
 			customEvent.detail?.src ||
 			customEvent.detail?.img?.getAttribute("data-wallpaper-src") ||
@@ -1593,11 +1702,24 @@ onMount(() => {
 		}
 	};
 
+	const handleFormalThemeOrWallpaperChange = () => {
+		// 正式切主题或正式换壁纸时立刻作废未保存预览，防止关闭面板将旧主题色相倒灌覆写新主题
+		exitDevHuePreviewWithoutRestore(false);
+	};
+
 	window.addEventListener("hueChange", handleHueChange);
 	window.addEventListener("followWallpaperHueChange", handleFollowChange);
 	window.addEventListener("themeHueModeChange", handleModeChange);
 	window.addEventListener("wallpaperHuePresetsChange", handlePresetsChange);
 	window.addEventListener("wallpaperChange", handleWpChange);
+	window.addEventListener(
+		HOME_THEME_CHANGE_EVENT,
+		handleFormalThemeOrWallpaperChange,
+	);
+	window.addEventListener(
+		SITE_WALLPAPER_CHANGE_EVENT,
+		handleFormalThemeOrWallpaperChange,
+	);
 
 	// 获取页面当前真实挂载的活跃壁纸
 	const currentWp =
@@ -1647,6 +1769,14 @@ onMount(() => {
 			handlePresetsChange,
 		);
 		window.removeEventListener("wallpaperChange", handleWpChange);
+		window.removeEventListener(
+			HOME_THEME_CHANGE_EVENT,
+			handleFormalThemeOrWallpaperChange,
+		);
+		window.removeEventListener(
+			SITE_WALLPAPER_CHANGE_EVENT,
+			handleFormalThemeOrWallpaperChange,
+		);
 	};
 });
 
@@ -1659,11 +1789,27 @@ $effect(() => {
 		return;
 	}
 	if (isChatPage) return;
+	if (suppressHuePersistOnce) {
+		suppressHuePersistOnce = false;
+		return;
+	}
 	if (currentHue || currentHue === 0) {
+		// 开发壁纸预设调色预览期间仅更新文档临时 --hue，严禁调用 setHue() 持久化写入 localStorage
+		if (isDevHuePreviewActive || (isDev && currentMode === "preset")) {
+			applyPreviewHueToDocument(currentHue);
+			return;
+		}
 		setHue(currentHue);
 		if (currentMode === "custom") {
 			safeSetStorageItem("customHue", String(currentHue));
 		}
+	}
+});
+
+// 切出外观 Tab 或切入聊天室时，若仍处于未保存的开发色相预览则自动恢复正式色相
+$effect(() => {
+	if (isDevHuePreviewActive && (activeTab !== "appearance" || isChatPage)) {
+		restoreHueFromPreview(!isChatPage);
 	}
 });
 

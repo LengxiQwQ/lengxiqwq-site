@@ -1,4 +1,6 @@
 import { siteConfig } from "@/config";
+import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
+import { siteOverlayState } from "@/core/siteOverlayState.svelte";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import type { ImmersiveReadingConfig } from "@/types/immersiveReadingConfig";
@@ -171,7 +173,8 @@ function toggleImmersiveTOC(): void {
 // 目录项点击标记为内部导航，避免误触其它「外部链接自动关闭」逻辑
 function bindImmersiveTOCNav(): void {
 	const tocContent = document.getElementById("immersive-toc-content");
-	if (!tocContent) return;
+	if (!tocContent || tocContent.dataset.tocNavBound === "true") return;
+	tocContent.dataset.tocNavBound = "true";
 	tocContent.addEventListener(
 		"click",
 		(e) => {
@@ -194,6 +197,40 @@ function updateImmersiveReadingVisibility(): void {
 		return;
 	}
 	IR.btn.classList.remove("hide");
+}
+
+const ESCAPE_BLOCKING_FLOATING_PANEL_IDS: readonly string[] = [
+	"display-setting",
+	"theme-mode-panel",
+	"wallpaper-mode-panel",
+	"music-nav-panel",
+	"search-panel",
+	"nav-menu-panel",
+] as const;
+
+function hasActiveOverlayAboveImmersive(): boolean {
+	if (typeof document === "undefined") return false;
+	if (siteOverlayState.searchOpen) return true;
+	if (hasActiveBlockingModal(document)) return true;
+	if (
+		document.querySelector(
+			"[data-floating-panel]:not(.float-panel-closed), .switcher-popover, .mj-menu-panel, #site-color-mode-overlay",
+		)
+	) {
+		return true;
+	}
+	for (const id of ESCAPE_BLOCKING_FLOATING_PANEL_IDS) {
+		const panel = document.getElementById(id);
+		if (panel && !panel.classList.contains("float-panel-closed")) {
+			return true;
+		}
+	}
+	if (
+		document.querySelector('.mj-drawer-backdrop, [data-mj-overlay-open="true"]')
+	) {
+		return true;
+	}
+	return false;
 }
 
 /** 初始化沉浸阅读：绑定 DOM、更新按钮可见性、注册 Swup/resize/Esc/解密监听（幂等） */
@@ -232,9 +269,12 @@ export function initImmersiveReading(): void {
 			updateImmersiveReadingVisibility();
 		});
 
-		// Esc 退出沉浸阅读
+		// Esc 退出沉浸阅读：尊重 defaultPrevented、输入法组合态与高层浮层/模态框，绝不越级抢占 Esc
 		window.addEventListener("keydown", (e) => {
-			if (e.key === "Escape") exitImmersiveReading();
+			if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+			if (!IR.isImmersive) return;
+			if (hasActiveOverlayAboveImmersive()) return;
+			exitImmersiveReading();
 		});
 
 		// 密码解密后重建沉浸目录

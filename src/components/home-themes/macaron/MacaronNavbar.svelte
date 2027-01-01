@@ -1,5 +1,10 @@
 <script lang="ts">
 import { onMount, tick, untrack } from "svelte";
+import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
+import {
+	registerNavigationDrawerHandler,
+	siteActions,
+} from "@/core/siteActions";
 import { acquireDocumentScrollLock } from "@/core/siteOverlayState.svelte";
 import { normalizeThemePathname } from "../routes";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
@@ -82,11 +87,46 @@ let menuPlacement = $state<"up" | "down">(
 let sentinelEl: HTMLDivElement | null = $state(null);
 let headerEl: HTMLElement | null = $state(null);
 let mobileTriggerEl: HTMLButtonElement | null = $state(null);
+let drawerEl: HTMLDivElement | null = $state(null);
+let drawerReturnFocusEl: HTMLElement | null = null;
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let navCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let scrollSyncRaf = 0;
 let lastHoverOpenedName: string | null = null;
 let lastHoverOpenedAt = 0;
+
+function isElementVisible(
+	el: HTMLElement | null | undefined,
+): el is HTMLElement {
+	if (
+		!el?.isConnected ||
+		typeof window === "undefined" ||
+		el.closest("[inert]")
+	) {
+		return false;
+	}
+	const style = window.getComputedStyle(el);
+	return (
+		style.display !== "none" &&
+		style.visibility !== "hidden" &&
+		el.getClientRects().length > 0
+	);
+}
+
+function isSearchOverlayOpen(): boolean {
+	if (typeof document === "undefined") return false;
+	return isElementVisible(
+		document.querySelector<HTMLElement>(".mj-search-overlay"),
+	);
+}
+
+function getVisibleFocusables(root: HTMLElement): HTMLElement[] {
+	return Array.from(
+		root.querySelectorAll<HTMLElement>(
+			'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+		),
+	).filter(isElementVisible);
+}
 
 function clearNavCloseTimer() {
 	if (navCloseTimer) {
@@ -96,15 +136,43 @@ function clearNavCloseTimer() {
 }
 
 function closeDrawerForNavigation() {
+	drawerReturnFocusEl = null;
 	mobileDrawerOpen = false;
+}
+
+function openMobileDrawer(triggerEl?: HTMLElement | null) {
+	const activeBeforeClose =
+		typeof document !== "undefined" &&
+		document.activeElement instanceof HTMLElement &&
+		document.activeElement !== document.body &&
+		document.activeElement !== document.documentElement
+			? document.activeElement
+			: null;
+	siteActions.closeAllOverlays();
+	closeAllMenus();
+	notifyCloseStyleSwitcher();
+	drawerReturnFocusEl = triggerEl ?? activeBeforeClose ?? mobileTriggerEl;
+	mobileDrawerOpen = true;
+	void tick().then(() => {
+		if (!mobileDrawerOpen || !drawerEl) return;
+		const focusTarget = getVisibleFocusables(drawerEl)[0] ?? drawerEl;
+		if (isElementVisible(focusTarget)) {
+			focusTarget.focus({ preventScroll: true });
+		}
+	});
 }
 
 function dismissMobileDrawer() {
 	if (!mobileDrawerOpen) return;
+	const returnTarget = drawerReturnFocusEl;
+	drawerReturnFocusEl = null;
 	mobileDrawerOpen = false;
 	void tick().then(() => {
-		if (mobileTriggerEl?.isConnected) {
-			mobileTriggerEl.focus();
+		if (mobileDrawerOpen) return;
+		if (isElementVisible(returnTarget)) {
+			returnTarget.focus({ preventScroll: true });
+		} else if (isElementVisible(mobileTriggerEl)) {
+			mobileTriggerEl.focus({ preventScroll: true });
 		}
 	});
 }
@@ -114,7 +182,9 @@ function isNavUrlActive(linkUrl: string, external?: boolean): boolean {
 	const current = normalizeThemePathname(currentPath);
 	const target = normalizeThemePathname(linkUrl);
 	if (target === "/") {
-		return current === "/" || (current !== "/404" && /^\/\d+$/.test(current));
+		return (
+			current === "/" || (current !== "/404" && /^\/[1-9]\d*$/.test(current))
+		);
 	}
 	return current === target || current.startsWith(`${target}/`);
 }
@@ -233,7 +303,7 @@ function togglePalette() {
 $effect(() => {
 	if (typeof document === "undefined") return;
 	if (!mobileDrawerOpen) return;
-	return acquireDocumentScrollLock();
+	return acquireDocumentScrollLock("macaron-nav-drawer");
 });
 
 function syncPinAndPlacement() {
@@ -262,7 +332,7 @@ $effect(() => {
 	const heroActive = hasHero;
 	untrack(() => {
 		closeAllMenus();
-		mobileDrawerOpen = false;
+		closeDrawerForNavigation();
 		if (!heroActive) {
 			isPinned = true;
 			menuPlacement = "down";
@@ -276,12 +346,12 @@ onMount(() => {
 	hydrated = true;
 	const onStyleSwitcherOpen = () => {
 		closeAllMenus();
-		mobileDrawerOpen = false;
+		closeDrawerForNavigation();
 	};
 
 	const onCloseNavMenus = () => {
 		closeAllMenus();
-		mobileDrawerOpen = false;
+		closeDrawerForNavigation();
 	};
 
 	const onPointerDown = (e: PointerEvent) => {
@@ -294,8 +364,86 @@ onMount(() => {
 
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (e.key === "Escape") {
+			if (
+				e.defaultPrevented ||
+				e.isComposing ||
+				hasActiveBlockingModal(document) ||
+				isSearchOverlayOpen()
+			) {
+				return;
+			}
+			const hadOpenOverlay =
+				openDropdown !== null ||
+				siteMenuOpen ||
+				paletteOpen ||
+				mobileDrawerOpen;
+			if (!hadOpenOverlay) return;
+			e.preventDefault();
 			closeAllMenus();
 			dismissMobileDrawer();
+			return;
+		}
+
+		if (e.key === "Tab" && mobileDrawerOpen && drawerEl) {
+			if (
+				e.defaultPrevented ||
+				hasActiveBlockingModal(document) ||
+				isSearchOverlayOpen()
+			) {
+				return;
+			}
+			const focusables = getVisibleFocusables(drawerEl);
+			if (focusables.length === 0) {
+				e.preventDefault();
+				if (isElementVisible(drawerEl)) {
+					drawerEl.focus({ preventScroll: true });
+				}
+				return;
+			}
+			const first = focusables[0];
+			const last = focusables[focusables.length - 1];
+			const active =
+				document.activeElement instanceof HTMLElement
+					? document.activeElement
+					: null;
+			if (
+				!active ||
+				!drawerEl.contains(active) ||
+				!focusables.includes(active)
+			) {
+				e.preventDefault();
+				(e.shiftKey ? last : first).focus({ preventScroll: true });
+			} else if (e.shiftKey && active === first) {
+				e.preventDefault();
+				last.focus({ preventScroll: true });
+			} else if (!e.shiftKey && active === last) {
+				e.preventDefault();
+				first.focus({ preventScroll: true });
+			}
+		}
+	};
+
+	const onResize = () => {
+		schedulePlacementSync();
+		if (!mobileDrawerOpen) return;
+		const shouldDismiss =
+			!isElementVisible(headerEl) ||
+			(!isElementVisible(drawerReturnFocusEl) &&
+				!isElementVisible(mobileTriggerEl));
+		if (!shouldDismiss) return;
+		const focusWasInsideDrawer = Boolean(
+			drawerEl &&
+				document.activeElement instanceof Node &&
+				drawerEl.contains(document.activeElement),
+		);
+		drawerReturnFocusEl = null;
+		mobileDrawerOpen = false;
+		if (focusWasInsideDrawer) {
+			void tick().then(() => {
+				if (mobileDrawerOpen || !isElementVisible(headerEl)) return;
+				const fallbackTarget = getVisibleFocusables(headerEl)[0];
+				fallbackTarget?.focus({ preventScroll: true });
+			});
 		}
 	};
 
@@ -306,9 +454,21 @@ onMount(() => {
 		}
 	};
 
+	const unregisterDrawerHandler = registerNavigationDrawerHandler((opts) => {
+		if (!isElementVisible(headerEl)) {
+			return false;
+		}
+		if (mobileDrawerOpen) {
+			dismissMobileDrawer();
+			return true;
+		}
+		openMobileDrawer(opts?.triggerEl ?? null);
+		return true;
+	});
+
 	syncPinAndPlacement();
 	window.addEventListener("scroll", schedulePlacementSync, { passive: true });
-	window.addEventListener("resize", schedulePlacementSync, { passive: true });
+	window.addEventListener("resize", onResize, { passive: true });
 	window.addEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
 	window.addEventListener("mj:close-nav-menus", onCloseNavMenus);
 	document.addEventListener("pointerdown", onPointerDown);
@@ -316,6 +476,7 @@ onMount(() => {
 	document.addEventListener("swup:content:replace", onSwupContentReplace);
 
 	return () => {
+		unregisterDrawerHandler();
 		clearHoverCloseTimer();
 		clearNavCloseTimer();
 		if (scrollSyncRaf) {
@@ -323,7 +484,7 @@ onMount(() => {
 			scrollSyncRaf = 0;
 		}
 		window.removeEventListener("scroll", schedulePlacementSync);
-		window.removeEventListener("resize", schedulePlacementSync);
+		window.removeEventListener("resize", onResize);
 		window.removeEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
 		window.removeEventListener("mj:close-nav-menus", onCloseNavMenus);
 		document.removeEventListener("pointerdown", onPointerDown);
@@ -623,12 +784,11 @@ onMount(() => {
 				aria-label={mobileDrawerOpen ? "关闭导航菜单" : "展开导航菜单"}
 				aria-expanded={mobileDrawerOpen}
 				onclick={() => {
-					const next = !mobileDrawerOpen;
-					if (next) {
-						closeAllMenus();
-						notifyCloseStyleSwitcher();
+					if (mobileDrawerOpen) {
+						dismissMobileDrawer();
+					} else {
+						openMobileDrawer(mobileTriggerEl);
 					}
-					mobileDrawerOpen = next;
 				}}
 			>
 				<MacaronIcon name={mobileDrawerOpen ? "close" : "menu"} size={18} />
@@ -647,6 +807,7 @@ onMount(() => {
 		}}
 	>
 		<div
+			bind:this={drawerEl}
 			class="mj-drawer"
 			role="dialog"
 			aria-modal="true"

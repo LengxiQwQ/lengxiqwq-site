@@ -6,6 +6,7 @@ import type {
 	ChatWallpaperDisplayMode,
 	ChatWallpaperItem,
 } from "@/types/chatConfig";
+import { safeGetStorageItem, safeSetStorageItem } from "@/utils/setting-utils";
 
 export type {
 	ChatPanelBgFit,
@@ -46,7 +47,7 @@ export const CHAT_APPEARANCE_STORAGE_KEY = "fireflyChatAppearance";
 export const SHOW_MUSIC_NOTICES_STORAGE_KEY = "lengxi_chat_show_music_notices";
 export const DEFAULT_CHAT_HUE = 175;
 export const DEFAULT_CHAT_WALLPAPER_OPACITY = 0.2;
-const IS_DEV_ENV = import.meta.env.DEV;
+const IS_DEV_ENV = Boolean(import.meta.env?.DEV);
 
 export const DEFAULT_CHAT_PANEL_TRANSFORM: ChatPanelBgTransform = {
 	mode: "wallpaper",
@@ -231,11 +232,11 @@ export function normalizePanelTransform(
 
 export function loadChatAppearanceSettings(): ChatAppearanceSettings {
 	const defaults = getDefaultChatAppearance();
-	if (typeof window === "undefined" || !window.localStorage) {
+	if (typeof window === "undefined") {
 		return defaults;
 	}
 	try {
-		const raw = localStorage.getItem(CHAT_APPEARANCE_STORAGE_KEY);
+		const raw = safeGetStorageItem(CHAT_APPEARANCE_STORAGE_KEY);
 		if (!raw) {
 			return defaults;
 		}
@@ -325,7 +326,7 @@ export function loadChatAppearanceSettings(): ChatAppearanceSettings {
 export function saveChatAppearanceSettings(
 	settings: ChatAppearanceSettings,
 ): void {
-	if (typeof window === "undefined" || !window.localStorage) return;
+	if (typeof window === "undefined") return;
 	try {
 		const payload: ChatAppearanceSettings = IS_DEV_ENV
 			? settings
@@ -333,7 +334,7 @@ export function saveChatAppearanceSettings(
 					...settings,
 					devItemTransforms: {},
 				};
-		localStorage.setItem(CHAT_APPEARANCE_STORAGE_KEY, JSON.stringify(payload));
+		safeSetStorageItem(CHAT_APPEARANCE_STORAGE_KEY, JSON.stringify(payload));
 	} catch {
 		// 忽略存储写入异常
 	}
@@ -597,22 +598,14 @@ export function isMusicNoticeMessage(msg: {
 }
 
 export function getStoredMusicNoticesEnabled(): boolean {
-	if (typeof window === "undefined" || !window.localStorage) return false;
-	try {
-		const saved = localStorage.getItem(SHOW_MUSIC_NOTICES_STORAGE_KEY);
-		return saved === "1" || saved === "true";
-	} catch {
-		return false;
-	}
+	if (typeof window === "undefined") return false;
+	const saved = safeGetStorageItem(SHOW_MUSIC_NOTICES_STORAGE_KEY);
+	return saved === "1" || saved === "true";
 }
 
 export function setStoredMusicNoticesEnabled(enabled: boolean): void {
 	if (typeof window === "undefined") return;
-	try {
-		localStorage.setItem(SHOW_MUSIC_NOTICES_STORAGE_KEY, enabled ? "1" : "0");
-	} catch {
-		// 忽略存储写入异常
-	}
+	safeSetStorageItem(SHOW_MUSIC_NOTICES_STORAGE_KEY, enabled ? "1" : "0");
 	window.dispatchEvent(
 		new CustomEvent("chat-music-notices-change", { detail: { enabled } }),
 	);

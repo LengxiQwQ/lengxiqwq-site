@@ -8,6 +8,11 @@
     ".custom-md img:not(.card-wiki-link img), #post-cover img, .moment-images img, #waline .wl-content img:not(.wl-emoji):not(.vemoji):not([data-emoji]):not(.wl-bmoji)";
   const LINK_SELECTOR = "[data-fancybox]";
   const svgBlobUrlCache = new Map<string, string>();
+  const trackedSvgEls = new Set<HTMLElement>();
+  let setupGen = 0;
+  let setupRafId: number | null = null;
+  let swupContentReplaceHookBound = false;
+  let cleanedBySwupHook = false;
 
   function isSvgSrc(src: string): boolean {
     if (!src) return false;
@@ -50,13 +55,20 @@
     }
   }
 
-  async function getSvgBlobUrl(src: string, fallbackW: number, fallbackH: number): Promise<string | null> {
+  async function getSvgBlobUrl(
+    src: string,
+    fallbackW: number,
+    fallbackH: number,
+    myGen: number,
+  ): Promise<string | null> {
     const cached = svgBlobUrlCache.get(src);
     if (cached) return cached;
     try {
       const resp = await fetch(src);
+      if (myGen !== setupGen) return null;
       if (!resp.ok) { console.debug("[Fancybox] SVG fetch failed:", resp.status, src); return null; }
       const svgText = await resp.text();
+      if (myGen !== setupGen) return null;
       const parser = new DOMParser();
       const doc = parser.parseFromString(svgText, "image/svg+xml");
       if (doc.querySelector("parsererror")) { console.debug("[Fancybox] SVG parse error:", src); return null; }
@@ -141,7 +153,7 @@
     };
   }
 
-  async function preprocessSvgImages() {
+  async function preprocessSvgImages(myGen: number) {
     const promises: Promise<void>[] = [];
 
     document.querySelectorAll<HTMLImageElement>(IMG_SELECTOR).forEach((img) => {
@@ -151,12 +163,12 @@
       const fallbackW = img.naturalWidth || img.clientWidth || 1600;
       const fallbackH = img.naturalHeight || img.clientHeight || 900;
       promises.push(
-        getSvgBlobUrl(src, fallbackW, fallbackH).then((blobUrl) => {
-          if (blobUrl) {
-            img.dataset.originalSrc = src;
-            img.src = blobUrl;
-            img.dataset.svgFixed = "true";
-          }
+        getSvgBlobUrl(src, fallbackW, fallbackH, myGen).then((blobUrl) => {
+          if (!blobUrl || myGen !== setupGen || !img.isConnected) return;
+          img.dataset.originalSrc = src;
+          img.src = blobUrl;
+          img.dataset.svgFixed = "true";
+          trackedSvgEls.add(img);
         })
       );
     });
@@ -167,12 +179,12 @@
       const svgSrc = el.getAttribute(attr) || "";
       if (!isSvgSrc(svgSrc)) return;
       promises.push(
-        getSvgBlobUrl(svgSrc, 1600, 900).then((blobUrl) => {
-          if (blobUrl) {
-            el.dataset.originalSrc = svgSrc;
-            el.setAttribute(attr, blobUrl);
-            el.dataset.svgFixed = "true";
-          }
+        getSvgBlobUrl(svgSrc, 1600, 900, myGen).then((blobUrl) => {
+          if (!blobUrl || myGen !== setupGen || !el.isConnected) return;
+          el.dataset.originalSrc = svgSrc;
+          el.setAttribute(attr, blobUrl);
+          el.dataset.svgFixed = "true";
+          trackedSvgEls.add(el);
         })
       );
     });
@@ -181,6 +193,7 @@
   }
 
   async function setup() {
+    const myGen = ++setupGen;
     if (
       !document.querySelector(IMG_SELECTOR) &&
       !document.querySelector(LINK_SELECTOR) &&
@@ -189,9 +202,11 @@
       return;
 
     await injectFancyboxCss();
+    if (myGen !== setupGen) return;
 
     if (!Fancybox) {
       const mod = await import("@fancyapps/ui");
+      if (myGen !== setupGen) return;
       Fancybox = mod.Fancybox;
       if (Fancybox?.Plugins?.Hash) {
         delete Fancybox.Plugins.Hash;
@@ -200,7 +215,8 @@
 
     const commonOptions = getCommonOptions();
 
-    await preprocessSvgImages();
+    await preprocessSvgImages(myGen);
+    if (myGen !== setupGen) return;
 
     // Dynamic galleries expose their images through the toolbar button. Remove
     // previous bindings before re-binding after client-rendered content appears.
@@ -224,31 +240,59 @@
   }
 
   function cleanupFancybox() {
+    setupGen += 1;
+    if (setupRafId !== null) {
+      cancelAnimationFrame(setupRafId);
+      setupRafId = null;
+    }
     if (Fancybox) {
       try {
         Fancybox.destroy();
       } catch {}
     }
-    // 恢复原始 URL 并清除标记，避免 blob URL 被 revoke 后图片损坏
-    document.querySelectorAll<HTMLElement>("[data-svg-fixed]").forEach((el) => {
+    // 仅清理己方追踪集合内的 SVG 元素并恢复原始地址，绝不扫描新页 DOM
+    for (const el of trackedSvgEls) {
       const original = el.dataset.originalSrc;
-      if (!original) return;
-      if (el instanceof HTMLImageElement) el.src = original;
-      else if (el.hasAttribute("data-src")) el.setAttribute("data-src", original);
-      else if (el.hasAttribute("href")) el.setAttribute("href", original);
+      if (original) {
+        if (el instanceof HTMLImageElement) el.src = original;
+        else if (el.hasAttribute("data-src")) el.setAttribute("data-src", original);
+        else if (el.hasAttribute("href")) el.setAttribute("href", original);
+      }
       delete el.dataset.svgFixed;
       delete el.dataset.originalSrc;
-    });
+    }
+    trackedSvgEls.clear();
     revokeAllSvgBlobUrls();
   }
 
-  let setupRafId: number | null = null;
   function scheduleSetup() {
     if (setupRafId !== null) cancelAnimationFrame(setupRafId);
     setupRafId = requestAnimationFrame(() => {
       setupRafId = null;
       setup();
     });
+  }
+
+  function onSwupContentReplace() {
+    cleanedBySwupHook = true;
+    cleanupFancybox();
+  }
+
+  function bindSwupContentReplaceHook() {
+    if (swupContentReplaceHookBound || !window.swup?.hooks) return;
+    swupContentReplaceHookBound = true;
+    window.swup.hooks.on("content:replace", onSwupContentReplace, {
+      priority: -100,
+    });
+  }
+
+  function handleContentReplacedEvent() {
+    if (cleanedBySwupHook) {
+      cleanedBySwupHook = false;
+    } else if (!swupContentReplaceHookBound) {
+      cleanupFancybox();
+    }
+    scheduleSetup();
   }
 
   // 初始化
@@ -258,12 +302,18 @@
     scheduleSetup();
   }
 
-  // Swup 生命周期整合（防抖合并同一帧内的多次触发）
-  document.addEventListener("swup:content:replace", scheduleSetup);
-  document.addEventListener("swup:contentReplaced", scheduleSetup);
+  if (window.swup?.hooks) {
+    bindSwupContentReplaceHook();
+  } else {
+    document.addEventListener("swup:enable", bindSwupContentReplaceHook);
+  }
+
+  // Swup 生命周期整合：旧页仍可见期间（visit:start）不销毁灯箱与 SVG blob，
+  // 容器真实替换后以 priority: -100 先清理旧页，再由本事件触发新页绑定。
+  document.addEventListener("swup:content:replace", handleContentReplacedEvent);
+  document.addEventListener("swup:contentReplaced", handleContentReplacedEvent);
   document.addEventListener("dynamic-gallery:ready", scheduleSetup);
   document.addEventListener("waline:rendered", scheduleSetup);
-  document.addEventListener("swup:visit:start", cleanupFancybox);
 
   // 加密文章解密后重新绑定灯箱
   document.addEventListener("password:decrypted", () => {

@@ -1,5 +1,10 @@
 import { getContext, setContext, tick, untrack } from "svelte";
 import {
+	type AudioFocusToken,
+	acquireAudioFocus,
+	registerAudioFocusSource,
+} from "@/core/audioCoordinator";
+import {
 	clampContextMenuPosition,
 	clearLongPressFeedback,
 	collectContextMenuScrollTargets,
@@ -298,6 +303,8 @@ export class MusicPanelController {
 	private displayedPlaylistAuthKey = "";
 	private lastExternalPlaylistSeq = 0;
 	private lastFallbackSearchSeq = 0;
+	private roomFocusToken: AudioFocusToken | null = null;
+	private unregisterAudioFocus: (() => void) | null = null;
 	private readonly lyricsCache = new Map<string, LyricLine[]>();
 	private readonly playlistDetailCache = new Map<
 		string,
@@ -987,6 +994,47 @@ export class MusicPanelController {
 
 	// ─── Audio & Playback Controls ───────────────────────────────────────────
 
+	private ensureAudioFocusRegistered(): void {
+		if (this.unregisterAudioFocus) return;
+		this.unregisterAudioFocus = registerAudioFocusSource("chat-room", {
+			pause: () => {
+				// 严禁在被抢焦回调中反向 acquireAudioFocus；先清本地句柄再安全停音
+				this.roomFocusToken = null;
+				if (this.player) {
+					this.player.stop();
+				} else {
+					this.listenIntent = false;
+					this.isListening = false;
+					this.audioStatus = "idle";
+					try {
+						this.chat.music.chatAudio?.pause();
+					} catch {}
+				}
+			},
+		});
+	}
+
+	private claimRoomAudioFocus(): AudioFocusToken {
+		this.ensureAudioFocusRegistered();
+		this.roomFocusToken = acquireAudioFocus("chat-room");
+		return this.roomFocusToken;
+	}
+
+	private releaseRoomAudioFocus(): void {
+		const token = this.roomFocusToken;
+		this.roomFocusToken = null;
+		if (!token) return;
+		if (token.isCurrent()) {
+			if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+				try {
+					navigator.mediaSession.playbackState = "none";
+				} catch {}
+				this.unregisterMediaSessionHandlers();
+			}
+		}
+		token.release();
+	}
+
 	computeExpectedElapsed(): number {
 		const currentPlay = this.currentPlay;
 		if (!currentPlay) return 0;
@@ -1013,6 +1061,7 @@ export class MusicPanelController {
 		) {
 			return;
 		}
+		if (!this.roomFocusToken?.isCurrent()) return;
 		if (privateMusic.ownsMediaSession) return;
 		if (!this.hasJoinedAudio || !this.currentPlay) return;
 
@@ -1072,12 +1121,14 @@ export class MusicPanelController {
 		if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
 			return;
 		}
+		if (!this.roomFocusToken?.isCurrent()) return;
 		if (privateMusic.ownsMediaSession) return;
 
 		const actions: [MediaSessionAction, MediaSessionActionHandler | null][] = [
 			[
 				"play",
 				() => {
+					if (!this.roomFocusToken?.isCurrent()) return;
 					if (
 						!this.isListening ||
 						this.audioStatus === "error" ||
@@ -1087,13 +1138,31 @@ export class MusicPanelController {
 					}
 				},
 			],
-			["pause", () => this.muteLocally()],
-			["stop", () => this.muteLocally()],
+			[
+				"pause",
+				() => {
+					if (!this.roomFocusToken?.isCurrent()) return;
+					this.muteLocally();
+				},
+			],
+			[
+				"stop",
+				() => {
+					if (!this.roomFocusToken?.isCurrent()) return;
+					this.muteLocally();
+				},
+			],
 			["seekbackward", null],
 			["seekforward", null],
 			["seekto", null],
 			["previoustrack", null],
-			["nexttrack", () => this.handleMediaSessionNextTrack()],
+			[
+				"nexttrack",
+				() => {
+					if (!this.roomFocusToken?.isCurrent()) return;
+					this.handleMediaSessionNextTrack();
+				},
+			],
 		];
 		for (const [action, handler] of actions) {
 			try {
@@ -1113,7 +1182,7 @@ export class MusicPanelController {
 
 	muteLocally(): void {
 		this.player?.stop();
-		this.updateMediaSessionMetadata();
+		this.releaseRoomAudioFocus();
 	}
 
 	startOrResumeAudio(): void {
@@ -1124,6 +1193,7 @@ export class MusicPanelController {
 		) {
 			return;
 		}
+		this.claimRoomAudioFocus();
 		if (typeof window !== "undefined") {
 			window.dispatchEvent(new CustomEvent("lx-chat-music-preview-stop"));
 		}
@@ -3400,11 +3470,28 @@ export class MusicPanelController {
 				new RoomAudioPlayer(element, {
 					now: () => this.chat.music.serverNow(),
 					status: (status, intent, diagnostic) => {
+						if (status === "playing" && !this.roomFocusToken?.isCurrent()) {
+							// 严禁先写入 playing/listenIntent=true（否则会触发 syncCurrentPlayToPlayer 反向抢焦）
+							this.audioStatus = "idle";
+							this.listenIntent = false;
+							this.isListening = false;
+							this.chat.music.localAudioDiagnostic = null;
+							try {
+								element.pause();
+							} catch {}
+							if (this.player) {
+								this.player.stop();
+							}
+							return;
+						}
 						const prevStatus = this.audioStatus;
 						this.audioStatus = status;
 						this.listenIntent = intent;
 						this.isListening = intent && status !== "error";
 						this.chat.music.localAudioDiagnostic = diagnostic;
+						if (!intent || status === "blocked" || status === "error") {
+							this.releaseRoomAudioFocus();
+						}
 						this.updateMediaSessionMetadata();
 						const activeUid = diagnostic?.uid || this.currentPlay?.uid || "";
 						if (activeUid && activeUid !== lastSeenTransportUid) {
@@ -3465,20 +3552,30 @@ export class MusicPanelController {
 				}),
 		);
 		this.player = controller;
+		this.ensureAudioFocusRegistered();
 		untrack(() => {
 			controller.setVolume(this.volume);
 			controller.setTrack(this.currentPlay);
 			if (this.shouldInitialListen) {
-				if (typeof window !== "undefined") {
-					window.dispatchEvent(new CustomEvent("lx-chat-music-preview-stop"));
+				const hasPlayableSource = Boolean(
+					this.currentPlay?.track.streamUrl || this.currentPlay?.track.proxyUrl,
+				);
+				if (hasPlayableSource) {
+					this.claimRoomAudioFocus();
+					if (typeof window !== "undefined") {
+						window.dispatchEvent(new CustomEvent("lx-chat-music-preview-stop"));
+					}
+					this.hasJoinedAudio = true;
+					controller.listen();
+				} else if (!this.currentPlay) {
+					controller.listen();
 				}
-				this.hasJoinedAudio = true;
-				controller.listen();
 			}
 		});
 		return () => {
 			controller.destroy();
 			if (this.player === controller) this.player = undefined;
+			this.releaseRoomAudioFocus();
 		};
 	}
 
@@ -3489,6 +3586,22 @@ export class MusicPanelController {
 		const controller = this.player;
 		const next = this.chat.music.musicState?.next ?? null;
 		const loudness = this.volume;
+		if (
+			active &&
+			this.listenIntent &&
+			!this.roomFocusToken?.isCurrent() &&
+			(active.track.streamUrl || active.track.proxyUrl) &&
+			(active.uid !== this.lastPlayUid ||
+				(this.audioStatus !== "blocked" && this.audioStatus !== "error"))
+		) {
+			untrack(() => {
+				this.claimRoomAudioFocus();
+				if (typeof window !== "undefined") {
+					window.dispatchEvent(new CustomEvent("lx-chat-music-preview-stop"));
+				}
+				this.hasJoinedAudio = true;
+			});
+		}
 		if (controller) {
 			untrack(() => {
 				controller.setVolume(loudness);
@@ -3497,6 +3610,7 @@ export class MusicPanelController {
 			});
 		}
 		if (!active) {
+			this.releaseRoomAudioFocus();
 			this.lastPlayUid = "";
 			this.lastLoadedLyricUrl = "";
 			this.lyricLoadFailed = false;
@@ -3734,8 +3848,16 @@ export class MusicPanelController {
 		});
 	}
 
+	destroy(): void {
+		this.player?.destroy();
+		this.player = undefined;
+		this.releaseRoomAudioFocus();
+		this.unregisterAudioFocus?.();
+		this.unregisterAudioFocus = null;
+	}
+
 	mountLifecycle(): () => void {
-		this.registerMediaSessionHandlers();
+		this.ensureAudioFocusRegistered();
 		const compactQuery = window.matchMedia(
 			"(max-width: 1023px), (pointer: coarse) and (max-width: 1279px)",
 		);
@@ -3871,14 +3993,7 @@ export class MusicPanelController {
 				window.clearTimeout(timer);
 			}
 			this.favSparkleTimers.clear();
-			if (
-				!privateMusic.ownsMediaSession &&
-				typeof navigator !== "undefined" &&
-				"mediaSession" in navigator
-			) {
-				navigator.mediaSession.playbackState = "none";
-				this.unregisterMediaSessionHandlers();
-			}
+			this.destroy();
 		};
 	}
 }

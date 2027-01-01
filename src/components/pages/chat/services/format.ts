@@ -111,13 +111,48 @@ export function formatChatFullDateTime(ts: number): string {
 	return `${y}-${m}-${day} ${hh}:${mm}:${ss} (${weekday})`;
 }
 
-export function getOrCreateVisitorId(): string {
-	if (typeof localStorage === "undefined") return "";
+export function getSafeLocalStorage(): Storage | null {
 	try {
-		let vid = localStorage.getItem(VISITOR_ID_STORAGE_KEY)?.trim() || "";
+		const storage =
+			typeof window !== "undefined"
+				? window.localStorage
+				: typeof localStorage !== "undefined"
+					? localStorage
+					: null;
+		if (!storage || typeof storage.getItem !== "function") {
+			return null;
+		}
+		return storage;
+	} catch {
+		return null;
+	}
+}
+
+export function getSafeSessionStorage(): Storage | null {
+	try {
+		const storage =
+			typeof window !== "undefined"
+				? window.sessionStorage
+				: typeof sessionStorage !== "undefined"
+					? sessionStorage
+					: null;
+		if (!storage || typeof storage.getItem !== "function") {
+			return null;
+		}
+		return storage;
+	} catch {
+		return null;
+	}
+}
+
+export function getOrCreateVisitorId(): string {
+	const storage = getSafeLocalStorage();
+	if (!storage) return "";
+	try {
+		let vid = storage.getItem(VISITOR_ID_STORAGE_KEY)?.trim() || "";
 		if (!vid) {
 			vid = `v_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
-			localStorage.setItem(VISITOR_ID_STORAGE_KEY, vid);
+			storage.setItem(VISITOR_ID_STORAGE_KEY, vid);
 		}
 		return vid;
 	} catch {

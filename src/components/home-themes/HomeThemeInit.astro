@@ -247,6 +247,7 @@ const catalogCss = buildThemeCatalogCss(
 		root.setAttribute("data-site-theme", theme);
 		root.setAttribute("data-theme-family", meta.family);
 		root.setAttribute("data-page-kind", pageKind);
+		root.setAttribute("data-theme-layout", pres.effectiveLayout);
 		root.setAttribute("data-scroll-owner", pres.scrollOwner);
 		root.setAttribute("data-mj-is-home", isHomeRoute ? "true" : "false");
 		root.setAttribute(
@@ -272,7 +273,6 @@ const catalogCss = buildThemeCatalogCss(
 
 		if (persistentChromeActive) {
 			root.setAttribute("data-home-theme-active", "true");
-			root.setAttribute("data-theme-layout", pres.effectiveLayout);
 			root.setAttribute("data-theme-chrome", "persistent");
 			if (meta.legacyVariant) {
 				root.setAttribute("data-macaron-variant", meta.legacyVariant);
@@ -281,7 +281,6 @@ const catalogCss = buildThemeCatalogCss(
 			}
 		} else {
 			root.removeAttribute("data-home-theme-active");
-			root.removeAttribute("data-theme-layout");
 			root.removeAttribute("data-theme-chrome");
 			root.removeAttribute("data-macaron-variant");
 		}

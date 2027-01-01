@@ -1,3 +1,4 @@
+import { safeGetStorageItem, safeSetStorageItem } from "@/utils/setting-utils";
 import {
 	applyChatAppearanceToDocument,
 	CHAT_APPEARANCE_STORAGE_KEY,
@@ -166,21 +167,13 @@ export function normalizeChatLayoutPreset(raw: unknown): string {
 }
 
 function readStorageItem(key: string): string | null {
-	if (typeof window === "undefined" || !window.localStorage) return null;
-	try {
-		return window.localStorage.getItem(key);
-	} catch {
-		return null;
-	}
+	if (typeof window === "undefined") return null;
+	return safeGetStorageItem(key);
 }
 
 function writeStorageItem(key: string, value: string): void {
-	if (typeof window === "undefined" || !window.localStorage) return;
-	try {
-		window.localStorage.setItem(key, value);
-	} catch {
-		// 忽略隐私模式或存储配额异常
-	}
+	if (typeof window === "undefined") return;
+	safeSetStorageItem(key, value);
 }
 
 export function readStoredChatThemePreset(): string {

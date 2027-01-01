@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick, untrack } from "svelte";
+import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
 import { navigateSite } from "@/core/siteActions";
 import { acquireDocumentScrollLock } from "@/core/siteOverlayState.svelte";
 import {
@@ -29,6 +30,32 @@ let dialogEl: HTMLDivElement | null = $state(null);
 let listEl: HTMLDivElement | null = $state(null);
 let previousActiveEl: HTMLElement | null = null;
 let skipFocusRestore = false;
+
+function isElementVisible(
+	el: HTMLElement | null | undefined,
+): el is HTMLElement {
+	if (
+		!el?.isConnected ||
+		typeof window === "undefined" ||
+		el.closest("[inert]")
+	) {
+		return false;
+	}
+	const style = window.getComputedStyle(el);
+	return (
+		style.display !== "none" &&
+		style.visibility !== "hidden" &&
+		el.getClientRects().length > 0
+	);
+}
+
+function getVisibleFocusables(root: HTMLElement): HTMLElement[] {
+	return Array.from(
+		root.querySelectorAll<HTMLElement>(
+			'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+		),
+	).filter(isElementVisible);
+}
 
 // 子页面未内联全量 posts 时，优先复用 shellDataStore（首页已注水），否则首次打开按需懒加载 /api/allPostMeta.json
 const initialCachedPosts = getCachedPostSearchIndex();
@@ -91,20 +118,24 @@ $effect(() => {
 	if (open) {
 		skipFocusRestore = false;
 		untrack(() => ensureRemotePosts());
-		previousActiveEl = document.activeElement as HTMLElement | null;
+		previousActiveEl =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
 		const releaseScrollLock = acquireDocumentScrollLock();
 		activeIndex = 0;
-		void tick().then(() => inputEl?.focus());
+		void tick().then(() => {
+			if (!open) return;
+			if (isElementVisible(inputEl)) {
+				inputEl.focus({ preventScroll: true });
+			}
+		});
 		return () => {
 			releaseScrollLock();
 		};
 	}
 	query = "";
-	if (
-		!skipFocusRestore &&
-		previousActiveEl &&
-		typeof previousActiveEl.focus === "function"
-	) {
+	if (!skipFocusRestore && isElementVisible(previousActiveEl)) {
 		previousActiveEl.focus({ preventScroll: true });
 	}
 	skipFocusRestore = false;
@@ -128,35 +159,51 @@ $effect(() => {
 });
 
 function handleKeydown(e: KeyboardEvent) {
-	if (!open) return;
-	if (e.isComposing || e.keyCode === 229) return;
+	if (!open || e.defaultPrevented || e.isComposing || e.keyCode === 229) {
+		return;
+	}
 	if (e.key === "Escape") {
+		if (hasActiveBlockingModal(document)) return;
 		e.preventDefault();
 		onClose();
 	} else if (e.key === "Tab" && dialogEl) {
-		const focusables = dialogEl.querySelectorAll<HTMLElement>(
-			'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-		);
-		if (focusables.length > 0) {
-			const first = focusables[0];
-			const last = focusables[focusables.length - 1];
-			if (e.shiftKey && document.activeElement === first) {
-				e.preventDefault();
-				last.focus();
-			} else if (!e.shiftKey && document.activeElement === last) {
-				e.preventDefault();
-				first.focus();
+		if (hasActiveBlockingModal(document)) return;
+		const focusables = getVisibleFocusables(dialogEl);
+		if (focusables.length === 0) {
+			e.preventDefault();
+			if (isElementVisible(dialogEl)) {
+				dialogEl.focus({ preventScroll: true });
 			}
+			return;
+		}
+		const first = focusables[0];
+		const last = focusables[focusables.length - 1];
+		const active =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		if (!active || !dialogEl.contains(active) || !focusables.includes(active)) {
+			e.preventDefault();
+			(e.shiftKey ? last : first).focus({ preventScroll: true });
+		} else if (e.shiftKey && active === first) {
+			e.preventDefault();
+			last.focus({ preventScroll: true });
+		} else if (!e.shiftKey && active === last) {
+			e.preventDefault();
+			first.focus({ preventScroll: true });
 		}
 	} else if (e.key === "ArrowDown") {
+		if (hasActiveBlockingModal(document)) return;
 		e.preventDefault();
 		if (results.length > 0) activeIndex = (activeIndex + 1) % results.length;
 	} else if (e.key === "ArrowUp") {
+		if (hasActiveBlockingModal(document)) return;
 		e.preventDefault();
 		if (results.length > 0) {
 			activeIndex = (activeIndex - 1 + results.length) % results.length;
 		}
 	} else if (e.key === "Enter" && results[activeIndex]) {
+		if (hasActiveBlockingModal(document)) return;
 		e.preventDefault();
 		const activeHref = results[activeIndex].url;
 		closeForNavigation();

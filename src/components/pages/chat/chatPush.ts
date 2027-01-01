@@ -1,4 +1,5 @@
 import type { ChatDesktopNotificationMode } from "./chatTypes";
+import { getSafeLocalStorage } from "./services/format";
 
 const STORAGE_KEY = "fireflyChatWebPush";
 const WORKER_URL = "/chat-push-sw.js";
@@ -90,9 +91,11 @@ export function urlBase64ToUint8Array(
 }
 
 export function readChatPushSettings(): Settings | null {
+	const storage = getSafeLocalStorage();
+	if (!storage) return null;
 	try {
 		return JSON.parse(
-			localStorage.getItem(STORAGE_KEY) || "null",
+			storage.getItem(STORAGE_KEY) || "null",
 		) as Settings | null;
 	} catch {
 		return null;
@@ -100,8 +103,14 @@ export function readChatPushSettings(): Settings | null {
 }
 
 function writeSettings(settings: Settings | null) {
-	if (settings) localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-	else localStorage.removeItem(STORAGE_KEY);
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
+	try {
+		if (settings) storage.setItem(STORAGE_KEY, JSON.stringify(settings));
+		else storage.removeItem(STORAGE_KEY);
+	} catch {
+		// Ignore storage restrictions (SecurityError / QuotaExceededError)
+	}
 }
 
 class PushRequestError extends Error {

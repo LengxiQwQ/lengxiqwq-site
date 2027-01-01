@@ -1,3 +1,5 @@
+import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
+
 const CLOSED_CLASS = "float-panel-closed";
 const PANEL_SELECTOR = "[data-floating-panel]";
 const FOCUS_RETURN_ATTRIBUTE = "data-floating-panel-focus-return";
@@ -89,12 +91,18 @@ const mobileMenuViewports = new WeakMap<
 const scrollUnlockCleanup = new WeakMap<HTMLElement, () => void>();
 
 function isVisible(element: HTMLElement): boolean {
+	if (!element.isConnected || element.closest("[inert]")) return false;
 	const style = window.getComputedStyle(element);
 	return (
 		style.display !== "none" &&
 		style.visibility !== "hidden" &&
 		element.getClientRects().length > 0
 	);
+}
+
+function isSiteSearchOverlayOpen(): boolean {
+	const overlay = document.querySelector<HTMLElement>(".mj-search-overlay");
+	return Boolean(overlay && isVisible(overlay));
 }
 
 // 文档定位绕过 Safari 对 fixed 图层在浮动工具栏上方的裁剪。
@@ -241,7 +249,12 @@ function setFloatingPanelOpen(panel: HTMLElement, isOpen: boolean): void {
 }
 
 function handleEscape(event: KeyboardEvent): void {
-	if (event.key !== "Escape") return;
+	if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) {
+		return;
+	}
+	if (hasActiveBlockingModal(document) || isSiteSearchOverlayOpen()) {
+		return;
+	}
 
 	const target = event.target instanceof Node ? event.target : null;
 	const openPanels = Array.from(
@@ -271,7 +284,8 @@ function handleEscape(event: KeyboardEvent): void {
 	const triggers = getPanelTriggers(activePanel);
 	setFloatingPanelOpen(activePanel, false);
 
-	const trigger = triggers.find(isVisible) ?? triggers[0];
+	// 仅向真实可见且未 inert 的触发器归还焦点，绝不强行聚焦隐藏的 triggers[0]
+	const trigger = triggers.find(isVisible);
 	if (!trigger) return;
 
 	try {

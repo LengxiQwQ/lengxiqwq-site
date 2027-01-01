@@ -139,16 +139,37 @@ const managerConfigStr = JSON.stringify({
         }
     }
 
+    function readSafeMusicVolume(fallbackVol) {
+        try {
+            if (!window.localStorage) return fallbackVol;
+            var raw = window.localStorage.getItem('music-player-volume');
+            if (raw === null) return fallbackVol;
+            var parsed = parseFloat(raw);
+            return Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : fallbackVol;
+        } catch (_e) {
+            return fallbackVol;
+        }
+    }
+
+    function writeSafeMusicVolume(val) {
+        try {
+            if (window.localStorage) {
+                window.localStorage.setItem('music-player-volume', val.toString());
+            }
+        } catch (_e) {}
+    }
+
     // ── State ────────────────────────────────────────────────
-    var loadVersion = 0; // incremented on each loadTrack to discard stale play() results
+    var trackVersion = 0; // 仅 loadTrack 递增：保护歌词异步回包不被 pause() 误砍
+    var playVersion = 0; // loadTrack / pause / stop 递增：保护 play()/error 重试竞态
+    var activePlayVersion = -1; // 当前允许自动回退/切歌的活跃起播版本，pause/stop 时置为 -1
+    var initPromise = null; // 并发 init() 共享同一在途 Promise，杜绝 Meting 冷启首击吞点击
     var state = {
         playlist: [],
         currentIndex: 0,
         isPlaying: false,
         playMode: 0, // 0: list, 1: one, 2: random
-        volume: localStorage.getItem('music-player-volume') !== null
-            ? parseFloat(localStorage.getItem('music-player-volume'))
-            : (config.volume || 0.7),
+        volume: readSafeMusicVolume(config.volume || 0.7),
         isMuted: false,
         lyrics: [],
         currentLrcIndex: -1,
@@ -184,7 +205,45 @@ const managerConfigStr = JSON.stringify({
         }
     }
 
+    // ── Audio Focus Coordinator bridge (shared via Symbol.for) ──
+    var AUDIO_FOCUS_KEY = Symbol.for("lengxi.audioFocusCoordinator.v1");
+    var activeFocusToken = null;
+
+    function getSharedAudioFocusCoordinator() {
+        try {
+            return globalThis[AUDIO_FOCUS_KEY] || null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    function canControlMediaSession() {
+        var coordinator = getSharedAudioFocusCoordinator();
+        if (!coordinator || typeof coordinator.getActiveOwner !== "function") return true;
+        try {
+            var owner = coordinator.getActiveOwner();
+            return !owner || owner.sourceId === "site-music";
+        } catch (_e) {
+            return true;
+        }
+    }
+
+    function isMediaSourcePlayError(e) {
+        if (e && e.name === "NotAllowedError") return false;
+        return Boolean((e && e.name === "NotSupportedError") || audio.error);
+    }
+
+    function releaseOwnFocusToken() {
+        if (activeFocusToken && typeof activeFocusToken.release === "function") {
+            try {
+                activeFocusToken.release();
+            } catch (_e) {}
+        }
+        activeFocusToken = null;
+    }
+
     function updateMediaSessionPlaybackState(playbackState) {
+        if (!canControlMediaSession()) return;
         if ("mediaSession" in navigator) {
             try {
                 navigator.mediaSession.playbackState = playbackState;
@@ -195,6 +254,7 @@ const managerConfigStr = JSON.stringify({
     }
 
     function updateMediaSessionMetadata(track) {
+        if (!canControlMediaSession()) return;
         if (!("mediaSession" in navigator) || !window.MediaMetadata) return;
         if (!track) {
             navigator.mediaSession.metadata = null;
@@ -226,6 +286,7 @@ const managerConfigStr = JSON.stringify({
 
     var lastPositionUpdate = 0;
     function updateMediaSessionPositionState(force) {
+        if (!canControlMediaSession()) return;
         if (!("mediaSession" in navigator) || !("setPositionState" in navigator.mediaSession)) return;
         var now = Date.now();
         if (!force && now - lastPositionUpdate < 1000) return;
@@ -237,6 +298,12 @@ const managerConfigStr = JSON.stringify({
                     playbackRate: audio.playbackRate || 1,
                     position: Math.min(Math.max(0, audio.currentTime), audio.duration)
                 });
+            } catch (e) {
+                // Ignore
+            }
+        } else if (force) {
+            try {
+                navigator.mediaSession.setPositionState();
             } catch (e) {
                 // Ignore
             }
@@ -257,46 +324,49 @@ const managerConfigStr = JSON.stringify({
     }
 
     function setupMediaSession() {
+        if (!canControlMediaSession()) return;
         if (!("mediaSession" in navigator)) return;
         if (!state.playlist || state.playlist.length === 0) return;
 
         var actions = [
             ["play", function () {
+                if (!canControlMediaSession()) return;
                 if (!state.playlist || state.playlist.length === 0) return;
                 if (audio.paused) {
-                    audio.play().catch(function (e) {
-                        if (e.name === "AbortError") return;
-                        console.warn("Playback failed:", e);
-                    });
+                    togglePlay();
                 }
             }],
             ["pause", function () {
-                if (!audio.paused) {
-                    audio.pause();
-                }
+                if (!canControlMediaSession()) return;
+                pause();
             }],
             ["previoustrack", function () {
+                if (!canControlMediaSession()) return;
                 playPrev();
             }],
             ["nexttrack", function () {
+                if (!canControlMediaSession()) return;
                 playNext(false);
             }],
             ["seekto", function (details) {
+                if (!canControlMediaSession()) return;
                 if (details && details.seekTime !== undefined && details.seekTime !== null && !isNaN(details.seekTime)) {
                     seekToTime(details.seekTime);
                 }
             }],
             ["seekbackward", function (details) {
+                if (!canControlMediaSession()) return;
                 var offset = (details && details.seekOffset) || 10;
                 seekToTime(audio.currentTime - offset);
             }],
             ["seekforward", function (details) {
+                if (!canControlMediaSession()) return;
                 var offset = (details && details.seekOffset) || 10;
                 seekToTime(audio.currentTime + offset);
             }],
             ["stop", function () {
-                audio.pause();
-                audio.currentTime = 0;
+                if (!canControlMediaSession()) return;
+                stop();
             }]
         ];
 
@@ -371,12 +441,12 @@ const managerConfigStr = JSON.stringify({
                     return r.text();
                 })
                 .then(function (text) {
-                    if (ver !== undefined && ver !== loadVersion) return;
+                    if (ver !== undefined && ver !== trackVersion) return;
                     state.lyrics = parseLRC(text);
                     emit('fm:lyrics', { lyrics: state.lyrics, status: state.lyrics.length > 0 ? 'loaded' : 'none' });
                 })
                 .catch(function () {
-                    if (ver !== undefined && ver !== loadVersion) return;
+                    if (ver !== undefined && ver !== trackVersion) return;
                     state.lyrics = [];
                     emit('fm:lyrics', { lyrics: [], status: 'failed' });
                 });
@@ -390,22 +460,57 @@ const managerConfigStr = JSON.stringify({
     var currentTrackUrlIndex = 0;
     var errorSkipTimeout = null;
 
+    function claimSiteMusicFocus() {
+        var coordinator = getSharedAudioFocusCoordinator();
+        if (coordinator && typeof coordinator.acquireFocus === "function") {
+            try {
+                activeFocusToken = coordinator.acquireFocus("site-music");
+            } catch (_e) {}
+        }
+        if (state.playlist && state.playlist.length > 0) {
+            var track = state.playlist[state.currentIndex] || null;
+            setupMediaSession();
+            if (track) {
+                updateMediaSessionMetadata(track);
+            }
+        }
+    }
+
+    function restoreMediaSession() {
+        if (!canControlMediaSession()) return;
+        if (!state.playlist || state.playlist.length === 0) return;
+        var track = state.playlist[state.currentIndex] || null;
+        setupMediaSession();
+        if (track) {
+            updateMediaSessionMetadata(track);
+        }
+        updateMediaSessionPlaybackState(!audio.paused ? "playing" : "paused");
+        updateMediaSessionPositionState(true);
+    }
+
     function tryPlayCurrentTrackUrl(autoPlay, ver) {
-        if (ver !== loadVersion) return;
+        if (ver !== playVersion) return;
         var playUrl = currentTrackUrls[currentTrackUrlIndex];
         audio.src = playUrl;
 
         if (autoPlay) {
+            activePlayVersion = ver;
+            claimSiteMusicFocus();
             audio.play().then(function () {
-                if (ver !== loadVersion) return; // stale, discard
+                if (ver !== playVersion || audio.paused) return; // stale or paused, discard
                 emitPlayState(true, true);
             }).catch(function (e) {
-                if (ver !== loadVersion) return; // stale, discard
-                if (e.name === 'AbortError') return; // interrupted by new load
-                console.warn('Autoplay blocked:', e);
-                emitPlayState(false, true);
+                if (ver !== playVersion) return; // stale, discard
+                if (e && e.name === 'AbortError') return; // interrupted by new load
+                if (!isMediaSourcePlayError(e)) {
+                    console.warn('Autoplay blocked:', e);
+                    activePlayVersion = -1;
+                    releaseOwnFocusToken();
+                    emitPlayState(false, true);
+                }
             });
         } else {
+            activePlayVersion = -1;
             emitPlayState(false, true);
         }
     }
@@ -415,7 +520,8 @@ const managerConfigStr = JSON.stringify({
         if (index < 0 || index >= state.playlist.length) return;
         state.currentIndex = index;
         var track = state.playlist[index];
-        var ver = ++loadVersion;
+        var tVer = ++trackVersion;
+        var pVer = ++playVersion;
 
         if (errorSkipTimeout) {
             clearTimeout(errorSkipTimeout);
@@ -439,34 +545,75 @@ const managerConfigStr = JSON.stringify({
             });
         }
 
-        loadLyrics(track, ver);
+        loadLyrics(track, tVer);
 
         updateMediaSessionMetadata(track);
 
         emit('fm:track', { index: index, track: track, autoPlay: !!autoPlay });
 
-        tryPlayCurrentTrackUrl(autoPlay, ver);
+        tryPlayCurrentTrackUrl(autoPlay, pVer);
     }
 
     // ── Playback controls ────────────────────────────────────
+    function pause() {
+        playVersion++;
+        activePlayVersion = -1;
+        if (errorSkipTimeout) {
+            clearTimeout(errorSkipTimeout);
+            errorSkipTimeout = null;
+        }
+        var wasPlaying = !audio.paused || state.isPlaying;
+        if (!audio.paused) {
+            audio.pause();
+        }
+        releaseOwnFocusToken();
+        emitPlayState(false);
+        return wasPlaying;
+    }
+
     function togglePlay() {
         if (!state.playlist || state.playlist.length === 0) return;
         ensureGainNode();
         if (audio.paused) {
+            // 若当前 audio.error 非空（WHATWG §4.8.11.8 第 2 步直接 reject NotSupportedError 且不派发新 error），
+            // 必须重新赋值 audio.src 重跑资源选择算法，既可恢复重播又保证失败时必有 'error' 兜底释焦
+            if (audio.error) {
+                if (errorSkipTimeout) {
+                    clearTimeout(errorSkipTimeout);
+                    errorSkipTimeout = null;
+                }
+                currentTrackUrlIndex = 0;
+                if (currentTrackUrls.length > 0) {
+                    tryPlayCurrentTrackUrl(true, ++playVersion);
+                } else {
+                    loadTrack(state.currentIndex, true);
+                }
+                return;
+            }
+            var pVer = ++playVersion;
+            activePlayVersion = pVer;
+            claimSiteMusicFocus();
             audio.play().then(function () {
+                if (pVer !== playVersion || audio.paused) return;
                 emitPlayState(true);
             }).catch(function (e) {
-                if (e.name === 'AbortError') return;
+                if (pVer !== playVersion) return;
+                if (e && e.name === 'AbortError') return;
+                if (!isMediaSourcePlayError(e)) {
+                    activePlayVersion = -1;
+                    releaseOwnFocusToken();
+                    emitPlayState(false, true);
+                }
                 console.warn('Playback failed:', e);
             });
         } else {
-            audio.pause();
-            emitPlayState(false);
+            pause();
         }
     }
 
     function stop() {
-        loadVersion++;
+        playVersion++;
+        activePlayVersion = -1;
         if (errorSkipTimeout) {
             clearTimeout(errorSkipTimeout);
             errorSkipTimeout = null;
@@ -476,6 +623,7 @@ const managerConfigStr = JSON.stringify({
         try {
             audio.currentTime = 0;
         } catch (_e) {}
+        releaseOwnFocusToken();
         state.isPlaying = false;
         emitPlayState(false, true);
         emit('fm:timeupdate', {
@@ -486,7 +634,7 @@ const managerConfigStr = JSON.stringify({
             durationStr: formatTime(audio.duration || 0),
             lrcIndex: -1
         });
-        if ('mediaSession' in navigator) {
+        if (canControlMediaSession() && 'mediaSession' in navigator) {
             try {
                 navigator.mediaSession.playbackState = 'none';
             } catch (_e) {}
@@ -497,9 +645,30 @@ const managerConfigStr = JSON.stringify({
     function playNext(auto) {
         if (state.playlist.length === 0) return;
         if (state.playMode === 1 && auto) {
+            if (audio.error) {
+                currentTrackUrlIndex = 0;
+                if (currentTrackUrls.length > 0) {
+                    tryPlayCurrentTrackUrl(true, ++playVersion);
+                } else {
+                    loadTrack(state.currentIndex, true);
+                }
+                return;
+            }
+            var repeatVer = ++playVersion;
+            activePlayVersion = repeatVer;
             audio.currentTime = 0;
-            audio.play().catch(function (e) {
-                if (e.name === 'AbortError') return;
+            claimSiteMusicFocus();
+            audio.play().then(function () {
+                if (repeatVer !== playVersion || audio.paused) return;
+                emitPlayState(true, true);
+            }).catch(function (e) {
+                if (repeatVer !== playVersion) return;
+                if (e && e.name === 'AbortError') return;
+                if (!isMediaSourcePlayError(e)) {
+                    activePlayVersion = -1;
+                    releaseOwnFocusToken();
+                    emitPlayState(false, true);
+                }
                 console.warn('Playback failed:', e);
             });
             return;
@@ -551,7 +720,7 @@ const managerConfigStr = JSON.stringify({
                 }
             } catch (e) {}
         }
-        localStorage.setItem('music-player-volume', val.toString());
+        writeSafeMusicVolume(val);
         emit('fm:volume', { volume: val, isMuted: false });
     }
 
@@ -594,17 +763,21 @@ const managerConfigStr = JSON.stringify({
 
     // ── Audio events → broadcast ─────────────────────────────
     audio.addEventListener('play', function () {
+        // 丢弃聊天抢焦 pause() 后才到达的排队陈旧 'play' 事件，绝不反向抢回焦点误杀聊天音频
+        if (audio.paused) return;
+        if (!activeFocusToken || !activeFocusToken.isCurrent()) {
+            claimSiteMusicFocus();
+        }
         emitPlayState(true, true);
     });
 
     audio.addEventListener('pause', function () {
+        if (!audio.paused) return;
         emitPlayState(false, true);
     });
 
     function pauseBlogAudioForChat() {
-        if (!audio.paused) {
-            audio.pause();
-        }
+        pause();
     }
     window.addEventListener('lx-chat-music-preview-stop', pauseBlogAudioForChat);
     window.addEventListener('lx-chat-music-preview-state', function (e) {
@@ -666,62 +839,87 @@ const managerConfigStr = JSON.stringify({
     });
 
     audio.addEventListener('ended', function () {
+        if (activePlayVersion !== playVersion) return;
+        if (!canControlMediaSession()) return;
+        if (activeFocusToken && !activeFocusToken.isCurrent()) return;
         playNext(true);
     });
 
     audio.addEventListener('error', function () {
         emitPlayState(false, true);
-        var ver = loadVersion;
+        // 仅在仍处于活跃起播版本且仍持有站点音频焦点时才尝试备用线路或自动跳曲，防止 pause()/stop() 或聊天抢焦后异步 error 穿透反向抢焦自播
+        if (activePlayVersion !== playVersion) return;
+        if (!canControlMediaSession()) return;
+        if (activeFocusToken && !activeFocusToken.isCurrent()) return;
         if (currentTrackUrlIndex < currentTrackUrls.length - 1) {
             currentTrackUrlIndex++;
             console.warn('Playback failed, trying fallback URL: ' + currentTrackUrls[currentTrackUrlIndex]);
-            tryPlayCurrentTrackUrl(true, ver);
+            var nextVer = ++playVersion;
+            tryPlayCurrentTrackUrl(true, nextVer);
         } else {
+            var skipVer = playVersion;
+            releaseOwnFocusToken();
             state.error = 'Audio playback error';
             emit('fm:error', { message: '播放失败，即将自动跳过...' });
 
             if (errorSkipTimeout) clearTimeout(errorSkipTimeout);
             errorSkipTimeout = setTimeout(function () {
-                if (ver === loadVersion) {
-                    playNext(true);
+                if (skipVer === playVersion && activePlayVersion === skipVer && canControlMediaSession()) {
+                    // 断链自动跳过必须切实切往下一曲（即使处于单曲循环 playMode === 1 也绝不原地撞死泄漏焦点）
+                    playNext(false);
                 }
             }, 2000);
         }
     });
 
-    // ── Init (idempotent) ────────────────────────────────────
-    async function init() {
-        if (state.initialized || state.initializing) return;
+    // ── Init (idempotent & coalesces concurrent calls) ───────
+    function init() {
+        if (state.initialized) return Promise.resolve();
+        if (state.initializing && initPromise) return initPromise;
         state.initializing = true;
 
-        try {
-            if (config.mode === 'meting' && config.meting) {
-                await fetchMetingData();
-            } else if (config.mode === 'local') {
-                state.playlist = config.localPlaylist || [];
-            }
-
-            if (state.playlist.length > 0) {
-                // Apply volume
-                audio.volume = state.volume;
-
-                var startIndex = 0;
-                if (state.playMode === 2) {
-                    startIndex = Math.floor(Math.random() * state.playlist.length);
+        initPromise = (async function () {
+            try {
+                if (config.mode === 'meting' && config.meting) {
+                    await fetchMetingData();
+                } else if (config.mode === 'local') {
+                    state.playlist = config.localPlaylist || [];
                 }
 
-                state.initialized = true;
+                if (state.playlist.length > 0) {
+                    // Apply volume (iOS/只读 WebKit 下 audio.volume 赋值可能受限，单步隔离避免中断 init)
+                    try {
+                        audio.volume = state.volume;
+                    } catch (_e) {}
 
-                emit('fm:init', {
-                    playlist: state.playlist,
-                    playMode: state.playMode,
-                    volume: state.volume,
-                    isMuted: state.isMuted
-                });
+                    var startIndex = 0;
+                    if (state.playMode === 2) {
+                        startIndex = Math.floor(Math.random() * state.playlist.length);
+                    }
 
-                loadTrack(startIndex, false);
-                setupMediaSession();
-            } else {
+                    state.initialized = true;
+
+                    emit('fm:init', {
+                        playlist: state.playlist,
+                        playMode: state.playMode,
+                        volume: state.volume,
+                        isMuted: state.isMuted
+                    });
+
+                    loadTrack(startIndex, false);
+                    setupMediaSession();
+                } else {
+                    state.initialized = true;
+                    emit('fm:init', {
+                        playlist: [],
+                        playMode: state.playMode,
+                        volume: state.volume,
+                        isMuted: state.isMuted
+                    });
+                    emit('fm:error', { message: config.i18n.noSongs });
+                }
+            } catch (e) {
+                console.error('Music Manager init error:', e);
                 state.initialized = true;
                 emit('fm:init', {
                     playlist: [],
@@ -729,21 +927,13 @@ const managerConfigStr = JSON.stringify({
                     volume: state.volume,
                     isMuted: state.isMuted
                 });
-                emit('fm:error', { message: config.i18n.noSongs });
+                emit('fm:error', { message: config.i18n.error });
+            } finally {
+                state.initializing = false;
+                initPromise = null;
             }
-        } catch (e) {
-            console.error('Music Manager init error:', e);
-            state.initialized = true;
-            emit('fm:init', {
-                playlist: [],
-                playMode: state.playMode,
-                volume: state.volume,
-                isMuted: state.isMuted
-            });
-            emit('fm:error', { message: config.i18n.error });
-        } finally {
-            state.initializing = false;
-        }
+        })();
+        return initPromise;
     }
 
     // ── Public API ───────────────────────────────────────────
@@ -774,7 +964,9 @@ const managerConfigStr = JSON.stringify({
             };
         },
         togglePlay: togglePlay,
+        pause: pause,
         stop: stop,
+        restoreMediaSession: restoreMediaSession,
         playNext: function () { playNext(false); },
         playPrev: playPrev,
         cyclePlayMode: cyclePlayMode,

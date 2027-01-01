@@ -1,13 +1,39 @@
 import {
+	type AudioFocusCoordinator,
+	type AudioFocusParticipant,
+	type AudioFocusToken,
+	type AudioSourceId,
+	acquireAudioFocus,
+	createAudioFocusCoordinator,
+	getAudioFocusCoordinator,
 	getSiteMusicApi,
+	isAudioFocusOwner,
 	pauseSiteMusic,
+	registerAudioFocusSource,
+	releaseAudioFocus,
 	type SiteMusicControlApi,
 	toggleSiteMusic,
 } from "@/core/audioCoordinator";
 import { isRealBrowserRuntime } from "@/core/selectionStore";
 
-export type { SiteMusicControlApi };
-export { getSiteMusicApi, pauseSiteMusic, toggleSiteMusic };
+export type {
+	AudioFocusCoordinator,
+	AudioFocusParticipant,
+	AudioFocusToken,
+	AudioSourceId,
+	SiteMusicControlApi,
+};
+export {
+	acquireAudioFocus,
+	createAudioFocusCoordinator,
+	getAudioFocusCoordinator,
+	getSiteMusicApi,
+	isAudioFocusOwner,
+	pauseSiteMusic,
+	registerAudioFocusSource,
+	releaseAudioFocus,
+	toggleSiteMusic,
+};
 
 export interface SiteAudioTrack {
 	name: string;
@@ -118,8 +144,10 @@ export interface SiteAudioService {
 	) => SiteAudioSnapshot;
 	subscribe: (handlers: SiteAudioEventHandlers) => () => void;
 	togglePlay: () => void;
+	pause: () => boolean;
 	stop: () => boolean;
 	pauseSiteMusic: () => boolean;
+	restoreMediaSession: () => void;
 	playNext: () => void;
 	playPrev: () => void;
 	cyclePlayMode: () => void;
@@ -364,11 +392,23 @@ export const siteAudioService: SiteAudioService = {
 		ensureEngineThen((e) => e.togglePlay?.());
 	},
 
+	pause(): boolean {
+		return pauseSiteMusic();
+	},
+
 	stop(): boolean {
+		const engine = getRawEngine();
+		if (engine?.stop) {
+			return Boolean(engine.stop());
+		}
 		return pauseSiteMusic();
 	},
 
 	pauseSiteMusic,
+
+	restoreMediaSession(): void {
+		getRawEngine()?.restoreMediaSession?.();
+	},
 
 	playNext(): void {
 		ensureEngineThen((e) => e.playNext?.());
@@ -434,10 +474,26 @@ export const siteAudioService: SiteAudioService = {
 	},
 };
 
-/** 将公共音频服务挂载至浏览器全局，供 Astro 内联播放器视图（MusicPlayerView.astro）共用同一服务边界 */
+const GLOBAL_SITE_AUDIO_FOCUS_REGISTERED_KEY = Symbol.for(
+	"lengxi.siteAudioFocusRegistered.v1",
+);
+
+/** 将公共音频服务挂载至浏览器全局，并在三源音频焦点协调器登记 "site-music" 参与者 */
 export function installSiteAudioServiceGlobal(): void {
 	if (!isRealBrowserRuntime()) return;
 	(
 		window as Window & { __lengxiAudioService?: SiteAudioService }
 	).__lengxiAudioService = siteAudioService;
+	const g = globalThis as unknown as Record<symbol, boolean | undefined>;
+	if (!g[GLOBAL_SITE_AUDIO_FOCUS_REGISTERED_KEY]) {
+		g[GLOBAL_SITE_AUDIO_FOCUS_REGISTERED_KEY] = true;
+		registerAudioFocusSource("site-music", {
+			pause: () => {
+				pauseSiteMusic();
+			},
+			restoreMediaSession: () => {
+				getRawEngine()?.restoreMediaSession?.();
+			},
+		});
+	}
 }

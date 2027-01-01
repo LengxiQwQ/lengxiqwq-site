@@ -8,7 +8,7 @@ import type {
 	AiAssistantQuotaProbeResponse,
 	AiAssistantSettings,
 } from "./aiAssistantAdminTypes";
-import { normalizeServerUrl } from "./services/format";
+import { getSafeSessionStorage, normalizeServerUrl } from "./services/format";
 
 const DEFAULT_CHAT_SERVER = "https://chat-server.lengxiqwq.com";
 
@@ -156,9 +156,10 @@ export function peekCachedAiAssistantIdentity(
 	const cacheKey = `${baseUrl}|${token.trim()}`;
 	const cached = cachedAiIdentities.get(cacheKey);
 	if (cached) return cached;
-	if (typeof sessionStorage === "undefined") return null;
+	const storage = getSafeSessionStorage();
+	if (!storage) return null;
 	try {
-		const raw = sessionStorage.getItem(getIdentityStorageKey(baseUrl));
+		const raw = storage.getItem(getIdentityStorageKey(baseUrl));
 		if (!raw) return null;
 		const parsed = JSON.parse(raw) as {
 			available?: unknown;
@@ -236,11 +237,12 @@ export async function getCachedAiAssistantIdentity(
 			fetchController.signal,
 		)
 			.then((identity) => {
+				const storage = getSafeSessionStorage();
 				if (identity.available && identity.botId) {
 					cachedAiIdentities.set(cacheKey, identity);
-					if (typeof sessionStorage !== "undefined") {
+					if (storage) {
 						try {
-							sessionStorage.setItem(
+							storage.setItem(
 								getIdentityStorageKey(baseUrl),
 								JSON.stringify({
 									available: true,
@@ -251,9 +253,9 @@ export async function getCachedAiAssistantIdentity(
 							// 忽略存储限制
 						}
 					}
-				} else if (typeof sessionStorage !== "undefined") {
+				} else if (storage) {
 					try {
-						sessionStorage.removeItem(getIdentityStorageKey(baseUrl));
+						storage.removeItem(getIdentityStorageKey(baseUrl));
 					} catch {
 						// 忽略存储限制
 					}

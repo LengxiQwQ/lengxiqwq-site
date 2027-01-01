@@ -90,7 +90,14 @@ const banner = getBannerVisibilityState({
 	title,
 	bannerPostMeta,
 });
-const sidebar = getEffectiveSidebarState({ isPostPage });
+const initialPageDescriptor = resolvePageDescriptor(Astro.url.pathname, {
+	kind: pageKind,
+	layout: pageLayout,
+});
+const sidebar = getEffectiveSidebarState({
+	isPostPage,
+	pageLayout: initialPageDescriptor.layout,
+});
 
 const { hasWallpaper } = banner;
 const {
@@ -103,10 +110,6 @@ const {
 	gridDataAttrs,
 } = sidebar;
 
-const initialPageDescriptor = resolvePageDescriptor(Astro.url.pathname, {
-	kind: pageKind,
-	layout: pageLayout,
-});
 const isExemptTheme = initialPageDescriptor.isExempt;
 const initialThemePath = initialPageDescriptor.pathname;
 const initialIsHomeTheme = initialPageDescriptor.isHome;
@@ -220,6 +223,7 @@ const bottomSlotData =
                 position={sidebarLayoutConfig.position}
                 enable={sidebarLayoutConfig.enable}
                 hideSidebarOnPostPage={hideSidebarOnPostPage}
+                initialHidden={!needsLeftRailSlice}
                 hasLeftComponents={hasLeftComponents}
                 hasRightComponents={hasRightComponents}
                 sidebarClass={sidebarClass}
@@ -248,7 +252,16 @@ const bottomSlotData =
 
                 {/* 移动端底部组件：<768px 时 #main-grid 是 display:block，必须排在页脚之前 */}
                 {sidebarLayoutConfig.mobileBottomComponents && sidebarLayoutConfig.mobileBottomComponents.length > 0 && (
-                    <div id="mobile-bottom-sidebar" class="block md:hidden mt-4">
+                    <div
+                        id="mobile-bottom-sidebar"
+                        class="block md:hidden mt-4"
+                        style={
+                            initialThemeLayout === "single" ||
+                            initialThemeLayout === "workspace"
+                                ? "display: none !important;"
+                                : undefined
+                        }
+                    >
                         <SideBar side="bottom" headings={headings} encrypted={encrypted}></SideBar>
                     </div>
                 )}
@@ -259,6 +272,7 @@ const bottomSlotData =
                 position={sidebarLayoutConfig.position}
                 enable={sidebarLayoutConfig.enable}
                 hideSidebarOnPostPage={hideSidebarOnPostPage}
+                initialHidden={!needsRightRailSlice}
                 hasLeftComponents={hasLeftComponents}
                 hasRightComponents={hasRightComponents}
                 sidebarClass={sidebarClass}

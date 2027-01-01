@@ -230,7 +230,11 @@ function buildSyntheticDescriptor(
 		layout: effectiveRequestedLayout,
 		scrollOwner: isWorkspace ? "workspace" : "document",
 		regions: {
-			hero: isHome && !isExempt && !isWorkspace,
+			hero:
+				isHome &&
+				!isExempt &&
+				!isWorkspace &&
+				effectiveRequestedLayout !== "single",
 			topbar: !isExempt,
 			leftRail:
 				!isExempt &&
@@ -317,6 +321,7 @@ export function buildThemeDocumentAttributes(
 		"data-site-theme": theme.id,
 		"data-theme-family": presentation.family,
 		"data-page-kind": page.kind,
+		"data-theme-layout": presentation.effectiveLayout,
 		"data-scroll-owner": presentation.scrollOwner,
 		"data-mj-is-home": page.isHome ? "true" : "false",
 		"data-theme-home-feed":
@@ -339,7 +344,6 @@ export function buildThemeDocumentAttributes(
 
 	if (persistentChromeActive) {
 		set["data-home-theme-active"] = "true";
-		set["data-theme-layout"] = presentation.effectiveLayout;
 		set["data-theme-chrome"] = "persistent";
 		if (theme.legacyVariantAttr) {
 			set["data-macaron-variant"] = theme.legacyVariantAttr;
@@ -349,7 +353,6 @@ export function buildThemeDocumentAttributes(
 	} else {
 		remove.push(
 			"data-home-theme-active",
-			"data-theme-layout",
 			"data-theme-chrome",
 			"data-macaron-variant",
 		);

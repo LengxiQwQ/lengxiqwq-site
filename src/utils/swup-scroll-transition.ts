@@ -1,6 +1,6 @@
 import {
 	computeStickyRailTop,
-	DEFAULT_NAV_HEIGHT,
+	resolveMeasuredNavHeight,
 } from "@/components/home-themes/macaron/stickyBottomRail";
 
 export interface SwupPreSwapScrollSnapshot {
@@ -116,6 +116,16 @@ export function playCenterContentLeaveAnimation(): void {
 	);
 }
 
+/** 中止或失败留在旧页时，取消 fill:"forwards" 离场动画恢复旧页完全可见与可交互 */
+export function cancelCenterContentLeaveAnimation(): void {
+	if (typeof document === "undefined") return;
+	const wrapper = document.getElementById("content-wrapper");
+	if (!wrapper || typeof wrapper.getAnimations !== "function") return;
+	for (const anim of wrapper.getAnimations()) {
+		anim.cancel();
+	}
+}
+
 /** 在 Swup 替换 #swup-container 之前采样旧页滚动位置与三栏网格文档纵坐标 */
 export function captureSwupPreSwapSnapshot(): SwupPreSwapScrollSnapshot {
 	cancelSwupNavScroll();
@@ -143,10 +153,7 @@ function computeSidebarVisualScrollCap(newGridTop: number, vh: number): number {
 	}
 
 	const navEl = document.getElementById("theme-chrome-top");
-	const navH =
-		navEl?.getBoundingClientRect().height ||
-		navEl?.offsetHeight ||
-		DEFAULT_NAV_HEIGHT;
+	const navH = resolveMeasuredNavHeight(navEl, document.documentElement);
 
 	const rails = document.querySelectorAll<HTMLElement>(
 		"#theme-rail-left .mj-left-rail, #theme-rail-right .mj-right-rail",

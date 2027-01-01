@@ -1,11 +1,18 @@
 <script module lang="ts">
 import type { ChatMessageRecord } from "./chatTypes";
+import {
+	purgeOwnedEntriesFromMap,
+	registerOwnerScopedCleanup,
+} from "./window/chatDraftScope";
 
 const threadReplyTargetCache = new Map<string, ChatMessageRecord | null>();
+registerOwnerScopedCleanup((ownerKey) => {
+	purgeOwnedEntriesFromMap(threadReplyTargetCache, ownerKey);
+});
 </script>
 
 <script lang="ts">
-import { onMount, tick } from "svelte";
+import { onMount, tick, untrack } from "svelte";
 import type { InterconnectSite } from "@/types/chatConfig";
 import ChatMessage from "./ChatMessage.svelte";
 import { useChat } from "./stores/chatContext.svelte";
@@ -35,6 +42,12 @@ import {
 	type StickerPack,
 } from "./stickerLoader";
 import ChatComposer from "./window/ChatComposer.svelte";
+import {
+	buildThreadScopeKey,
+	classifyAccountTransition,
+	normalizeChatDraftOwnerKey,
+	purgeAllOwnerScopedCaches,
+} from "./window/chatDraftScope";
 import ChatWindowOverlays from "./window/ChatWindowOverlays.svelte";
 import type { MobileActionTarget } from "./window/windowHelpers";
 
@@ -132,6 +145,9 @@ const RECALL_WINDOW_MS = 5 * 60_000;
 const EMPTY_RECEIPTS: ChatReadReceipt[] = [];
 const THREAD_BOTTOM_TOLERANCE = 32;
 const { engine } = useChat();
+const currentOwnerKey = $derived(
+	normalizeChatDraftOwnerKey(currentUser?.userKey),
+);
 
 let fetchedRoot = $state<ChatMessageRecord | null>(null);
 let fetchedReplies = $state<ChatMessageRecord[]>([]);
@@ -171,6 +187,7 @@ let fetchSeq = 0;
 let lastReplyCount = 0;
 let nowMs = $state(Date.now());
 let activeDraftKey = "";
+let lastThreadOwnerKey: string | null = null;
 let lastThreadScrollHeight = 0;
 let lastThreadClientHeight = 0;
 let prevThreadScrollTop = 0;
@@ -240,7 +257,8 @@ $effect(() => {
 		return;
 	}
 
-	const nextDraftKey = `${roomId}:${rootUid}`;
+	const ownerKey = untrack(() => currentOwnerKey);
+	const nextDraftKey = buildThreadScopeKey(ownerKey, roomId, rootUid) ?? "";
 	if (activeDraftKey && activeDraftKey !== nextDraftKey) {
 		threadReplyTargetCache.set(activeDraftKey, replyingTarget);
 	}
@@ -255,7 +273,9 @@ $effect(() => {
 	lastThreadScrollHeight = 0;
 	lastThreadClientHeight = 0;
 	prevThreadScrollTop = 0;
-	replyingTarget = threadReplyTargetCache.get(nextDraftKey) ?? null;
+	replyingTarget = nextDraftKey
+		? (threadReplyTargetCache.get(nextDraftKey) ?? null)
+		: null;
 
 	void tick().then(() => {
 		if (activeDraftKey !== nextDraftKey) return;
@@ -265,6 +285,51 @@ $effect(() => {
 	});
 
 	void loadThread(roomId, rootUid);
+});
+
+$effect(() => {
+	const nextOwnerKey = currentOwnerKey;
+	if (lastThreadOwnerKey === null) {
+		lastThreadOwnerKey = nextOwnerKey;
+		return;
+	}
+	const transition = classifyAccountTransition(
+		lastThreadOwnerKey,
+		nextOwnerKey,
+	);
+	if (transition === "login") {
+		untrack(() => {
+			if (!active || !rootUid) return;
+			const nextKey = buildThreadScopeKey(nextOwnerKey, roomId, rootUid) ?? "";
+			activeDraftKey = nextKey;
+			if (!nextKey) return;
+			if (replyingTarget) {
+				threadReplyTargetCache.set(nextKey, replyingTarget);
+			} else {
+				replyingTarget = threadReplyTargetCache.get(nextKey) ?? null;
+			}
+		});
+	} else if (transition === "logout" || transition === "switch") {
+		const prevOwnerKey = lastThreadOwnerKey;
+		untrack(() => {
+			purgeOwnedEntriesFromMap(threadReplyTargetCache, prevOwnerKey);
+			purgeAllOwnerScopedCaches(prevOwnerKey);
+			replyingTarget = null;
+			editingTarget = null;
+			mobileActionTarget = null;
+			if (transition === "switch" && active && rootUid) {
+				const nextKey =
+					buildThreadScopeKey(nextOwnerKey, roomId, rootUid) ?? "";
+				activeDraftKey = nextKey;
+				replyingTarget = nextKey
+					? (threadReplyTargetCache.get(nextKey) ?? null)
+					: null;
+			} else {
+				activeDraftKey = "";
+			}
+		});
+	}
+	lastThreadOwnerKey = nextOwnerKey;
 });
 
 const liveRootMessage = $derived.by<ChatMessageRecord | null>(() => {

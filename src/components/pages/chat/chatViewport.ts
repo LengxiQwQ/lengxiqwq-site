@@ -6,6 +6,90 @@
 export const CHAT_MOBILE_MEDIA_QUERY: string =
 	"(width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse)";
 
+export const CHAT_COMPACT_ATTR: string = "data-chat-compact";
+export const CHAT_KEYBOARD_OPEN_ATTR: string = "data-chat-keyboard-open";
+export const CHAT_COMPACT_CHANGE_EVENT: string = "lx-chat-compact-change";
+
+export interface ChatCompactLatchController {
+	readonly compact: boolean;
+	sync: (computedCompact: boolean, keyboardOpen?: boolean) => boolean;
+	reset: () => void;
+}
+
+export function isChatKeyboardOpen(
+	root: Element | null = typeof document !== "undefined"
+		? document.documentElement
+		: null,
+): boolean {
+	return Boolean(root?.hasAttribute(CHAT_KEYBOARD_OPEN_ATTR));
+}
+
+export function readChatCompactState(
+	fallback: boolean,
+	root: Element | null = typeof document !== "undefined"
+		? document.documentElement
+		: null,
+): boolean {
+	if (!root) return fallback;
+	const attr = root.getAttribute(CHAT_COMPACT_ATTR);
+	if (attr === "true") return true;
+	if (attr === "false") return false;
+	return fallback;
+}
+
+/**
+ * 软键盘期间锁存 `data-chat-compact` 状态：
+ * - 当 `data-chat-keyboard-open` 存在（或调用方显式标明键盘激活）时，保持当前锁存值不变，
+ *   防止平板/手机 `resizes-content` 软键盘压缩可视高度触发 `< 500px` 跨断点翻转并卸载输入框；
+ * - 待键盘真正关闭后再恢复实时重算并写回 `data-chat-compact`。
+ */
+export function createChatCompactLatch(
+	root: Pick<
+		Element,
+		"getAttribute" | "hasAttribute" | "setAttribute" | "removeAttribute"
+	>,
+	initialCompact: boolean,
+): ChatCompactLatchController {
+	let latchedCompact = initialCompact;
+	const apply = (value: boolean): void => {
+		latchedCompact = value;
+		root.setAttribute(CHAT_COMPACT_ATTR, value ? "true" : "false");
+	};
+	if (!root.hasAttribute(CHAT_KEYBOARD_OPEN_ATTR)) {
+		apply(initialCompact);
+	} else {
+		const existing = root.getAttribute(CHAT_COMPACT_ATTR);
+		if (existing === "true" || existing === "false") {
+			latchedCompact = existing === "true";
+		} else {
+			apply(initialCompact);
+		}
+	}
+	return {
+		get compact(): boolean {
+			return latchedCompact;
+		},
+		sync(computedCompact: boolean, keyboardOpen?: boolean): boolean {
+			const isLocked =
+				keyboardOpen === true || root.hasAttribute(CHAT_KEYBOARD_OPEN_ATTR);
+			if (isLocked) {
+				return latchedCompact;
+			}
+			const nextAttr = computedCompact ? "true" : "false";
+			if (
+				computedCompact !== latchedCompact ||
+				root.getAttribute(CHAT_COMPACT_ATTR) !== nextAttr
+			) {
+				apply(computedCompact);
+			}
+			return latchedCompact;
+		},
+		reset(): void {
+			root.removeAttribute(CHAT_COMPACT_ATTR);
+		},
+	};
+}
+
 /** 与面板共用系统给出的底部距离，旋转屏幕后重新读取。 */
 export function chatBottomInset(): number {
 	return (
@@ -41,6 +125,7 @@ export function isEditingChatInput(
 		: null,
 ): boolean {
 	if (!(active instanceof HTMLElement)) return false;
+	if (!active.closest("#chat-page, #chat-modal-layer")) return false;
 	if (active.isContentEditable) return true;
 	if (
 		active instanceof HTMLTextAreaElement ||
@@ -158,17 +243,18 @@ export function installChatKeyboardViewport(): () => void {
 		return () => {};
 	}
 	const root = document.documentElement;
+	if (!root.hasAttribute("data-chat-page")) {
+		return () => {};
+	}
 	const viewport = window.visualViewport;
 	const mobileQuery = window.matchMedia(CHAT_MOBILE_MEDIA_QUERY);
+	// Batch C3 迁完 24 处聊天 CSS 紧凑断点媒体查询前，暂不在运行时锁存写入会与未迁 CSS 偏离的 html[data-chat-compact]，
+	// 避免 JS 多栏与 CSS 单栏脑裂；保留纯函数 createChatCompactLatch 供 Batch C3 与样式原子启用。
 	const mayUseVirtualKeyboard =
 		root.hasAttribute("data-is-iphone") ||
 		navigator.maxTouchPoints > 0 ||
 		window.matchMedia("(width < 768px), (any-pointer: coarse)").matches;
-	if (
-		!root.hasAttribute("data-chat-page") ||
-		!mayUseVirtualKeyboard ||
-		!viewport
-	) {
+	if (!mayUseVirtualKeyboard || !viewport) {
 		return () => {};
 	}
 
@@ -236,6 +322,12 @@ export function installChatKeyboardViewport(): () => void {
 
 		const activeEl = document.activeElement;
 		const focused = isEditingChatInput(activeEl);
+		const activeInSiteOverlay = Boolean(
+			activeEl instanceof Element &&
+				activeEl.closest(
+					"#site-overlay-layer, #theme-chrome-top, #navbar-wrapper",
+				),
+		);
 		const visibleHeight = viewport.height;
 		const layoutHeight = window.innerHeight;
 		// 移动端/触屏下 #content-panel 与弹窗层为 position: absolute（相对 body 文档原点），
@@ -277,11 +369,11 @@ export function installChatKeyboardViewport(): () => void {
 			!hasOverlayKeyboard &&
 			baselineGap > threshold;
 
-		// 进入键盘态必须有输入控件聚焦；处于 overlay 键盘态时，只要键盘仍真实覆盖屏幕就保持稳定，
+		// 进入键盘态必须有输入控件聚焦；处于 overlay 键盘态时，只要键盘仍真实覆盖屏幕且焦点未切入站点外部浮层就保持稳定，
 		// 避免点击清空/发送等相邻按钮导致焦点闪断 1 帧而引发跳动。
 		const keyboardVisible =
 			(focused && (hasOverlayKeyboard || hasResizedKeyboard)) ||
-			(keyboardOpen && hasOverlayKeyboard);
+			(keyboardOpen && hasOverlayKeyboard && !activeInSiteOverlay);
 
 		// 手机单栏冷启动弹键盘（刚进页首次聚焦或从系统附件面板返回后）：
 		// Safari 会先收起底部地址栏令 100dvh 瞬时变高（底栏先往下掉一帧），或先产生 offsetTop 位移再缩 height。
@@ -301,6 +393,7 @@ export function installChatKeyboardViewport(): () => void {
 					layoutOverlayGap > 24 ||
 					rawTop > 1)) ||
 				(overlayActive &&
+					!activeInSiteOverlay &&
 					(hasOverlayKeyboard || layoutOverlayGap > 4 || rawTop > 1)));
 
 		if (needsOverlaySync) {
@@ -333,13 +426,14 @@ export function installChatKeyboardViewport(): () => void {
 			clearOverlayVariables();
 		}
 
+		const wasOpen = keyboardOpen;
 		if (keyboardVisible) {
 			const becameOpen = !keyboardOpen;
 			const heightChanged = Math.abs(visibleHeight - lastVisibleHeight) > 8;
 			const focusChanged = focused && activeEl !== lastFocusedEl;
 
 			if (!keyboardOpen) {
-				root.setAttribute("data-chat-keyboard-open", "");
+				root.setAttribute(CHAT_KEYBOARD_OPEN_ATTR, "");
 			}
 			if (becameOpen || heightChanged || focusChanged) {
 				scheduleEnsureFocusedVisible();
@@ -347,9 +441,8 @@ export function installChatKeyboardViewport(): () => void {
 			lastVisibleHeight = visibleHeight;
 			lastFocusedEl = focused ? activeEl : null;
 		} else {
-			const wasOpen = keyboardOpen;
 			if (wasOpen) {
-				root.removeAttribute("data-chat-keyboard-open");
+				root.removeAttribute(CHAT_KEYBOARD_OPEN_ATTR);
 			}
 			if (
 				(wasOpen || wasOverlayActive) &&
@@ -428,6 +521,7 @@ export function installChatKeyboardViewport(): () => void {
 	viewport.addEventListener("resize", sync, { passive: true });
 	viewport.addEventListener("scroll", sync, { passive: true });
 	window.addEventListener("resize", sync, { passive: true });
+	mobileQuery.addEventListener("change", sync);
 	window.addEventListener("orientationchange", onOrientationChange);
 	window.addEventListener("pageshow", onFocusChange);
 	document.addEventListener("focusin", onFocusChange);
@@ -441,6 +535,7 @@ export function installChatKeyboardViewport(): () => void {
 		viewport.removeEventListener("resize", sync);
 		viewport.removeEventListener("scroll", sync);
 		window.removeEventListener("resize", sync);
+		mobileQuery.removeEventListener("change", sync);
 		window.removeEventListener("orientationchange", onOrientationChange);
 		window.removeEventListener("pageshow", onFocusChange);
 		document.removeEventListener("focusin", onFocusChange);

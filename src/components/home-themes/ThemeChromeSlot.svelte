@@ -306,22 +306,23 @@ $effect(() => {
 	});
 });
 
+let manualMusicActivated = $state(false);
+let audioEngineInitialized = $state(false);
+
 const shouldMountThemeMusicBridge = $derived.by(() => {
 	if (!hydrated || !isPersistentChromeActive) return false;
+	// 音乐引擎已初始化或用户主动点开音乐按钮时，即使处于 /chat/ 工作区也维持轻量事件订阅（受 isPersistentChromeActive 管控，切流萤自动释锁），
+	// 而冷启动直达 /chat/ 仍保持 0 抢跑初始化与 0 歌词请求。
+	if (audioEngineInitialized || manualMusicActivated || music.state.ready) {
+		return true;
+	}
 	if (themeRuntime.scrollOwner === "workspace") return false;
 	if (themeRuntime.regions.leftRail) return true;
-	if (siteAudioService.getState().initialized) return true;
 	return false;
 });
 
-let manualMusicMountRelease: (() => void) | null = null;
-
 function handleTopbarToggleMusic() {
-	if (!manualMusicMountRelease) {
-		manualMusicMountRelease = retainThemeMusicBridge(
-			leftData?.playlist ?? storeData?.playlist ?? [],
-		);
-	}
+	manualMusicActivated = true;
 	music.togglePlay();
 }
 
@@ -425,6 +426,11 @@ $effect(() => {
 
 onMount(() => {
 	const releaseEnv = retainThemeEnvSync();
+	audioEngineInitialized = Boolean(siteAudioService.getState().initialized);
+	const onMusicInit = () => {
+		audioEngineInitialized = true;
+	};
+	window.addEventListener("fm:init", onMusicInit);
 	hydrated = true;
 
 	// 在豁免页空闲时静默预热 /api/theme-shell.json（仅由 top 槽位发起 1 次）
@@ -448,8 +454,7 @@ onMount(() => {
 	}
 
 	return () => {
-		manualMusicMountRelease?.();
-		manualMusicMountRelease = null;
+		window.removeEventListener("fm:init", onMusicInit);
 		releaseEnv();
 	};
 });

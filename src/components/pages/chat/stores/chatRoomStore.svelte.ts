@@ -13,7 +13,7 @@ import {
 	RECENT_CHAT_WINDOW_MS,
 	RECENT_MUSIC_SHARE_WINDOW_MS,
 } from "../chatTypes";
-import { isMentionedForUser } from "../services/format";
+import { getSafeLocalStorage, isMentionedForUser } from "../services/format";
 import { isExternalMatrixIdentity } from "../services/identity";
 import {
 	buildStickerLookup,
@@ -27,9 +27,10 @@ const LAST_ROOM_STORAGE_KEY = "lengxi_chat_last_room";
 const MAX_CACHED_MSGS_PER_ROOM = 120;
 
 function readStoredSeenPins(roomId: string): string[] {
-	if (typeof localStorage === "undefined" || !roomId) return [];
+	const storage = getSafeLocalStorage();
+	if (!storage || !roomId) return [];
 	try {
-		const raw = localStorage.getItem(`${SEEN_PINS_PREFIX}${roomId}`);
+		const raw = storage.getItem(`${SEEN_PINS_PREFIX}${roomId}`);
 		if (!raw) return [];
 		const parsed = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
@@ -42,15 +43,13 @@ function readStoredSeenPins(roomId: string): string[] {
 }
 
 function persistStoredSeenPins(roomId: string, uids: string[]): void {
-	if (typeof localStorage === "undefined" || !roomId) return;
+	const storage = getSafeLocalStorage();
+	if (!storage || !roomId) return;
 	try {
 		if (uids.length === 0) {
-			localStorage.removeItem(`${SEEN_PINS_PREFIX}${roomId}`);
+			storage.removeItem(`${SEEN_PINS_PREFIX}${roomId}`);
 		} else {
-			localStorage.setItem(
-				`${SEEN_PINS_PREFIX}${roomId}`,
-				JSON.stringify(uids),
-			);
+			storage.setItem(`${SEEN_PINS_PREFIX}${roomId}`, JSON.stringify(uids));
 		}
 	} catch {
 		// Ignore
@@ -617,12 +616,12 @@ export class ChatRoomStore {
 	}
 
 	readUserLastSeen(roomId: string, userKey: string): number {
-		if (typeof localStorage === "undefined") return 0;
+		const storage = getSafeLocalStorage();
+		if (!storage) return 0;
 		try {
 			const specific = Number(
-				localStorage.getItem(
-					`${LAST_SEEN_PREFIX}${roomId}:${userKey || "guest"}`,
-				) || 0,
+				storage.getItem(`${LAST_SEEN_PREFIX}${roomId}:${userKey || "guest"}`) ||
+					0,
 			);
 			return Number.isFinite(specific) && specific > 0 ? specific : 0;
 		} catch {
@@ -631,18 +630,15 @@ export class ChatRoomStore {
 	}
 
 	persistUserLastSeen(roomId: string, userKey: string, ts: number): void {
-		if (
-			typeof localStorage === "undefined" ||
-			!Number.isFinite(ts) ||
-			ts <= 0
-		) {
+		const storage = getSafeLocalStorage();
+		if (!storage || !Number.isFinite(ts) || ts <= 0) {
 			return;
 		}
 		try {
 			const key = `${LAST_SEEN_PREFIX}${roomId}:${userKey || "guest"}`;
-			const prev = Number(localStorage.getItem(key) || 0);
+			const prev = Number(storage.getItem(key) || 0);
 			if (ts > prev) {
-				localStorage.setItem(key, String(ts));
+				storage.setItem(key, String(ts));
 			}
 		} catch {
 			// Ignore
@@ -735,18 +731,20 @@ export class ChatRoomStore {
 	}
 
 	readStoredRoom(): string {
-		if (typeof localStorage === "undefined") return "";
+		const storage = getSafeLocalStorage();
+		if (!storage) return "";
 		try {
-			return localStorage.getItem(LAST_ROOM_STORAGE_KEY)?.trim() || "";
+			return storage.getItem(LAST_ROOM_STORAGE_KEY)?.trim() || "";
 		} catch {
 			return "";
 		}
 	}
 
 	persistStoredRoom(roomId: string): void {
-		if (typeof localStorage === "undefined" || !roomId) return;
+		const storage = getSafeLocalStorage();
+		if (!storage || !roomId) return;
 		try {
-			localStorage.setItem(LAST_ROOM_STORAGE_KEY, roomId);
+			storage.setItem(LAST_ROOM_STORAGE_KEY, roomId);
 		} catch {
 			// Ignore
 		}

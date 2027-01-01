@@ -6,8 +6,6 @@ import { commentConfig, dynamicConfig, siteConfig } from "@/config";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
-import "@fancyapps/ui/dist/fancybox/fancybox.css";
-import "@/styles/fancybox-custom.css";
 import { getWorkerApiUrl } from "@/utils/api-config";
 import { url } from "@/utils/url-utils";
 
@@ -86,6 +84,8 @@ const workerApiUrl = getWorkerApiUrl();
 			/>
 
 			<DynamicItemTemplate />
+			{/* 告知全局 FancyboxManager.astro 本页存在动态画廊灯箱需求，由其按需单点注入 Fancybox CSS/JS */}
+			<span hidden aria-hidden="true" data-fancybox="dynamic-gallery-probe"></span>
 		</div>
 	</section>
 </MainGridLayout>

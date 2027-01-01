@@ -1,15 +1,28 @@
 <script lang="ts">
 import { onMount, untrack } from "svelte";
+import { siteConfig } from "@/config";
+import { PAGE_SIZE as CLASSIC_FALLBACK_PAGE_SIZE } from "@/constants/constants";
 import {
+	alignViewportToPostAnchor,
+	buildHomeFeedFilterSig,
+	consumePendingThemeSwitchAnchor,
 	findPageIndexForPostId,
 	getHomeFeedFamilyPage,
 	getHomeFeedState,
 	type HomeFeedStateSnapshot,
+	type PendingThemeSwitchAnchor,
+	peekPendingThemeSwitchAnchor,
 	setHomeFeedAnchorPostId,
 	setHomeFeedFamilyPage,
 	updateHomeFeedState,
 } from "@/core/homeFeedState";
+import { getCurrentPageInstanceId } from "@/core/selectionStore";
 import { CURATED_EMPTY_STICKER } from "./curatedStickers";
+import {
+	MACARON_FEED_PAGE_SIZE,
+	mapClassicRoutePageToCustomPage,
+	resolveClassicPageSize,
+} from "./feedPagination";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronCategory, MacaronPost, MacaronProject } from "./types";
 import { playZakkaSfx } from "./zakkaSfx";
@@ -40,21 +53,43 @@ let {
 	onOpenSearch,
 }: Props = $props();
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = MACARON_FEED_PAGE_SIZE;
+const CLASSIC_PAGE_SIZE = resolveClassicPageSize(
+	siteConfig.pagination?.postsPerPage,
+	CLASSIC_FALLBACK_PAGE_SIZE,
+);
 
 function computeSsrRoutePage(): number {
 	const initPosts = untrack(() => posts);
 	const initRoutePage = Math.max(1, untrack(() => initialPage) || 1);
-	const maxPages = Math.max(1, Math.ceil(initPosts.length / PAGE_SIZE));
-	return Math.max(1, Math.min(maxPages, initRoutePage));
+	return mapClassicRoutePageToCustomPage({
+		classicRoutePage: initRoutePage,
+		classicPageSize: CLASSIC_PAGE_SIZE,
+		customPageSize: PAGE_SIZE,
+		totalPosts: initPosts.length,
+	});
 }
 
-function computeRestoredPage(feed: HomeFeedStateSnapshot): number {
+interface RestoredPageResult {
+	page: number;
+	matchedPendingAnchor: PendingThemeSwitchAnchor | null;
+}
+
+function computeRestoredPage(
+	feed: HomeFeedStateSnapshot,
+	pendingAnchor: PendingThemeSwitchAnchor | null,
+	currentPageInstanceId: number,
+): RestoredPageResult {
 	const initPosts = untrack(() => posts);
 	const initCategory = feed.selectedCategory;
 	const initTag = feed.selectedTag;
 	const initSortBy = feed.sortBy;
 	const initRoutePage = Math.max(1, untrack(() => initialPage) || 1);
+	const filterSig = buildHomeFeedFilterSig(
+		feed.selectedCategory,
+		feed.selectedTag,
+		feed.sortBy,
+	);
 
 	let list = initPosts;
 	if (initCategory) {
@@ -67,31 +102,67 @@ function computeRestoredPage(feed: HomeFeedStateSnapshot): number {
 		list = [...list].sort((a, b) => b.words - a.words);
 	}
 	const maxPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+
+	// 1. 仅当一次性换肤交接锚点严格匹配目标家族、页面实例与筛选签名且文章在当前流中命中时优先接管（纯函数，不在此消费）
+	if (
+		pendingAnchor &&
+		pendingAnchor.targetFamily === "macaron" &&
+		pendingAnchor.pageInstanceId === currentPageInstanceId &&
+		pendingAnchor.filterSig === filterSig
+	) {
+		const anchoredPage = findPageIndexForPostId(
+			list.map((p) => p.id),
+			pendingAnchor.postId,
+			PAGE_SIZE,
+		);
+		if (anchoredPage !== null) {
+			return {
+				page: Math.max(1, Math.min(maxPages, anchoredPage)),
+				matchedPendingAnchor: pendingAnchor,
+			};
+		}
+	}
+
 	const hasActiveFilterOrCustomSort = Boolean(
 		initCategory || initTag || initSortBy !== "latest",
 	);
 
+	// 2. 活跃筛选或自定义排序时维持既有页码恢复策略
 	if (hasActiveFilterOrCustomSort) {
 		const storedPage = getHomeFeedFamilyPage("macaron", 1);
 		const targetPage =
-			storedPage > 1 ? storedPage : initRoutePage > 1 ? initRoutePage : 1;
-		return Math.max(1, Math.min(maxPages, targetPage));
+			storedPage > 1
+				? storedPage
+				: initRoutePage > 1
+					? mapClassicRoutePageToCustomPage({
+							classicRoutePage: initRoutePage,
+							classicPageSize: CLASSIC_PAGE_SIZE,
+							customPageSize: PAGE_SIZE,
+							totalPosts: list.length,
+						})
+					: 1;
+		return {
+			page: Math.max(1, Math.min(maxPages, targetPage)),
+			matchedPendingAnchor: null,
+		};
 	}
 
-	if (feed.anchorPostId) {
-		const anchoredPage = findPageIndexForPostId(
-			list.map((p) => p.id),
-			feed.anchorPostId,
-			PAGE_SIZE,
-		);
-		if (anchoredPage !== null) {
-			return Math.max(1, Math.min(maxPages, anchoredPage));
-		}
-	}
+	// 3. 默认流无匹配一次性换肤锚点：显式静态分页（如 /3/）无条件按容量换算优先，压过陈旧 anchorPostId 与 familyPages
 	if (initRoutePage > 1) {
-		return Math.min(maxPages, initRoutePage);
+		return {
+			page: mapClassicRoutePageToCustomPage({
+				classicRoutePage: initRoutePage,
+				classicPageSize: CLASSIC_PAGE_SIZE,
+				customPageSize: PAGE_SIZE,
+				totalPosts: list.length,
+			}),
+			matchedPendingAnchor: null,
+		};
 	}
-	return Math.max(1, Math.min(maxPages, getHomeFeedFamilyPage("macaron", 1)));
+	return {
+		page: Math.max(1, Math.min(maxPages, getHomeFeedFamilyPage("macaron", 1))),
+		matchedPendingAnchor: null,
+	};
 }
 
 // 顶层状态严格匹配 SSR 默认输出，水合后再由下方 feedStateHydrated $effect 原子恢复，彻底消除 hydration 失配
@@ -100,6 +171,7 @@ let sortBy = $state<"latest" | "words">("latest");
 let currentPage = $state(computeSsrRoutePage());
 let appliedInitialFeedState = false;
 let prevFilterSig: string | null = null;
+let pendingAnchorAlignRafId: number | null = null;
 
 const featuredProjects = $derived(projects.slice(0, 2));
 
@@ -108,6 +180,12 @@ onMount(() => {
 	if (typeof window !== "undefined") {
 		window.dispatchEvent(new CustomEvent("lengxi:github-stars-refresh"));
 	}
+	return () => {
+		if (pendingAnchorAlignRafId !== null && typeof window !== "undefined") {
+			window.cancelAnimationFrame(pendingAnchorAlignRafId);
+			pendingAnchorAlignRafId = null;
+		}
+	};
 });
 
 const filteredPosts = $derived.by(() => {
@@ -137,17 +215,50 @@ const paginatedPosts = $derived.by(() => {
 // 统一在水合完成后恢复中立首页状态，并在后续用户真正变更筛选或排序时重置回第 1 页
 $effect(() => {
 	if (!feedStateHydrated) return;
-	const sig = `${selectedCategory ?? ""}|${selectedTag ?? ""}|${sortBy}`;
+	const sig = buildHomeFeedFilterSig(selectedCategory, selectedTag, sortBy);
 	if (!appliedInitialFeedState) {
 		appliedInitialFeedState = true;
 		untrack(() => {
 			const persisted = getHomeFeedState();
-			const restoredPage = computeRestoredPage(persisted);
+			const currentPageInstId = getCurrentPageInstanceId();
+			const pendingAnchor = peekPendingThemeSwitchAnchor();
+			const filterSig = buildHomeFeedFilterSig(
+				persisted.selectedCategory,
+				persisted.selectedTag,
+				persisted.sortBy,
+			);
+			const { page: restoredPage, matchedPendingAnchor } = computeRestoredPage(
+				persisted,
+				pendingAnchor,
+				currentPageInstId,
+			);
 			viewMode = persisted.viewMode;
 			sortBy = persisted.sortBy;
 			currentPage = restoredPage;
 			setHomeFeedFamilyPage("macaron", restoredPage);
-			prevFilterSig = `${persisted.selectedCategory ?? ""}|${persisted.selectedTag ?? ""}|${persisted.sortBy}`;
+			prevFilterSig = filterSig;
+			if (matchedPendingAnchor) {
+				const consumed = consumePendingThemeSwitchAnchor({
+					targetFamily: "macaron",
+					pageInstanceId: currentPageInstId,
+					filterSig,
+				});
+				if (
+					consumed &&
+					typeof window !== "undefined" &&
+					typeof window.requestAnimationFrame === "function"
+				) {
+					pendingAnchorAlignRafId = window.requestAnimationFrame(() => {
+						pendingAnchorAlignRafId = null;
+						if (getCurrentPageInstanceId() !== currentPageInstId) return;
+						alignViewportToPostAnchor(
+							consumed.postId,
+							document,
+							consumed.relativeOffsetPx,
+						);
+					});
+				}
+			}
 		});
 		return;
 	}

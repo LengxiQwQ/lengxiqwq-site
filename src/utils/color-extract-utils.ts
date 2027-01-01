@@ -8,11 +8,51 @@ import {
 	type ThemeHueMode,
 } from "./setting-utils";
 
+type ImageLoadKind = "hue" | "header";
+
+interface InFlightImageLoad {
+	kind: ImageLoadKind;
+	offscreen: HTMLImageElement | null;
+	cancel: () => void;
+}
+
 let currentExtractionToken = 0;
 let currentHeaderThemeToken = 0;
 let activeHueAnimationId: number | null = null;
+const activeImageLoads = new Set<InFlightImageLoad>();
 
-/** 立即作废在途异步壁纸取色与色相过渡动画，防止旧图晚到或切入聊天室后覆盖当前状态 */
+function isWorkspaceDocument(): boolean {
+	if (typeof document === "undefined") return false;
+	const root = document.documentElement;
+	if (!root) return false;
+	return (
+		root.getAttribute("data-scroll-owner") === "workspace" ||
+		root.hasAttribute("data-chat-page")
+	);
+}
+
+function releaseOffscreenImage(offscreen: HTMLImageElement | null): void {
+	if (!offscreen) return;
+	offscreen.onload = null;
+	offscreen.onerror = null;
+	// 尽力释放引用并置空 src="" 以取消未完成的图片解码与事件监听；
+	// 注意：置空 src="" 仅尽力取消解码/引用，不保证中止浏览器底层已发出的 HTTP 传输。
+	try {
+		offscreen.src = "";
+	} catch {}
+}
+
+function cancelActiveImageLoads(kind?: ImageLoadKind): void {
+	for (const entry of Array.from(activeImageLoads)) {
+		if (kind && entry.kind !== kind) continue;
+		entry.cancel();
+	}
+}
+
+/**
+ * 立即作废在途异步壁纸取色、色相过渡动画与离屏 Image 引用，防止旧图晚到或切入工作区后覆盖当前状态。
+ * 对在途离屏 Image 置空 src="" 仅尽力取消解码/引用，不保证中止浏览器底层已发 HTTP 传输。
+ */
 export function invalidateWallpaperColorExtraction(): void {
 	currentExtractionToken += 1;
 	currentHeaderThemeToken += 1;
@@ -23,6 +63,7 @@ export function invalidateWallpaperColorExtraction(): void {
 		cancelAnimationFrame(activeHueAnimationId);
 		activeHueAnimationId = null;
 	}
+	cancelActiveImageLoads();
 }
 
 /**
@@ -66,7 +107,14 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
  */
 async function waitForImage(
 	img: HTMLImageElement,
+	kind: ImageLoadKind = "hue",
 ): Promise<HTMLImageElement | null> {
+	const startToken =
+		kind === "header" ? currentHeaderThemeToken : currentExtractionToken;
+	const isInvalidated = (): boolean =>
+		(kind === "header" ? currentHeaderThemeToken : currentExtractionToken) !==
+		startToken;
+
 	// 1. 如果已经完成加载且已有尺寸，直接返回成功
 	if (img.complete && img.naturalWidth > 0) {
 		return img;
@@ -76,11 +124,14 @@ async function waitForImage(
 	try {
 		if (typeof img.decode === "function") {
 			await img.decode();
+			if (isInvalidated()) return null;
 			if (img.naturalWidth > 0) return img;
 		}
 	} catch {
 		// decode 失败（或正在加载中）降级到事件监听 / 离屏加载
 	}
+
+	if (isInvalidated()) return null;
 
 	// 3. 再次检查，避免在 decode 尝试期间图片已就绪
 	if (img.complete && img.naturalWidth > 0) {
@@ -92,39 +143,75 @@ async function waitForImage(
 	return new Promise<HTMLImageElement | null>((resolve) => {
 		let finished = false;
 		let timer: ReturnType<typeof setTimeout> | null = null;
+		let offscreen: HTMLImageElement | null = null;
+
+		const entry: InFlightImageLoad = {
+			kind,
+			offscreen: null,
+			cancel: () => {
+				releaseOffscreenImage(offscreen);
+				offscreen = null;
+				entry.offscreen = null;
+				done(null);
+			},
+		};
 
 		const done = (target: HTMLImageElement | null) => {
 			if (finished) return;
 			finished = true;
+			activeImageLoads.delete(entry);
 			if (timer) clearTimeout(timer);
-			img.removeEventListener("load", onDomLoad);
-			img.removeEventListener("error", onDomError);
+			img.removeEventListener?.("load", onDomLoad);
+			img.removeEventListener?.("error", onDomError);
+			if (offscreen) {
+				if (target !== offscreen) {
+					releaseOffscreenImage(offscreen);
+				} else {
+					offscreen.onload = null;
+					offscreen.onerror = null;
+				}
+				offscreen = null;
+				entry.offscreen = null;
+			}
+			if (isInvalidated()) {
+				resolve(null);
+				return;
+			}
 			resolve(target && target.naturalWidth > 0 ? target : null);
 		};
 
 		const onDomLoad = () => done(img);
 		const onDomError = () => done(null);
 
-		img.addEventListener("load", onDomLoad, { once: true });
-		img.addEventListener("error", onDomError, { once: true });
+		activeImageLoads.add(entry);
+		img.addEventListener?.("load", onDomLoad, { once: true });
+		img.addEventListener?.("error", onDomError, { once: true });
 
-		// 离屏 Image 兜底：即使 DOM 节点受 CSS display:none 抑制（如移动端非首页），独立 Image 仍会正常走网络请求
+		// 离屏 Image 兜底：记录到在途集合，失效时尽力置空 src="" 取消解码/释放引用
 		const src = img.currentSrc || img.src;
-		if (src) {
-			const offscreen = new Image();
-			offscreen.onload = () => done(offscreen);
-			offscreen.onerror = () => done(null);
-			offscreen.src = src;
-			if (typeof offscreen.decode === "function") {
-				offscreen
+		if (src && typeof Image === "function") {
+			const created = new Image();
+			offscreen = created;
+			entry.offscreen = created;
+			created.onload = () => done(created);
+			created.onerror = () => done(null);
+			created.src = src;
+			if (!finished && typeof created.decode === "function") {
+				created
 					.decode()
-					.then(() => done(offscreen))
+					.then(() => {
+						if (!finished && !isInvalidated()) {
+							done(created);
+						}
+					})
 					.catch(() => {});
 			}
 		}
 
 		// 超时保护：移动端给予 4000ms 充足网络窗口
-		timer = setTimeout(() => done(null), 4000);
+		if (!finished) {
+			timer = setTimeout(() => done(null), 4000);
+		}
 	});
 }
 
@@ -134,25 +221,24 @@ async function waitForImage(
 export async function extractDominantHue(
 	img: HTMLImageElement,
 ): Promise<number> {
-	const readyImg = await waitForImage(img);
+	const initialToken = currentExtractionToken;
+	const readyImg = await waitForImage(img, "hue");
+	if (initialToken !== currentExtractionToken) {
+		return getHue();
+	}
 	if (!readyImg?.naturalWidth || !readyImg?.naturalHeight) {
-		// 若初次提取超时，但在页面停留期间图片最终加载完成，仅当该图仍是当前活跃壁纸且未进入聊天室时再重试
+		// 若初次提取超时，但在页面停留期间图片最终加载完成，仅当该图仍是当前活跃壁纸且未进入工作区时再重试
 		if (img && (img.src || img.currentSrc)) {
 			const scheduledToken = currentExtractionToken;
 			const retryOnLateLoad = () => {
-				img.removeEventListener("load", retryOnLateLoad);
+				img.removeEventListener?.("load", retryOnLateLoad);
 				if (scheduledToken !== currentExtractionToken) return;
-				if (
-					typeof document !== "undefined" &&
-					document.documentElement.hasAttribute("data-chat-page")
-				) {
-					return;
-				}
+				if (isWorkspaceDocument()) return;
 				if (getFollowWallpaperHue() && getActiveWallpaperImg() === img) {
 					void handleWallpaperChange(img, true);
 				}
 			};
-			img.addEventListener("load", retryOnLateLoad, { once: true });
+			img.addEventListener?.("load", retryOnLateLoad, { once: true });
 		}
 		return getHue();
 	}
@@ -260,6 +346,13 @@ export async function extractDominantHue(
  */
 export function animateHue(targetHue: number, duration = 700): void {
 	if (typeof window === "undefined" || typeof document === "undefined") return;
+	if (isWorkspaceDocument()) {
+		if (activeHueAnimationId !== null) {
+			cancelAnimationFrame(activeHueAnimationId);
+			activeHueAnimationId = null;
+		}
+		return;
+	}
 
 	if (activeHueAnimationId !== null) {
 		cancelAnimationFrame(activeHueAnimationId);
@@ -281,6 +374,10 @@ export function animateHue(targetHue: number, duration = 700): void {
 	const startTime = performance.now();
 
 	function step(currentTime: number) {
+		if (isWorkspaceDocument()) {
+			activeHueAnimationId = null;
+			return;
+		}
 		const elapsed = currentTime - startTime;
 		const progress = Math.min(elapsed / duration, 1);
 
@@ -310,17 +407,14 @@ export function animateHue(targetHue: number, duration = 700): void {
 }
 
 /**
- * 处理壁纸切换时的色彩自适应或预设切换（含全链路过期 token 防旧图晚到覆盖）
+ * 处理壁纸切换时的色彩自适应或预设切换（含全链路过期 token 与发布前可见性/就绪复检）
  */
 export async function handleWallpaperChange(
 	img: HTMLImageElement | null,
 	_smooth = false,
 	explicitSrc?: string,
 ): Promise<void> {
-	if (
-		typeof document !== "undefined" &&
-		document.documentElement.hasAttribute("data-chat-page")
-	) {
+	if (isWorkspaceDocument()) {
 		invalidateWallpaperColorExtraction();
 		return;
 	}
@@ -334,59 +428,88 @@ export async function handleWallpaperChange(
 	// 记录并获取当前壁纸路径
 	const wallpaperSrc =
 		explicitSrc ||
-		(img ? img.getAttribute("data-wallpaper-src") : null) ||
+		(img ? img.getAttribute?.("data-wallpaper-src") : null) ||
 		(typeof window !== "undefined"
 			? (window as unknown as { __currentWallpaperSrc?: string })
 					.__currentWallpaperSrc
 			: null) ||
 		(img ? img.currentSrc || img.src : "");
 
-	// 每次切换立即推进 token，作废先前任何尚未完成的异步取色
+	// 每次切换立即取消前一次在途色相取色/动画并推进 token，作废先前任何尚未完成的异步取色
+	cancelActiveImageLoads("hue");
+	if (
+		activeHueAnimationId !== null &&
+		typeof cancelAnimationFrame === "function"
+	) {
+		cancelAnimationFrame(activeHueAnimationId);
+		activeHueAnimationId = null;
+	}
 	const token = ++currentExtractionToken;
+
+	const publishHueIfChanged = (targetHue: number): void => {
+		const currentDocHue =
+			typeof document !== "undefined"
+				? Number.parseInt(
+						document.documentElement.style.getPropertyValue("--hue") || "",
+						10,
+					)
+				: null;
+		if (currentDocHue !== targetHue) {
+			setHue(targetHue);
+			window.dispatchEvent(
+				new CustomEvent("hueChange", { detail: { hue: targetHue } }),
+			);
+		}
+	};
 
 	// 1. 若为壁纸预设模式：优先查找预设色相
 	if (mode === "preset" && wallpaperSrc) {
 		const presetHue = getPresetHueForWallpaper(wallpaperSrc);
 		if (typeof presetHue === "number") {
-			if (activeHueAnimationId !== null) {
-				cancelAnimationFrame(activeHueAnimationId);
-				activeHueAnimationId = null;
+			const targetImg = img || getActiveWallpaperImg();
+			if (!targetImg || !isWallpaperVisible(targetImg)) return;
+			if (canPublishWallpaperColor(targetImg)) {
+				if (token !== currentExtractionToken) return;
+				publishHueIfChanged(presetHue);
+				return;
 			}
-			const currentDocHue =
-				typeof document !== "undefined"
-					? Number.parseInt(
-							document.documentElement.style.getPropertyValue("--hue") || "",
-							10,
-						)
-					: null;
-			if (currentDocHue !== presetHue) {
-				setHue(presetHue);
-				window.dispatchEvent(
-					new CustomEvent("hueChange", { detail: { hue: presetHue } }),
-				);
-			}
+			// 图片尚在加载中时等待其真实就绪后再发布，避免对损坏或隐藏节点误发主题色
+			const onPresetImgLoad = () => {
+				targetImg.removeEventListener?.("load", onPresetImgLoad);
+				if (token !== currentExtractionToken) return;
+				if (getThemeHueMode() !== "preset") return;
+				if (!canPublishWallpaperColor(targetImg)) return;
+				publishHueIfChanged(presetHue);
+			};
+			targetImg.addEventListener?.("load", onPresetImgLoad, { once: true });
 			return;
 		}
 	}
 
 	// 2. 若未找到预设或处于 auto 自动计算模式：走智能色彩提取
-	if (!img) return;
-
-	if (activeHueAnimationId !== null) {
-		cancelAnimationFrame(activeHueAnimationId);
-		activeHueAnimationId = null;
-	}
+	if (!img || !isWallpaperVisible(img)) return;
 
 	const targetHue = await extractDominantHue(img);
-	// 异步提取返回后严格二次校验：token 未过期、未切进聊天室、未切为 custom、且目标壁纸仍匹配当前活跃壁纸
+	// 异步提取返回后严格复检：token 未过期、非 custom、不在工作区、图片及祖先均可见且已加载就绪、仍匹配当前活跃壁纸
 	if (token !== currentExtractionToken) return;
-	if (
-		typeof document !== "undefined" &&
-		document.documentElement.hasAttribute("data-chat-page")
-	) {
+	if (getThemeHueMode() === "custom") return;
+	if (!canPublishWallpaperColor(img)) {
+		if (
+			!isWorkspaceDocument() &&
+			isWallpaperVisible(img) &&
+			!(img.complete && img.naturalWidth > 0)
+		) {
+			const onDomReady = () => {
+				img.removeEventListener?.("load", onDomReady);
+				if (token !== currentExtractionToken) return;
+				if (getThemeHueMode() === "custom") return;
+				if (!canPublishWallpaperColor(img)) return;
+				void handleWallpaperChange(img, false, wallpaperSrc);
+			};
+			img.addEventListener?.("load", onDomReady, { once: true });
+		}
 		return;
 	}
-	if (getThemeHueMode() === "custom") return;
 	const latestSrc =
 		typeof window !== "undefined"
 			? (window as unknown as { __currentWallpaperSrc?: string })
@@ -414,28 +537,55 @@ export async function handleWallpaperChange(
 		} catch {}
 	}
 
-	const currentDocHue =
-		typeof document !== "undefined"
-			? Number.parseInt(
-					document.documentElement.style.getPropertyValue("--hue") || "",
-					10,
-				)
-			: null;
-	if (currentDocHue !== targetHue) {
-		setHue(targetHue);
-		window.dispatchEvent(
-			new CustomEvent("hueChange", { detail: { hue: targetHue } }),
-		);
-	}
+	publishHueIfChanged(targetHue);
 }
 
 /**
- * 判断壁纸元素在当前视口断点下是否实际处于可见显示状态（排除 display: none）
+ * 判断壁纸元素及其全部祖先均已挂载且处于可见显示状态（排除 display: none / visibility: hidden / hidden）
  */
 function isWallpaperVisible(el: Element | null): boolean {
 	if (!el || typeof window === "undefined") return false;
-	const parent = el.closest(".slide-item, .banner-image-slot") || el;
-	return window.getComputedStyle(parent).display !== "none";
+	if ("isConnected" in el && el.isConnected === false) return false;
+
+	let cur: Element | null = el;
+	while (cur) {
+		if (typeof cur.hasAttribute === "function" && cur.hasAttribute("hidden")) {
+			return false;
+		}
+		if (typeof window.getComputedStyle === "function") {
+			const style = window.getComputedStyle(cur);
+			if (
+				style &&
+				(style.display === "none" ||
+					style.visibility === "hidden" ||
+					style.visibility === "collapse")
+			) {
+				return false;
+			}
+		} else {
+			const inlineStyle = (cur as HTMLElement).style;
+			if (
+				inlineStyle &&
+				(inlineStyle.display === "none" ||
+					inlineStyle.visibility === "hidden" ||
+					inlineStyle.visibility === "collapse")
+			) {
+				return false;
+			}
+		}
+		cur = cur.parentElement;
+	}
+	return true;
+}
+
+/**
+ * 发布颜色前的统一复检：非工作区 + 图片所在元素及祖先可见 + 图片已完整加载
+ */
+function canPublishWallpaperColor(img: HTMLImageElement | null): boolean {
+	if (isWorkspaceDocument()) return false;
+	if (!img) return false;
+	if (!isWallpaperVisible(img)) return false;
+	return Boolean(img.complete && img.naturalWidth > 0);
 }
 
 /**
@@ -447,7 +597,11 @@ export function getActiveWallpaperImg(): HTMLImageElement | null {
 	const current = (
 		window as unknown as { __currentWallpaperImg?: HTMLImageElement }
 	).__currentWallpaperImg;
-	if (current instanceof HTMLImageElement && isWallpaperVisible(current)) {
+	const isImgInstance =
+		typeof HTMLImageElement !== "undefined"
+			? current instanceof HTMLImageElement
+			: Boolean(current);
+	if (current && isImgInstance && isWallpaperVisible(current)) {
 		return current;
 	}
 
@@ -463,39 +617,32 @@ export function getActiveWallpaperImg(): HTMLImageElement | null {
 		}
 	}
 
-	return current || candidates[0] || null;
+	return null;
 }
 
 /**
  * 提取并应用当前壁纸的主题色
  */
 export async function applyCurrentWallpaperHue(smooth = false): Promise<void> {
-	if (
-		typeof document !== "undefined" &&
-		document.documentElement.hasAttribute("data-chat-page")
-	) {
+	if (isWorkspaceDocument()) {
+		invalidateWallpaperColorExtraction();
 		return;
 	}
 	if (!getFollowWallpaperHue()) return;
 	const img = getActiveWallpaperImg();
+	if (!img) return;
 	const currentSrc =
-		(img
-			? img.getAttribute("data-wallpaper-src") ||
-				img
-					.closest("[data-wallpaper-src]")
-					?.getAttribute("data-wallpaper-src") ||
-				img.currentSrc ||
-				img.src
-			: null) ||
+		img.getAttribute?.("data-wallpaper-src") ||
+		img.closest?.("[data-wallpaper-src]")?.getAttribute("data-wallpaper-src") ||
+		img.currentSrc ||
+		img.src ||
 		(typeof window !== "undefined"
 			? (window as unknown as { __currentWallpaperSrc?: string })
 					.__currentWallpaperSrc
 			: null) ||
 		"";
 
-	if (img || currentSrc) {
-		await handleWallpaperChange(img, smooth, currentSrc);
-	}
+	await handleWallpaperChange(img, smooth, currentSrc);
 }
 
 /**
@@ -504,10 +651,19 @@ export async function applyCurrentWallpaperHue(smooth = false): Promise<void> {
 export function initWallpaperHueFollower(): void {
 	if (typeof window === "undefined") return;
 
-	// 1. 监听壁纸切换自定义事件
+	// 1. 监听壁纸切换自定义事件（开发壁纸色相预览 previewOnly: true 短路取消取色且绝不落盘）
 	window.addEventListener("wallpaperChange", ((
-		e: CustomEvent<{ img: HTMLImageElement; smooth?: boolean; src?: string }>,
+		e: CustomEvent<{
+			img: HTMLImageElement;
+			smooth?: boolean;
+			src?: string;
+			previewOnly?: boolean;
+		}>,
 	) => {
+		if (e.detail?.previewOnly) {
+			invalidateWallpaperColorExtraction();
+			return;
+		}
 		if (e.detail?.img || e.detail?.src) {
 			handleWallpaperChange(e.detail.img, false, e.detail.src);
 		}
@@ -541,12 +697,36 @@ export function initWallpaperHueFollower(): void {
 		}
 	}) as EventListener);
 
+	window.addEventListener("lengxi:home-theme-change", ((
+		e: CustomEvent<{ chromeHost?: string }>,
+	) => {
+		const root =
+			typeof document !== "undefined" ? document.documentElement : null;
+		const isNonFireflyChrome =
+			e.detail?.chromeHost === "persistent-slots" ||
+			Boolean(root?.hasAttribute("data-home-theme-active")) ||
+			root?.getAttribute("data-theme-chrome") === "persistent";
+		if (isWorkspaceDocument() || isNonFireflyChrome) {
+			invalidateWallpaperColorExtraction();
+		} else {
+			void applyCurrentWallpaperHue(false);
+		}
+	}) as EventListener);
+
 	// 3. 监听 Swup 切页 / Astro 页面换入事件
 	document.addEventListener("astro:page-load", () => {
-		applyCurrentWallpaperHue(false);
+		if (isWorkspaceDocument()) {
+			invalidateWallpaperColorExtraction();
+		} else {
+			applyCurrentWallpaperHue(false);
+		}
 	});
 	document.addEventListener("swup:content:replace", () => {
-		applyCurrentWallpaperHue(false);
+		if (isWorkspaceDocument()) {
+			invalidateWallpaperColorExtraction();
+		} else {
+			applyCurrentWallpaperHue(false);
+		}
 	});
 
 	// 4. 监听桌面/移动端断点变化（窗口缩放或平板横竖屏切换时自动更新主题色）
@@ -596,16 +776,16 @@ export async function extractHeaderThemeFromWallpaper(
 	img: HTMLImageElement,
 	dimOpacity = 0.2,
 ): Promise<"light" | "dark"> {
-	const ready = await waitForImage(img);
-	if (!ready || !img.naturalWidth || !img.naturalHeight) {
+	const ready = await waitForImage(img, "header");
+	if (!ready?.naturalWidth || !ready.naturalHeight) {
 		return document.documentElement.classList.contains("dark")
 			? "light"
 			: "dark";
 	}
 
 	// 只采样壁纸顶部 20% 的高度（这是 Header / Navbar 覆盖的区域）
-	const sw = img.naturalWidth;
-	const sh = Math.max(1, Math.floor(img.naturalHeight * 0.2));
+	const sw = ready.naturalWidth;
+	const sh = Math.max(1, Math.floor(ready.naturalHeight * 0.2));
 	const sx = 0;
 	const sy = 0;
 
@@ -622,7 +802,7 @@ export async function extractHeaderThemeFromWallpaper(
 	}
 
 	try {
-		ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sampleWidth, sampleHeight);
+		ctx.drawImage(ready, sx, sy, sw, sh, 0, 0, sampleWidth, sampleHeight);
 		const data = ctx.getImageData(0, 0, sampleWidth, sampleHeight).data;
 
 		let totalLuminance = 0;
@@ -677,6 +857,11 @@ export async function applyHeaderThemeFromWallpaper(
 	img?: HTMLImageElement | null,
 ): Promise<void> {
 	if (typeof document === "undefined") return;
+	if (isWorkspaceDocument()) {
+		currentHeaderThemeToken += 1;
+		cancelActiveImageLoads("header");
+		return;
+	}
 
 	const navbar = document.getElementById("navbar");
 	if (!navbar) return;
@@ -691,7 +876,7 @@ export async function applyHeaderThemeFromWallpaper(
 	}
 
 	const targetImg = img || getActiveWallpaperImg();
-	if (!targetImg) return;
+	if (!targetImg || !isWallpaperVisible(targetImg)) return;
 
 	const dimContainer = document.getElementById("banner-dim-container");
 	let dimOpacity = 0.2;
@@ -704,9 +889,11 @@ export async function applyHeaderThemeFromWallpaper(
 		if (match) dimOpacity = Number.parseFloat(match[1]);
 	}
 
+	cancelActiveImageLoads("header");
 	const headerToken = ++currentHeaderThemeToken;
 	const theme = await extractHeaderThemeFromWallpaper(targetImg, dimOpacity);
 	if (headerToken !== currentHeaderThemeToken) return;
+	if (!canPublishWallpaperColor(targetImg)) return;
 	navbar.setAttribute("data-header-theme", theme);
 	window.dispatchEvent(
 		new CustomEvent("headerThemeChange", { detail: { theme } }),

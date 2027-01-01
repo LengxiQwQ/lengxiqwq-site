@@ -16,6 +16,11 @@ import ChatMessageTimeline from "./window/ChatMessageTimeline.svelte";
 import ChatPinnedBar from "./window/ChatPinnedBar.svelte";
 import ChatWindowHeader from "./window/ChatWindowHeader.svelte";
 import ChatWindowOverlays from "./window/ChatWindowOverlays.svelte";
+import {
+	classifyAccountTransition,
+	normalizeChatDraftOwnerKey,
+	purgeAllOwnerScopedCaches,
+} from "./window/chatDraftScope";
 import type { MobileActionTarget } from "./window/windowHelpers";
 
 interface Props {
@@ -47,6 +52,7 @@ let isDraggingFiles = $state(false);
 let dragCounter = 0;
 
 let lastRoomId = "";
+let lastAccountOwnerKey: string | null = null;
 
 const localSiteName = $derived(
 	getLocalSiteChatBadge(engine.effectiveInterconnectSites) || "冷汐的杂货铺",
@@ -275,6 +281,26 @@ $effect(() => {
 			mobileActionTarget = null;
 		}
 	}
+});
+
+// 登出或跨账号切换时同步清理回复、编辑和移动端操作表（"" -> userA 不清理）
+$effect(() => {
+	const nextOwnerKey = normalizeChatDraftOwnerKey(session.currentUser?.userKey);
+	if (lastAccountOwnerKey === null) {
+		lastAccountOwnerKey = nextOwnerKey;
+		return;
+	}
+	const transition = classifyAccountTransition(
+		lastAccountOwnerKey,
+		nextOwnerKey,
+	);
+	if (transition === "logout" || transition === "switch") {
+		purgeAllOwnerScopedCaches(lastAccountOwnerKey);
+		replyingTo = null;
+		editingMessage = null;
+		mobileActionTarget = null;
+	}
+	lastAccountOwnerKey = nextOwnerKey;
 });
 
 function handleStartReply(msg: ChatMessageRecord) {

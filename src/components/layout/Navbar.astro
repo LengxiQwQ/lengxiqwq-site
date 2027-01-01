@@ -608,35 +608,80 @@ if (document.readyState === 'loading') {
 {
     import.meta.env.PROD && (
         <script is:inline data-swup-ignore-script define:vars={{ scriptUrl: url('/pagefind/pagefind.js') }}>
-            {/* 加载并初始化 Pagefind 搜索脚本 */}
-            async function loadPagefind() {
-                try {
-                    const response = await fetch(scriptUrl, { method: 'HEAD' });
-                    if (!response.ok) {
-                        throw new Error(`Pagefind script not found: ${response.status}`);
-                    }
-                    const pagefind = await import(scriptUrl);
-                    await pagefind.options({
-                        excerptLength: 20
-                    });
-                    window.pagefind = pagefind;
-                    document.dispatchEvent(new CustomEvent('pagefindready'));
-                    console.log('Pagefind loaded and initialized successfully, event dispatched.');
-                } catch (error) {
-                    console.error('Failed to load Pagefind:', error);
-                    window.pagefind = {
-                        search: () => Promise.resolve({ results: [] }),
-                        options: () => Promise.resolve(),
-                    };
-                    document.dispatchEvent(new CustomEvent('pagefindloaderror'));
-                    console.log('Pagefind load error, event dispatched.');
-                }
-            }
+            (function () {
+                const resolvedUrl = String(scriptUrl).replace(/\/$/, "");
 
-            window.__loadPagefind = function () {
-                if (!window.__pagefindLoading) window.__pagefindLoading = loadPagefind();
-                return window.__pagefindLoading;
-            };
+                function isPagefindReady() {
+                    return Boolean(
+                        window.pagefind &&
+                            typeof window.pagefind.search === "function",
+                    );
+                }
+
+                function dispatchPagefindEvent(name) {
+                    const createEvent =
+                        typeof CustomEvent === "function"
+                            ? (type) => new CustomEvent(type)
+                            : (type) => new Event(type);
+                    document.dispatchEvent(createEvent(name));
+                    window.dispatchEvent(createEvent(name));
+                }
+
+                function loadPagefind() {
+                    if (isPagefindReady()) {
+                        return Promise.resolve();
+                    }
+                    const existing =
+                        window.__pagefindLoadPromise || window.__pagefindLoading;
+                    if (existing) {
+                        window.__pagefindLoadPromise = existing;
+                        window.__pagefindLoading = existing;
+                        return existing;
+                    }
+
+                    let loadFailed = false;
+                    const promise = (async () => {
+                        try {
+                            const response = await fetch(resolvedUrl, {
+                                method: "HEAD",
+                            });
+                            if (!response.ok) {
+                                throw new Error(
+                                    `Pagefind script not found: ${response.status}`,
+                                );
+                            }
+                            const pagefind = await import(resolvedUrl);
+                            if (
+                                !pagefind ||
+                                typeof pagefind.search !== "function"
+                            ) {
+                                throw new Error("Invalid Pagefind module");
+                            }
+                            if (typeof pagefind.options === "function") {
+                                await pagefind.options({
+                                    excerptLength: 20,
+                                });
+                            }
+                            window.pagefind = pagefind;
+                            dispatchPagefindEvent("pagefindready");
+                        } catch (error) {
+                            loadFailed = true;
+                            console.error("Failed to load Pagefind:", error);
+                            window.__pagefindLoadPromise = undefined;
+                            window.__pagefindLoading = undefined;
+                            dispatchPagefindEvent("pagefindloaderror");
+                        }
+                    })();
+
+                    if (!loadFailed) {
+                        window.__pagefindLoadPromise = promise;
+                        window.__pagefindLoading = promise;
+                    }
+                    return promise;
+                }
+
+                window.__loadPagefind = loadPagefind;
+            })();
         </script>
     )
 }

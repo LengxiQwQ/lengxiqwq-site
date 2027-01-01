@@ -104,7 +104,15 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 </div>
 
 <script>
-	import { createWidget } from "l2d-widget";
+	import { createWidget, type Widget } from "l2d-widget";
+
+	function isWorkspaceDocument(): boolean {
+		const root = document.documentElement;
+		return (
+			root.hasAttribute("data-chat-page") ||
+			root.getAttribute("data-scroll-owner") === "workspace"
+		);
+	}
 
 	// 修复 l2d-widget 气泡 不会自动换行
 	// l2d-widget 使用行内样式，CSS 无法覆盖，需用 JS 修改
@@ -115,17 +123,56 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 		}
 	}
 
-	let tipObserverStarted = false;
+	function patchTipSubtree(root: HTMLElement) {
+		patchTipBubble(root);
+		root.querySelectorAll<HTMLElement>("*").forEach(patchTipBubble);
+	}
+
+	let activeWidget: Widget | null = null;
+	let widgetRootEl: HTMLElement | null = null;
+	let observedTipRoot: HTMLElement | null = null;
+
 	const tipObserver = new MutationObserver((mutations) => {
 		for (const m of mutations) {
 			for (const node of m.addedNodes) {
 				if (node instanceof HTMLElement) {
-					if (node.style.whiteSpace === "nowrap") patchTipBubble(node);
-					node.querySelectorAll<HTMLElement>('*').forEach(patchTipBubble);
+					patchTipSubtree(node);
 				}
 			}
 		}
 	});
+
+	function disconnectTipObserver() {
+		tipObserver.disconnect();
+		observedTipRoot = null;
+	}
+
+	function resolveLive2DRoot(): HTMLElement | null {
+		const canvasParent = activeWidget?.l2d?.getCanvas?.()?.parentElement ?? null;
+		if (
+			canvasParent &&
+			canvasParent !== document.body &&
+			canvasParent !== document.documentElement
+		) {
+			return canvasParent;
+		}
+		return (
+			document.getElementById("pio-container") ??
+			document.getElementById("l2d-widget-container")
+		);
+	}
+
+	function observeTipRoot(root: HTMLElement | null) {
+		// 严禁监听 document.body / document.documentElement 整棵文档树，仅收窄监听 Live2D 自身根节点
+		if (!root || root === document.body || root === document.documentElement) {
+			return;
+		}
+		if (observedTipRoot === root) return;
+		disconnectTipObserver();
+		observedTipRoot = root;
+		patchTipSubtree(root);
+		tipObserver.observe(root, { childList: true, subtree: true });
+	}
 
 	// 菜单动作映射
 	let currentModelIndex = 0;
@@ -145,7 +192,7 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 	let live2dInitialized = false;
 	function initWidget() {
 		if (live2dInitialized) return;
-		if (document.documentElement.hasAttribute("data-chat-page")) return;
+		if (isWorkspaceDocument()) return;
 
 		const container = document.getElementById("l2d-widget-container");
 		if (!container) return;
@@ -167,7 +214,8 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 			if (responsive.hideOnMobile) {
 				const breakpoint = responsive.mobileBreakpoint || 768;
 				if (window.innerWidth <= breakpoint) {
-					container.style.display = "none";
+					setLive2DRootHidden(true);
+					disconnectTipObserver();
 					return;
 				}
 			}
@@ -218,6 +266,7 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 					...(tips.interval !== undefined && { interval: tips.interval }),
 					...(tips.offset && { offset: tips.offset }),
 					...(tips.typing && { typing: tips.typing }),
+					style: { whiteSpace: "normal", width: "190px" },
 				};
 				
 				if (tipsConfig === false || Object.keys(tipsConfig).length > 0) {
@@ -230,11 +279,9 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 			}
 
 			live2dInitialized = true;
-			if (!tipObserverStarted) {
-				tipObserverStarted = true;
-				tipObserver.observe(document.body, { childList: true, subtree: true });
-			}
-			createWidget(options);
+			activeWidget = createWidget(options);
+			widgetRootEl = resolveLive2DRoot();
+			observeTipRoot(widgetRootEl);
 		} catch (e) {
 			console.error("Failed to initialize Live2D widget:", e);
 		}
@@ -243,7 +290,7 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 	// 首屏 load + 空闲后再下载 Live2D 模型，避免阻塞首屏核心内容
 	function scheduleInitWidget() {
 		if (live2dInitialized) return;
-		if (document.documentElement.hasAttribute("data-chat-page")) return;
+		if (isWorkspaceDocument()) return;
 		if (typeof window.requestIdleCallback === "function") {
 			window.requestIdleCallback(initWidget, { timeout: 1500 });
 		} else {
@@ -251,22 +298,45 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 		}
 	}
 
-	if (document.readyState === "complete") {
-		scheduleInitWidget();
-	} else {
-		window.addEventListener("load", scheduleInitWidget, { once: true });
+	function setSafeElementHidden(el: HTMLElement | null, hidden: boolean) {
+		if (!el || el === document.body || el === document.documentElement) {
+			return;
+		}
+		el.style.display = hidden ? "none" : "";
 	}
 
-	// 若从聊天室切回博客页，按需补初始化看板娘
-	window.addEventListener("chatPageChange", (e: Event) => {
-		const ce = e as CustomEvent<{ isChatPage?: boolean }>;
-		if (!ce.detail?.isChatPage) {
-			scheduleInitWidget();
+	function setLive2DRootHidden(hidden: boolean) {
+		const container = document.getElementById("l2d-widget-container");
+		const pioContainer = document.getElementById("pio-container");
+		const resolvedRoot = widgetRootEl ?? resolveLive2DRoot();
+		setSafeElementHidden(container, hidden);
+		if (pioContainer && pioContainer !== container) {
+			setSafeElementHidden(pioContainer, hidden);
 		}
-	});
+		if (
+			resolvedRoot &&
+			resolvedRoot !== container &&
+			resolvedRoot !== pioContainer
+		) {
+			setSafeElementHidden(resolvedRoot, hidden);
+		}
+	}
 
-	// 响应式处理：窗口大小变化时显示/隐藏
+	function isMobileHiddenByResponsive(container: HTMLElement | null): boolean {
+		if (!container) return false;
+		const responsive = JSON.parse(container.dataset.responsive || "{}");
+		if (!responsive.hideOnMobile) return false;
+		const breakpoint = responsive.mobileBreakpoint || 768;
+		return window.innerWidth <= breakpoint;
+	}
+
+	// 响应式处理：窗口大小变化时显示/隐藏，隐藏时同步断开 tipObserver
 	function handleResponsive() {
+		if (isWorkspaceDocument()) {
+			disconnectTipObserver();
+			setLive2DRootHidden(true);
+			return;
+		}
 		const container = document.getElementById("l2d-widget-container");
 		if (!container) return;
 
@@ -274,12 +344,74 @@ function serializeMenus(menus: Props["config"]["menus"]) {
 		if (responsive.hideOnMobile) {
 			const breakpoint = responsive.mobileBreakpoint || 768;
 			if (window.innerWidth <= breakpoint) {
-				container.style.display = "none";
+				setLive2DRootHidden(true);
+				disconnectTipObserver();
 			} else {
-				container.style.display = "";
+				setLive2DRootHidden(false);
+				if (live2dInitialized) {
+					observeTipRoot(widgetRootEl ?? resolveLive2DRoot());
+				}
 			}
 		}
 	}
 
-	window.addEventListener("resize", handleResponsive);
+	function syncWorkspaceVisibility(explicitWorkspace?: boolean) {
+		const inWorkspace =
+			typeof explicitWorkspace === "boolean"
+				? explicitWorkspace
+				: isWorkspaceDocument();
+		if (inWorkspace) {
+			disconnectTipObserver();
+			setLive2DRootHidden(true);
+			return;
+		}
+		const container = document.getElementById("l2d-widget-container");
+		const mobileHidden = isMobileHiddenByResponsive(container);
+		if (!mobileHidden) {
+			setLive2DRootHidden(false);
+		} else {
+			setLive2DRootHidden(true);
+			disconnectTipObserver();
+		}
+		if (!live2dInitialized) {
+			if (!mobileHidden) {
+				scheduleInitWidget();
+			}
+			return;
+		}
+		if (!mobileHidden) {
+			observeTipRoot(widgetRootEl ?? resolveLive2DRoot());
+		}
+	}
+
+	const win = window as Window & { __live2dWidgetInit?: boolean };
+	if (!win.__live2dWidgetInit) {
+		win.__live2dWidgetInit = true;
+
+		if (isWorkspaceDocument()) {
+			setLive2DRootHidden(true);
+		}
+
+		if (document.readyState === "complete") {
+			scheduleInitWidget();
+		} else {
+			window.addEventListener("load", scheduleInitWidget, { once: true });
+		}
+
+		// 进入聊天工作区断开监听，切回博客页按需补初始化或恢复监听
+		window.addEventListener("chatPageChange", (e: Event) => {
+			const ce = e as CustomEvent<{ isChatPage?: boolean }>;
+			syncWorkspaceVisibility(
+				typeof ce.detail?.isChatPage === "boolean"
+					? ce.detail.isChatPage
+					: undefined,
+			);
+		});
+		document.addEventListener("swup:content:replace", () => {
+			syncWorkspaceVisibility();
+		});
+		window.addEventListener("resize", handleResponsive);
+		window.addEventListener("pagehide", disconnectTipObserver);
+		window.addEventListener("beforeunload", disconnectTipObserver);
+	}
 </script>

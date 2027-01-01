@@ -226,6 +226,30 @@ const wallpaperPosition = state.isFullscreenMode
                 return mode === WALLPAPER_BANNER || mode === 'fullscreen';
             }
 
+            function isWorkspaceOrChatRoute() {
+                var root = document.documentElement;
+                return (
+                    root.getAttribute('data-scroll-owner') === 'workspace' ||
+                    root.hasAttribute('data-chat-page')
+                );
+            }
+
+            function isNonFireflyThemeActive() {
+                var root = document.documentElement;
+                return (
+                    root.hasAttribute('data-home-theme-active') ||
+                    root.getAttribute('data-theme-chrome') === 'persistent'
+                );
+            }
+
+            function isWallpaperBlockedByHost() {
+                return (
+                    isNonFireflyThemeActive() ||
+                    isWorkspaceOrChatRoute() ||
+                    document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
+                );
+            }
+
             // 图片淡入：Layout 里的全局 initImageLoadFadeIn 只在解析期扫一次，
             // 之后克隆进来的图片得自己接管，否则会一直停在 opacity-0
             function fadeInWhenLoaded(root) {
@@ -552,15 +576,18 @@ const wallpaperPosition = state.isFullscreenMode
                 window.__currentWallpaperImg = img;
                 window.__currentWallpaperSrc = wallpaperSrc;
                 window.dispatchEvent(new CustomEvent('wallpaperChange', {
-                    detail: { img: img, smooth: false, src: wallpaperSrc }
+                    detail: {
+                        img: img,
+                        smooth: false,
+                        src: wallpaperSrc,
+                        previewOnly: Boolean(appState.isPreviewingWallpaper)
+                    }
                 }));
             }
 
             var appState = {
                 isPlaying: false,
                 autoPlayTimer: null,
-                touchStartX: 0,
-                touchEndX: 0,
                 isPreviewingWallpaper: false,
                 manuallyPaused: false
             };
@@ -573,8 +600,7 @@ const wallpaperPosition = state.isFullscreenMode
 
             function startAutoPlay() {
                 stopAutoPlay();
-                if (document.documentElement.hasAttribute('data-chat-page')) return;
-                if (document.documentElement.hasAttribute('data-home-theme-active')) return;
+                if (isNonFireflyThemeActive() || isWorkspaceOrChatRoute()) return;
                 if (appState.isPreviewingWallpaper || appState.manuallyPaused) return;
                 if (!isCarouselEnabled()) return;
                 if (!isBannerWallpaperMode()) return;
@@ -582,6 +608,10 @@ const wallpaperPosition = state.isFullscreenMode
 
                 appState.isPlaying = true;
                 appState.autoPlayTimer = setTimeout(function advance() {
+                    if (isWallpaperBlockedByHost()) {
+                        stopAutoPlay();
+                        return;
+                    }
                     if (!appState.isPlaying) return;
                     if (!hasMultipleAllowedWallpapers() || appState.isPreviewingWallpaper) {
                         stopAutoPlay();
@@ -602,8 +632,8 @@ const wallpaperPosition = state.isFullscreenMode
 
             function reconcileAutoPlay() {
                 if (
-                    !document.documentElement.hasAttribute('data-home-theme-active') &&
-                    !document.documentElement.hasAttribute('data-chat-page') &&
+                    !isNonFireflyThemeActive() &&
+                    !isWorkspaceOrChatRoute() &&
                     !appState.isPreviewingWallpaper &&
                     !appState.manuallyPaused &&
                     isCarouselEnabled() &&
@@ -616,15 +646,15 @@ const wallpaperPosition = state.isFullscreenMode
                 }
             }
 
-            // 键盘控制（严格限定在当前主题允许壁纸集合内，保留原有 Space 暂停/恢复）
-            document.addEventListener('keydown', function(e) {
-                if (!isBannerWallpaperMode() || !isCarouselEnabled()) return;
-                if (e.key === 'ArrowRight') {
-                    cycleAllowedThemeWallpaper(1, true);
-                } else if (e.key === 'ArrowLeft') {
-                    cycleAllowedThemeWallpaper(-1, true);
-                } else if (e.key === ' ') {
-                    e.preventDefault();
+            // 暴露最小控制桥，由同组件模块化 <script> 经 wallpaper-input-guard.ts 统一门控键盘与触屏输入
+            window.__lengxiWallpaperCarouselControl = {
+                isBannerWallpaperMode: isBannerWallpaperMode,
+                isCarouselEnabled: isCarouselEnabled,
+                hasMultipleAllowedWallpapers: hasMultipleAllowedWallpapers,
+                step: function (delta) {
+                    cycleAllowedThemeWallpaper(delta, true);
+                },
+                togglePlayPause: function () {
                     if (appState.isPlaying) {
                         appState.manuallyPaused = true;
                         stopAutoPlay();
@@ -633,21 +663,7 @@ const wallpaperPosition = state.isFullscreenMode
                         startAutoPlay();
                     }
                 }
-            });
-
-            // 触屏滑动（严格限定在当前主题允许壁纸集合内）
-            document.addEventListener('touchstart', function(e) {
-                appState.touchStartX = e.changedTouches[0].screenX;
-            }, { passive: true });
-            document.addEventListener('touchend', function(e) {
-                if (!isBannerWallpaperMode() || !isCarouselEnabled()) return;
-                appState.touchEndX = e.changedTouches[0].screenX;
-                var diff = appState.touchEndX - appState.touchStartX;
-                if (Math.abs(diff) > 50) {
-                    if (diff > 0) cycleAllowedThemeWallpaper(-1, true);
-                    else cycleAllowedThemeWallpaper(1, true);
-                }
-            }, { passive: true });
+            };
 
             // 事件监听
             window.addEventListener('bannerCarouselChange', function(e) {
@@ -673,6 +689,7 @@ const wallpaperPosition = state.isFullscreenMode
                 }
                 if (e.detail.restoreBlogDefault) {
                     appState.isPreviewingWallpaper = false;
+                    if (isWallpaperBlockedByHost()) return;
                     if (slides.length > 0) {
                         var boundRestoreSrc = resolveBoundWallpaperSrcForActiveTheme();
                         if (boundRestoreSrc) {
@@ -746,11 +763,7 @@ const wallpaperPosition = state.isFullscreenMode
             }
 
             function syncBoundThemeWallpaper(immediate) {
-                if (
-                    document.documentElement.hasAttribute('data-home-theme-active') ||
-                    document.documentElement.hasAttribute('data-chat-page') ||
-                    document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
-                ) return;
+                if (isWallpaperBlockedByHost()) return;
                 var resolved = resolveEffectiveWallpaperForActiveTheme();
                 var targetSrc = resolved && resolved.src ? resolved.src : '';
                 if (!targetSrc) return;
@@ -758,7 +771,9 @@ const wallpaperPosition = state.isFullscreenMode
                 var visIdx = findSlideIndexBySrc(slides, targetSrc);
                 if (visIdx >= 0) {
                     activateSpecificSlide(slides[visIdx], Boolean(immediate), false);
-                    if (isCarouselEnabled()) materializeAhead(slides, visIdx);
+                    if (isCarouselEnabled() && hasMultipleAllowedWallpapers()) {
+                        materializeAhead(slides, visIdx);
+                    }
                     return;
                 }
                 var allSlides = container.querySelectorAll('.slide-item');
@@ -782,12 +797,7 @@ const wallpaperPosition = state.isFullscreenMode
                     syncBoundThemeWallpaper(false);
                     return;
                 }
-                if (
-                    document.documentElement.hasAttribute('data-home-theme-active') ||
-                    document.documentElement.hasAttribute('data-chat-page') ||
-                    document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
-                    document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
-                ) return;
+                if (isWallpaperBlockedByHost()) return;
                 firstSlideMaterialized = true;
 
                 // 优先解析当前主题固定/选定的站点主壁纸（确定性首图，含备选/开发目录非预设图兜底，不再随机跳图）
@@ -819,15 +829,15 @@ const wallpaperPosition = state.isFullscreenMode
                     activateSpecificSlide(firstSlide, true, isForcedMobileSlide);
                 }
 
-                // 空闲时预取下一张（轮播关掉时其余图片永远不会显示，一张都不下）
-                if (isCarouselEnabled()) {
+                // 空闲时预取下一张（轮播关掉、单图主题、切到手账/常驻外壳或工作区后绝不偷跑流萤大图）
+                if (isCarouselEnabled() && hasMultipleAllowedWallpapers()) {
                     var schedulePrefetch = function () {
                         var idle = window.requestIdleCallback || function (cb) { return setTimeout(cb, 1500); };
                         idle(function () {
                             if (
-                                document.documentElement.hasAttribute('data-chat-page') ||
-                                document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
-                                document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
+                                isWallpaperBlockedByHost() ||
+                                !isCarouselEnabled() ||
+                                !hasMultipleAllowedWallpapers()
                             ) return;
                             var vis = getVisibleSlides();
                             materializeAhead(vis, getCurrentIndex(vis));
@@ -861,12 +871,7 @@ const wallpaperPosition = state.isFullscreenMode
             if (window.matchMedia) {
                 var lgQuery = window.matchMedia('(min-width: 1024px)');
                 var onBreakpointChange = function () {
-                    if (
-                        document.documentElement.hasAttribute('data-home-theme-active') ||
-                        document.documentElement.hasAttribute('data-chat-page') ||
-                        document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
-                        document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
-                    ) return;
+                    if (isWallpaperBlockedByHost()) return;
                     var s = getVisibleSlides();
                     if (!s.length) return;
                     var boundSrc = resolveBoundWallpaperSrcForActiveTheme();
@@ -882,7 +887,9 @@ const wallpaperPosition = state.isFullscreenMode
                     var idx = getCurrentIndex(s);
                     materialize(s[idx], false);
                     notifyWallpaperChange(s[idx]);
-                    if (isCarouselEnabled()) materializeAhead(s, idx);
+                    if (isCarouselEnabled() && hasMultipleAllowedWallpapers()) {
+                        materializeAhead(s, idx);
+                    }
                 };
                 if (lgQuery.addEventListener) lgQuery.addEventListener('change', onBreakpointChange);
                 else if (lgQuery.addListener) lgQuery.addListener(onBreakpointChange);
@@ -923,7 +930,12 @@ const wallpaperPosition = state.isFullscreenMode
                 window.__currentWallpaperImg = img;
                 window.__currentWallpaperSrc = wallpaperSrc;
                 window.dispatchEvent(new CustomEvent('wallpaperChange', {
-                    detail: { img: img, smooth: false, src: wallpaperSrc }
+                    detail: {
+                        img: img,
+                        smooth: false,
+                        src: wallpaperSrc,
+                        previewOnly: false
+                    }
                 }));
             }
 
@@ -973,8 +985,9 @@ const wallpaperPosition = state.isFullscreenMode
             function sync() {
                 if (
                     document.documentElement.hasAttribute('data-home-theme-active') ||
+                    document.documentElement.getAttribute('data-theme-chrome') === 'persistent' ||
                     document.documentElement.hasAttribute('data-chat-page') ||
-                    document.documentElement.getAttribute('data-route-mode') === 'workspace' ||
+                    document.documentElement.getAttribute('data-scroll-owner') === 'workspace' ||
                     document.documentElement.getAttribute('data-wallpaper-mode') === 'none'
                 ) return;
                 var boundSrc = resolveBoundSingleSrc();
@@ -1137,3 +1150,106 @@ const wallpaperPosition = state.isFullscreenMode
     <div id="banner-dim-container" class="hidden"></div>
 </>
 )}
+
+<script>
+import {
+	resolveWallpaperKeyAction,
+	resolveWallpaperSwipeAction,
+	startWallpaperTouchSwipe,
+	type WallpaperTouchStartState,
+} from "@/utils/wallpaper-input-guard";
+
+interface WallpaperCarouselControl {
+	isBannerWallpaperMode: () => boolean;
+	isCarouselEnabled: () => boolean;
+	hasMultipleAllowedWallpapers: () => boolean;
+	step: (delta: 1 | -1) => void;
+	togglePlayPause: () => void;
+}
+
+const INPUT_GUARD_BOUND_KEY = Symbol.for(
+	"lengxi.wallpaperInputGuardBound.v1",
+);
+
+const globalScope = globalThis as unknown as Record<
+	symbol,
+	boolean | undefined
+>;
+
+if (!globalScope[INPUT_GUARD_BOUND_KEY]) {
+	globalScope[INPUT_GUARD_BOUND_KEY] = true;
+
+	let activeTouchStart: WallpaperTouchStartState | null = null;
+
+	const getCarouselControl = (): WallpaperCarouselControl | null => {
+		const win = window as Window & {
+			__lengxiWallpaperCarouselControl?: WallpaperCarouselControl;
+		};
+		return win.__lengxiWallpaperCarouselControl ?? null;
+	};
+
+	const readHostContext = (control: WallpaperCarouselControl) => ({
+		doc: document,
+		isBannerWallpaperMode: control.isBannerWallpaperMode(),
+		isCarouselEnabled: control.isCarouselEnabled(),
+		hasMultipleAllowedWallpapers: control.hasMultipleAllowedWallpapers(),
+	});
+
+	document.addEventListener("keydown", (e: KeyboardEvent) => {
+		const control = getCarouselControl();
+		if (!control) return;
+		const action = resolveWallpaperKeyAction(e, readHostContext(control));
+		if (action === "next") {
+			control.step(1);
+		} else if (action === "prev") {
+			control.step(-1);
+		} else if (action === "toggle-play") {
+			e.preventDefault();
+			control.togglePlayPause();
+		}
+	});
+
+	document.addEventListener(
+		"touchstart",
+		(e: TouchEvent) => {
+			const control = getCarouselControl();
+			if (!control) {
+				activeTouchStart = null;
+				return;
+			}
+			activeTouchStart = startWallpaperTouchSwipe(e, readHostContext(control));
+		},
+		{ passive: true },
+	);
+
+	document.addEventListener(
+		"touchcancel",
+		() => {
+			activeTouchStart = null;
+		},
+		{ passive: true },
+	);
+
+	document.addEventListener(
+		"touchend",
+		(e: TouchEvent) => {
+			const startState = activeTouchStart;
+			activeTouchStart = null;
+			if (!startState) return;
+			const control = getCarouselControl();
+			if (!control) return;
+			const action = resolveWallpaperSwipeAction(
+				startState,
+				e,
+				readHostContext(control),
+			);
+			if (action === "prev") {
+				control.step(-1);
+			} else if (action === "next") {
+				control.step(1);
+			}
+		},
+		{ passive: true },
+	);
+}
+</script>

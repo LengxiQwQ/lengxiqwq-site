@@ -162,6 +162,7 @@ const viewConfigStr = JSON.stringify({
             isDraggingProgress: false,
             progressPointerId: null,
             isDraggingVolume: false,
+            cleanupVolDrag: null,
             vs: {
                 playlist: [],
                 currentIndex: -1,
@@ -732,7 +733,12 @@ const viewConfigStr = JSON.stringify({
 
         function onVolumePointerDown(e) {
             if (e.button !== undefined && e.button !== 0) return;
+            if (!widget.isConnected || !ui.volContainer.isConnected) return;
+            if (typeof local.cleanupVolDrag === "function") {
+                local.cleanupVolDrag();
+            }
             local.isDraggingVolume = true;
+            var activePointerId = e.pointerId;
             try {
                 ui.volContainer.setPointerCapture(e.pointerId);
             } catch (err) {}
@@ -744,75 +750,77 @@ const viewConfigStr = JSON.stringify({
             var val = getVolumePercent(e);
             mgr.setVolume(val);
 
-            function onGlobalVolumeMove(ev) {
-                if (!local.isDraggingVolume) return;
-                var v = getVolumePercent(ev);
-                mgr.setVolume(v);
-            }
-
-            function onGlobalVolumeUp(ev) {
-                if (!local.isDraggingVolume) return;
-                local.isDraggingVolume = false;
-                window.removeEventListener("pointermove", onGlobalVolumeMove);
-                window.removeEventListener("pointerup", onGlobalVolumeUp);
-                window.removeEventListener("pointercancel", onGlobalVolumeUp);
+            function endGlobalVolDrag(ev, applyVolume) {
+                if (typeof local.cleanupVolDrag === "function") {
+                    local.cleanupVolDrag();
+                } else {
+                    local.isDraggingVolume = false;
+                }
                 try {
-                    ui.volContainer.releasePointerCapture(ev.pointerId || e.pointerId);
+                    ui.volContainer.releasePointerCapture((ev && ev.pointerId) || activePointerId);
                 } catch (err) {}
                 if (ui.volThumb) {
                     ui.volThumb.classList.remove("scale-100");
                     ui.volThumb.style.transition = "";
                 }
                 ui.volBar.style.transition = "";
+                if (applyVolume && ev && widget.isConnected && ui.volContainer.isConnected) {
+                    var v = getVolumePercent(ev);
+                    mgr.setVolume(v);
+                }
+            }
+
+            function onGlobalVolumeMove(ev) {
+                if (!widget.isConnected || !ui.volContainer.isConnected) {
+                    endGlobalVolDrag(null, false);
+                    return;
+                }
+                if (!local.isDraggingVolume) {
+                    if (typeof local.cleanupVolDrag === "function") local.cleanupVolDrag();
+                    return;
+                }
                 var v = getVolumePercent(ev);
                 mgr.setVolume(v);
             }
 
+            function onGlobalVolumeUp(ev) {
+                if (!widget.isConnected || !ui.volContainer.isConnected) {
+                    endGlobalVolDrag(null, false);
+                    return;
+                }
+                if (!local.isDraggingVolume) {
+                    if (typeof local.cleanupVolDrag === "function") local.cleanupVolDrag();
+                    return;
+                }
+                var isCancel = ev && ev.type === "pointercancel";
+                endGlobalVolDrag(ev, !isCancel);
+                if (isCancel) {
+                    var s = mgr.getState();
+                    updateVolumeUI(s.volume, s.isMuted);
+                }
+            }
+
+            function onGlobalVolumeBlur() {
+                endGlobalVolDrag(null, false);
+            }
+
+            local.cleanupVolDrag = function () {
+                local.isDraggingVolume = false;
+                window.removeEventListener("pointermove", onGlobalVolumeMove);
+                window.removeEventListener("pointerup", onGlobalVolumeUp);
+                window.removeEventListener("pointercancel", onGlobalVolumeUp);
+                window.removeEventListener("blur", onGlobalVolumeBlur);
+                local.cleanupVolDrag = null;
+            };
+
             window.addEventListener("pointermove", onGlobalVolumeMove);
             window.addEventListener("pointerup", onGlobalVolumeUp);
             window.addEventListener("pointercancel", onGlobalVolumeUp);
+            window.addEventListener("blur", onGlobalVolumeBlur);
         }
 
-        function onVolumePointerMove(e) {
-            if (!local.isDraggingVolume) return;
-            var val = getVolumePercent(e);
-            mgr.setVolume(val);
-        }
-
-        function onVolumePointerUp(e) {
-            if (!local.isDraggingVolume) return;
-            local.isDraggingVolume = false;
-            try {
-                ui.volContainer.releasePointerCapture(e.pointerId);
-            } catch (err) {}
-            if (ui.volThumb) {
-                ui.volThumb.classList.remove("scale-100");
-                ui.volThumb.style.transition = "";
-            }
-            ui.volBar.style.transition = "";
-            var val = getVolumePercent(e);
-            mgr.setVolume(val);
-        }
-
-        function onVolumePointerCancel(e) {
-            if (!local.isDraggingVolume) return;
-            local.isDraggingVolume = false;
-            try {
-                ui.volContainer.releasePointerCapture(e.pointerId);
-            } catch (err) {}
-            if (ui.volThumb) {
-                ui.volThumb.classList.remove("scale-100");
-                ui.volThumb.style.transition = "";
-            }
-            ui.volBar.style.transition = "";
-            var s = mgr.getState();
-            updateVolumeUI(s.volume, s.isMuted);
-        }
-
+        // 拖拽期统一由 window 的 onGlobalVolumeMove / onGlobalVolumeUp 单点托管，避免元素层与 window 冒泡双重调用 mgr.setVolume()
         ui.volContainer.addEventListener("pointerdown", onVolumePointerDown);
-        ui.volContainer.addEventListener("pointermove", onVolumePointerMove);
-        ui.volContainer.addEventListener("pointerup", onVolumePointerUp);
-        ui.volContainer.addEventListener("pointercancel", onVolumePointerCancel);
 
         // ── Progress Bar Drag & Click ────────────────────────────
         function getProgressPercent(e) {
@@ -979,18 +987,73 @@ const viewConfigStr = JSON.stringify({
             ui.cover.classList.add('opacity-0');
         });
 
-        // ── Cleanup on DOM removal ───────────────────────────────
+        // ── Cleanup on DOM removal / Swup replace / pagehide ─────
+        var cleanedUp = false;
+        function teardownWidget() {
+            if (cleanedUp) return;
+            cleanedUp = true;
+            if (typeof local.cleanupVolDrag === "function") {
+                local.cleanupVolDrag();
+            }
+            Object.keys(handlers).forEach(function (name) {
+                window.removeEventListener(name, handlers[name]);
+            });
+            document.removeEventListener('swup:content:replace', onSwupReplaceCleanup);
+            window.removeEventListener('pagehide', onPageHideCleanup);
+            observer.disconnect();
+            clearTimeout(local.scrollTimeout);
+            local.scrollTimeout = null;
+            if (local.vs.scrollRaf) {
+                cancelAnimationFrame(local.vs.scrollRaf);
+                local.vs.scrollRaf = 0;
+            }
+        }
+
+        function releaseActiveDragAndTimers() {
+            if (typeof local.cleanupVolDrag === "function") {
+                local.cleanupVolDrag();
+                if (ui.volThumb) {
+                    ui.volThumb.classList.remove("scale-100");
+                    ui.volThumb.style.transition = "";
+                }
+                ui.volBar.style.transition = "";
+            }
+            if (local.scrollTimeout) {
+                clearTimeout(local.scrollTimeout);
+                local.scrollTimeout = null;
+            }
+            if (local.vs.scrollRaf) {
+                cancelAnimationFrame(local.vs.scrollRaf);
+                local.vs.scrollRaf = 0;
+            }
+        }
+
+        function onSwupReplaceCleanup() {
+            releaseActiveDragAndTimers();
+            // 仅销毁已脱离 DOM 的旧实例，绝不误伤仍 isConnected 的常驻导航栏 widget
+            if (!widget.isConnected || !ui.volContainer.isConnected) {
+                teardownWidget();
+            }
+        }
+
+        function onPageHideCleanup() {
+            releaseActiveDragAndTimers();
+            if (!widget.isConnected || !ui.volContainer.isConnected) {
+                teardownWidget();
+            }
+        }
+
         var observer = new MutationObserver(function (mutations) {
+            if (!widget.isConnected) {
+                teardownWidget();
+                return;
+            }
             for (var i = 0; i < mutations.length; i++) {
                 var removed = mutations[i].removedNodes;
                 for (var j = 0; j < removed.length; j++) {
                     if (removed[j] === widget || (removed[j].contains && removed[j].contains(widget))) {
                         // Widget removed from DOM – clean up event listeners
-                        Object.keys(handlers).forEach(function (name) {
-                            window.removeEventListener(name, handlers[name]);
-                        });
-                        observer.disconnect();
-                        clearTimeout(local.scrollTimeout);
+                        teardownWidget();
                         return;
                     }
                 }
@@ -999,6 +1062,8 @@ const viewConfigStr = JSON.stringify({
         if (widget.parentNode) {
             observer.observe(widget.parentNode, { childList: true });
         }
+        document.addEventListener('swup:content:replace', onSwupReplaceCleanup);
+        window.addEventListener('pagehide', onPageHideCleanup);
 
         // ── Init: either sync existing state or trigger init ─────
         var currentState = mgr.getState();

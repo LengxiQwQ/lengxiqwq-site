@@ -1,9 +1,6 @@
 <script module lang="ts">
-import { setSiteChromeInert } from "@/core/siteActions";
-
 const activeChatModals: HTMLDivElement[] = [];
 let backgroundFocus: HTMLElement | null = null;
-let modalChromeInertAcquired = false;
 
 function topChatModal(): HTMLDivElement | undefined {
 	return (
@@ -30,15 +27,15 @@ function syncModalStack(): void {
 	} else {
 		root.removeAttribute("data-chat-modal-open");
 	}
-	if (hasOpenModal !== modalChromeInertAcquired) {
-		modalChromeInertAcquired = hasOpenModal;
-		setSiteChromeInert(hasOpenModal);
-	}
 }
 </script>
 
 <script lang="ts">
 import type { Snippet } from "svelte";
+import {
+	acquireSiteChromeInertHandle,
+	type OverlayLockHandle,
+} from "@/core/siteActions";
 import { fadeChatSheetBackdrop, slideChatSheetOut } from "./chatSheetMotion";
 import {
 	attachSwipeDismiss,
@@ -155,6 +152,8 @@ $effect(() => {
 	}
 	activeChatModals.push(backdrop);
 	syncModalStack();
+	const inertHandle: OverlayLockHandle =
+		acquireSiteChromeInertHandle("chat-modal");
 	expanded = false;
 	dragOffset = 0;
 	dragStart = null;
@@ -192,8 +191,12 @@ $effect(() => {
 		cancelAnimationFrame(focusFrame);
 		document.removeEventListener("keydown", handleKeydown);
 		const wasTop = topChatModal() === backdrop;
-		activeChatModals.splice(activeChatModals.indexOf(backdrop), 1);
+		const modalIdx = activeChatModals.indexOf(backdrop);
+		if (modalIdx !== -1) {
+			activeChatModals.splice(modalIdx, 1);
+		}
 		syncModalStack();
+		inertHandle.release();
 		if (!wasTop) return;
 		const nextModal = topChatModal();
 		const focusTarget = nextModal ? trigger : backgroundFocus;

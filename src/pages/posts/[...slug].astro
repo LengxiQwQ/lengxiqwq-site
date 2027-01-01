@@ -624,7 +624,9 @@ const seriesData = await getSeriesPosts(entry);
         <div 
           id="outdated-card" 
           class="card-base p-6 mb-4 hidden" 
-          data-date={lastModified.toISOString()} 
+          data-date={lastModified.toISOString()}
+          data-published={entry.data.published.toISOString()}
+          data-updated={entry.data.updated ? entry.data.updated.toISOString() : undefined}
           data-threshold={outdatedThreshold}
         >
           <div class="flex items-center gap-2">
@@ -651,34 +653,63 @@ const seriesData = await getSeriesPosts(entry);
   }
 
   <script>
-    const card = document.getElementById('outdated-card');
-    const dateStr = card?.dataset.date;
+    function updateOutdatedCard(): void {
+      const card = document.getElementById("outdated-card");
+      if (!card) return;
 
-    if (card && dateStr) {
+      const textEl = document.getElementById("days-ago-text");
+      const warningEl = document.getElementById("outdated-warning");
+      const dateStr =
+        card.dataset.updated || card.dataset.published || card.dataset.date;
+
+      if (!dateStr) {
+        card.classList.add("hidden");
+        if (textEl) textEl.textContent = "";
+        warningEl?.classList.add("hidden");
+        return;
+      }
+
       // 讀取伺服器給的日期，用原生 Date 算出差異天數（避免向客戶端打包整個 dayjs）
       const lastModified = new Date(dateStr);
+      if (Number.isNaN(lastModified.getTime())) {
+        card.classList.add("hidden");
+        if (textEl) textEl.textContent = "";
+        warningEl?.classList.add("hidden");
+        return;
+      }
+
       const daysDiff = Math.floor(
         (Date.now() - lastModified.getTime()) / 86400000,
       );
-      const threshold = Number(card.dataset.threshold);
+      const rawThreshold = Number(card.dataset.threshold);
+      const threshold = Number.isFinite(rawThreshold) ? rawThreshold : 1;
 
-      // 如果超過閾值，就顯示卡片與提示文字
+      // 幂等重算：每次首次加载或 Swup 软导航均按当前文章日期刷新显隐
       if (daysDiff >= threshold) {
-        card.classList.remove('hidden');
-
+        card.classList.remove("hidden");
         if (daysDiff >= 1) {
-          const textEl = document.getElementById('days-ago-text');
           if (textEl && textEl.dataset.template) {
             textEl.textContent = `，${textEl.dataset.template.replace("{days}", daysDiff.toString())}`;
           }
-
-          const warningEl = document.getElementById('outdated-warning');
-          if (warningEl) {
-            warningEl.classList.remove('hidden');
-          }
+          warningEl?.classList.remove("hidden");
+        } else {
+          if (textEl) textEl.textContent = "";
+          warningEl?.classList.add("hidden");
         }
+      } else {
+        card.classList.add("hidden");
+        if (textEl) textEl.textContent = "";
+        warningEl?.classList.add("hidden");
       }
     }
+
+    const win = window as Window & { __postOutdatedCardInit?: boolean };
+    if (!win.__postOutdatedCardInit) {
+      win.__postOutdatedCardInit = true;
+      document.addEventListener("astro:page-load", updateOutdatedCard);
+      document.addEventListener("swup:content:replace", updateOutdatedCard);
+    }
+    updateOutdatedCard();
   </script>
 
   {

@@ -19,6 +19,14 @@
 	let windowWidth = window.innerWidth;
 	let windowHeight = window.innerHeight;
 
+	function isWorkspaceDocument(): boolean {
+		const root = document.documentElement;
+		return (
+			root.hasAttribute("data-chat-page") ||
+			root.getAttribute("data-scroll-owner") === "workspace"
+		);
+	}
+
 	function getRandomMainThread(
 		option: "x" | "y" | "s" | "r" | "a",
 		cfg: SakuraConfig,
@@ -225,8 +233,11 @@
 						reject(new Error("Failed to load sakura image"));
 				});
 
-				// await 期间若被 stop 或被更新的 init 取代,则中止本次初始化
-				if (gen !== this.initGeneration) {
+				// await 期间若被 stop、被更新的 init 取代或已切入工作区，则中止本次初始化
+				if (gen !== this.initGeneration || isWorkspaceDocument()) {
+					if (gen === this.initGeneration) {
+						this.stop();
+					}
 					return;
 				}
 				this.createCanvas();
@@ -252,6 +263,9 @@
 			document.body.appendChild(this.canvas);
 			this.ctx = this.canvas.getContext("2d");
 
+			if (this.boundHandleResize) {
+				window.removeEventListener("resize", this.boundHandleResize);
+			}
 			this.boundHandleResize = this.handleResize.bind(this);
 			window.addEventListener("resize", this.boundHandleResize);
 		}
@@ -328,7 +342,7 @@
 				this.animationId = null;
 			}
 			if (this.canvas) {
-				document.body.removeChild(this.canvas);
+				this.canvas.parentNode?.removeChild(this.canvas);
 				this.canvas = null;
 			}
 			if (this.boundHandleResize) {
@@ -365,7 +379,7 @@
 		}
 
 		async init() {
-			if (!this.config.enable || this.isRunning) {
+			if (!this.config.enable || this.isRunning || isWorkspaceDocument()) {
 				return;
 			}
 			this.isRunning = true;
@@ -430,7 +444,10 @@
 					[offscreen],
 				);
 
-				// 转发 resize / visibilitychange 到 Worker
+				// 转发 resize / visibilitychange 到 Worker（绑定前先防重清理）
+				if (this.boundHandleResize) {
+					window.removeEventListener("resize", this.boundHandleResize);
+				}
 				this.boundHandleResize = () => {
 					// rAF 节流,避免高频 resize 向 worker 发送大量跨线程消息
 					if (this.resizeRafId !== null) return;
@@ -445,6 +462,12 @@
 				};
 				window.addEventListener("resize", this.boundHandleResize);
 
+				if (this.boundHandleVisibility) {
+					document.removeEventListener(
+						"visibilitychange",
+						this.boundHandleVisibility,
+					);
+				}
 				this.boundHandleVisibility = () => {
 					this.worker?.postMessage({
 						type: "visibilitychange",
@@ -482,7 +505,7 @@
 				this.boundHandleVisibility = null;
 			}
 			if (this.canvas) {
-				document.body.removeChild(this.canvas);
+				this.canvas.parentNode?.removeChild(this.canvas);
 				this.canvas = null;
 			}
 			this.workerReady = false;
@@ -545,7 +568,10 @@
 
 		// 读取用户设置(localStorage 优先,缺省回退到配置默认值)
 		const readLatestConfig = (): SakuraConfig => {
-			const storedEnabled = localStorage.getItem("sakuraEnabled");
+			let storedEnabled: string | null = null;
+			try {
+				storedEnabled = localStorage.getItem("sakuraEnabled");
+			} catch {}
 			const isEnabled =
 				storedEnabled !== null ? storedEnabled === "true" : sakuraConfig.enable;
 			return Object.assign({}, sakuraConfig, {
@@ -554,19 +580,49 @@
 		};
 
 		let started = false;
+		let pausedForWorkspace = false;
+
 		const startSakura = () => {
-			if (started) return;
-			if (document.documentElement.hasAttribute("data-chat-page")) return;
+			if (started || isWorkspaceDocument()) return;
 			started = true;
+			pausedForWorkspace = false;
 			initSakura(readLatestConfig());
 		};
 
 		const scheduleStart = () => {
-			if (document.documentElement.hasAttribute("data-chat-page")) return;
+			if (isWorkspaceDocument()) return;
 			if (typeof window.requestIdleCallback === "function") {
 				window.requestIdleCallback(startSakura, { timeout: 1200 });
 			} else {
 				window.setTimeout(startSakura, 500);
+			}
+		};
+
+		// 统一处理进入工作区暂停销毁、离开工作区按用户设置恢复
+		const syncWorkspaceSakura = (explicitWorkspace?: boolean) => {
+			const inWorkspace =
+				typeof explicitWorkspace === "boolean"
+					? explicitWorkspace
+					: isWorkspaceDocument();
+			const mgr = window.sakuraManager;
+			if (inWorkspace) {
+				if (mgr?.getIsRunning()) {
+					pausedForWorkspace = true;
+					mgr.stop();
+				}
+				return;
+			}
+			if (!started) {
+				scheduleStart();
+				return;
+			}
+			if (pausedForWorkspace) {
+				pausedForWorkspace = false;
+				const latest = readLatestConfig();
+				if (latest.enable && mgr && !mgr.getIsRunning()) {
+					mgr.config = latest;
+					void mgr.init();
+				}
 			}
 		};
 
@@ -576,16 +632,18 @@
 			window.addEventListener("load", scheduleStart, { once: true });
 		}
 
-		// 若首屏在聊天室跳过，切回博客页时补启动
-		const resumeIfLeftChat = () => {
-			if (!started && !document.documentElement.hasAttribute("data-chat-page")) {
-				scheduleStart();
-			}
+		const onSwupWorkspaceSync = () => {
+			syncWorkspaceSakura();
 		};
-		document.addEventListener("swup:page:view", resumeIfLeftChat);
+		document.addEventListener("swup:content:replace", onSwupWorkspaceSync);
+		document.addEventListener("swup:page:view", onSwupWorkspaceSync);
 		window.addEventListener("chatPageChange", (e: Event) => {
 			const ce = e as CustomEvent<{ isChatPage?: boolean }>;
-			if (!ce.detail?.isChatPage) resumeIfLeftChat();
+			syncWorkspaceSakura(
+				typeof ce.detail?.isChatPage === "boolean"
+					? ce.detail.isChatPage
+					: undefined,
+			);
 		});
 
 		// 监听设置面板的樱花特效切换事件(放在守卫内,避免重复注册)
@@ -593,12 +651,29 @@
 			const detail = (e as CustomEvent<{ enabled: boolean }>).detail;
 			if (!detail) return;
 			const mgr = window.sakuraManager;
-			if (!mgr) return;
-			if (detail.enabled && !mgr.getIsRunning()) {
+			if (!mgr) {
+				if (detail.enabled && !isWorkspaceDocument()) {
+					started = true;
+					pausedForWorkspace = false;
+					initSakura(Object.assign({}, sakuraConfig, { enable: true }));
+				}
+				return;
+			}
+			if (detail.enabled) {
 				mgr.config.enable = true;
-				void mgr.init();
-			} else if (!detail.enabled && mgr.getIsRunning()) {
-				mgr.stop();
+				if (isWorkspaceDocument()) {
+					pausedForWorkspace = true;
+					if (mgr.getIsRunning()) mgr.stop();
+				} else if (!mgr.getIsRunning()) {
+					pausedForWorkspace = false;
+					void mgr.init();
+				}
+			} else {
+				mgr.config.enable = false;
+				pausedForWorkspace = false;
+				if (mgr.getIsRunning()) {
+					mgr.stop();
+				}
 			}
 		});
 	})();

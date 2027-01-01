@@ -3,7 +3,6 @@ import {
 	HOME_THEME_CHANGE_EVENT,
 } from "@/components/home-themes/registry";
 import { isCustomThemeRoute } from "@/components/home-themes/routes";
-import { resetDocumentScrollLocks } from "@/components/home-themes/services/themeRuntime.svelte";
 import {
 	getStoredHomeTheme,
 	syncHomeThemeForRoute,
@@ -16,9 +15,22 @@ import {
 import { expressiveCodeConfig, navbarMode, siteConfig } from "@/config";
 import {
 	bumpPageInstance,
+	getCommittedPathname,
+	getCommittedSearch,
+	getSelectionIntentSeq,
+	hasCommittedPathname,
+	parseCommittedRouteParts,
 	resetThemeSwitchVisualLock,
+	setCommittedPathname,
 } from "@/core/selectionStore";
 import { closeAllSiteOverlays, resetSiteChromeInert } from "@/core/siteActions";
+import {
+	createSwupVisitTracker,
+	SWUP_VISIT_ROLLBACK_EVENT,
+	type SwupPageDataLike,
+	type SwupPageLoadArgsLike,
+	type SwupVisitLike,
+} from "@/core/swupVisitGuard";
 import type { FamilyChromeHost, PageScrollOwner } from "@/themes/contracts";
 import type { WALLPAPER_MODE } from "@/types/config";
 import { applyCurrentWallpaperHue } from "@/utils/color-extract-utils";
@@ -44,11 +56,13 @@ import {
 	getStoredBannerCarouselEnabled,
 	getThemeHueMode,
 	normalizeWallpaperKey,
+	safeGetStorageItem,
 	setHue,
 	syncBannerHomeTextVisibility,
 	updateNavbarTransparency,
 } from "@/utils/setting-utils";
 import {
+	cancelCenterContentLeaveAnimation,
 	cancelSwupNavScroll,
 	captureSwupPreSwapSnapshot,
 	playCenterContentEnterAnimation,
@@ -104,12 +118,12 @@ let lastRouteIsChatPage =
 
 function resolveStoredBlogHue(): number {
 	const fallback = getDefaultHue();
-	if (typeof window === "undefined" || !window.localStorage) {
+	if (typeof window === "undefined") {
 		return fallback;
 	}
 	const mode = getThemeHueMode();
 	if (mode === "custom") {
-		const rawCustom = localStorage.getItem("customHue");
+		const rawCustom = safeGetStorageItem("customHue");
 		const parsedCustom = rawCustom
 			? Number.parseInt(rawCustom, 10)
 			: Number.NaN;
@@ -127,7 +141,7 @@ function resolveStoredBlogHue(): number {
 				const file = clean.split("/").pop() || "";
 				const name = file.replace(/\.[^.]+$/, "");
 				const extracted = JSON.parse(
-					localStorage.getItem("extractedWallpaperHues") || "{}",
+					safeGetStorageItem("extractedWallpaperHues") || "{}",
 				) as Record<string, unknown>;
 				const cached = extracted[clean] ?? extracted[file] ?? extracted[name];
 				if (typeof cached === "number" && Number.isFinite(cached)) {
@@ -138,7 +152,7 @@ function resolveStoredBlogHue(): number {
 			}
 		}
 	}
-	const storedHue = localStorage.getItem("hue");
+	const storedHue = safeGetStorageItem("hue");
 	if (storedHue && storedHue !== "165") {
 		const parsed = Number.parseInt(storedHue, 10);
 		if (Number.isFinite(parsed)) return parsed;
@@ -321,8 +335,10 @@ function transitionChatPageWithWallpaper(visitToUrl?: string): void {
 	const wasChatPage = lastRouteIsChatPage;
 	const isChatPage = Boolean(document.getElementById("chat-page"));
 	lastRouteIsChatPage = isChatPage;
-	const targetUrl = visitToUrl || window.location.pathname;
-	const targetIsHome = !isChatPage && pathsEqual(targetUrl, url("/"));
+	const targetPathOnly = parseCommittedRouteParts(
+		visitToUrl || getCommittedPathname(),
+	).pathname;
+	const targetIsHome = !isChatPage && pathsEqual(targetPathOnly, url("/"));
 
 	if (wasChatPage === isChatPage) {
 		document.body.classList.toggle("is-home", targetIsHome);
@@ -446,29 +462,125 @@ function resolveLiveHashTarget(
 }
 
 let pendingPreSwapSnapshot: SwupPreSwapScrollSnapshot | null = null;
+const swupVisitTracker = createSwupVisitTracker();
+const visitIntentSeqMap = new WeakMap<object, number>();
+let pageLoadedTimer: number | null = null;
+let visitEndTimer: number | null = null;
+let sidebarRefreshTimer: number | null = null;
+let mobilePostListTimer: number | null = null;
+let themeChangeSidebarTimer: number | null = null;
+
+function clearScheduledVisitTimers(): void {
+	if (pageLoadedTimer !== null) {
+		window.clearTimeout(pageLoadedTimer);
+		pageLoadedTimer = null;
+	}
+	if (visitEndTimer !== null) {
+		window.clearTimeout(visitEndTimer);
+		visitEndTimer = null;
+	}
+	if (sidebarRefreshTimer !== null) {
+		window.clearTimeout(sidebarRefreshTimer);
+		sidebarRefreshTimer = null;
+	}
+	if (mobilePostListTimer !== null) {
+		window.clearTimeout(mobilePostListTimer);
+		mobilePostListTimer = null;
+	}
+	if (themeChangeSidebarTimer !== null) {
+		window.clearTimeout(themeChangeSidebarTimer);
+		themeChangeSidebarTimer = null;
+	}
+}
 
 /**
  * Swup 页面切换编排（从 Layout.astro 迁出）。
- * 注册 link:click / content:replace / visit:start / page:view / visit:end 钩子。
+ * 注册 link:click / page:load / content:replace / visit:start / page:view / visit:end 钩子。
  */
 function registerSwupHooks(): void {
 	window.swup.hooks.before("content:replace", () => {
 		pendingPreSwapSnapshot = captureSwupPreSwapSnapshot();
 	});
 
-	const cleanupInterruptedVisit = () => {
+	const cleanupOwnedActiveVisit = (visitSeq: number) => {
 		pendingPreSwapSnapshot = null;
+		clearScheduledVisitTimers();
 		cancelSwupNavScroll();
+		cancelCenterContentLeaveAnimation();
+		// 清理 Swup 在 VisitState.LEAVING 阶段挂上的 html.is-animating / is-leaving，避免旧页锁在 opacity: 0
+		const swupWithClasses = window.swup as unknown as {
+			classes?: { clear?: () => void };
+		};
+		swupWithClasses?.classes?.clear?.();
 		finishProgressBar();
 		document.documentElement.classList.remove("is-page-transitioning");
-		resetThemeSwitchVisualLock();
-		resetDocumentScrollLocks();
-		resetSiteChromeInert();
+		// 流萤模式下若中止于 animation:out:start 后，按真实已提交路径恢复 body.is-home 与 #navbar[data-is-home]
+		if (!document.documentElement.hasAttribute("data-home-theme-active")) {
+			const committedPath = getCommittedPathname();
+			const isWorkspace =
+				document.documentElement.getAttribute("data-scroll-owner") ===
+					"workspace" ||
+				document.documentElement.hasAttribute("data-chat-page");
+			const restoredHome = !isWorkspace && pathsEqual(committedPath, url("/"));
+			document.body.classList.toggle("is-home", restoredHome);
+			const navbar = document.getElementById("navbar");
+			if (navbar) {
+				navbar.setAttribute("data-is-home", String(restoredHome));
+			}
+			syncBannerHomeTextVisibility();
+			updateNavbarTransparency(
+				document.documentElement.getAttribute(
+					"data-wallpaper-mode",
+				) as WALLPAPER_MODE,
+			);
+		}
+		window.dispatchEvent(
+			new CustomEvent(SWUP_VISIT_ROLLBACK_EVENT, {
+				detail: { visitSeq },
+			}),
+		);
+	};
+
+	const cleanupInterruptedVisit = (visit?: unknown) => {
+		swupVisitTracker.handleFailure(visit, cleanupOwnedActiveVisit);
 	};
 
 	window.swup.hooks.on("visit:abort", cleanupInterruptedVisit);
 	window.swup.hooks.on("fetch:error", cleanupInterruptedVisit);
 	window.swup.hooks.on("fetch:timeout", cleanupInterruptedVisit);
+
+	// 外层透传 page:load：守卫 @swup/preload-plugin 吞错返回 undefined 与离线 TypeError，
+	// 仅清理匹配当前活动 visit 的自有资源，绝不误伤背景预取失败时的模态框或另一条导航，也不改 Swup 内部 navigating。
+	window.swup.hooks.replace(
+		"page:load",
+		(
+			visit: SwupVisitLike,
+			args: SwupPageLoadArgsLike,
+			defaultHandler: (
+				v: unknown,
+				a: SwupPageLoadArgsLike,
+			) => Promise<SwupPageDataLike | undefined> | SwupPageDataLike | undefined,
+		) => {
+			const rawSwup = window.swup as unknown as {
+				fetchPage?: (
+					url: string,
+					options?: unknown,
+				) => Promise<SwupPageDataLike | undefined>;
+			};
+			const fallbackFetch =
+				typeof rawSwup?.fetchPage === "function"
+					? (url: string, options?: unknown) =>
+							rawSwup.fetchPage?.(url, options)
+					: null;
+			return swupVisitTracker.guardPageLoad(
+				visit,
+				args,
+				defaultHandler,
+				fallbackFetch,
+				cleanupOwnedActiveVisit,
+			);
+		},
+	);
 
 	window.swup.hooks.replace(
 		"scroll:top",
@@ -494,22 +606,21 @@ function registerSwupHooks(): void {
 			// Remove the delay for the first time page load
 			document.documentElement.style.setProperty("--content-delay", "0ms");
 
-			// 同页链接点击不需要过渡保护
+			// 同页链接点击不需要过渡保护（必须同时比对 pathname 与 search，防止 /archive/?category=A -> ?category=B 误判同页）；
+			// 非同页的 is-page-transitioning 统一在 visit:start 添加（晚于前一条 visit:abort，避免微任务竞态被误删）。
 			const targetHref = el.getAttribute("href") || "";
-			const targetPathname = (() => {
-				try {
-					return new URL(targetHref, window.location.href).pathname;
-				} catch {
-					return targetHref;
-				}
-			})();
-			const isSamePage = pathsEqual(targetPathname, window.location.pathname);
+			let targetPathname = targetHref;
+			let targetSearch = "";
+			try {
+				const parsed = new URL(targetHref, window.location.href);
+				targetPathname = parsed.pathname;
+				targetSearch = parsed.search;
+			} catch {}
+			const isSamePage =
+				pathsEqual(targetPathname, getCommittedPathname()) &&
+				targetSearch === getCommittedSearch();
 			if (isSamePage) {
 				document.documentElement.classList.remove("is-page-transitioning");
-			}
-			if (!isSamePage) {
-				// 添加页面切换保护，防止导航栏闪烁
-				document.documentElement.classList.add("is-page-transitioning");
 			}
 
 			const navbar = document.getElementById("navbar-wrapper");
@@ -544,8 +655,17 @@ function registerSwupHooks(): void {
 				snapshot?.wasChatPage ??
 				rootEl.getAttribute("data-scroll-owner") === "workspace";
 
-			const targetUrl = visit?.to?.url || window.location.pathname;
+			const targetUrl =
+				visit?.to?.url ||
+				`${window.location.pathname || "/"}${window.location.search || ""}`;
+			const targetPathOnly = parseCommittedRouteParts(targetUrl).pathname;
 			const isPopState = Boolean(visit?.history?.popstate);
+			const intentSeqAtVisitStart =
+				visit && typeof visit === "object"
+					? visitIntentSeqMap.get(visit)
+					: undefined;
+			// 仅在容器真实替换成功后推进已提交路径真源（隔离 Swup 提前 pushState 造成的投机 URL）
+			setCommittedPathname(targetUrl);
 
 			// 先清理上一页残留的全站浮层与背景阻塞锁，避免进出或反向返回残留遮罩
 			closeAllSiteOverlays();
@@ -557,13 +677,14 @@ function registerSwupHooks(): void {
 			} catch (err) {
 				console.error("[Swup] transitionChatPageWithWallpaper failed:", err);
 			}
-			syncHomeThemeForRoute(targetUrl);
+			syncHomeThemeForRoute(targetUrl, { intentSeqAtVisitStart });
 
 			const nowCustomActive =
 				rootEl.getAttribute("data-theme-chrome") === "persistent";
 			const nowWorkspace =
 				rootEl.getAttribute("data-scroll-owner") === "workspace";
-			const classicIsHome = !nowWorkspace && pathsEqual(targetUrl, url("/"));
+			const classicIsHome =
+				!nowWorkspace && pathsEqual(targetPathOnly, url("/"));
 
 			// 补齐浏览器前进/后退（popstate 跳过 link:click 与 animation:out:start）下的原版顶栏与 body.is-home 同步
 			document.body.classList.toggle("is-home", classicIsHome);
@@ -575,6 +696,12 @@ function registerSwupHooks(): void {
 			const navbar = document.getElementById("navbar");
 			if (navbar) {
 				navbar.setAttribute("data-is-home", String(classicIsHome));
+			}
+
+			// 流萤模式下在 content:replace 与 data-theme-layout 同拍立即刷新列几何与侧栏显隐（早于 content:scroll 与入场动画，避免 /404/ ↔ / 二次跳变）
+			if (!nowCustomActive) {
+				updateMainGridCols();
+				updateSidebarComponentsVisibility();
 			}
 
 			if (
@@ -646,11 +773,25 @@ function registerSwupHooks(): void {
 	window.swup.hooks.on(
 		"visit:start",
 		(visit: {
+			from?: { url?: string };
 			to: { url: string };
 			animation?: { wait?: boolean };
 			scroll?: { reset?: boolean };
 		}) => {
+			if (!hasCommittedPathname()) {
+				setCommittedPathname(
+					visit?.from?.url ||
+						`${window.location.pathname || "/"}${window.location.search || ""}`,
+				);
+			}
+			if (visit && typeof visit === "object") {
+				swupVisitTracker.beginVisit(visit);
+				visitIntentSeqMap.set(visit, getSelectionIntentSeq());
+			}
+			clearScheduledVisitTimers();
 			cancelSwupNavScroll();
+			// 在 visit:start（严格晚于前一条 visit:abort）统一添加页面切换保护，覆盖链接点击与 swup.navigate()
+			document.documentElement.classList.add("is-page-transitioning");
 			// 新页 HTML 未拉取完之前绝不隐藏当前页面（Swup 4 官方 wait 选项，顶部进度条照常即时反馈）
 			if (visit.animation) {
 				visit.animation.wait = true;
@@ -683,7 +824,8 @@ function registerSwupHooks(): void {
 			);
 			const fromChatPage =
 				document.documentElement.hasAttribute("data-chat-page");
-			const toChatPage = pathsEqual(visit.to.url, url("/chat/"));
+			const toPathOnly = parseCommittedRouteParts(visit.to.url).pathname;
+			const toChatPage = pathsEqual(toPathOnly, url("/chat/"));
 
 			// 自定义主题博客页间切页：先播统一下移淡出动画，再保留滚动位置交由 content:replace 平滑滚顶衔接
 			if (isCustomActive && !fromChatPage && !toChatPage) {
@@ -692,7 +834,7 @@ function registerSwupHooks(): void {
 			}
 
 			const bodyElement = document.querySelector("body") as HTMLElement;
-			const isHomePage = pathsEqual(visit.to.url, url("/"));
+			const isHomePage = pathsEqual(toPathOnly, url("/"));
 
 			// 仅在新页 HTML 已拉取就绪（animation:out:start）时才执行回顶与 FLIP，
 			// 避免慢速页面（如 /fcircle/）拉取期间提前跳顶
@@ -775,6 +917,7 @@ function registerSwupHooks(): void {
 		},
 	);
 	window.swup.hooks.on("page:view", () => {
+		const viewVisitSeq = swupVisitTracker.getCurrentVisitSeq();
 		const isCustomActive = document.documentElement.hasAttribute(
 			"data-home-theme-active",
 		);
@@ -784,8 +927,14 @@ function registerSwupHooks(): void {
 			updateSidebarComponentsVisibility();
 
 			// 过渡结束后再量一次，避免顶部组件未就绪时读到 offsetHeight=0 而误删 mb-4
-			// (sticky 与 top 组件之间间距只在 refreshSidebarStickyState 里恢复，延迟补偿一次更稳)
-			window.setTimeout(() => updateSidebarComponentsVisibility(), 300);
+			if (sidebarRefreshTimer !== null) {
+				window.clearTimeout(sidebarRefreshTimer);
+			}
+			sidebarRefreshTimer = window.setTimeout(() => {
+				sidebarRefreshTimer = null;
+				if (swupVisitTracker.getCurrentVisitSeq() !== viewVisitSeq) return;
+				updateSidebarComponentsVisibility();
+			}, 300);
 
 			// 页面切换完成后，同步全屏模式的标题视差位移（Swup 已替换容器内容）
 			updateFullscreenTitleParallax();
@@ -803,7 +952,12 @@ function registerSwupHooks(): void {
 			// 在移动端恢复文章列表容器的过渡动画（在主内容区位置动画完成后）
 			const isMobile = window.innerWidth < 1024;
 			if (isMobile) {
-				setTimeout(() => {
+				if (mobilePostListTimer !== null) {
+					window.clearTimeout(mobilePostListTimer);
+				}
+				mobilePostListTimer = window.setTimeout(() => {
+					mobilePostListTimer = null;
+					if (swupVisitTracker.getCurrentVisitSeq() !== viewVisitSeq) return;
 					const postListContainer = document.getElementById(
 						"post-list-container",
 					);
@@ -814,9 +968,9 @@ function registerSwupHooks(): void {
 			}
 		}
 
-		// 同步主题状态 - 解决从首页进入文章页面时代码块渲染问题
+		// 同步主题状态 - 解决跨标签页切明暗或从首页进入文章页面时 html.dark 与代码块主题撕裂问题
 		const storedTheme =
-			localStorage.getItem("theme") ||
+			safeGetStorageItem("theme") ||
 			siteConfig.themeColor.defaultMode ||
 			"light";
 		let isDark = false;
@@ -826,6 +980,10 @@ function registerSwupHooks(): void {
 			isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
 		} else {
 			isDark = storedTheme === "dark";
+		}
+
+		if (document.documentElement.classList.contains("dark") !== isDark) {
+			document.documentElement.classList.toggle("dark", isDark);
 		}
 
 		const expectedTheme = isDark
@@ -838,33 +996,47 @@ function registerSwupHooks(): void {
 			document.documentElement.setAttribute("data-theme", expectedTheme);
 		}
 
-		// 检查当前页面是否包含评论区，如果是则触发自定义事件用于初始化评论系统
-		setTimeout(() => {
+		// 检查当前页面是否包含评论区，如果是则触发自定义事件用于初始化评论系统（绑定 visitSeq 防止旧访问定时器污染新页）
+		const scheduledSeq = swupVisitTracker.getCurrentVisitSeq();
+		if (pageLoadedTimer !== null) {
+			window.clearTimeout(pageLoadedTimer);
+		}
+		pageLoadedTimer = window.setTimeout(() => {
+			pageLoadedTimer = null;
+			if (swupVisitTracker.getCurrentVisitSeq() !== scheduledSeq) return;
 			if (
 				document.getElementById("tcomment") ||
 				document.getElementById("waline") ||
 				document.getElementById("post-comments")
 			) {
 				// 触发自定义事件，通知评论系统页面已完全加载
+				const committedPath = getCommittedPathname();
 				const pageLoadedEvent = new CustomEvent("firefly:page:loaded", {
 					detail: {
-						path: window.location.pathname,
+						path: committedPath,
 						timestamp: Date.now(),
 					},
 				});
 				document.dispatchEvent(pageLoadedEvent);
 				console.log(
 					"Layout: 触发 firefly:page:loaded 事件，路径:",
-					window.location.pathname,
+					committedPath,
 				);
 			}
 		}, 300);
 	});
-	window.swup.hooks.on("visit:end", (_visit: { to: { url: string } }) => {
+	window.swup.hooks.on("visit:end", (visit: { to: { url: string } }) => {
+		const completedSeq = swupVisitTracker.getCurrentVisitSeq();
+		swupVisitTracker.completeVisit(visit);
 		// Finish progress bar（WAAPI：快速填满后淡出）
 		finishProgressBar();
 
-		setTimeout(() => {
+		if (visitEndTimer !== null) {
+			window.clearTimeout(visitEndTimer);
+		}
+		visitEndTimer = window.setTimeout(() => {
+			visitEndTimer = null;
+			if (swupVisitTracker.getCurrentVisitSeq() !== completedSeq) return;
 			// 移除页面切换保护，恢复过渡动画
 			document.documentElement.classList.remove("is-page-transitioning");
 			if (!document.documentElement.hasAttribute("data-home-theme-active")) {
@@ -877,18 +1049,25 @@ function registerSwupHooks(): void {
 /** 注册 Swup 钩子（swup 就绪时立即执行，否则等待 swup:enable 事件） */
 export function setupSwupTransitions(): void {
 	if (typeof window !== "undefined") {
+		if (!hasCommittedPathname()) {
+			setCommittedPathname(
+				`${window.location.pathname || "/"}${window.location.search || ""}`,
+			);
+		}
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, (e) => {
-			cancelSwupNavScroll();
 			const detail = (
 				e as CustomEvent<{
 					themeId?: string;
 					family?: string;
 					chromeHost?: FamilyChromeHost;
 					scrollOwner?: PageScrollOwner;
+					fromCrossPageCommit?: boolean;
 				}>
 			).detail;
-			document.documentElement.style.overflow = "";
-			document.documentElement.classList.remove("is-page-transitioning");
+			// 跨页延迟提交的换肤不掐断新页正在进行的 Swup 滚顶；且严禁裸清 overflow 或剥夺在途导航的 is-page-transitioning
+			if (!detail?.fromCrossPageCommit) {
+				cancelSwupNavScroll();
+			}
 			// 按中立 chromeHost === "astro-static" 判定静态宿主刷新，不再硬编码具体家族名
 			if (detail?.chromeHost !== "astro-static") return;
 			const isWorkspace =
@@ -898,9 +1077,17 @@ export function setupSwupTransitions(): void {
 			revealClassicNavbarAndSyncScroll();
 			document.body.classList.toggle(
 				"is-home",
-				!isWorkspace && pathsEqual(window.location.pathname, url("/")),
+				!isWorkspace && pathsEqual(getCommittedPathname(), url("/")),
 			);
+			const themeChangeVisitSeq = swupVisitTracker.getCurrentVisitSeq();
+			if (themeChangeSidebarTimer !== null) {
+				window.clearTimeout(themeChangeSidebarTimer);
+				themeChangeSidebarTimer = null;
+			}
 			requestAnimationFrame(() => {
+				if (document.documentElement.hasAttribute("data-home-theme-active")) {
+					return;
+				}
 				revealClassicNavbarAndSyncScroll();
 				updateMainGridCols();
 				updateSidebarComponentsVisibility();
@@ -918,7 +1105,19 @@ export function setupSwupTransitions(): void {
 				if (typeof window.initSemifullScrollDetection === "function") {
 					window.initSemifullScrollDetection();
 				}
-				window.setTimeout(() => updateSidebarComponentsVisibility(), 260);
+				if (themeChangeSidebarTimer !== null) {
+					window.clearTimeout(themeChangeSidebarTimer);
+				}
+				themeChangeSidebarTimer = window.setTimeout(() => {
+					themeChangeSidebarTimer = null;
+					if (
+						swupVisitTracker.getCurrentVisitSeq() !== themeChangeVisitSeq ||
+						document.documentElement.hasAttribute("data-home-theme-active")
+					) {
+						return;
+					}
+					updateSidebarComponentsVisibility();
+				}, 260);
 			});
 		});
 	}

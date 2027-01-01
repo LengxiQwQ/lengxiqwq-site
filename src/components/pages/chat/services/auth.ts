@@ -1,5 +1,9 @@
 import type { ChatSessionUser } from "../chatTypes";
-import { isMobileLikeBrowser, normalizeServerUrl } from "./format";
+import {
+	getSafeLocalStorage,
+	isMobileLikeBrowser,
+	normalizeServerUrl,
+} from "./format";
 import { previewAvatarFromEmail } from "./identity";
 
 export {
@@ -26,21 +30,23 @@ export interface StoredGuestMeta {
 }
 
 export function isWalineAutoLoginPaused(): boolean {
-	if (typeof localStorage === "undefined") return false;
+	const storage = getSafeLocalStorage();
+	if (!storage) return false;
 	try {
-		return localStorage.getItem(WALINE_PAUSED_STORAGE_KEY) === "1";
+		return storage.getItem(WALINE_PAUSED_STORAGE_KEY) === "1";
 	} catch {
 		return false;
 	}
 }
 
 export function setWalineAutoLoginPaused(paused: boolean): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
 		if (paused) {
-			localStorage.setItem(WALINE_PAUSED_STORAGE_KEY, "1");
+			storage.setItem(WALINE_PAUSED_STORAGE_KEY, "1");
 		} else {
-			localStorage.removeItem(WALINE_PAUSED_STORAGE_KEY);
+			storage.removeItem(WALINE_PAUSED_STORAGE_KEY);
 		}
 	} catch {
 		// Ignore
@@ -60,7 +66,7 @@ function dispatchWalineUserStorageEvent(
 				key: "WALINE_USER",
 				newValue,
 				oldValue,
-				storageArea: localStorage,
+				storageArea: getSafeLocalStorage(),
 			}),
 		);
 	} catch {
@@ -69,18 +75,19 @@ function dispatchWalineUserStorageEvent(
 }
 
 export function readStoredWalineToken(): string {
-	if (typeof localStorage !== "undefined") {
+	const storage = getSafeLocalStorage();
+	if (storage) {
 		try {
-			const rawUser = localStorage.getItem("WALINE_USER");
+			const rawUser = storage.getItem("WALINE_USER");
 			if (rawUser) {
 				const parsed = JSON.parse(rawUser) as { token?: unknown };
 				if (typeof parsed.token === "string" && parsed.token.trim()) {
 					return parsed.token.trim();
 				}
 			}
-			const adminToken = localStorage.getItem("WALINE_ADMIN_TOKEN");
+			const adminToken = storage.getItem("WALINE_ADMIN_TOKEN");
 			if (adminToken?.trim()) return adminToken.trim();
-			const token = localStorage.getItem("TOKEN");
+			const token = storage.getItem("TOKEN");
 			if (token?.trim()) return token.trim();
 		} catch {
 			// Ignore invalid localStorage
@@ -137,9 +144,10 @@ export function persistWalineAuth(userData: {
 	objectId?: string | number;
 	mailMd5?: string;
 }): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
-		const prevValue = localStorage.getItem("WALINE_USER");
+		const prevValue = storage.getItem("WALINE_USER");
 		let prevUser: Record<string, unknown> = {};
 		if (prevValue) {
 			try {
@@ -167,13 +175,13 @@ export function persistWalineAuth(userData: {
 		};
 
 		const serialized = JSON.stringify(normalizedData);
-		localStorage.setItem("WALINE_USER", serialized);
-		localStorage.setItem("TOKEN", userData.token);
+		storage.setItem("WALINE_USER", serialized);
+		storage.setItem("TOKEN", userData.token);
 		setWalineAutoLoginPaused(false);
 		if (userData.type === "administrator" || userData.type === "admin") {
-			localStorage.setItem("WALINE_ADMIN_TOKEN", userData.token);
+			storage.setItem("WALINE_ADMIN_TOKEN", userData.token);
 		} else {
-			localStorage.removeItem("WALINE_ADMIN_TOKEN");
+			storage.removeItem("WALINE_ADMIN_TOKEN");
 		}
 		if (userData.display_name || userData.email || userData.url) {
 			persistWalineCommentMeta({
@@ -189,9 +197,10 @@ export function persistWalineAuth(userData: {
 }
 
 export function syncChatUserToWalineStorage(user: ChatSessionUser): void {
-	if (typeof localStorage === "undefined" || !user) return;
+	const storage = getSafeLocalStorage();
+	if (!storage || !user) return;
 	try {
-		const rawWaline = localStorage.getItem("WALINE_USER");
+		const rawWaline = storage.getItem("WALINE_USER");
 		let prevUser: Record<string, unknown> = {};
 		if (rawWaline) {
 			try {
@@ -223,7 +232,7 @@ export function syncChatUserToWalineStorage(user: ChatSessionUser): void {
 
 		const serialized = JSON.stringify(updatedWalineUser);
 		if (serialized !== rawWaline) {
-			localStorage.setItem("WALINE_USER", serialized);
+			storage.setItem("WALINE_USER", serialized);
 			dispatchWalineUserStorageEvent(serialized, rawWaline);
 		}
 	} catch {
@@ -232,12 +241,13 @@ export function syncChatUserToWalineStorage(user: ChatSessionUser): void {
 }
 
 export function clearWalineAuth(): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
-		const prevValue = localStorage.getItem("WALINE_USER");
-		localStorage.removeItem("WALINE_USER");
-		localStorage.removeItem("WALINE_ADMIN_TOKEN");
-		localStorage.removeItem("TOKEN");
+		const prevValue = storage.getItem("WALINE_USER");
+		storage.removeItem("WALINE_USER");
+		storage.removeItem("WALINE_ADMIN_TOKEN");
+		storage.removeItem("TOKEN");
 		setWalineAutoLoginPaused(false);
 		const storedUser = readStoredChatUser();
 		if (storedUser?.authType === "waline") {
@@ -272,11 +282,14 @@ export async function consumeUrlWalineToken(
 		return null;
 	}
 
-	try {
-		localStorage.setItem("TOKEN", urlToken);
-		setWalineAutoLoginPaused(false);
-	} catch {
-		// Ignore storage limits
+	const storage = getSafeLocalStorage();
+	if (storage) {
+		try {
+			storage.setItem("TOKEN", urlToken);
+			setWalineAutoLoginPaused(false);
+		} catch {
+			// Ignore storage limits
+		}
 	}
 
 	const base = normalizeServerUrl(walineServerUrl);
@@ -335,20 +348,22 @@ export async function consumeUrlWalineToken(
 }
 
 export function readStoredGuestToken(): string {
-	if (typeof localStorage === "undefined") return "";
+	const storage = getSafeLocalStorage();
+	if (!storage) return "";
 	try {
-		return localStorage.getItem(GUEST_TOKEN_STORAGE_KEY)?.trim() || "";
+		return storage.getItem(GUEST_TOKEN_STORAGE_KEY)?.trim() || "";
 	} catch {
 		return "";
 	}
 }
 
 export function readWalineCommentMeta(): StoredGuestMeta {
-	if (typeof localStorage === "undefined") {
+	const storage = getSafeLocalStorage();
+	if (!storage) {
 		return { nickname: "", email: "", url: "" };
 	}
 	try {
-		const raw = localStorage.getItem(WALINE_USER_META_KEY);
+		const raw = storage.getItem(WALINE_USER_META_KEY);
 		if (!raw) return { nickname: "", email: "", url: "" };
 		const parsed = JSON.parse(raw) as {
 			nick?: unknown;
@@ -356,7 +371,7 @@ export function readWalineCommentMeta(): StoredGuestMeta {
 			link?: unknown;
 			updatedAt?: unknown;
 		};
-		const tsRaw = localStorage.getItem(WALINE_USER_META_TS_KEY);
+		const tsRaw = storage.getItem(WALINE_USER_META_TS_KEY);
 		const tsFromKey = tsRaw ? Number(tsRaw) : 0;
 		const tsFromBody =
 			typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt)
@@ -374,11 +389,12 @@ export function readWalineCommentMeta(): StoredGuestMeta {
 }
 
 export function persistWalineCommentMeta(meta: StoredGuestMeta): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
 		const existing = readWalineCommentMeta();
 		const now = meta.updatedAt || Date.now();
-		localStorage.setItem(
+		storage.setItem(
 			WALINE_USER_META_KEY,
 			JSON.stringify({
 				nick: meta.nickname.trim() || existing.nickname,
@@ -387,7 +403,7 @@ export function persistWalineCommentMeta(meta: StoredGuestMeta): void {
 				updatedAt: now,
 			}),
 		);
-		localStorage.setItem(WALINE_USER_META_TS_KEY, String(now));
+		storage.setItem(WALINE_USER_META_TS_KEY, String(now));
 	} catch {
 		// Ignore
 	}
@@ -398,11 +414,12 @@ export function persistGuestAuth(
 	meta: StoredGuestMeta,
 	options?: { skipCommentMeta?: boolean },
 ): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
 		const now = Date.now();
-		localStorage.setItem(GUEST_TOKEN_STORAGE_KEY, token);
-		localStorage.setItem(
+		storage.setItem(GUEST_TOKEN_STORAGE_KEY, token);
+		storage.setItem(
 			GUEST_EMAIL_STORAGE_KEY,
 			JSON.stringify({ ...meta, updatedAt: now }),
 		);
@@ -415,9 +432,10 @@ export function persistGuestAuth(
 }
 
 export function clearGuestAuth(): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
-		localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
+		storage.removeItem(GUEST_TOKEN_STORAGE_KEY);
 		const storedUser = readStoredChatUser();
 		if (storedUser?.authType === "guest") {
 			clearStoredChatUser();
@@ -428,7 +446,8 @@ export function clearGuestAuth(): void {
 }
 
 export function persistStoredChatUser(user: ChatSessionUser): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
 		if (
 			!user ||
@@ -439,16 +458,17 @@ export function persistStoredChatUser(user: ChatSessionUser): void {
 		) {
 			return;
 		}
-		localStorage.setItem(CHAT_SESSION_USER_KEY, JSON.stringify(user));
+		storage.setItem(CHAT_SESSION_USER_KEY, JSON.stringify(user));
 	} catch {
 		// Ignore storage errors (quota, incognito, etc.)
 	}
 }
 
 export function readStoredChatUser(): ChatSessionUser | null {
-	if (typeof localStorage === "undefined") return null;
+	const storage = getSafeLocalStorage();
+	if (!storage) return null;
 	try {
-		const raw = localStorage.getItem(CHAT_SESSION_USER_KEY);
+		const raw = storage.getItem(CHAT_SESSION_USER_KEY);
 		if (!raw) return null;
 		const parsed = JSON.parse(raw) as Partial<ChatSessionUser>;
 		if (
@@ -468,16 +488,21 @@ export function readStoredChatUser(): ChatSessionUser | null {
 }
 
 export function clearStoredChatUser(): void {
-	if (typeof localStorage === "undefined") return;
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
-		localStorage.removeItem(CHAT_SESSION_USER_KEY);
+		storage.removeItem(CHAT_SESSION_USER_KEY);
 	} catch {
 		// Ignore
 	}
 }
 
 export function readInitialCachedUser(): ChatSessionUser | null {
-	if (typeof window === "undefined" || typeof localStorage === "undefined") {
+	if (typeof window === "undefined") {
+		return null;
+	}
+	const storage = getSafeLocalStorage();
+	if (!storage) {
 		return null;
 	}
 	const currentAuth = resolveInitialAuth();
@@ -493,7 +518,7 @@ export function readInitialCachedUser(): ChatSessionUser | null {
 
 	if (currentAuth.kind === "waline") {
 		try {
-			const rawWaline = localStorage.getItem("WALINE_USER");
+			const rawWaline = storage.getItem("WALINE_USER");
 			if (rawWaline) {
 				const walineData = JSON.parse(rawWaline) as {
 					token?: string;
@@ -567,10 +592,11 @@ export function resolveCurrentUserEmail(user: ChatSessionUser | null): string {
 	if (user?.email && typeof user.email === "string" && user.email.trim()) {
 		return user.email.trim();
 	}
-	if (typeof localStorage === "undefined") return "";
+	const storage = getSafeLocalStorage();
+	if (!storage) return "";
 	if (user?.authType === "waline") {
 		try {
-			const rawWaline = localStorage.getItem("WALINE_USER");
+			const rawWaline = storage.getItem("WALINE_USER");
 			if (rawWaline) {
 				const parsed = JSON.parse(rawWaline) as { email?: unknown };
 				if (typeof parsed.email === "string" && parsed.email.trim()) {
@@ -592,12 +618,13 @@ export function resolveCurrentUserEmail(user: ChatSessionUser | null): string {
 }
 
 export function readStoredGuestMeta(): StoredGuestMeta {
-	if (typeof localStorage === "undefined") {
+	const storage = getSafeLocalStorage();
+	if (!storage) {
 		return { nickname: "", email: "", url: "" };
 	}
 	const commentMeta = readWalineCommentMeta();
 	try {
-		const raw = localStorage.getItem(GUEST_EMAIL_STORAGE_KEY);
+		const raw = storage.getItem(GUEST_EMAIL_STORAGE_KEY);
 		if (!raw) return commentMeta;
 		const parsed = JSON.parse(raw) as Partial<StoredGuestMeta>;
 		const chatMeta: StoredGuestMeta = {

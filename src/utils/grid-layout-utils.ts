@@ -2,6 +2,7 @@
  * 主网格列布局与侧边栏可见性 / 吸顶间距管理（从 Layout.astro 迁出）。
  */
 
+import { getCommittedPathname } from "@/core/selectionStore";
 import {
 	computeGridColumns,
 	gridColumnVarsToStyle,
@@ -16,9 +17,9 @@ const sidebarStickyState: Record<
 	right: { topClass: "top-0", hasVisibleTop: false },
 };
 
-// 检查当前页面是否为文章/项目详情页
+// 检查当前页面是否为文章/项目详情页（基于已提交路由真源，隔离 Swup 提前 pushState）
 const isCurrentPagePost = (): boolean =>
-	isArticleDetailPage(window.location.pathname);
+	isArticleDetailPage(getCommittedPathname());
 
 // 上一次写入 #main-grid 的几何，用于 page:view 重复调用时短路
 let lastAppliedGeometry = "";
@@ -34,6 +35,16 @@ export function updateMainGridCols(): void {
 	if (!mainGrid || !varHost) return;
 
 	const isPostPage = isCurrentPagePost();
+	const currentLayout =
+		document.documentElement.getAttribute("data-theme-layout") || "";
+	const layoutAllowsLeft =
+		currentLayout !== "single" &&
+		currentLayout !== "workspace" &&
+		currentLayout !== "two-col-right";
+	const layoutAllowsRight =
+		currentLayout !== "single" &&
+		currentLayout !== "workspace" &&
+		currentLayout !== "two-col-left";
 	// 缺省视为 true（fail-open）：属性缺失时不要误把整列折叠掉
 	const flag = (name: string): boolean =>
 		mainGrid.getAttribute(name) !== "false";
@@ -43,7 +54,8 @@ export function updateMainGridCols(): void {
 	const capNum = capRaw ? Number(capRaw) : Number.NaN;
 
 	const vars = computeGridColumns({
-		enabled: flag("data-sidebar-enable"),
+		enabled:
+			flag("data-sidebar-enable") && (layoutAllowsLeft || layoutAllowsRight),
 		position:
 			positionAttr === "right" || positionAttr === "both"
 				? positionAttr
@@ -55,12 +67,14 @@ export function updateMainGridCols(): void {
 		hideSidebarOnPostPage:
 			mainGrid.getAttribute("data-grid-hide-sidebar-on-post") === "true",
 		isPostPage,
-		hasLeftWidgets: flag(
-			isPostPage ? "data-has-left-on-post" : "data-has-left-on-non-post",
-		),
-		hasRightWidgets: flag(
-			isPostPage ? "data-has-right-on-post" : "data-has-right-on-non-post",
-		),
+		hasLeftWidgets:
+			layoutAllowsLeft &&
+			flag(isPostPage ? "data-has-left-on-post" : "data-has-left-on-non-post"),
+		hasRightWidgets:
+			layoutAllowsRight &&
+			flag(
+				isPostPage ? "data-has-right-on-post" : "data-has-right-on-non-post",
+			),
 		noSidebarContentWidth: Number.isFinite(capNum) ? capNum : undefined,
 	});
 
@@ -75,19 +89,42 @@ export function updateMainGridCols(): void {
 // 更新侧边栏组件的可见性
 export function updateSidebarComponentsVisibility(): void {
 	const isPostPage = isCurrentPagePost();
+	const currentLayout =
+		document.documentElement.getAttribute("data-theme-layout") || "";
+	const hideLeftByLayout =
+		currentLayout === "single" ||
+		currentLayout === "workspace" ||
+		currentLayout === "two-col-right";
+	const hideRightByLayout =
+		currentLayout === "single" ||
+		currentLayout === "workspace" ||
+		currentLayout === "two-col-left";
 
-	// 处理侧边栏级别的 hideSidebarOnPostPage 配置
+	// 处理侧边栏级别的 hideSidebarOnPostPage 配置与页面布局契约（如 /404/ single）
 	document
 		.querySelectorAll<HTMLElement>("[data-hide-sidebar-on-post]")
 		.forEach((wrapper) => {
 			const hideOnPost =
 				wrapper.getAttribute("data-hide-sidebar-on-post") === "true";
-			if (isPostPage && hideOnPost) {
+			const hideByLayout =
+				(wrapper.id === "left-sidebar-wrapper" && hideLeftByLayout) ||
+				(wrapper.id === "right-sidebar-static" && hideRightByLayout);
+			if ((isPostPage && hideOnPost) || hideByLayout) {
 				wrapper.style.setProperty("display", "none", "important");
 			} else {
 				wrapper.style.removeProperty("display");
 			}
 		});
+
+	// 移动端底部侧栏（<768px）：single/workspace 布局（如流萤 /404/）同样隐藏
+	const mobileBottomSidebar = document.getElementById("mobile-bottom-sidebar");
+	if (mobileBottomSidebar) {
+		if (currentLayout === "single" || currentLayout === "workspace") {
+			mobileBottomSidebar.style.setProperty("display", "none", "important");
+		} else {
+			mobileBottomSidebar.style.removeProperty("display");
+		}
+	}
 
 	// 处理组件级别的 showOnPostPage 配置
 	document.querySelectorAll(".widget-hide-on-post").forEach((widget) => {

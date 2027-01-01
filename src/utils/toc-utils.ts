@@ -3,6 +3,7 @@
  * 用于 SidebarTOC 和 FloatingTOC 的共享逻辑
  */
 
+import { getCommittedPathname } from "@/core/selectionStore";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import {
@@ -21,18 +22,21 @@ export interface TOCConfig {
 
 export class TOCManager {
 	private tocItems: HTMLElement[] = [];
+	private boundClickItems: Set<HTMLElement> = new Set();
 	private observer: IntersectionObserver | null = null;
 	private maxLevel: number;
 	private scrollTimeout: number | null = null;
 	private contentId: string;
 	private indicatorId: string;
 	private scrollOffset: number;
+	private readonly boundHandleClick: (event: Event) => void;
 
 	constructor(config: TOCConfig) {
 		this.contentId = config.contentId;
 		this.indicatorId = config.indicatorId;
 		this.maxLevel = config.maxLevel || 3;
 		this.scrollOffset = config.scrollOffset || 80;
+		this.boundHandleClick = (event: Event) => this.handleClick(event);
 	}
 
 	/**
@@ -346,11 +350,23 @@ export class TOCManager {
 	}
 
 	/**
+	 * 解绑已注册的点击事件，避免每次绑定创建匿名函数导致无法移除的监听泄漏
+	 */
+	private unbindClickEvents(): void {
+		for (const item of this.boundClickItems) {
+			item.removeEventListener("click", this.boundHandleClick);
+		}
+		this.boundClickItems.clear();
+	}
+
+	/**
 	 * 绑定点击事件
 	 */
 	public bindClickEvents(): void {
+		this.unbindClickEvents();
 		this.tocItems.forEach((item) => {
-			item.addEventListener("click", this.handleClick.bind(this));
+			item.addEventListener("click", this.boundHandleClick);
+			this.boundClickItems.add(item);
 		});
 	}
 
@@ -358,6 +374,8 @@ export class TOCManager {
 	 * 清理
 	 */
 	public cleanup(): void {
+		this.unbindClickEvents();
+		this.tocItems = [];
 		if (this.observer) {
 			this.observer.disconnect();
 			this.observer = null;
@@ -426,8 +444,8 @@ export class TOCManager {
 }
 
 /**
- * 检查是否为文章/项目详情页
+ * 检查是否为文章/项目详情页（基于已提交路由真源，隔离 Swup 提前 pushState）
  */
 export function isPostPage(): boolean {
-	return isArticleDetailPage(window.location.pathname);
+	return isArticleDetailPage(getCommittedPathname());
 }

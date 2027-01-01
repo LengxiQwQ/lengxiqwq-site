@@ -198,7 +198,54 @@ function initialActive(categoryName: string): {
 </style>
 
 <script>
+  import { getCommittedPathname } from "@/core/selectionStore";
+  import { SWUP_VISIT_ROLLBACK_EVENT } from "@/core/swupVisitGuard";
+
   let delayedCategoryBarScrollTimer: number | undefined;
+  let categorySyncRafId = 0;
+  let lastCommittedCategoryUrl: URL | null = null;
+
+  function cancelPendingCategorySync() {
+    if (categorySyncRafId !== 0) {
+      window.cancelAnimationFrame(categorySyncRafId);
+      categorySyncRafId = 0;
+    }
+    if (delayedCategoryBarScrollTimer !== undefined) {
+      window.clearTimeout(delayedCategoryBarScrollTimer);
+      delayedCategoryBarScrollTimer = undefined;
+    }
+  }
+
+  function normalizeCategoryPath(pathname: string): string {
+    return (pathname || "/").replace(/\/$/, "") || "/";
+  }
+
+  function resolveCommittedCategoryUrl(preferLastCommitted = false): URL {
+    const committedPathname = getCommittedPathname();
+    const locUrl = new URL(window.location.href);
+    const normalizedLoc = normalizeCategoryPath(locUrl.pathname);
+    const normalizedCommitted = normalizeCategoryPath(committedPathname);
+
+    if (normalizedLoc !== normalizedCommitted) {
+      if (
+        lastCommittedCategoryUrl &&
+        normalizeCategoryPath(lastCommittedCategoryUrl.pathname) === normalizedCommitted
+      ) {
+        return new URL(lastCommittedCategoryUrl.href);
+      }
+      return new URL(committedPathname, window.location.origin);
+    }
+
+    if (
+      preferLastCommitted &&
+      lastCommittedCategoryUrl &&
+      normalizeCategoryPath(lastCommittedCategoryUrl.pathname) === normalizedCommitted
+    ) {
+      return new URL(lastCommittedCategoryUrl.href);
+    }
+
+    return locUrl;
+  }
 
   function getCategoryBarState(bar: HTMLElement, currentUrl: URL) {
     const pathname = currentUrl.pathname.replace(/\/$/, "");
@@ -294,11 +341,14 @@ function initialActive(categoryName: string): {
   }
 
   function updateCategoryBar(
-    currentUrl = new URL(window.location.href),
+    currentUrl?: URL,
     options: { scrollBehavior?: ScrollBehavior; deferScroll?: boolean } = {},
   ) {
     const bar = document.getElementById("category-bar");
     if (!bar) return;
+
+    const effectiveUrl = currentUrl ?? resolveCommittedCategoryUrl();
+    lastCommittedCategoryUrl = new URL(effectiveUrl.href);
 
     const swupContainer = document.getElementById("swup-container");
     if (swupContainer) {
@@ -306,15 +356,12 @@ function initialActive(categoryName: string): {
       bar.setAttribute("data-current-post-category", currentPostCategory);
     }
 
-    setActiveCategory(bar, currentUrl);
+    setActiveCategory(bar, effectiveUrl);
 
-    const deferScroll = options.deferScroll ?? shouldDeferCategoryScroll(bar, currentUrl);
+    const deferScroll = options.deferScroll ?? shouldDeferCategoryScroll(bar, effectiveUrl);
     const scrollBehavior = options.scrollBehavior ?? (deferScroll ? "auto" : "smooth");
 
-    if (delayedCategoryBarScrollTimer) {
-      window.clearTimeout(delayedCategoryBarScrollTimer);
-      delayedCategoryBarScrollTimer = undefined;
-    }
+    cancelPendingCategorySync();
 
     if (deferScroll) {
       // 等主内容上移完成后再定位分类，避免出现“先横向滚动后上移”的卡顿观感。
@@ -360,6 +407,7 @@ function initialActive(categoryName: string): {
       const targetUrl = new URL(pill.href, window.location.href);
       if (targetUrl.origin !== window.location.origin) return;
 
+      cancelPendingCategorySync();
       setActiveCategory(bar, targetUrl);
       scrollActiveCategoryIntoView(bar, "auto");
     });
@@ -456,14 +504,29 @@ function initialActive(categoryName: string): {
   if (!window.__categoryBarInit) {
     window.__categoryBarInit = true;
     document.addEventListener("astro:page-load", () => {
+      cancelPendingCategorySync();
       updateCategoryBar();
       initScrollFeatures();
     });
     document.addEventListener("swup:content:replace", () => {
+      cancelPendingCategorySync();
       updateCategoryBar();
       // 某些 swup 生命周期下 URL/DOM 状态同步稍晚，下一帧再校正一次避免状态残留
-      requestAnimationFrame(() => {
+      categorySyncRafId = window.requestAnimationFrame(() => {
+        categorySyncRafId = 0;
         updateCategoryBar();
+      });
+    });
+
+    // Swup 导航中止/失败回滚时，先取消遗留 rAF/延时滚动，再按已提交路径真源恢复旧页分类高亮
+    window.addEventListener(SWUP_VISIT_ROLLBACK_EVENT, () => {
+      cancelPendingCategorySync();
+      const bar = document.getElementById("category-bar");
+      if (!bar) return;
+      const committedUrl = resolveCommittedCategoryUrl(true);
+      updateCategoryBar(committedUrl, {
+        scrollBehavior: "auto",
+        deferScroll: false,
       });
     });
 
@@ -478,6 +541,8 @@ function initialActive(categoryName: string): {
   function setupSwupEarlyUpdate() {
     if (!window.swup?.hooks) return;
     window.swup.hooks.on("visit:start", (visit: any) => {
+      if (!visit?.to?.url) return;
+      cancelPendingCategorySync();
       const bar = document.getElementById("category-bar");
       if (!bar) return;
       const targetUrl = new URL(visit.to.url, window.location.href);

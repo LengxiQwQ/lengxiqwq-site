@@ -7,6 +7,7 @@ export interface RemotePostMetaItem {
 	publishedDate?: string;
 	published?: number;
 	category?: string;
+	tags?: string[];
 	password?: boolean;
 	image?: string;
 	url: string;
@@ -103,7 +104,14 @@ export async function fetchPostSearchIndex(
 					published: item.publishedDate || "",
 					publishedTs: typeof item.published === "number" ? item.published : 0,
 					category: (item.category || "").trim(),
-					tags: [],
+					tags: Array.isArray(item.tags)
+						? item.tags
+								.filter(
+									(tag): tag is string =>
+										typeof tag === "string" && tag.trim().length > 0,
+								)
+								.map((tag) => tag.trim())
+						: [],
 					image: item.image || "",
 					pinned: false,
 					words: 0,

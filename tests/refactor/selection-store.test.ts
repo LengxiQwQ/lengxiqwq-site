@@ -139,16 +139,35 @@ describe("B1: Single Committed Selection Truth, Visual Switch Ref-Lock & Page-In
 				settingSrc.includes("export function safeRemoveStorageItem("),
 			"setting-utils.ts must centralize localStorage writes/removals through safe storage helpers.",
 		);
-		// 仅允许在 safeSetStorageItem / safeRemoveStorageItem 助手体内出现 1 次原始 localStorage.setItem 与 removeItem
+		// 所有写入/删除统一经 getSafeLocalStorage() 封装，严禁出现裸 localStorage.setItem/removeItem
+		assert.ok(
+			settingSrc.includes("function getSafeLocalStorage("),
+			"setting-utils.ts must guard localStorage getter access via getSafeLocalStorage().",
+		);
+		assert.equal(
+			settingSrc.match(/localStorage\.getItem\(/g)?.length ?? 0,
+			0,
+			"setting-utils.ts must not contain bare localStorage.getItem calls.",
+		);
 		assert.equal(
 			settingSrc.match(/localStorage\.setItem\(/g)?.length ?? 0,
-			1,
-			"setting-utils.ts must not contain bare localStorage.setItem calls outside safeSetStorageItem.",
+			0,
+			"setting-utils.ts must not contain bare localStorage.setItem calls.",
 		);
 		assert.equal(
 			settingSrc.match(/localStorage\.removeItem\(/g)?.length ?? 0,
+			0,
+			"setting-utils.ts must not contain bare localStorage.removeItem calls.",
+		);
+		assert.equal(
+			settingSrc.match(/storage\.setItem\(/g)?.length ?? 0,
 			1,
-			"setting-utils.ts must not contain bare localStorage.removeItem calls outside safeRemoveStorageItem.",
+			"setting-utils.ts must centralize storage.setItem inside safeSetStorageItem.",
+		);
+		assert.equal(
+			settingSrc.match(/storage\.removeItem\(/g)?.length ?? 0,
+			1,
+			"setting-utils.ts must centralize storage.removeItem inside safeRemoveStorageItem.",
 		);
 
 		const displaySettingsSrc = fs

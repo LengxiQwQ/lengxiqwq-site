@@ -112,6 +112,7 @@ html[data-chat-page] :is(
 	.floating-controls-container,
 	#spine-model-container,
 	#l2d-widget-container,
+	#pio-container,
 	#pio-message-box,
 	#header-waves,
 	#wallpaper-gradient,

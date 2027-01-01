@@ -18,7 +18,9 @@ import { getRuntimeSiteWallpaperAssets } from "@/themes/wallpaperCatalog";
 import { pauseSiteMusic } from "./audioCoordinator";
 import {
 	createInertRefCounter,
+	hasActiveBlockingModal,
 	type InertRefCounter,
+	type OverlayLockHandle,
 } from "./overlayCoordinator";
 import { resolvePageDescriptor } from "./pageDescriptor";
 import {
@@ -37,8 +39,8 @@ export const SITE_COLOR_MODE_OVERLAY_EVENT: string =
 export const SITE_CLOSE_OVERLAYS_EVENT: string = "lengxi:close-all-overlays";
 export const SITE_SETTINGS_SCOPE_EVENT: string = "lengxi:open-settings-scope";
 
-export type { InertRefCounter };
-export { createInertRefCounter };
+export type { InertRefCounter, OverlayLockHandle };
+export { createInertRefCounter, hasActiveBlockingModal };
 
 /**
  * 宿主向纯核心注册的动作适配器契约：
@@ -68,11 +70,65 @@ export interface SiteActionHostAdapter {
 	showToast: (message: string) => void;
 }
 
+export type NavigationDrawerHandler = (
+	opts?: SiteActionTriggerOptions,
+) => boolean | undefined;
+
 const GLOBAL_HOST_ADAPTER_KEY = Symbol.for("lengxi.siteActionHostAdapter.v1");
 const GLOBAL_INERT_COUNTER_KEY = Symbol.for("lengxi.siteChromeInertCounter.v1");
+const GLOBAL_NAV_DRAWER_HANDLER_KEY = Symbol.for(
+	"lengxi.siteNavDrawerHandler.v1",
+);
 
 let localHostAdapter: SiteActionHostAdapter | null = null;
 let localInertCounter: InertRefCounter | null = null;
+let localNavDrawerHandler: NavigationDrawerHandler | null = null;
+
+export function getNavigationDrawerHandler(): NavigationDrawerHandler | null {
+	if (isRealBrowserRuntime()) {
+		const g = globalThis as unknown as Record<
+			symbol,
+			NavigationDrawerHandler | null | undefined
+		>;
+		return g[GLOBAL_NAV_DRAWER_HANDLER_KEY] ?? null;
+	}
+	return localNavDrawerHandler;
+}
+
+/**
+ * 注册当前活跃家族的导航抽屉处理器（如 MacaronNavbar 水合后接管手机/平板抽屉）：
+ * - 浏览器端仅读写 globalThis[Symbol.for(...)] 单一真源，绝不回落局部副本复活旧岛僵尸处理器；
+ * - 返回幂等反注册函数；未注册或卸载后，宿主 `openNavigationDrawer()` 自动平滑回退至流萤 `#nav-menu-panel`。
+ */
+export function registerNavigationDrawerHandler(
+	handler: NavigationDrawerHandler | null,
+): () => void {
+	if (isRealBrowserRuntime()) {
+		const g = globalThis as unknown as Record<
+			symbol,
+			NavigationDrawerHandler | null | undefined
+		>;
+		g[GLOBAL_NAV_DRAWER_HANDLER_KEY] = handler;
+	} else {
+		localNavDrawerHandler = handler;
+	}
+	let cleaned = false;
+	return () => {
+		if (cleaned) return;
+		cleaned = true;
+		if (isRealBrowserRuntime()) {
+			const g = globalThis as unknown as Record<
+				symbol,
+				NavigationDrawerHandler | null | undefined
+			>;
+			if (g[GLOBAL_NAV_DRAWER_HANDLER_KEY] === handler) {
+				g[GLOBAL_NAV_DRAWER_HANDLER_KEY] = null;
+			}
+		} else if (localNavDrawerHandler === handler) {
+			localNavDrawerHandler = null;
+		}
+	};
+}
 
 export function getSiteActionHostAdapter(): SiteActionHostAdapter | null {
 	if (isRealBrowserRuntime()) {
@@ -80,27 +136,28 @@ export function getSiteActionHostAdapter(): SiteActionHostAdapter | null {
 			symbol,
 			SiteActionHostAdapter | null | undefined
 		>;
-		return g[GLOBAL_HOST_ADAPTER_KEY] ?? localHostAdapter;
+		return g[GLOBAL_HOST_ADAPTER_KEY] ?? null;
 	}
 	return localHostAdapter;
 }
 
-/** 由站点宿主（或单测）注册唯一站点动作执行适配器，返回卸载函数 */
+/** 由站点宿主（或单测）注册唯一站点动作执行适配器，返回幂等卸载函数 */
 export function registerSiteActionHostAdapter(
 	adapter: SiteActionHostAdapter | null,
 ): () => void {
-	localHostAdapter = adapter;
 	if (isRealBrowserRuntime()) {
 		const g = globalThis as unknown as Record<
 			symbol,
 			SiteActionHostAdapter | null | undefined
 		>;
 		g[GLOBAL_HOST_ADAPTER_KEY] = adapter;
+	} else {
+		localHostAdapter = adapter;
 	}
+	let cleaned = false;
 	return () => {
-		if (localHostAdapter === adapter) {
-			localHostAdapter = null;
-		}
+		if (cleaned) return;
+		cleaned = true;
 		if (isRealBrowserRuntime()) {
 			const g = globalThis as unknown as Record<
 				symbol,
@@ -109,6 +166,8 @@ export function registerSiteActionHostAdapter(
 			if (g[GLOBAL_HOST_ADAPTER_KEY] === adapter) {
 				g[GLOBAL_HOST_ADAPTER_KEY] = null;
 			}
+		} else if (localHostAdapter === adapter) {
+			localHostAdapter = null;
 		}
 	};
 }
@@ -131,6 +190,17 @@ function getChromeInertCounter(): InertRefCounter {
 		localInertCounter = createInertRefCounter(applyInert);
 	}
 	return localInertCounter;
+}
+
+/** 获取独立幂等句柄式站点常驻外壳 inert 锁（同一 owner 多层并发模态互不干扰、重复释放安全空操作） */
+export function acquireSiteChromeInertHandle(
+	owner = "site-modal",
+): OverlayLockHandle {
+	return getChromeInertCounter().acquireHandle(owner);
+}
+
+export function getSiteChromeInertCount(): number {
+	return getChromeInertCounter().count;
 }
 
 /** 统一设置站点常驻外壳与主区域的 inert 状态（带引用计数，具体区域由宿主适配器掌管） */

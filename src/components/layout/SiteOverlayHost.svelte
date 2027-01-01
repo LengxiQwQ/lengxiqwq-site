@@ -4,6 +4,7 @@ import MacaronSearchModal from "@/components/home-themes/macaron/MacaronSearchMo
 import { shellDataStore } from "@/components/home-themes/services/shellDataStore.svelte";
 import { retainThemeEnvSync } from "@/components/home-themes/services/themeRuntime.svelte";
 import { DARK_MODE, LIGHT_MODE, SYSTEM_MODE } from "@/constants/constants";
+import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
 import {
 	SITE_CLOSE_OVERLAYS_EVENT,
 	SITE_COLOR_MODE_OVERLAY_EVENT,
@@ -123,10 +124,16 @@ onMount(() => {
 	};
 
 	const onKeydown = (event: KeyboardEvent) => {
-		if (event.key === "Escape" && colorModeOpen) {
-			event.preventDefault();
-			closeColorModeOverlay(true);
+		if (event.key !== "Escape" || !colorModeOpen) return;
+		if (
+			event.defaultPrevented ||
+			event.isComposing ||
+			hasActiveBlockingModal(document)
+		) {
+			return;
 		}
+		event.preventDefault();
+		closeColorModeOverlay(true);
 	};
 
 	const onSwupReplace = () => {

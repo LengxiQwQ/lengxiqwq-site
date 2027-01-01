@@ -26,10 +26,10 @@ export const FIREFLY_FAMILY: ThemeFamilyDefinition = {
 				scrollOwner: page.scrollOwner,
 				regions: {
 					hero: false,
-					topbar: true,
+					topbar: false,
 					leftRail: false,
 					rightRail: false,
-					footer: true,
+					footer: false,
 					floatingControls: false,
 				},
 			};
@@ -58,10 +58,11 @@ export const FIREFLY_FAMILY: ThemeFamilyDefinition = {
 			effectiveLayout: page.layout,
 			scrollOwner: page.scrollOwner,
 			regions: {
-				hero: page.isHome,
+				hero: page.isHome && page.layout !== "single",
 				topbar: true,
-				leftRail: page.layout !== "single",
-				rightRail: page.layout === "three-col",
+				leftRail: page.layout === "three-col" || page.layout === "two-col-left",
+				rightRail:
+					page.layout === "three-col" || page.layout === "two-col-right",
 				footer: true,
 				floatingControls: true,
 			},

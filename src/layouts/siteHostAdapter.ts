@@ -3,9 +3,16 @@ import {
 	readDeclaredPageHintFromDom,
 	switchHomeThemeWithStatus,
 } from "@/components/home-themes/state";
+import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
 import { resolvePageDescriptor } from "@/core/pageDescriptor";
-import { isRealBrowserRuntime } from "@/core/selectionStore";
 import {
+	getCommittedPathname,
+	isRealBrowserRuntime,
+} from "@/core/selectionStore";
+import {
+	getNavigationDrawerHandler,
+	type NavigationDrawerHandler,
+	registerNavigationDrawerHandler,
 	registerSiteActionHostAdapter,
 	SITE_CLOSE_OVERLAYS_EVENT,
 	SITE_COLOR_MODE_OVERLAY_EVENT,
@@ -29,6 +36,9 @@ import {
 	guardFloatingPanelOpenThisTick,
 	setFloatingPanelDynamicTrigger,
 } from "@/utils/floating-panel-utils";
+
+export type { NavigationDrawerHandler };
+export { registerNavigationDrawerHandler };
 
 const CHROME_INERT_TARGETS: readonly string[] = [
 	"top-row",
@@ -139,7 +149,7 @@ function createBrowserHostAdapter(): SiteActionHostAdapter {
 				return resolvePageDescriptor("/");
 			}
 			return resolvePageDescriptor(
-				window.location.pathname || "/",
+				getCommittedPathname(),
 				readDeclaredPageHintFromDom(),
 			);
 		},
@@ -213,6 +223,20 @@ function createBrowserHostAdapter(): SiteActionHostAdapter {
 		},
 
 		openNavigationDrawer(opts) {
+			const customHandler = getNavigationDrawerHandler();
+			if (customHandler) {
+				try {
+					const handled = customHandler(opts);
+					if (handled !== false) {
+						return;
+					}
+				} catch (err) {
+					console.warn(
+						"[SiteHostAdapter] custom navigation drawer handler failed, falling back to #nav-menu-panel:",
+						err,
+					);
+				}
+			}
 			toggleHostFloatingPanelById("nav-menu-panel", opts);
 		},
 
@@ -292,8 +316,13 @@ export function retainHostDocumentLifecycle(): () => void {
 
 	if (handles.refCount === 1 && isRealBrowserRuntime()) {
 		const onGlobalKey = (e: KeyboardEvent) => {
+			if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey) return;
 			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
 				if (!usesHostSearchModal()) return;
+				// 存在活跃 ChatModal、原生 dialog:modal 或 Fancybox 等阻塞模态时无条件放行 Ctrl+K，不穿透劫持更不误关下层模态
+				if (hasActiveBlockingModal(document)) {
+					return;
+				}
 				e.preventDefault();
 				if (siteOverlayState.searchOpen) {
 					closeSiteOverlaySearch();

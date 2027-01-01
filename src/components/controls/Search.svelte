@@ -14,7 +14,8 @@ let keywordMobile = "";
 let result: SearchResult[] = [];
 let isSearching = false;
 let initialized = false;
-let debounceTimer: NodeJS.Timeout;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let closePanelTimer: ReturnType<typeof setTimeout> | null = null;
 let searchRequestId = 0;
 
 // --- Mocks for Dev Mode ---
@@ -61,33 +62,68 @@ const handleDesktopFocus = (event: FocusEvent): void => {
 
 const setPanelVisibility = (show: boolean, isDesktop: boolean): void => {
 	const panel = document.getElementById("search-panel");
-	if (
-		!panel ||
-		(isDesktop && !keywordDesktop) ||
-		(!isDesktop && !keywordMobile)
-	)
-		return;
-	show
-		? panel.classList.remove("float-panel-closed")
-		: panel.classList.add("float-panel-closed");
+	if (!panel) return;
+	if (show) {
+		if ((isDesktop && !keywordDesktop) || (!isDesktop && !keywordMobile))
+			return;
+		panel.classList.remove("float-panel-closed");
+	} else {
+		if (!isDesktop && !keywordMobile) return;
+		panel.classList.add("float-panel-closed");
+	}
+};
+
+const clearClosePanelTimer = (): void => {
+	if (closePanelTimer !== null) {
+		clearTimeout(closePanelTimer);
+		closePanelTimer = null;
+	}
+};
+
+const cancelPendingSearch = (): void => {
+	if (debounceTimer !== null) {
+		clearTimeout(debounceTimer);
+		debounceTimer = null;
+	}
+	searchRequestId += 1;
+	isSearching = false;
 };
 
 const closeSearchPanel = (): void => {
+	clearClosePanelTimer();
+	cancelPendingSearch();
 	document.getElementById("search-panel")?.classList.add("float-panel-closed");
 	keywordDesktop = "";
 	keywordMobile = "";
 	result = [];
 };
 
-const cancelPendingSearch = (): void => {
-	clearTimeout(debounceTimer);
-	searchRequestId += 1;
-	isSearching = false;
+const scheduleCloseSearchPanel = (): void => {
+	clearClosePanelTimer();
+	closePanelTimer = setTimeout(() => {
+		closePanelTimer = null;
+		closeSearchPanel();
+	}, 0);
 };
 
-const handleResultClick = (event: Event, url: string): void => {
+const handleResultClick = (event: MouseEvent, url: string): void => {
+	// 保留修饰键（Ctrl/Cmd/Shift/Alt）与中键新开标签页原生行为
+	if (
+		event.metaKey ||
+		event.ctrlKey ||
+		event.shiftKey ||
+		event.altKey ||
+		event.button !== 0
+	) {
+		return;
+	}
+	// Swup 4 就绪时放行 <a> 冒泡由 document 委托接管，并延后 0ms 收起结果面板以免提前销毁 <a> 打断拦截
+	if (typeof window !== "undefined" && window.swup) {
+		scheduleCloseSearchPanel();
+		return;
+	}
 	event.preventDefault();
-	closeSearchPanel();
+	scheduleCloseSearchPanel();
 	navigateToPage(url);
 };
 
@@ -99,13 +135,20 @@ const search = async (keyword: string, isDesktop: boolean): Promise<void> => {
 		result = [];
 		return;
 	}
-	if (!initialized) return;
+	if (!initialized) {
+		requestPagefind();
+		return;
+	}
 
-	clearTimeout(debounceTimer);
+	if (debounceTimer !== null) {
+		clearTimeout(debounceTimer);
+		debounceTimer = null;
+	}
 	const requestId = ++searchRequestId;
 	isSearching = true;
 
 	debounceTimer = setTimeout(async () => {
+		debounceTimer = null;
 		try {
 			let searchResults: SearchResult[] = [];
 
@@ -140,8 +183,11 @@ const search = async (keyword: string, isDesktop: boolean): Promise<void> => {
 onMount(() => {
 	const initializePagefind = () => {
 		initialized = true;
-		if (keywordDesktop) search(keywordDesktop, true);
-		if (keywordMobile) search(keywordMobile, false);
+		if (keywordDesktop) {
+			void search(keywordDesktop, true);
+		} else if (keywordMobile) {
+			void search(keywordMobile, false);
+		}
 	};
 
 	if (import.meta.env.DEV) {
@@ -164,22 +210,17 @@ onMount(() => {
 
 	const panel = document.getElementById("search-panel");
 	panel?.addEventListener(FLOATING_PANEL_CLOSE_EVENT, cancelPendingSearch);
+	document.addEventListener("swup:content:replace", closeSearchPanel);
 
 	return () => {
 		panel?.removeEventListener(FLOATING_PANEL_CLOSE_EVENT, cancelPendingSearch);
+		document.removeEventListener("swup:content:replace", closeSearchPanel);
 		document.removeEventListener("pagefindready", initializePagefind);
 		document.removeEventListener("pagefindloaderror", initializePagefind);
+		clearClosePanelTimer();
 		cancelPendingSearch();
 	};
 });
-
-// --- Reactive Statements ---
-$: if (initialized && (keywordDesktop || keywordDesktop === "")) {
-	search(keywordDesktop, true);
-}
-$: if (initialized && (keywordMobile || keywordMobile === "")) {
-	search(keywordMobile, false);
-}
 </script>
 
 <!-- search bar for desktop view -->
@@ -193,6 +234,7 @@ $: if (initialized && (keywordMobile || keywordMobile === "")) {
            aria-controls="search-panel" data-floating-panel-no-expanded
            data-clarity-mask="true"
            on:focus={handleDesktopFocus}
+           on:input={(e) => void search(e.currentTarget.value, true)}
            class="transition-all pl-10 text-sm bg-transparent outline-0
          h-full w-40 active:w-60 focus:w-60 text-50"
     >
@@ -219,6 +261,7 @@ top-20 left-4 md:left-[unset] right-4 shadow-2xl rounded-2xl p-2"
         <input placeholder={i18n(I18nKey.search)} bind:value={keywordMobile}
                data-clarity-mask="true"
                on:focus={requestPagefind}
+               on:input={(e) => void search(e.currentTarget.value, false)}
                class="pl-10 absolute inset-0 text-sm bg-transparent outline-0
                focus:w-60 text-50"
         >

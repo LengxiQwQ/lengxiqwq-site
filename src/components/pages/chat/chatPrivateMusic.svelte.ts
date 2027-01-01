@@ -1,6 +1,11 @@
+import {
+	type AudioFocusToken,
+	acquireAudioFocus,
+	registerAudioFocusSource,
+} from "@/core/audioCoordinator";
 import type { ChatMusicShareData } from "./chatShareProtocol";
 import type { ChatMusicTrack } from "./musicTypes";
-import { sanitizeChatUrl } from "./services/format";
+import { getSafeLocalStorage, sanitizeChatUrl } from "./services/format";
 
 export interface PrivateCardLyricLine {
 	timeSec: number;
@@ -28,23 +33,28 @@ const cardLyricsCache = new Map<string, PrivateCardLyricLine[]>();
 export function readStoredChatMusicVolume(
 	fallback: number = DEFAULT_CHAT_MUSIC_VOLUME,
 ): number {
-	try {
-		const raw = window.localStorage.getItem(CHAT_MUSIC_VOLUME_STORAGE_KEY);
-		if (raw !== null) {
-			const parsed = Number.parseFloat(raw);
-			if (Number.isFinite(parsed)) {
-				return Math.min(1, Math.max(0, parsed));
+	const storage = getSafeLocalStorage();
+	if (storage) {
+		try {
+			const raw = storage.getItem(CHAT_MUSIC_VOLUME_STORAGE_KEY);
+			if (raw !== null) {
+				const parsed = Number.parseFloat(raw);
+				if (Number.isFinite(parsed)) {
+					return Math.min(1, Math.max(0, parsed));
+				}
 			}
+		} catch {
+			// ignore storage errors
 		}
-	} catch {
-		// ignore storage errors
 	}
 	return Math.min(1, Math.max(0, fallback));
 }
 
 function readStoredPreviewMuted(): boolean {
+	const storage = getSafeLocalStorage();
+	if (!storage) return false;
 	try {
-		return window.localStorage.getItem(PREVIEW_MUTED_STORAGE_KEY) === "1";
+		return storage.getItem(PREVIEW_MUTED_STORAGE_KEY) === "1";
 	} catch {
 		return false;
 	}
@@ -55,17 +65,22 @@ export function writeStoredChatMusicVolume(volume: number): number {
 		1,
 		Math.max(0, Number.isFinite(volume) ? volume : DEFAULT_CHAT_MUSIC_VOLUME),
 	);
-	try {
-		window.localStorage.setItem(CHAT_MUSIC_VOLUME_STORAGE_KEY, String(clamped));
-	} catch {
-		// ignore
+	const storage = getSafeLocalStorage();
+	if (storage) {
+		try {
+			storage.setItem(CHAT_MUSIC_VOLUME_STORAGE_KEY, String(clamped));
+		} catch {
+			// ignore
+		}
 	}
 	return clamped;
 }
 
 function writeStoredPreviewMuted(muted: boolean): void {
+	const storage = getSafeLocalStorage();
+	if (!storage) return;
 	try {
-		window.localStorage.setItem(PREVIEW_MUTED_STORAGE_KEY, muted ? "1" : "0");
+		storage.setItem(PREVIEW_MUTED_STORAGE_KEY, muted ? "1" : "0");
 	} catch {
 		// ignore
 	}
@@ -230,16 +245,8 @@ class PrivateMusicController {
 	audioError: string = $state("");
 	currentTimeSec: number = $state(0);
 	durationSec: number = $state(0);
-	volume: number = $state(
-		typeof window !== "undefined" && typeof window.localStorage !== "undefined"
-			? readStoredChatMusicVolume()
-			: DEFAULT_CHAT_MUSIC_VOLUME,
-	);
-	isMuted: boolean = $state(
-		typeof window !== "undefined" && typeof window.localStorage !== "undefined"
-			? readStoredPreviewMuted()
-			: false,
-	);
+	volume: number = $state(readStoredChatMusicVolume());
+	isMuted: boolean = $state(readStoredPreviewMuted());
 	lyrics: PrivateCardLyricLine[] = $state([]);
 	lyricsStatus: "idle" | "loading" | "ready" | "empty" = $state("idle");
 
@@ -253,6 +260,10 @@ class PrivateMusicController {
 	private bufferingSlowTimer: ReturnType<typeof setTimeout> | null = null;
 	private listenerBound = false;
 	private mediaSessionOwned = $state(false);
+	private privateFocusToken: AudioFocusToken | null = null;
+	private unregisterAudioFocus: (() => void) | null = null;
+	private activeAllowFallback = false;
+	private activeBackupProxyUrl = "";
 	sharePlayCounts: Record<string, number> = $state({});
 	private shareCountFetched = new Set<string>();
 	private shareCountPending = new Set<string>();
@@ -365,10 +376,52 @@ class PrivateMusicController {
 
 	constructor() {
 		this.bindGlobalStopListener();
+		this.ensureAudioFocusRegistered();
+	}
+
+	private ensureAudioFocusRegistered(): void {
+		if (this.unregisterAudioFocus || typeof window === "undefined") {
+			return;
+		}
+		this.unregisterAudioFocus = registerAudioFocusSource("chat-private", {
+			pause: () => {
+				// 外部音源抢占焦点：清本地令牌并安全暂停，绝不反向抢焦或清空他人 MediaSession
+				this.privateFocusToken = null;
+				this.mediaSessionOwned = false;
+				this.pause(false);
+			},
+		});
+	}
+
+	private releasePrivateAudioFocus(): void {
+		const token = this.privateFocusToken;
+		this.privateFocusToken = null;
+		this.mediaSessionOwned = false;
+		if (!token) return;
+		if (token.isCurrent()) {
+			this.clearMediaSession();
+		}
+		token.release();
+	}
+
+	private isSupersededByNewerPrivateFocus(
+		expectedToken: AudioFocusToken | null,
+		player: HTMLAudioElement,
+	): boolean {
+		return (
+			this.audioEl === player &&
+			Boolean(
+				this.privateFocusToken &&
+					this.privateFocusToken !== expectedToken &&
+					this.privateFocusToken.isCurrent(),
+			)
+		);
 	}
 
 	get ownsMediaSession(): boolean {
-		return this.mediaSessionOwned;
+		return (
+			this.mediaSessionOwned && Boolean(this.privateFocusToken?.isCurrent())
+		);
 	}
 
 	private clearMediaSession(): void {
@@ -399,6 +452,7 @@ class PrivateMusicController {
 	private syncMediaSessionPosition(): void {
 		if (
 			!this.mediaSessionOwned ||
+			!this.privateFocusToken?.isCurrent() ||
 			!this.activeData ||
 			typeof navigator === "undefined" ||
 			!("mediaSession" in navigator) ||
@@ -483,6 +537,7 @@ class PrivateMusicController {
 	private syncMediaSession(): void {
 		if (
 			!this.mediaSessionOwned ||
+			!this.privateFocusToken?.isCurrent() ||
 			!this.activeData ||
 			typeof navigator === "undefined" ||
 			!("mediaSession" in navigator)
@@ -516,17 +571,21 @@ class PrivateMusicController {
 			Record<MediaSessionAction, MediaSessionActionHandler | null>
 		> = {
 			play: () => {
+				if (!this.privateFocusToken?.isCurrent()) return;
 				if (!this.isPlaying && !this.isLoading) {
 					void this.startPlayback();
 				}
 			},
 			pause: () => {
+				if (!this.privateFocusToken?.isCurrent()) return;
 				this.pause(true);
 			},
 			stop: () => {
+				if (!this.privateFocusToken?.isCurrent()) return;
 				this.stop(true, true);
 			},
 			seekbackward: (details) => {
+				if (!this.privateFocusToken?.isCurrent()) return;
 				const offset =
 					typeof details.seekOffset === "number" &&
 					Number.isFinite(details.seekOffset) &&
@@ -536,6 +595,7 @@ class PrivateMusicController {
 				this.seekToSeconds(this.currentTimeSec - offset, false);
 			},
 			seekforward: (details) => {
+				if (!this.privateFocusToken?.isCurrent()) return;
 				const offset =
 					typeof details.seekOffset === "number" &&
 					Number.isFinite(details.seekOffset) &&
@@ -545,6 +605,7 @@ class PrivateMusicController {
 				this.seekToSeconds(this.currentTimeSec + offset, false);
 			},
 			seekto: (details) => {
+				if (!this.privateFocusToken?.isCurrent()) return;
 				if (
 					typeof details.seekTime !== "number" ||
 					!Number.isFinite(details.seekTime)
@@ -779,6 +840,17 @@ class PrivateMusicController {
 		requestSeq: number,
 		backupProxyUrl = "",
 	): void {
+		this.activeAllowFallback = allowFallback;
+		this.activeBackupProxyUrl = backupProxyUrl;
+		const boundToken = this.privateFocusToken;
+		const isCurrentRequest = (): boolean =>
+			this.audioEl === player &&
+			requestSeq === this.playRequestSeq &&
+			Boolean(
+				boundToken &&
+					this.privateFocusToken === boundToken &&
+					boundToken.isCurrent(),
+			);
 		player.ontimeupdate = () => {
 			if (
 				this.audioEl !== player ||
@@ -806,6 +878,33 @@ class PrivateMusicController {
 		};
 		player.onplaying = () => {
 			if (this.audioEl !== player) return;
+			const isStaleRequest = requestSeq !== this.playRequestSeq;
+			const isFocusCurrent = Boolean(
+				boundToken &&
+					this.privateFocusToken === boundToken &&
+					boundToken.isCurrent(),
+			);
+			if (isStaleRequest || !isFocusCurrent) {
+				// 若已有更新的私密试听请求接管焦点，绝不误停新请求或破坏新焦点
+				if (
+					isStaleRequest &&
+					this.isSupersededByNewerPrivateFocus(boundToken, player)
+				) {
+					return;
+				}
+				try {
+					player.pause();
+				} catch {
+					// ignore
+				}
+				this.clearSlowBuffering();
+				this.isLoading = false;
+				this.isPlaying = false;
+				if (boundToken && this.privateFocusToken === boundToken) {
+					this.releasePrivateAudioFocus();
+				}
+				return;
+			}
 			this.applyPendingSeek(player);
 			this.clearSlowBuffering();
 			this.isLoading = false;
@@ -816,25 +915,43 @@ class PrivateMusicController {
 			this.reportActiveSharePlay(requestSeq);
 		};
 		player.onwaiting = () => {
-			if (this.audioEl !== player) return;
+			if (!isCurrentRequest()) {
+				return;
+			}
 			this.isLoading = true;
 			if (!this.isPlaying) {
 				this.scheduleSlowBuffering(160);
 			}
 		};
 		player.onpause = () => {
-			if (this.audioEl !== player) return;
+			if (
+				this.audioEl !== player ||
+				!player.paused ||
+				requestSeq !== this.playRequestSeq
+			) {
+				return;
+			}
 			this.clearSlowBuffering();
 			this.isPlaying = false;
 			this.isLoading = false;
 			this.syncMediaSession();
 		};
 		player.onended = () => {
-			if (this.audioEl !== player) return;
+			if (
+				this.audioEl !== player ||
+				requestSeq !== this.playRequestSeq ||
+				!boundToken ||
+				this.privateFocusToken !== boundToken ||
+				!boundToken.isCurrent()
+			) {
+				return;
+			}
 			this.stop(true, true);
 		};
 		player.onerror = async () => {
-			if (this.audioEl !== player || requestSeq !== this.playRequestSeq) return;
+			if (!isCurrentRequest()) {
+				return;
+			}
 			const trackTitle = this.activeData?.title || "当前歌曲";
 			if (backupProxyUrl && backupProxyUrl !== player.src) {
 				try {
@@ -844,15 +961,21 @@ class PrivateMusicController {
 					this.applyVolumeToAudio(player);
 					this.bindAudioEvents(player, allowFallback, requestSeq, "");
 					await player.play();
-					if (requestSeq === this.playRequestSeq) {
-						notifyPrivateMusicToast(
-							`直链受限，已自动切备用线路试听《${trackTitle}》`,
-							"warning",
-						);
+					if (!isCurrentRequest()) {
+						if (!this.isSupersededByNewerPrivateFocus(boundToken, player)) {
+							player.pause();
+						}
+						return;
 					}
+					notifyPrivateMusicToast(
+						`直链受限，已自动切备用线路试听《${trackTitle}》`,
+						"warning",
+					);
 					return;
 				} catch {
-					if (requestSeq !== this.playRequestSeq) return;
+					if (!isCurrentRequest()) {
+						return;
+					}
 				}
 			}
 			if (allowFallback && this.activeData) {
@@ -868,26 +991,26 @@ class PrivateMusicController {
 						fallbackUrl && fallbackUrl !== player.src
 							? fallbackUrl
 							: fallbackProxy;
-					if (
-						requestSeq === this.playRequestSeq &&
-						nextUrl &&
-						nextUrl !== player.src
-					) {
+					if (isCurrentRequest() && nextUrl && nextUrl !== player.src) {
 						const remainingProxy = nextUrl === fallbackUrl ? fallbackProxy : "";
 						player.src = nextUrl;
 						this.applyVolumeToAudio(player);
 						this.bindAudioEvents(player, false, requestSeq, remainingProxy);
 						await player.play();
-						if (requestSeq === this.playRequestSeq) {
-							notifyPrivateMusicToast(
-								`原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
-								"warning",
-							);
+						if (!isCurrentRequest()) {
+							if (!this.isSupersededByNewerPrivateFocus(boundToken, player)) {
+								player.pause();
+							}
+							return;
 						}
+						notifyPrivateMusicToast(
+							`原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
+							"warning",
+						);
 						return;
 					}
 				} catch (err) {
-					if (requestSeq === this.playRequestSeq) {
+					if (isCurrentRequest()) {
 						this.stop(false, true);
 						const errMsg =
 							err instanceof Error && err.name === "Error"
@@ -899,7 +1022,7 @@ class PrivateMusicController {
 					}
 				}
 			}
-			if (requestSeq === this.playRequestSeq) {
+			if (isCurrentRequest()) {
 				this.stop(false, true);
 				this.audioError = "未能取得这首歌的试听音频，请重试或直接点歌";
 				notifyPrivateMusicToast(this.audioError, "error");
@@ -929,7 +1052,7 @@ class PrivateMusicController {
 		this.isPlaying = false;
 		this.isLoading = false;
 		this.pendingSeekSec = null;
-		this.syncMediaSession();
+		this.releasePrivateAudioFocus();
 		if (notifyRoom && wasActive) {
 			notifyRoomPreviewState(false);
 		}
@@ -937,6 +1060,8 @@ class PrivateMusicController {
 
 	private teardownAudioOnly(): void {
 		this.playRequestSeq += 1;
+		this.activeAllowFallback = false;
+		this.activeBackupProxyUrl = "";
 		this.clearSlowBuffering();
 		if (this.audioEl) {
 			this.audioEl.onplaying = null;
@@ -1000,6 +1125,7 @@ class PrivateMusicController {
 	private async startPlayback(seekToSec?: number): Promise<void> {
 		if (!this.activeData) return;
 		this.bindGlobalStopListener();
+		this.ensureAudioFocusRegistered();
 		this.audioError = "";
 		void this.ensureLyricsLoaded();
 		if (typeof seekToSec === "number" && Number.isFinite(seekToSec)) {
@@ -1009,6 +1135,8 @@ class PrivateMusicController {
 
 		this.volume = readStoredChatMusicVolume(this.volume);
 		this.isMuted = readStoredPreviewMuted();
+		this.privateFocusToken = acquireAudioFocus("chat-private");
+		const focusToken = this.privateFocusToken;
 		this.mediaSessionOwned = true;
 		notifyRoomPreviewState(true);
 		this.syncMediaSession();
@@ -1022,16 +1150,37 @@ class PrivateMusicController {
 			existingSrc !== SILENT_AUDIO_PRIME_URI &&
 			!this.audioEl.error
 		) {
-			this.applyVolumeToAudio(this.audioEl);
-			this.applyPendingSeek(this.audioEl);
+			const player = this.audioEl;
+			this.applyVolumeToAudio(player);
+			this.applyPendingSeek(player);
+			this.bindAudioEvents(
+				player,
+				this.activeAllowFallback,
+				reqSeq,
+				this.activeBackupProxyUrl,
+			);
 			this.isLoading = true;
-			if (this.audioEl.readyState < 3) {
+			if (player.readyState < 3) {
 				this.scheduleSlowBuffering(140);
 			}
 			try {
-				await this.audioEl.play();
+				await player.play();
+				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+					if (!this.isSupersededByNewerPrivateFocus(focusToken, player)) {
+						player.pause();
+					}
+				}
 				return;
-			} catch {
+			} catch (err) {
+				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+					return;
+				}
+				if (err instanceof DOMException && err.name === "NotAllowedError") {
+					this.stop(false, true);
+					this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
+					notifyPrivateMusicToast(this.audioError, "error");
+					return;
+				}
 				// reload source below
 			}
 		}
@@ -1087,12 +1236,13 @@ class PrivateMusicController {
 			}
 		}
 
-		if (reqSeq !== this.playRequestSeq) return;
+		if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) return;
 
 		if (!primaryUrl) {
 			this.clearSlowBuffering();
 			this.isLoading = false;
 			this.audioError = previewError;
+			this.releasePrivateAudioFocus();
 			notifyRoomPreviewState(false);
 			notifyPrivateMusicToast(previewError, "error");
 			return;
@@ -1105,14 +1255,20 @@ class PrivateMusicController {
 			fallbackProxy: string,
 			allowServerFallback: boolean,
 		): Promise<void> => {
+			if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) return;
 			player.src = initialUrl;
 			this.applyVolumeToAudio(player);
 			this.bindAudioEvents(player, allowServerFallback, reqSeq, fallbackProxy);
 			try {
 				await player.play();
+				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+					if (!this.isSupersededByNewerPrivateFocus(focusToken, player)) {
+						player.pause();
+					}
+				}
 				return;
 			} catch (err) {
-				if (reqSeq !== this.playRequestSeq) return;
+				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) return;
 				if (err instanceof DOMException && err.name === "NotAllowedError") {
 					this.stop(false, true);
 					this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
@@ -1140,15 +1296,21 @@ class PrivateMusicController {
 						this.applyVolumeToAudio(player);
 						this.bindAudioEvents(player, allowServerFallback, reqSeq, "");
 						await player.play();
-						if (reqSeq === this.playRequestSeq) {
-							notifyPrivateMusicToast(
-								`直链受限，已自动切备用线路试听《${trackTitle}》`,
-								"warning",
-							);
+						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+							if (!this.isSupersededByNewerPrivateFocus(focusToken, player)) {
+								player.pause();
+							}
+							return;
 						}
+						notifyPrivateMusicToast(
+							`直链受限，已自动切备用线路试听《${trackTitle}》`,
+							"warning",
+						);
 						return;
 					} catch (proxyErr) {
-						if (reqSeq !== this.playRequestSeq) return;
+						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+							return;
+						}
 						if (
 							proxyErr instanceof DOMException &&
 							proxyErr.name === "NotAllowedError"
@@ -1169,7 +1331,9 @@ class PrivateMusicController {
 							this.activeData,
 							this.activeChatServerUrl,
 						);
-						if (reqSeq !== this.playRequestSeq) return;
+						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+							return;
+						}
 						const nextUrl =
 							resolved.primaryUrl && resolved.primaryUrl !== initialUrl
 								? resolved.primaryUrl
@@ -1179,7 +1343,11 @@ class PrivateMusicController {
 							const nextProxy =
 								nextUrl === resolved.primaryUrl ? resolved.proxyUrl : "";
 							await tryPlayWithFallback(nextUrl, nextProxy, false);
-							if (reqSeq === this.playRequestSeq && !this.audioError) {
+							if (
+								reqSeq === this.playRequestSeq &&
+								focusToken.isCurrent() &&
+								!this.audioError
+							) {
 								notifyPrivateMusicToast(
 									`原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
 									"warning",
@@ -1188,7 +1356,9 @@ class PrivateMusicController {
 							return;
 						}
 					} catch (fetchErr) {
-						if (reqSeq !== this.playRequestSeq) return;
+						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+							return;
+						}
 						this.stop(false, true);
 						this.audioError =
 							fetchErr instanceof Error && fetchErr.name === "Error"
@@ -1198,7 +1368,11 @@ class PrivateMusicController {
 						return;
 					}
 				}
-				if (reqSeq === this.playRequestSeq && !this.isPlaying) {
+				if (
+					reqSeq === this.playRequestSeq &&
+					focusToken.isCurrent() &&
+					!this.isPlaying
+				) {
 					this.stop(false, true);
 					this.audioError = "试听启动失败，请重试";
 					notifyPrivateMusicToast(this.audioError, "error");
@@ -1314,13 +1488,8 @@ class PrivateMusicController {
 	}
 
 	resetSessionState(): void {
-		const hadMediaOwnership = this.mediaSessionOwned;
-		this.mediaSessionOwned = false;
 		this.stop(true, true);
 		this.teardownAudioOnly();
-		if (hadMediaOwnership) {
-			this.clearMediaSession();
-		}
 		this.lyricAbort?.abort();
 		this.lyricAbort = null;
 		this.activeData = null;

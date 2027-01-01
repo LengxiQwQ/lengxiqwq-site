@@ -7,6 +7,7 @@ interface Props {
 	position: "left" | "right" | "both";
 	enable: boolean;
 	hideSidebarOnPostPage: boolean;
+	initialHidden?: boolean;
 	hasLeftComponents: boolean;
 	hasRightComponents: boolean;
 	sidebarClass: string;
@@ -19,6 +20,7 @@ const {
 	position,
 	enable,
 	hideSidebarOnPostPage,
+	initialHidden = false,
 	hasLeftComponents,
 	hasRightComponents,
 	sidebarClass,
@@ -46,6 +48,7 @@ const staticSideBarSide =
 		<div
 			id={staticId}
 			data-hide-sidebar-on-post={hideSidebarOnPostPage ? "true" : "false"}
+			style={initialHidden ? "display: none !important;" : undefined}
 		>
 			{hasComponents && (
 				<SideBar

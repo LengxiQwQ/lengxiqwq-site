@@ -3362,14 +3362,19 @@ export class ChatEngine {
 				!status.isMuted &&
 				status.audioStatus !== "blocked",
 		);
+		const hasPlayableRoomTrack = Boolean(
+			this.music.musicState?.current?.track.streamUrl ||
+				this.music.musicState?.current?.track.proxyUrl,
+		);
 		if (
 			listening &&
+			hasPlayableRoomTrack &&
 			!this.lastListeningState &&
 			typeof window !== "undefined"
 		) {
 			window.dispatchEvent(new CustomEvent("lx-chat-music-preview-stop"));
 		}
-		this.lastListeningState = listening;
+		this.lastListeningState = listening && hasPlayableRoomTrack;
 		const listenKey = `${this.room.currentRoom}:${listening}`;
 		if (
 			this.ws?.readyState === WebSocket.OPEN &&
@@ -3902,6 +3907,19 @@ export class ChatEngine {
 
 	// ─── App Lifecycle Mount ─────────────────────────────────────────────────
 
+	private cleanupAudioOnUnmount(): void {
+		this.music.musicPanelRef?.pauseListeningControl?.();
+		if (this.music.chatAudio) {
+			try {
+				this.music.chatAudio.pause();
+			} catch {
+				// ignore
+			}
+		}
+		this.music.isListeningIntent = false;
+		privateMusic.resetSessionState();
+	}
+
 	mount(): () => void {
 		const { session, room, music, theme, config } = this;
 		this.isUnmounted = false;
@@ -3916,9 +3934,15 @@ export class ChatEngine {
 		session.isTabletLayout =
 			!mobileLayoutQuery.matches && tabletLayoutQuery.matches;
 		const handleMobileLayoutChange = () => {
-			session.isMobileLayout = mobileLayoutQuery.matches;
-			session.isTabletLayout =
-				!mobileLayoutQuery.matches && tabletLayoutQuery.matches;
+			// 与当前 24 处聊天 CSS 媒体查询保持 1:1 同源，避免 Batch C3 迁移前出现 JS 多栏/CSS 单栏脑裂
+			const nextMobile = mobileLayoutQuery.matches;
+			const nextTablet = !nextMobile && tabletLayoutQuery.matches;
+			const layoutChanged =
+				nextMobile !== session.isMobileLayout ||
+				nextTablet !== session.isTabletLayout;
+			session.isMobileLayout = nextMobile;
+			session.isTabletLayout = nextTablet;
+			if (!layoutChanged) return;
 			session.mobileDrawer = "none";
 			session.resetDrawerDrag();
 			if (
@@ -3961,10 +3985,10 @@ export class ChatEngine {
 				detachThemeListeners();
 				this.isUnmounted = true;
 				updatePlaybackDiagnostic(null, null, "", false);
+				this.cleanupAudioOnUnmount();
 				room.dispose();
 				music.dispose();
 				session.dispose();
-				privateMusic.resetSessionState();
 				mobileLayoutQuery.removeEventListener(
 					"change",
 					handleMobileLayoutChange,
@@ -4349,10 +4373,10 @@ export class ChatEngine {
 			detachThemeListeners();
 			this.isUnmounted = true;
 			updatePlaybackDiagnostic(null, null, "", false);
+			this.cleanupAudioOnUnmount();
 			room.dispose();
 			music.dispose();
 			session.dispose();
-			privateMusic.resetSessionState();
 			if (this.secondaryStartupTimer !== null) {
 				window.clearTimeout(this.secondaryStartupTimer);
 				this.secondaryStartupTimer = null;

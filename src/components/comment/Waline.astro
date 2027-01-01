@@ -731,8 +731,34 @@ const config = {
       scrollToHashTarget(hash.slice(1));
     }
 
-    // 清理全局 Waline 实例及内部监听
+    let initAttempts = 0;
+    let walineInitRetryTimer = null;
+
+    // 跨 @swup/scripts-plugin 多次重跑共享的世代计数（防止旧页异步加载回调晚到污染新页）
+    if (typeof window.__walineLoadGen !== "number") {
+      window.__walineLoadGen = 0;
+    }
+    let walineLoadGen = window.__walineLoadGen;
+    const syncWalineLoadGen = () => {
+      walineLoadGen = window.__walineLoadGen;
+      return walineLoadGen;
+    };
+    const nextWalineLoadGen = () => {
+      walineLoadGen = ++window.__walineLoadGen;
+      return walineLoadGen;
+    };
+
+    // 清理全局 Waline 实例及内部监听（仅操作己方持有引用，绝不扫描新页 #waline DOM）
     function cleanupInstance() {
+      if (walineInitRetryTimer) {
+        clearTimeout(walineInitRetryTimer);
+        walineInitRetryTimer = null;
+      }
+      if (window.__walineInitRetryTimer) {
+        clearTimeout(window.__walineInitRetryTimer);
+        window.__walineInitRetryTimer = null;
+      }
+      initAttempts = 0;
       document.dispatchEvent(new Event("waline:cleanup"));
       if (window.__walineInstance && typeof window.__walineInstance.destroy === "function") {
         try {
@@ -743,13 +769,16 @@ const config = {
       if (window.__walineDomObserver) {
         try {
           window.__walineDomObserver.disconnect();
-          delete document.getElementById("waline")?.__fancyboxObserverInstalled;
         } catch (_) {}
         window.__walineDomObserver = null;
       }
+      if (window.__walineObservedEl) {
+        try {
+          delete window.__walineObservedEl.__fancyboxObserverInstalled;
+        } catch (_) {}
+        window.__walineObservedEl = null;
+      }
     }
-
-    let initAttempts = 0;
 
     function syncWalineUserAvatarAndMeta() {
       try {
@@ -886,7 +915,8 @@ const config = {
       });
     }
 
-    function initWaline() {
+    function initWaline(skipHashScroll = false) {
+      const shouldSkipHashScroll = skipHashScroll === true;
       const el = document.getElementById("waline");
       if (!el) {
         cleanupInstance();
@@ -901,15 +931,28 @@ const config = {
           initAttempts = 0;
           return;
         }
-        setTimeout(initWaline, 100);
+        if (walineInitRetryTimer) {
+          clearTimeout(walineInitRetryTimer);
+        }
+        if (window.__walineInitRetryTimer) {
+          clearTimeout(window.__walineInitRetryTimer);
+        }
+        walineInitRetryTimer = setTimeout(() => {
+          walineInitRetryTimer = null;
+          window.__walineInitRetryTimer = null;
+          initWaline(shouldSkipHashScroll);
+        }, 100);
+        window.__walineInitRetryTimer = walineInitRetryTimer;
         return;
       }
       initAttempts = 0;
 
       const currentPath = getCurrentPath();
       if (el.getAttribute("data-initialized-path") === currentPath) {
-        // 当前页面已在初始化或已初始化完成，直接执行目标定位与高亮
-        scrollToHashTarget();
+        // 当前页面已在初始化或已初始化完成，直接执行目标定位与高亮（回滚路径跳过投机锚点滚动）
+        if (!shouldSkipHashScroll) {
+          scrollToHashTarget();
+        }
         return;
       }
 
@@ -937,7 +980,9 @@ const config = {
         enhanceWalineAvatars(el);
         syncAllWalineEditors(el);
         document.dispatchEvent(new Event("waline:rendered"));
-        scrollToHashTarget();
+        if (!shouldSkipHashScroll) {
+          scrollToHashTarget();
+        }
 
         // 监听评论区 DOM 变动（如拉取评论、分页、发表回复），及时唤醒 Fancybox 灯箱绑定与图片预留排版
         if (!el.__fancyboxObserverInstalled && window.MutationObserver) {
@@ -956,6 +1001,7 @@ const config = {
             if (hasAddedNode) {
               if (debounceTimer) clearTimeout(debounceTimer);
               debounceTimer = setTimeout(() => {
+                if (!el.isConnected || window.__walineObservedEl !== el) return;
                 isProcessingMutations = true;
                 try {
                   renderCustomStickers(el);
@@ -974,6 +1020,7 @@ const config = {
           });
           walineDomObserver.observe(el, { childList: true, subtree: true });
           window.__walineDomObserver = walineDomObserver;
+          window.__walineObservedEl = el;
         }
       } catch (error) {
         console.error("[Waline] Init error:", error);
@@ -1093,22 +1140,85 @@ const config = {
         window.cancelIdleCallback(walineIdleCallbackId);
         walineIdleCallbackId = null;
       }
+      if (window.__walineIdleCallbackId && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(window.__walineIdleCallbackId);
+        window.__walineIdleCallbackId = null;
+      }
       if (walineIdlePreloadTimer) {
         clearTimeout(walineIdlePreloadTimer);
         walineIdlePreloadTimer = null;
       }
+      if (window.__walineIdlePreloadTimer) {
+        clearTimeout(window.__walineIdlePreloadTimer);
+        window.__walineIdlePreloadTimer = null;
+      }
       window.removeEventListener("scroll", triggerLoadAndInit);
+      if (window.__walineScrollPreloadHandler) {
+        window.removeEventListener("scroll", window.__walineScrollPreloadHandler);
+        window.__walineScrollPreloadHandler = null;
+      }
     }
 
-    function setupSmartCommentLoad() {
+    // 仅重挂闲时/滚动预载：绝不读取投机 window.location.hash / ?token，也绝不写入 sessionStorage["waline-target-comment"]
+    function scheduleIdlePreloadOnly(fromRollback = false) {
       const el = document.getElementById("waline");
       if (!el) return;
+
+      const rawPath = el.getAttribute("data-path") || getCurrentPath();
+      const normalizedPath =
+        rawPath && rawPath.endsWith("/") && rawPath.length > 1
+          ? rawPath.slice(0, -1)
+          : rawPath || "/";
+      if (el.getAttribute("data-initialized-path") === normalizedPath) return;
+
+      cancelIdlePreload();
+
+      const onPreloadTrigger = () => {
+        const skipSpeculativeUrl = fromRollback === true;
+        triggerLoadAndInit(false, skipSpeculativeUrl, skipSpeculativeUrl);
+      };
+
+      // 双保险：若用户在此期间已开始滑动屏幕，第一次滑动时直接提前拉起
+      window.__walineScrollPreloadHandler = onPreloadTrigger;
+      window.addEventListener("scroll", onPreloadTrigger, { once: true, passive: true });
+
+      if ("requestIdleCallback" in window) {
+        walineIdleCallbackId = window.requestIdleCallback(
+          () => {
+            walineIdleCallbackId = null;
+            window.__walineIdleCallbackId = null;
+            onPreloadTrigger();
+          },
+          { timeout: 1000 }
+        );
+        window.__walineIdleCallbackId = walineIdleCallbackId;
+      } else {
+        walineIdlePreloadTimer = setTimeout(() => {
+          walineIdlePreloadTimer = null;
+          window.__walineIdlePreloadTimer = null;
+          onPreloadTrigger();
+        }, 600);
+        window.__walineIdlePreloadTimer = walineIdlePreloadTimer;
+      }
+    }
+
+    function setupSmartCommentLoad(options = {}) {
+      const el = document.getElementById("waline");
+      if (!el) return;
+
+      if (options && options.ignoreUrlAnchor === true) {
+        scheduleIdlePreloadOnly(true);
+        return;
+      }
 
       const hasAuthReturnToken = Boolean(getWalineTokenFromUrl());
       const currentPath = getCurrentPath();
       if (el.getAttribute("data-initialized-path") === currentPath) {
         if (hasAuthReturnToken) {
+          const startGen = syncWalineLoadGen();
+          const startPath = currentPath;
           consumeUrlWalineToken().then(() => {
+            if (startGen !== syncWalineLoadGen() || getCurrentPath() !== startPath) return;
             scrollToHashTarget();
           });
         } else {
@@ -1132,43 +1242,39 @@ const config = {
 
       // 2. 正常阅读场景（方案 B 闲时静默预加载）：
       // 文章渲染好后，在后台利用浏览器空闲或 600ms 静默预加载，滑到底部秒开无等待
-      cancelIdlePreload();
-
-      // 双保险：若用户在此期间已开始滑动屏幕，第一次滑动时直接提前拉起
-      window.addEventListener("scroll", triggerLoadAndInit, { once: true, passive: true });
-
-      if ("requestIdleCallback" in window) {
-        walineIdleCallbackId = window.requestIdleCallback(
-          () => {
-            walineIdleCallbackId = null;
-            triggerLoadAndInit();
-          },
-          { timeout: 1000 }
-        );
-      } else {
-        walineIdlePreloadTimer = setTimeout(() => {
-          walineIdlePreloadTimer = null;
-          triggerLoadAndInit();
-        }, 600);
-      }
+      scheduleIdlePreloadOnly();
     }
 
     const setupViewportLazyLoad = setupSmartCommentLoad;
 
-    async function triggerLoadAndInit(scrollToBox = false) {
+    async function triggerLoadAndInit(
+      scrollToBox = false,
+      skipUrlToken = false,
+      skipHashScroll = false,
+    ) {
       const shouldScrollToBox = scrollToBox === true;
+      const shouldSkipUrlToken = skipUrlToken === true;
+      const shouldSkipHashScroll = skipHashScroll === true;
+      const startGen = syncWalineLoadGen();
+      const startPath = getCurrentPath();
       cancelIdlePreload();
       try {
         syncWalineUserAvatarAndMeta();
-        await consumeUrlWalineToken();
+        if (!shouldSkipUrlToken) {
+          await consumeUrlWalineToken();
+          if (startGen !== syncWalineLoadGen() || getCurrentPath() !== startPath) return;
+        }
         await loadWalineResources();
-        initWaline();
+        if (startGen !== syncWalineLoadGen() || getCurrentPath() !== startPath) return;
+        initWaline(shouldSkipHashScroll);
         if (shouldScrollToBox && !getTargetCommentId()) {
           const commentBox =
             document.getElementById("post-comments") ||
             document.getElementById("waline");
           if (commentBox) {
             setTimeout(() => {
+              if (startGen !== syncWalineLoadGen() || getCurrentPath() !== startPath) return;
+              if (!commentBox.isConnected) return;
               commentBox.scrollIntoView({ behavior: "smooth", block: "start" });
             }, 180);
           }
@@ -1184,6 +1290,12 @@ const config = {
       if (activeScrollController) {
         activeScrollController.abort();
         activeScrollController = null;
+      }
+      if (window.__walineActiveScrollController) {
+        try {
+          window.__walineActiveScrollController.abort();
+        } catch (_) {}
+        window.__walineActiveScrollController = null;
       }
     }
 
@@ -1203,6 +1315,7 @@ const config = {
         },
       };
       activeScrollController = controller;
+      window.__walineActiveScrollController = controller;
 
       let isGlowTriggered = false;
       let glowTimer = null;
@@ -1394,9 +1507,19 @@ const config = {
         clearInterval(scrollTargetTimer);
         scrollTargetTimer = null;
       }
+      if (window.__walineScrollTargetTimer) {
+        clearInterval(window.__walineScrollTargetTimer);
+        window.__walineScrollTargetTimer = null;
+      }
       if (scrollTargetObserver) {
         scrollTargetObserver.disconnect();
         scrollTargetObserver = null;
+      }
+      if (window.__walineScrollTargetObserver) {
+        try {
+          window.__walineScrollTargetObserver.disconnect();
+        } catch (_) {}
+        window.__walineScrollTargetObserver = null;
       }
     }
 
@@ -1468,6 +1591,7 @@ const config = {
           checkTarget();
         });
         scrollTargetObserver.observe(walineEl, { childList: true, subtree: true });
+        window.__walineScrollTargetObserver = scrollTargetObserver;
       }
 
       let attempts = 0;
@@ -1477,9 +1601,12 @@ const config = {
           cleanupTargetPolling();
         }
       }, 100);
+      window.__walineScrollTargetTimer = scrollTargetTimer;
     }
 
     window.__initWaline = triggerLoadAndInit;
+    window.__setupWalineLazyLoad = setupViewportLazyLoad;
+    window.__scheduleWalineIdlePreload = scheduleIdlePreloadOnly;
     window.__scrollToWalineComment = (id) => {
       triggerLoadAndInit();
       scrollToHashTarget(id);
@@ -1505,12 +1632,9 @@ const config = {
         syncAllWalineEditors();
       });
 
-      // 切页开始（离开旧页面）：彻底终止所有旧定时器、闲时预载与滚动任务
+      // 切页开始（离开旧页面）：旧页仍可见，仅取消闲时预载，不销毁评论区实例或滚动高亮，确保导航中止/失败时旧页评论区完好可用
       const onVisitStart = () => {
         cancelIdlePreload();
-        cleanupActiveScroll();
-        cleanupTargetPolling();
-        cleanupInstance();
       };
 
       // 切页结束（进入新页面）：重新监听视口或直接按锚点加载
@@ -1518,19 +1642,46 @@ const config = {
       const onPageReady = () => {
         if (refreshDebounceTimer) clearTimeout(refreshDebounceTimer);
         refreshDebounceTimer = setTimeout(() => {
-          setupViewportLazyLoad();
+          refreshDebounceTimer = null;
+          (window.__setupWalineLazyLoad || setupViewportLazyLoad)();
         }, 60);
       };
 
-      if (window.swup && window.swup.hooks) {
+      // 容器真实替换后、@swup/scripts-plugin(priority: 0) 重跑新页脚本之前完成旧实例清理，杜绝跨页竞态与新页 DOM 误伤
+      const onContentReplace = () => {
+        nextWalineLoadGen();
+        if (refreshDebounceTimer) {
+          clearTimeout(refreshDebounceTimer);
+          refreshDebounceTimer = null;
+        }
+        cancelIdlePreload();
+        cleanupActiveScroll();
+        cleanupTargetPolling();
+        cleanupInstance();
+      };
+
+      const bindSwupWalineHooks = () => {
+        if (!window.swup || !window.swup.hooks || window.__walineSwupHooksBound) {
+          return;
+        }
+        window.__walineSwupHooksBound = true;
         window.swup.hooks.on("visit:start", onVisitStart);
-      } else {
-        document.addEventListener("swup:enable", () => {
-          if (window.swup && window.swup.hooks) {
-            window.swup.hooks.on("visit:start", onVisitStart);
-          }
+        window.swup.hooks.on("content:replace", onContentReplace, {
+          priority: -100,
         });
+      };
+
+      if (window.swup && window.swup.hooks) {
+        bindSwupWalineHooks();
+      } else {
+        document.addEventListener("swup:enable", bindSwupWalineHooks);
       }
+
+      // 若旧页在闲时预载阶段发起跳转且该跳转中止/失败，仅重挂安全的闲时/滚动预载，
+      // 绝不读取投机 window.location.hash / ?token 或污染 sessionStorage["waline-target-comment"]
+      window.addEventListener("lengxi:swup-visit-rollback", () => {
+        (window.__scheduleWalineIdlePreload || scheduleIdlePreloadOnly)(true);
+      });
 
       // 仅监听单一的页面就绪事件 firefly:page:loaded（由 swup-transitions.ts 在 page:view 延时 300ms 触发），避免 4~5 个钩子连环并发
       document.addEventListener("firefly:page:loaded", onPageReady);

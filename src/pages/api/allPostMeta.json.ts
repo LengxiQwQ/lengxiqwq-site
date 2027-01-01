@@ -16,6 +16,7 @@ export async function GET(): Promise<Response> {
 				published: post.data.published.getTime(),
 				publishedDate: formatDateToYYYYMMDD(post.data.published),
 				category: post.data.category || "",
+				tags: post.data.tags || [],
 				password: !!post.data.password,
 				image: cover,
 				url: getPostUrlBySlug(post.id),
