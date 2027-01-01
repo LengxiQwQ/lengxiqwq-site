@@ -1,8 +1,32 @@
 import fs from "node:fs";
 import path from "node:path";
+import {
+	inspectContentWorkspace,
+	recordSkippedNoSourceLifecycle,
+	syncContentWorkspace,
+} from "./content-materialization";
 import { isDevServerRunning, safeCleanAstroCaches } from "./dev-process-utils";
 
 async function main() {
+	const isInspect = process.argv.includes("--inspect");
+
+	// 纯只读诊断模式：严禁写盘、严禁记 skipped-no-source、严禁清理缓存、严禁自动认领未知文件
+	if (isInspect) {
+		let inspectContentDir = process.env.CONTENT_DIR || null;
+		if (!inspectContentDir) {
+			const sibling = path.resolve("../lengxiqwq-site-content");
+			if (fs.existsSync(sibling)) {
+				inspectContentDir = sibling;
+			}
+		}
+		const report = inspectContentWorkspace({
+			repoRoot: process.cwd(),
+			contentDir: inspectContentDir,
+		});
+		console.log(JSON.stringify(report, null, 2));
+		return;
+	}
+
 	const isPreDev =
 		process.argv.includes("--for-dev") ||
 		process.env.npm_lifecycle_event === "predev" ||
@@ -53,6 +77,15 @@ async function main() {
 				`[content:sync] Automatically detected local content repo at: ${contentDir}`,
 			);
 		} else {
+			const skipRes = recordSkippedNoSourceLifecycle({
+				repoRoot: process.cwd(),
+			});
+			if (!skipRes.ok) {
+				console.error(
+					`[content:sync] 🛑 未找到内容源，但检测到既有活跃物化清单 (${skipRes.manifestPath})。为防止旧影子残留，请先执行 reset 或显式设置 CONTENT_DIR。`,
+				);
+				process.exit(1);
+			}
 			console.log(
 				"[content:sync] CONTENT_DIR not set and ../lengxiqwq-site-content not found. Using upstream default content.",
 			);
@@ -70,114 +103,32 @@ async function main() {
 
 	console.log(`[content:sync] Syncing content from: ${resolvedContentDir}`);
 
-	// Top-level mappings from content repository to Firefly site structure:
-	// CONTENT_DIR/content -> src/content
-	// CONTENT_DIR/config  -> src/config
-	// CONTENT_DIR/public  -> public
+	const result = syncContentWorkspace({
+		repoRoot: process.cwd(),
+		contentDir: resolvedContentDir,
+	});
 
-	const mappings = [
-		{
-			src: path.join(resolvedContentDir, "content"),
-			dest: path.resolve("src/content"),
-			cleanSubdirs: true,
-			cleanableDirs: new Set(["projects", "posts", "dynamic", "spec"]),
-		},
-		{
-			src: path.join(resolvedContentDir, "config"),
-			dest: path.resolve("src/config"),
-		},
-		{
-			src: path.join(resolvedContentDir, "public"),
-			dest: path.resolve("public"),
-			cleanSubdirs: true,
-			cleanableDirs: new Set(["gallery", "wallpapers", "show"]),
-			cleanSubpaths: [path.join("assets", "music")],
-		},
-	];
-
-	let syncedCount = 0;
-
-	for (const {
-		src,
-		dest,
-		cleanSubdirs,
-		cleanableDirs,
-		cleanSubpaths,
-	} of mappings) {
-		if (fs.existsSync(src)) {
-			if (cleanSubdirs && cleanableDirs) {
-				// For collections / directories where user items completely replace demo items
-				const entries = fs.readdirSync(src, { withFileTypes: true });
-				for (const entry of entries) {
-					if (entry.isDirectory() && cleanableDirs.has(entry.name)) {
-						const targetDir = path.join(dest, entry.name);
-						if (fs.existsSync(targetDir)) {
-							console.log(
-								`[content:sync] Cleaning preset directory: ${targetDir}`,
-							);
-							fs.rmSync(targetDir, { recursive: true, force: true });
-						}
-					}
-				}
-			}
-			if (cleanSubpaths) {
-				for (const subpath of cleanSubpaths) {
-					const srcSub = path.join(src, subpath);
-					const destSub = path.join(dest, subpath);
-					if (fs.existsSync(srcSub) && fs.existsSync(destSub)) {
-						console.log(`[content:sync] Cleaning preset subpath: ${destSub}`);
-						fs.rmSync(destSub, { recursive: true, force: true });
-					}
-				}
-			}
-			console.log(`[content:sync] Materializing ${src} -> ${dest}`);
-			try {
-				fs.cpSync(src, dest, {
-					recursive: true,
-					force: true,
-					filter: (sourcePath, destPath) => {
-						try {
-							if (
-								fs.existsSync(destPath) &&
-								fs.statSync(destPath).isFile() &&
-								fs.statSync(sourcePath).isFile()
-							) {
-								const s = fs.statSync(sourcePath);
-								const d = fs.statSync(destPath);
-								if (
-									s.size === d.size &&
-									Math.abs(s.mtimeMs - d.mtimeMs) < 1000
-								) {
-									return false; // 文件未变更跳过，杜绝 Windows 下 1224 锁文件占用报错
-								}
-							}
-						} catch {}
-						return true;
-					},
-				});
-			} catch (e: any) {
-				if (e?.errno === 1224) {
-					console.warn(
-						"[content:sync] Warning: Some files are locked by Windows system cache (1224), continuing...",
-					);
-				} else {
-					throw e;
-				}
-			}
-			syncedCount++;
+	if (!result.ok) {
+		console.error(
+			`[content:sync] 🛑 同步已安全中止（reason=${result.reason ?? "conflicts"}，已完成: ${result.completedPaths.length}，未动: ${result.untouchedPaths.length}）：`,
+		);
+		for (const conflict of result.conflicts) {
+			console.error(
+				`  - [${conflict.reason}] ${conflict.relPath}${conflict.detail ? ` (${conflict.detail})` : ""}`,
+			);
 		}
+		process.exit(1);
 	}
 
-	// 🛡️ 安全清理 Astro 与 Vite 本地内容与模块缓存
-	// 若服务处于运行中（如用户在开发时手动执行 content:sync），严禁删除 .astro，避免引发 404 与 content-assets.mjs 丢失
+	// 🛡️ 安全清理 Astro 与 Vite 本地内容与模块缓存（清单位于 .temp-content-sync/，不受 .astro 清理影响）
 	await safeCleanAstroCaches();
 
 	console.log(
-		`[content:sync] Content sync complete. Materialized ${syncedCount} directory tree(s).`,
+		`[content:sync] Done! Managed ${result.totalManagedEntries} entries (copied: ${result.copiedCount}, unchanged: ${result.skippedIdenticalCount}, replaced-presets: ${result.deletedPresetCount}, removed-stale: ${result.removedStaleShadowCount}, restored-tracked: ${result.restoredStaleTrackedCount}).`,
 	);
 }
 
 main().catch((err) => {
-	console.error("[content:sync] 异常:", err);
+	console.error("[content:sync] Error:", err);
 	process.exit(1);
 });
