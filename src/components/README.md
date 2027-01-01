@@ -1,5 +1,20 @@
 # 📦 Components 组件目录
 
+先查[需求与代码定位表](../../docs/site-architecture.md)。下列路径记录当前组件，新增代码前要确认实际使用者。目标职责见[实施手册](../../docs/site-refactor.md)，不要因旧目录仍在就复制第二份实现。
+
+## 组件放在哪里
+
+| 需求 | 位置与边界 |
+| --- | --- |
+| 所有页面都用的站点动作 | 查 `src/core/`（`siteActions`、`audioCoordinator`、`overlayCoordinator`）、`src/services/`（`searchService`、`audioService`）、`layout/SiteOverlayHost.svelte` 与 `features/`。组件调用动作，不注册第二个 Swup、音频管理器或主题存储 |
+| 跨家族基础控件 | 从 `common/` 和 `shared/` 找真实调用方。保留键盘、焦点、点击目标和即时反馈。已有 `shared/emoji/` 供评论与聊天复用 |
+| 流萤与未来分支 | `layout/`、`widget/`、`controls/` 与 `src/themes/families/firefly/`。流萤布局留在家族，站点级动作抽到公共服务 |
+| 手账四款共同导航、卡片、播放器 | `home-themes/macaron/` 与 `src/themes/families/macaron/`，公共样式收口于 `src/styles/home-themes/{tokens,primitives,kit,isolation,subpage-skin}.css`（规范见[手账规范](../../docs/design-macaron-zakka-journal.md)） |
+| 单一皮肤专属图案和动画 | `home-themes/skins/<skin-id>/`（皮肤元数据静态注册在 `macaronSkinRegistry.svelte.ts`，组件静态导入）。不得复制整套交互或修改其他皮肤 |
+| 聊天室 | `pages/chat/` 持有内部状态与布局（`default`/`focus` 共用单实例 `DefaultChatShell.svelte`）。[工作区指南](../../docs/chat-page-implementation-plan.md)规定全站动作入口、颜色和换肤连续性 |
+
+默认展示手账。先保留现有交互，必须统一时先参考流萤，再参考手账。站点壁纸入口走同一主题选择。不要按皮肤名写业务分支。
+
 ## 动态组件
 
 - `widget/Dynamic.astro`：显示最新动态的侧边栏组件。
@@ -8,8 +23,6 @@
 - `pages/dynamic/DynamicInlineComments.astro`：单条动态的按需评论区。
 - `pages/dynamic/DynamicItem.astro`：动态条目的服务端渲染组件。
 - `pages/dynamic/DynamicItemTemplate.astro`：动态条目的客户端渲染模板。
-
-Firefly 项目中所有可复用组件的集中管理。组件按照功能和职责进行分类，提供清晰的架构和易于维护的代码组织。
 
 ## 📁 目录结构
 
@@ -42,12 +55,10 @@ Firefly 项目中所有可复用组件的集中管理。组件按照功能和职
 - `ArchivePanel.astro` - 归档面板组件（服务端渲染 + 客户端筛选/折叠）
 
 **交互组件**
-- `DisplaySettings.svelte` - 显示设置组件
-- `DisplaySettingsIntegrated.svelte` - 集成显示设置组件
-- `LayoutSwitchButton.svelte` - 布局切换按钮
-- `LightDarkSwitch.svelte` - 主题切换组件
-- `Search.svelte` - 搜索功能组件
-- `WallpaperSwitch.svelte` - 壁纸模式切换组件
+- `DisplaySettingsIntegrated.svelte` - 站点设置与壁纸入口
+- `LightDarkSwitch.svelte` - 明暗模式
+- `Search.svelte` - 搜索功能
+- `ImmersiveReading.astro` / `ImmersiveTOC.astro` - 沉浸阅读和目录
 
 ### 🔧 common/ - 公共可复用组件
 
@@ -109,7 +120,7 @@ Firefly 项目中所有可复用组件的集中管理。组件按照功能和职
 - `EncryptedContent.astro` - 加密内容组件
 - `EncryptedPost.astro` - 加密文章组件
 - `Live2DWidget.astro` - Live2D 看板娘组件
-- `MusicPlayer.astro` - 音乐播放器 UI 视图控制器（纯 UI，委托 MusicManager 进行播放控制）
+- `MusicPlayer.astro` / `MusicPlayerView.astro` - 音乐播放器呈现，委托 MusicManager 管理播放
 - `SakuraEffect.astro` - 樱花飘落特效
 - `SpineModel.astro` - Spine 看板娘组件
 - `TypewriterText.astro` - 打字机动画效果

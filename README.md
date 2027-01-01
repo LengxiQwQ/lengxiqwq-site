@@ -10,12 +10,30 @@
 
 - **框架**：[Astro 7](https://astro.build/)
 - **交互组件**：[Svelte 5](https://svelte.dev/)
+- **站内导航**：Swup 4
 - **类型检查**：[TypeScript](https://www.typescriptlang.org/)
 - **样式方案**：[Tailwind CSS](https://tailwindcss.com/)
 - **代码规范**：[Biome](https://biomejs.dev/)
 - **部署与网络**：[GitHub Pages](https://pages.github.com/) + [Cloudflare](https://www.cloudflare.com/)
 
 ---
+
+## 网站架构大纲
+
+本站基于 Firefly 二次开发，使用 Astro 输出静态页面、Svelte 提供交互、Swup 负责站内切页。当前有原版流萤、手账、草莓、汽水、霓虹五个主题，默认展示手账。
+
+下表列出多主题重构的设计目标。实际迁移情况看[实施记录](docs/site-refactor-status.md)。
+
+| 层次 | 职责 |
+| --- | --- |
+| 站点核心与常驻宿主 | 统一首帧、导航、进度条、历史位置、主题、浏览器边缘颜色、弹窗和音频协调 |
+| 页面与业务 | 首页、文章、相册和聊天等共享网站宿主。`/chat/` 使用工作区布局，保留内部交互，本期只跟随站点颜色 |
+| 界面家族 | 流萤、手账平级，各自共享布局与控件。未来完全不同的界面可以增加独立家族 |
+| 皮肤与资源 | 手账四款共享功能，保留自己的配色、装饰和视觉部件。每个主题绑定固定站点主壁纸，选主壁纸同时选择主题 |
+
+先保留现有操作和反馈。确实需要统一行为时参考原版流萤，其次手账。新页面、新皮肤和全新布局的落点见[架构与需求定位表](docs/site-architecture.md)。
+
+**维护入口**　[项目文档索引](docs/README.md) · [项目规则](AGENTS.md) · [重构实施手册](docs/site-refactor.md) · [总负责 AI 提示词](docs/site-refactor-prompt.md)
 
 ## 🏛️ 双仓架构与 Content Ownership
 
@@ -39,7 +57,7 @@
 ### 环境要求
 
 - Node.js `>= 22.23.0`
-- [pnpm](https://pnpm.io/) `>= 11.0.0`
+- [pnpm](https://pnpm.io/) `11.22.0`
 
 ### 推荐目录结构
 
@@ -52,6 +70,8 @@ Projects/
 ```
 
 ### 开发流程
+
+以下供项目维护者操作。开发代理按 [AGENTS.md](AGENTS.md) 选读[命令和验证流程](docs/repository-workflow.md)。示例命令不构成执行授权。
 
 1. **安装依赖**：
    ```bash
@@ -79,9 +99,11 @@ Projects/
 | `pnpm dev` | 启动本地 Astro 开发服务器（启动前自动执行 `content:sync`） |
 | `pnpm build` | 执行完整生产构建（生成卡片、LQIP、VNDB封面、Astro 构建、字体子集化、Pagefind 索引） |
 | `pnpm preview` | 本地预览构建产物 |
-| `pnpm check` | 执行 Astro 组件诊断检查 |
+| `pnpm check` | 先同步内容再执行 Astro 检查，dev 运行期间禁用 |
+| `pnpm check:only` | 跳过同步，直接执行 Astro 检查 |
+| `pnpm exec biome check ./src ./scripts` | 只读检查代码与样式 |
 | `pnpm type-check` | 执行 TypeScript 全局类型校验（覆盖 `src/` 与 `scripts/`） |
-| `pnpm lint` | 执行 Biome 代码检查与安全修复 |
+| `pnpm lint` | 执行 Biome 检查并写盘修复 |
 | `pnpm format` | 执行 Biome 代码格式化 |
 | `pnpm content:sync` | 从私有内容仓物化内容、配置与静态资源到公开仓 |
 | `pnpm new-post <title>` | 在私有内容仓 `content/posts/` 创建新文章（自动拼音 slug 与当前时区日期） |

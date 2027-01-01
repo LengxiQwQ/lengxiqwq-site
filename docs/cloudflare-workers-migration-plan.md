@@ -1,5 +1,7 @@
 # 个人博客动态服务化与专属管理中枢（Console）实施规划书
 
+> 本文保留动态服务和管理后台的专项规划。`/console/` 属于公开站点主题的豁免范围。站点技术栈与主题归属见[项目大纲](../README.md)和[全站架构](site-architecture.md)，本规划不改变公开页面的宿主、导航或部署规则。
+>
 > **文档版本**：v2.0.0  
 > **制定日期**：2026-11-10  
 > **适用工程**：`lengxiqwq-site`（主代码仓）与 `lengxiqwq-site-content`（私有内容仓）  
@@ -264,30 +266,9 @@ gantt
 
 ---
 
-## 六、 Git 特性分支策略、双仓协同与开发规范 (SOP)
+## 六、 本规划的协作范围
 
-为保障开发过程 100% 安全、不污染现有线上主干，且充分利用 Cloudflare Pages 的多分支预览能力，制定如下开发规范：
-
-### 6.1 分支策略与双仓协作辨析
-1. **主代码仓 (`lengxiqwq-site`)**：
-   - 本次改造属于功能、UI 组件与 API 对接，**所有代码修改全部发生在主代码仓**；
-   - 创建专用特性分支：`feat/workers-and-console`；
-   - **预览优势**：Cloudflare Pages 会自动为非 main 分支生成独立的**预览部署链接**（如 `https://feat-workers-and-console.lengxiqwq-site.pages.dev`），方便在手机和不同设备随时真机测试，完全不影响正在线上运行的正式站。
-2. **私有内容仓 (`lengxiqwq-site-content`)**：
-   - 保持在 `main` 分支稳定运行，**无需切分支**；
-   - 无论是在本地 dev 还是在 Cloudflare Pages 预览构建中，脚本都会从内容仓的 `main` 分支拉取最新的真实文章数据，两者井水不犯河水，绝不冲突。
-
-### 6.2 开发协同纪律（核心守则）
-1. **本地开发服务保护**：
-   - 用户在本地终端保持 `pnpm dev` 运行；
-   - Agent 严禁执行 `kill`、`Stop-Process` 杀死 Node / Astro 进程；
-   - Agent 严禁在本地执行 `pnpm build` 或清理缓存脚本（防止 Windows 下文件句柄锁定导致 `EPERM` 报错）；
-   - 逻辑校验只使用纯内存的只读命令：`pnpm type-check`（`tsc --noEmit`）和 `pnpm lint`。
-2. **Git 提交授权机制**：
-   - 修改留在本地工作区供 HMR 毫秒级热更新，由用户在浏览器中直观体验；
-   - 严禁擅自执行 `git commit` 或 `git push`；仅当一个阶段开发完毕、用户测试通过并明确说“提交”时，方可执行。
-3. **完成合并机制**：
-   - 当 Phase 1 ~ Phase 4 最终完成，且用户全量验收合格后，将 `feat/workers-and-console` 分支合入 `main` 分支，正式上线。
+原规划中的 `feat/workers-and-console` 是该专项的分支方案。实际分支、可用的预览和部署环境需在执行时核实。前端及 Worker 代码归主仓，个人数据归内容仓。开发服务、检查命令和提交权限统一按[根规则](../AGENTS.md)与[仓库流程](repository-workflow.md)执行。完成规划阶段不会自动授权切换分支、合并或上线。
 
 ---
 

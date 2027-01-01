@@ -1,6 +1,6 @@
-# 汐铃站长管理：本轮接口与分工约定
+# 汐铃站长管理接口与历史分工
 
-状态：2026-11-30，用户授权实施并要求子代理使用Luna/max，全部完成后主代理统一审查。
+> 本文记录 2026-11-30 的站内 AI 助手专项。下文的角色、模型、文件范围和授权仅属于当时任务，不适用于当前开发代理。新的站点任务按 [AGENTS.md](../AGENTS.md) 分流。
 
 后端release14及网关已部署，localhost已完成真实资料/头像与模型网页验收；正式静态前端未提交发布。当前验证、限制和部署边界见[使用与验收记录](./ai-assistant-admin-testing.md)。本文件保留共享接口约定，正式前端发布仍单独记录。
 
@@ -116,7 +116,7 @@ interface AdminDashboard {
 
 配置校验建议：昵称1–80、简介至多1000、人设至多6000字符；别名最多10个且非空；historyTurns 0–10、historyCharacters 0–4000、maxOutputTokens 64–1024、默认/最大消息1–100且默认不大于最大。配置不包含服务密钥、供应商地址编辑或站长账号改权。资料同步失败须保留实际状态，不能假称Matrix已修改。预览用草稿，不自动保存配置。
 
-## 三个工作包
+## 2026-11-30 的三个工作包（仅供追溯）
 
 1. 管理后端代理：新增私有ai-assistant管理契约/配置存储/资料同步/内部handler与chat-server鉴权代理路由，含配置版本、恢复与预览接口。**不修改runtime/main.ts、assistant-service.ts、ai-sdk-model.ts或sqlite-task-store.ts**，需要接线以清单交给主代理。
 2. 状态与工具代理：新增用量观察/持久记录、任务摘要、额度和自身状态工具；可修改assistant-service.ts、ports.ts、contracts.ts、prompt.ts、ai-sdk-model.ts、sqlite-task-store.ts。**不修改runtime/main.ts、管理配置/handler、chat-server或前端**。通过可注入回调接收当前设置/健康状态；管理handler所需dashboard数据由主代理适配。无法获得官方统计时明确本地/部分，不能捏造。

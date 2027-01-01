@@ -10,11 +10,12 @@ If you plan to make major changes (especially new features or design changes), p
 
 Please keep each pull request focused on a single purpose. Avoid mixing unrelated changes in one PR, as this can make reviewing and merging code more difficult.
 
-Please use the [Conventional Commits](https://www.conventionalcommits.org/) format for your commit messages whenever possible. This keeps our history clear and consistent.
+Use [Conventional Commits](https://www.conventionalcommits.org/) with a Chinese description. Keep private content, media, and configuration in the content repository.
 
-Before submitting code, please run the appropriate commands to check for errors and format your code.
+## Interface changes
 
-```bash
-pnpm check
-pnpm format
-```
+Check the [architecture guide](docs/site-architecture.md) for the owner of each change. Preserve click paths, gestures, focus, feedback, and playback. Include reproducible steps, intentional differences, the devices tested, and any gaps.
+
+## Verification
+
+Use the [repository workflow](docs/repository-workflow.md) to choose checks and identify commands that change files. Development agents start with [AGENTS.md](AGENTS.md). The [refactor handbook](docs/site-refactor.md) applies only when working on the full site refactor.
