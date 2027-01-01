@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Browser } from "puppeteer-core";
 import type {
 	FriendAuditCheckStatus,
 	FriendAuditDecision,
@@ -11,7 +12,10 @@ import type {
 // ---------- 配置常量 ----------
 const AUDIT_FILE = path.resolve("src/constants/friends-audit.json");
 const TIMEOUT_MS = 10_000; // 提升至 10 秒，包容国内慢速个人小主机、DDNS 与冷启动 API
+const BROWSER_RENDER_TIMEOUT_MS = 15_000; // 无头浏览器动态渲染兜底超时
 const MAX_CONCURRENCY = 6; // 并发探测数
+const MAX_SCRIPT_PROBES = 8; // 最多探测前 8 个同源前端脚本 Bundle
+const MAX_SCRIPT_BYTES = 1.5 * 1024 * 1024; // 跳过超过 1.5MB 的超大 vendor 包
 
 // 匹配本站的核心关键词（包含站名、网址及各种常用称谓）
 export const DEFAULT_KEYWORDS: string[] = [
@@ -162,6 +166,578 @@ function isApprovedFriendItem(
 	}
 
 	return true;
+}
+
+// 排除明显不是正式友链列表的接口路径（防止误扫评论区、申请表、鉴权或写接口）
+export function isNonFriendListEndpoint(urlOrPath: string): boolean {
+	return /(?:^|\/)(?:comments?|replies|apply|submit|audit|pending|review|auth|login|logout|register|captcha|upload|rss|atom|feed|sitemap|search|stats|views|likes?|reactions?|messages?|guestbook)(?:[/?#]|$)/i.test(
+		urlOrPath,
+	);
+}
+
+// 从 HTML 或前端 JS Bundle 源码中自动嗅探 API 基址与动态友链端点
+export function extractDynamicApiCandidatesFromCode(
+	code: string,
+	pageUrl: string,
+): string[] {
+	let parsedPage: URL;
+	try {
+		parsedPage = new URL(pageUrl);
+	} catch {
+		return [];
+	}
+
+	const apiBases = new Set<string>();
+	const directEndpoints = new Set<string>();
+	const relativeFriendPaths = new Set<string>();
+
+	const tryResolveSafeUrl = (raw: string): string | null => {
+		const cleaned = raw.replace(/\\+$/, "").trim();
+		if (!cleaned || cleaned.includes("${") || /\s/.test(cleaned)) return null;
+		try {
+			const resolved = new URL(cleaned, parsedPage).href;
+			const u = new URL(resolved);
+			if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+			if (isPrivateOrLocalHost(u.hostname)) return null;
+			if (isNonFriendListEndpoint(u.pathname + u.search)) return null;
+			return resolved;
+		} catch {
+			return null;
+		}
+	};
+
+	// 1. 提取 API 基址（例如 "/api/v1"、"/api/v2"、"/api"、"https://api.xxx.com/api/v1"）
+	const apiBaseRegex =
+		/["'`]((?:https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?)?\/api(?:\/v\d+)?)(?:\/[^"'`\s\\<>]*)?["'`]/gi;
+	for (const match of code.matchAll(apiBaseRegex)) {
+		const base = match[1]?.replace(/\/+$/, "");
+		if (!base) continue;
+		const resolvedBase = tryResolveSafeUrl(base);
+		if (resolvedBase) {
+			apiBases.add(resolvedBase.replace(/\/+$/, ""));
+		}
+	}
+
+	// 2. 提取显式的友链 API 完整/相对路径（包含 /api/... 或 *.json）
+	const directApiRegex =
+		/["'`]((?:https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?)?(?:\/api(?:\/v\d+)?\/[^"'`\s\\<>$]*(?:friend|link|youlian|blogroll)[^"'`\s\\<>$]*|(?:\/[^"'`\s\\<>$]*)?(?:friends?|links?|friend[-_]?links?|youlian)[^"'`\s\\<>$]*\.json))["'`]/gi;
+	for (const match of code.matchAll(directApiRegex)) {
+		const candidate = match[1];
+		if (!candidate) continue;
+		const resolved = tryResolveSafeUrl(candidate);
+		if (resolved) {
+			directEndpoints.add(resolved);
+		}
+	}
+
+	// 3. 提取客户端请求封装里的相对友链路由（例如 api.get("/friends")、fetch("/friend-links")）
+	const relFriendCallRegex =
+		/(?:\.(?:get|request)|fetch|axios|url\s*:)\s*\(?\s*["'`](\/(?:friends?|links?|friend[-_]?links?|youlian)(?:\/(?:all|list|public))?(?:\?[^"'`\s\\<>$]*)?)["'`]/gi;
+	for (const match of code.matchAll(relFriendCallRegex)) {
+		const relPath = match[1]?.trim();
+		if (relPath && !isNonFriendListEndpoint(relPath)) {
+			relativeFriendPaths.add(relPath);
+		}
+	}
+
+	const ordered = new Set<string>();
+	for (const ep of directEndpoints) {
+		ordered.add(ep);
+	}
+
+	// 将提取到的 API 基址与相对友链路由组合（例如 "/api/v1" + "/friends" -> "/api/v1/friends"）
+	for (const base of apiBases) {
+		for (const relPath of relativeFriendPaths) {
+			const combined = tryResolveSafeUrl(`${base}${relPath}`);
+			if (combined) ordered.add(combined);
+		}
+		for (const suffix of [
+			"/friends",
+			"/links",
+			"/friend-links",
+			"/friend-link",
+			"/links/all",
+			"/friends/all",
+			"/links?state=0",
+		]) {
+			const combined = tryResolveSafeUrl(`${base}${suffix}`);
+			if (combined) ordered.add(combined);
+		}
+	}
+
+	return Array.from(ordered);
+}
+
+const NON_FRIEND_CONTAINER_KEYS = new Set([
+	"comments",
+	"comment",
+	"pending",
+	"audit",
+	"audits",
+	"rejected",
+	"banned",
+	"trash",
+	"drafts",
+	"my_info",
+	"myinfo",
+	"self",
+	"site_info",
+	"siteinfo",
+	"meta",
+	"pagination",
+]);
+
+const FRIEND_LIST_CONTAINER_KEYS = [
+	"items",
+	"data",
+	"links",
+	"friends",
+	"list",
+	"records",
+	"rows",
+	"results",
+	"result",
+	"groups",
+	"categories",
+	"collections",
+	"children",
+];
+
+// 智能递归解包常见后端/CMS 的友链 JSON 列表结构（支持 items/list/records/data.items/分类分组嵌套数组）
+export function extractFriendItemsFromJson(
+	json: unknown,
+	depth = 0,
+): Record<string, unknown>[] | null {
+	if (depth > 3 || json === null || json === undefined) return null;
+
+	if (Array.isArray(json)) {
+		const flattened: Record<string, unknown>[] = [];
+		for (const entry of json) {
+			if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+			const record = entry as Record<string, unknown>;
+			// 识别分组型友链列表（如 [{ group: "大佬", links: [...] }] 或 [{ name: "技术", items: [...] }]）
+			let extractedGroup = false;
+			for (const nestedKey of [
+				"items",
+				"links",
+				"friends",
+				"list",
+				"children",
+			]) {
+				if (Array.isArray(record[nestedKey])) {
+					const nestedItems = extractFriendItemsFromJson(
+						record[nestedKey],
+						depth + 1,
+					);
+					if (nestedItems) {
+						flattened.push(...nestedItems);
+						extractedGroup = true;
+					}
+				}
+			}
+			if (!extractedGroup) {
+				flattened.push(record);
+			}
+		}
+		return flattened;
+	}
+
+	if (typeof json === "object") {
+		const obj = json as Record<string, unknown>;
+		for (const key of FRIEND_LIST_CONTAINER_KEYS) {
+			if (!(key in obj)) continue;
+			const val = obj[key];
+			if (val === null || val === undefined) continue;
+			const extracted = extractFriendItemsFromJson(val, depth + 1);
+			if (extracted !== null) {
+				return extracted;
+			}
+		}
+	}
+
+	return null;
+}
+
+// 针对 JSON 载荷执行审核状态过滤与关键词匹配（列表型 JSON 严格过滤待审核/隐藏/自身卡片）
+export function matchKeywordsInJsonPayload(
+	payloadText: string,
+	keywords: string[],
+): string | undefined {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(payloadText);
+	} catch {
+		return matchKeywordsInContent(payloadText, keywords);
+	}
+
+	const items = extractFriendItemsFromJson(parsed);
+	if (items !== null) {
+		for (const item of items) {
+			if (!isApprovedFriendItem(item)) continue;
+			if (item.is_me === true || item.isSelf === true) continue;
+			const matched = matchKeywordsInContent(JSON.stringify(item), keywords);
+			if (matched) return matched;
+		}
+		return undefined;
+	}
+
+	// 非标准列表型 JSON：过滤掉明显的评论/待审核容器键后再匹配
+	if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+		const safeEntries: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+			if (NON_FRIEND_CONTAINER_KEYS.has(k.toLowerCase())) continue;
+			safeEntries[k] = v;
+		}
+		return matchKeywordsInContent(JSON.stringify(safeEntries), keywords);
+	}
+
+	return matchKeywordsInContent(payloadText, keywords);
+}
+
+// ---------- 无头浏览器动态渲染兜底（懒加载、支持批量复用与严格防 SSRF） ----------
+let sharedBrowser: Browser | null = null;
+let sharedBrowserPromise: Promise<Browser | null> | null = null;
+let sharedBrowserSessionDepth = 0;
+
+export function findBrowserExecutable(): string | null {
+	const candidates = [
+		process.env.CHROME_PATH,
+		process.env.PUPPETEER_EXECUTABLE_PATH,
+		"/usr/bin/google-chrome",
+		"/usr/bin/google-chrome-stable",
+		"/usr/bin/chromium",
+		"/usr/bin/chromium-browser",
+		"/snap/bin/chromium",
+		"C:/Program Files/Google/Chrome/Application/chrome.exe",
+		"C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+		"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+		"C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+	].filter((p): p is string => Boolean(p?.trim()));
+
+	for (const candidate of candidates) {
+		try {
+			if (fs.existsSync(candidate)) return candidate;
+		} catch {}
+	}
+	return null;
+}
+
+async function launchHeadlessBrowser(): Promise<Browser | null> {
+	if (process.env.FRIENDS_DISABLE_BROWSER === "1") return null;
+	const executablePath = findBrowserExecutable();
+	if (!executablePath) return null;
+
+	try {
+		const puppeteerModule = await import("puppeteer-core");
+		const puppeteer = puppeteerModule.default ?? puppeteerModule;
+		return await puppeteer.launch({
+			executablePath,
+			headless: true,
+			args: [
+				"--no-sandbox",
+				"--disable-setuid-sandbox",
+				"--disable-dev-shm-usage",
+				"--disable-gpu",
+				"--disable-extensions",
+				"--no-first-run",
+				"--disable-background-networking",
+			],
+		});
+	} catch {
+		return null;
+	}
+}
+
+export async function closeSharedBrowser(): Promise<void> {
+	const browser = sharedBrowser;
+	sharedBrowser = null;
+	sharedBrowserPromise = null;
+	if (browser) {
+		try {
+			await browser.close();
+		} catch {}
+	}
+}
+
+async function acquireBrowser(): Promise<{
+	browser: Browser;
+	owned: boolean;
+} | null> {
+	if (sharedBrowserSessionDepth > 0) {
+		if (sharedBrowser?.connected) {
+			return { browser: sharedBrowser, owned: false };
+		}
+		if (!sharedBrowserPromise) {
+			sharedBrowserPromise = launchHeadlessBrowser().then((b) => {
+				sharedBrowser = b;
+				if (!b) sharedBrowserPromise = null;
+				return b;
+			});
+		}
+		const browser = await sharedBrowserPromise;
+		if (!browser) return null;
+		return { browser, owned: false };
+	}
+
+	const browser = await launchHeadlessBrowser();
+	if (!browser) return null;
+	return { browser, owned: true };
+}
+
+async function withSharedBrowserSession<T>(fn: () => Promise<T>): Promise<T> {
+	sharedBrowserSessionDepth += 1;
+	try {
+		return await fn();
+	} finally {
+		sharedBrowserSessionDepth -= 1;
+		if (sharedBrowserSessionDepth <= 0) {
+			sharedBrowserSessionDepth = 0;
+			await closeSharedBrowser();
+		}
+	}
+}
+
+// 通过真实无头 Chromium 渲染动态 SPA / CSR 页面并同步拦截运行期 JSON 接口
+async function probeWithHeadlessBrowser(
+	url: string,
+	keywords: string[],
+): Promise<{ result: FetchResult | null; rendered: boolean }> {
+	const handle = await acquireBrowser();
+	if (!handle) return { result: null, rendered: false };
+
+	const { browser, owned } = handle;
+	const capturedJsonResponses: Array<{ url: string; body: string }> = [];
+	const pendingResponseReads: Promise<void>[] = [];
+
+	let page: Awaited<ReturnType<Browser["newPage"]>> | null = null;
+	try {
+		page = await browser.newPage();
+		await page.setUserAgent(BROWSER_HEADERS["User-Agent"]);
+		await page.setExtraHTTPHeaders({
+			"Accept-Language": BROWSER_HEADERS["Accept-Language"],
+		});
+		await page.setViewport({ width: 1280, height: 900 });
+
+		await page.setRequestInterception(true);
+		page.on("request", (req) => {
+			const reqUrl = req.url();
+			const resourceType = req.resourceType();
+
+			// 严防 SSRF：拦截所有内网/本地回环/云元数据地址请求
+			if (reqUrl.startsWith("http://") || reqUrl.startsWith("https://")) {
+				try {
+					const u = new URL(reqUrl);
+					if (isPrivateOrLocalHost(u.hostname)) {
+						req.abort("blockedbyclient").catch(() => {});
+						return;
+					}
+				} catch {
+					req.abort("blockedbyclient").catch(() => {});
+					return;
+				}
+			} else if (!reqUrl.startsWith("data:") && !reqUrl.startsWith("blob:")) {
+				req.abort("blockedbyclient").catch(() => {});
+				return;
+			}
+
+			// 跳过图片、音视频、字体等重资源以极大加速动态渲染
+			if (
+				resourceType === "image" ||
+				resourceType === "media" ||
+				resourceType === "font"
+			) {
+				req.abort().catch(() => {});
+				return;
+			}
+
+			req.continue().catch(() => {});
+		});
+
+		page.on("response", (res) => {
+			if (capturedJsonResponses.length >= 25) return;
+			try {
+				const status = res.status();
+				if (status < 200 || status >= 300) return;
+				const contentType = (res.headers()["content-type"] || "").toLowerCase();
+				if (!contentType.includes("json")) return;
+				const respUrl = res.url();
+				const parsedResp = new URL(respUrl);
+				if (isPrivateOrLocalHost(parsedResp.hostname)) return;
+				if (isNonFriendListEndpoint(parsedResp.pathname + parsedResp.search)) {
+					return;
+				}
+
+				const readTask = res
+					.text()
+					.then((body) => {
+						if (body && body.length <= 1024 * 1024) {
+							capturedJsonResponses.push({ url: respUrl, body });
+						}
+					})
+					.catch(() => {});
+				pendingResponseReads.push(readTask);
+			} catch {}
+		});
+
+		await page
+			.goto(url, {
+				waitUntil: "networkidle2",
+				timeout: BROWSER_RENDER_TIMEOUT_MS,
+			})
+			.catch(() => {
+				// 即使长轮询/心跳导致 networkidle2 超时，仍继续检查已渲染 DOM 与已返回接口
+			});
+
+		// 等待客户端框架完成异步渲染与挂载，并尝试触发懒加载
+		await new Promise((r) => setTimeout(r, 1000));
+		await page
+			.evaluate(() => {
+				window.scrollTo(0, document.body?.scrollHeight || 0);
+			})
+			.catch(() => {});
+		await new Promise((r) => setTimeout(r, 600));
+		await Promise.allSettled(pendingResponseReads);
+
+		// 1. 检查真实渲染后的 DOM（先移除评论区、留言板与表单，避免评论误判）
+		const domSnapshot = await page
+			.evaluate(() => {
+				const title = document.title || "";
+				if (!document.body) {
+					return { title, text: "", links: "", rawHtmlLen: 0 };
+				}
+				const clone = document.body.cloneNode(true) as HTMLElement;
+				const noiseSelectors = [
+					'[id*="waline" i]',
+					'[class*="waline" i]',
+					'[id*="twikoo" i]',
+					'[class*="twikoo" i]',
+					'[id*="vcomment" i]',
+					'[class*="vcomment" i]',
+					'[id*="comment" i]',
+					'[class*="comment" i]',
+					'[id*="artalk" i]',
+					'[class*="artalk" i]',
+					'[id*="disqus" i]',
+					'[class*="disqus" i]',
+					'[id*="giscus" i]',
+					'[class*="giscus" i]',
+					'[id*="gitalk" i]',
+					'[class*="gitalk" i]',
+					'[id*="liuyan" i]',
+					'[class*="liuyan" i]',
+					"form",
+					"textarea",
+					"script",
+					"style",
+					"noscript",
+				];
+				for (const node of clone.querySelectorAll(noiseSelectors.join(","))) {
+					node.remove();
+				}
+				const links = Array.from(clone.querySelectorAll("a[href]"))
+					.map(
+						(a) =>
+							`${a.getAttribute("href") || ""} ${a.getAttribute("title") || ""} ${a.textContent || ""}`,
+					)
+					.join("\n");
+				return {
+					title,
+					text: clone.textContent || "",
+					links,
+					rawHtmlLen: document.documentElement?.outerHTML.length || 0,
+				};
+			})
+			.catch(() => null);
+
+		if (domSnapshot) {
+			const renderedPayload = `${domSnapshot.links}\n${domSnapshot.text}`;
+			const domMatched = matchKeywordsInContent(renderedPayload, keywords);
+			if (domMatched) {
+				return {
+					rendered: true,
+					result: {
+						status: "found",
+						statusCode: 200,
+						html: renderedPayload.slice(0, 50_000),
+						message: `通过无头浏览器动态渲染 DOM 成功匹配关键词: "${domMatched}" (${url})`,
+					},
+				};
+			}
+		}
+
+		// 2. 检查运行期捕获到的真实 JSON API 响应（兼容虚拟滚动或折叠分组列表）
+		for (const captured of capturedJsonResponses) {
+			const jsonMatched = matchKeywordsInJsonPayload(captured.body, keywords);
+			if (jsonMatched) {
+				return {
+					rendered: true,
+					result: {
+						status: "found",
+						statusCode: 200,
+						html: captured.body,
+						message: `通过无头浏览器捕获动态接口 (${captured.url}) 成功匹配关键词: "${jsonMatched}"`,
+					},
+				};
+			}
+		}
+
+		const renderedValidPage = Boolean(
+			domSnapshot &&
+				domSnapshot.rawHtmlLen > 100 &&
+				!checkIsWafChallenge(
+					`<title>${domSnapshot.title}</title>${domSnapshot.text}`,
+				),
+		);
+		return { result: null, rendered: renderedValidPage };
+	} catch {
+		return { result: null, rendered: false };
+	} finally {
+		if (page) {
+			try {
+				await page.close();
+			} catch {}
+		}
+		if (owned) {
+			try {
+				await browser.close();
+			} catch {}
+		}
+	}
+}
+
+// 当无本地浏览器可用时，通过 Jina Reader 只读渲染代理尝试抓取动态渲染正文
+async function probeWithJinaRenderFallback(
+	url: string,
+	keywords: string[],
+): Promise<FetchResult | null> {
+	try {
+		const jinaRes = await fetch(`https://r.jina.ai/${url}`, {
+			signal: AbortSignal.timeout(TIMEOUT_MS),
+			headers: {
+				"User-Agent": BROWSER_HEADERS["User-Agent"],
+				Accept: "text/plain",
+			},
+		});
+		if (!jinaRes.ok) return null;
+		const jinaText = await jinaRes.text();
+		// 简单截断 Markdown 正文末尾常见评论区标题，降低留言误判风险
+		const prunedText = jinaText.replace(
+			/\n#{1,3}\s*(?:评论|留言|Comments?|Guestbook)\b[\s\S]*$/i,
+			"",
+		);
+		const matched = matchKeywordsInContent(prunedText, keywords);
+		if (matched) {
+			return {
+				status: "found",
+				statusCode: 200,
+				html: prunedText,
+				message: `通过只读渲染代理 (Jina) 动态渲染成功匹配关键词: "${matched}" (${url})`,
+			};
+		}
+	} catch {}
+	return null;
 }
 
 // ---------- 站点存活与头像检测函数（供全站爬虫与 Issue 申请共享） ----------
@@ -353,9 +929,15 @@ export function matchKeywordsInContent(
 	});
 }
 
+export interface ProbeUrlOptions {
+	disableBrowser?: boolean;
+	skipFastDynamicProbes?: boolean;
+}
+
 export async function probeUrl(
 	url: string,
 	keywords: string[],
+	options?: ProbeUrlOptions,
 ): Promise<FetchResult> {
 	try {
 		const parsedUrl = new URL(url);
@@ -502,338 +1084,417 @@ export async function probeUrl(
 			};
 		}
 
-		// 6. 第二轮智能深度探测：处理现代 SPA / SSR 渲染、内联 Hydration 状态、静态 Bundle 与分页友链
-		try {
-			const parsed = new URL(url);
-			const origin = parsed.origin;
+		// 6. 第二轮智能深度探测：处理现代 SPA / SSR 渲染、内联 Hydration 状态、静态 Bundle、动态 API、分页与无头浏览器兜底
+		if (!options?.skipFastDynamicProbes) {
+			try {
+				const parsed = new URL(url);
+				const origin = parsed.origin;
 
-			// A. 探测内联 JSON 数据脚本与 SSR Hydration 状态（如 Next.js __NEXT_DATA__, Nuxt __NUXT_DATA__, VitePress, SvelteKit 等，0 额外网络开销）
-			const inlineDataRegex =
-				/<script[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
-			for (const jsonMatch of html.matchAll(inlineDataRegex)) {
-				const jsonContent = jsonMatch[1].trim();
-				if (jsonContent.length > 5) {
-					const matched = matchKeywordsInContent(jsonContent, keywords);
+				// A. 探测内联 JSON 数据脚本与 SSR Hydration 状态（如 Next.js __NEXT_DATA__, Nuxt __NUXT_DATA__, VitePress, SvelteKit 等，0 额外网络开销）
+				const inlineDataRegex =
+					/<script[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
+				for (const jsonMatch of html.matchAll(inlineDataRegex)) {
+					const jsonContent = jsonMatch[1].trim();
+					if (jsonContent.length > 5) {
+						const matched = matchKeywordsInContent(jsonContent, keywords);
+						if (matched) {
+							return {
+								status: "found",
+								statusCode: 200,
+								html: jsonContent,
+								message: `在内联应用数据脚本 (<script type="application/json">) 成功匹配关键词: "${matched}"`,
+							};
+						}
+					}
+				}
+
+				// 探测页面内联 JS 全局状态挂载（如 window.__INITIAL_STATE__ 或 window.__DATA__）
+				const inlineGlobalDataRegex =
+					/window\.(?:__[a-zA-Z0-9_]+__|INITIAL_STATE|PAGE_DATA)\s*=\s*(\{[\s\S]*?\}|\[[\s\S]*?\]);/gi;
+				for (const globalMatch of html.matchAll(inlineGlobalDataRegex)) {
+					const globalContent = globalMatch[1].trim();
+					const matched = matchKeywordsInContent(globalContent, keywords);
 					if (matched) {
 						return {
 							status: "found",
 							statusCode: 200,
-							html: jsonContent,
-							message: `在内联应用数据脚本 (<script type="application/json">) 成功匹配关键词: "${matched}"`,
+							html: globalContent,
+							message: `在全局内联状态挂载 (window.__...__) 成功匹配关键词: "${matched}"`,
 						};
 					}
 				}
-			}
 
-			// 探测页面内联 JS 全局状态挂载（如 window.__INITIAL_STATE__ 或 window.__DATA__）
-			const inlineGlobalDataRegex =
-				/window\.(?:__[a-zA-Z0-9_]+__|INITIAL_STATE|PAGE_DATA)\s*=\s*(\{[\s\S]*?\}|\[[\s\S]*?\]);/gi;
-			for (const globalMatch of html.matchAll(inlineGlobalDataRegex)) {
-				const globalContent = globalMatch[1].trim();
-				const matched = matchKeywordsInContent(globalContent, keywords);
-				if (matched) {
-					return {
-						status: "found",
-						statusCode: 200,
-						html: globalContent,
-						message: `在全局内联状态挂载 (window.__...__) 成功匹配关键词: "${matched}"`,
-					};
-				}
-			}
+				// 高置信度动态 API 集合（从页面 HTML 和前端 JS Bundle 真实代码嗅探得到，优先探测）
+				const discoveredDynamicApis = new Set<string>(
+					extractDynamicApiCandidatesFromCode(html, url),
+				);
 
-			// B. 探测 SPA 前端脚本 Bundle（检测直接编译进静态 JS 中的友链数据）
-			const scriptUrls = new Set<string>();
-			// 支持常见 .js, .mjs, .cjs 扩展名，或带有 type="module" / rel="modulepreload" 的脚本
-			const scriptRegex =
-				/<(?:script|link)[^>]+(?:src|href)=["']([^"']+(?:\.(?:m?js|cjs)|_nuxt\/|_next\/|assets\/)[^"']*)["'][^>]*>/gi;
-			for (const scriptMatch of html.matchAll(scriptRegex)) {
-				try {
-					const fullUrl = new URL(scriptMatch[1], url).href;
-					if (fullUrl.startsWith(origin)) {
-						const pathname = new URL(fullUrl).pathname.toLowerCase();
-						// 排除底层基础库与通用分析脚本以节约耗时
-						if (
-							!pathname.includes("katex") &&
-							!pathname.includes("mathjax") &&
-							!pathname.includes("mermaid") &&
-							!pathname.includes("prism") &&
-							!pathname.includes("highlight") &&
-							!pathname.includes("analytics") &&
-							!pathname.includes("runtime-core") &&
-							!pathname.includes("rolldown-runtime") &&
-							!pathname.includes("vue.runtime") &&
-							!pathname.includes("react.production")
-						) {
-							scriptUrls.add(fullUrl);
-						}
-					}
-				} catch {}
-			}
-
-			// 优先检查可能包含应用业务代码或友链静态数据的脚本
-			const sortedScripts = Array.from(scriptUrls).sort((a, b) => {
-				const aKey = /friend|link|index|app|main|entry/i.test(a) ? -1 : 1;
-				const bKey = /friend|link|index|app|main|entry/i.test(b) ? -1 : 1;
-				return aKey - bKey;
-			});
-
-			// 最多探测前 5 个同源主脚本
-			let checkedScripts = 0;
-			for (const scriptUrl of sortedScripts) {
-				if (checkedScripts >= 5) break;
-				checkedScripts++;
-				try {
-					const scriptRes = await fetch(scriptUrl, {
-						signal: AbortSignal.timeout(4500),
-						headers: BROWSER_HEADERS,
-					});
-					if (scriptRes.ok) {
-						const scriptText = await scriptRes.text();
-						const scriptMatched = matchKeywordsInContent(scriptText, keywords);
-						if (scriptMatched) {
-							return {
-								status: "found",
-								statusCode: 200,
-								html: scriptText,
-								message: `在前端脚本 Bundle (${scriptUrl}) 成功匹配关键词: "${scriptMatched}"`,
-							};
-						}
-
-						// 若首层脚本（如入口 index.js）中没有直接包含关键词，但动态代码分割引用了包含 friend 或 link 的子 chunk
-						const subChunkMatches = scriptText.match(
-							/(?:assets|\/_nuxt|\/_next\/static\/chunks|\/static\/js)\/[a-zA-Z0-9_-]*(?:friend|link)[a-zA-Z0-9_-]*\.(?:m?js|cjs)/gi,
-						);
-						if (subChunkMatches) {
-							for (const subChunk of subChunkMatches.slice(0, 2)) {
-								try {
-									const subUrl = new URL(subChunk, origin).href;
-									if (!scriptUrls.has(subUrl)) {
-										const subRes = await fetch(subUrl, {
-											signal: AbortSignal.timeout(3500),
-											headers: BROWSER_HEADERS,
-										});
-										if (subRes.ok) {
-											const subText = await subRes.text();
-											const subMatched = matchKeywordsInContent(
-												subText,
-												keywords,
-											);
-											if (subMatched) {
-												return {
-													status: "found",
-													statusCode: 200,
-													html: subText,
-													message: `在前端子脚本 Bundle (${subUrl}) 成功匹配关键词: "${subMatched}"`,
-												};
-											}
-										}
-									}
-								} catch {}
+				// B. 探测 SPA 前端脚本 Bundle（检测静态写死的友链数据，同时从业务 chunk 中嗅探动态 API 基址与接口）
+				const scriptUrls = new Set<string>();
+				// 支持常见 .js, .mjs, .cjs 扩展名，或带有 type="module" / rel="modulepreload" 的脚本
+				const scriptRegex =
+					/<(?:script|link)[^>]+(?:src|href)=["']([^"']+(?:\.(?:m?js|cjs)|_nuxt\/|_next\/|assets\/)[^"']*)["'][^>]*>/gi;
+				for (const scriptMatch of html.matchAll(scriptRegex)) {
+					try {
+						const fullUrl = new URL(scriptMatch[1], url).href;
+						if (fullUrl.startsWith(origin)) {
+							const pathname = new URL(fullUrl).pathname.toLowerCase();
+							// 仅保留 JS 脚本资源，排除 CSS/字体/图片及底层基础库以节约耗时
+							if (
+								/\.(?:css|woff2?|ttf|otf|svg|png|jpe?g|webp|avif|gif|ico)(?:$|\?)/i.test(
+									pathname,
+								)
+							) {
+								continue;
+							}
+							if (
+								!pathname.includes("katex") &&
+								!pathname.includes("mathjax") &&
+								!pathname.includes("mermaid") &&
+								!pathname.includes("prism") &&
+								!pathname.includes("highlight") &&
+								!pathname.includes("analytics") &&
+								!pathname.includes("runtime-core") &&
+								!pathname.includes("rolldown-runtime") &&
+								!pathname.includes("vue.runtime") &&
+								!pathname.includes("react.production") &&
+								!pathname.includes("react-dom") &&
+								!pathname.includes("polyfills") &&
+								!pathname.includes("webpack-") &&
+								!pathname.includes("framework-") &&
+								!pathname.includes("not-found")
+							) {
+								scriptUrls.add(fullUrl);
 							}
 						}
-					}
-				} catch {}
-			}
+					} catch {}
+				}
 
-			// C. 探测动态友链 API 数据接口 (如 xnmoe.com 的 /api/links 或 fuhao574 的 /friends.json)
-			const dynamicApis = new Set<string>();
-
-			// 从 HTML 中抓取潜在的链接/友链 JSON、跨域 API 地址（如 benlao.top 的 data-blog-api）
-			const dataApiMatch = html.match(/data-[a-z-]*api=["']([^"']+)["']/i);
-			if (dataApiMatch) {
-				const apiBase = dataApiMatch[1].trim();
-				dynamicApis.add(`${apiBase}/api/friends`);
-				dynamicApis.add(`${apiBase}/api/links`);
-				dynamicApis.add(`${apiBase}/friends`);
-				dynamicApis.add(`${apiBase}/links`);
-			}
-
-			// 从页面 script 脚本中提取 fetch(...) 请求的动态数据源（如 cuizi.top 的 youlian.json）
-			const scriptFetchMatches = html.match(/fetch\(\s*['"`]([^'"`]+)['"`]/gi);
-			if (scriptFetchMatches) {
-				for (const m of scriptFetchMatches) {
-					const urlPart = m
-						.replace(/^fetch\(\s*['"`]/, "")
-						.replace(/['"`]$/, "");
+				// 按业务相关度分层排序：友链专属路由 chunk 最优先，其次应用入口/布局/API 模块
+				const getScriptPriority = (scriptUrl: string): number => {
 					if (
-						urlPart.endsWith(".json") ||
-						urlPart.includes("api") ||
-						urlPart.includes("youlian") ||
-						urlPart.includes("friend") ||
-						urlPart.includes("link")
+						/friend|link|youlian|blogroll|neighbor|partner/i.test(scriptUrl)
 					) {
+						return 0;
+					}
+					if (
+						/index|app|main|entry|layout|config|api|request|http|client/i.test(
+							scriptUrl,
+						)
+					) {
+						return 1;
+					}
+					return 2;
+				};
+				const sortedScripts = Array.from(scriptUrls).sort(
+					(a, b) => getScriptPriority(a) - getScriptPriority(b),
+				);
+
+				let checkedScripts = 0;
+				for (const scriptUrl of sortedScripts) {
+					if (checkedScripts >= MAX_SCRIPT_PROBES) break;
+					checkedScripts++;
+					try {
+						const scriptRes = await fetch(scriptUrl, {
+							signal: AbortSignal.timeout(4500),
+							headers: BROWSER_HEADERS,
+						});
+						if (scriptRes.ok) {
+							const contentLen = Number(
+								scriptRes.headers.get("content-length") || "0",
+							);
+							if (contentLen > MAX_SCRIPT_BYTES) continue;
+
+							const scriptText = await scriptRes.text();
+							if (scriptText.length > MAX_SCRIPT_BYTES) continue;
+
+							const scriptMatched = matchKeywordsInContent(
+								scriptText,
+								keywords,
+							);
+							if (scriptMatched) {
+								return {
+									status: "found",
+									statusCode: 200,
+									html: scriptText,
+									message: `在前端脚本 Bundle (${scriptUrl}) 成功匹配关键词: "${scriptMatched}"`,
+								};
+							}
+
+							// 从前端业务脚本中提取动态 API 基址与友链接口（如 Next.js/Vite/Nuxt 的 "/api/v1" + "/friends"）
+							for (const candidateApi of extractDynamicApiCandidatesFromCode(
+								scriptText,
+								url,
+							)) {
+								discoveredDynamicApis.add(candidateApi);
+							}
+
+							// 若首层脚本（如入口 index.js）中没有直接包含关键词，但动态代码分割引用了包含 friend 或 link 的子 chunk
+							const subChunkMatches = scriptText.match(
+								/(?:assets|\/_nuxt|\/_next\/static\/chunks|\/static\/js)\/[a-zA-Z0-9_/-]*(?:friend|link)[a-zA-Z0-9_/-]*\.(?:m?js|cjs)/gi,
+							);
+							if (subChunkMatches) {
+								for (const subChunk of subChunkMatches.slice(0, 2)) {
+									try {
+										const subUrl = new URL(subChunk, origin).href;
+										if (!scriptUrls.has(subUrl)) {
+											const subRes = await fetch(subUrl, {
+												signal: AbortSignal.timeout(3500),
+												headers: BROWSER_HEADERS,
+											});
+											if (subRes.ok) {
+												const subText = await subRes.text();
+												const subMatched = matchKeywordsInContent(
+													subText,
+													keywords,
+												);
+												if (subMatched) {
+													return {
+														status: "found",
+														statusCode: 200,
+														html: subText,
+														message: `在前端子脚本 Bundle (${subUrl}) 成功匹配关键词: "${subMatched}"`,
+													};
+												}
+												for (const candidateApi of extractDynamicApiCandidatesFromCode(
+													subText,
+													url,
+												)) {
+													discoveredDynamicApis.add(candidateApi);
+												}
+											}
+										}
+									} catch {}
+								}
+							}
+						}
+					} catch {}
+				}
+
+				// C. 探测动态友链 API 数据接口（优先探测从 HTML/JS 真实嗅探到的端点，其次探测主流博客 API 矩阵）
+				const dynamicApis = new Set<string>(discoveredDynamicApis);
+
+				// 从 HTML 中抓取潜在的链接/友链 JSON、跨域 API 地址（如 benlao.top 的 data-blog-api）
+				const dataApiMatch = html.match(/data-[a-z-]*api=["']([^"']+)["']/i);
+				if (dataApiMatch) {
+					const apiBase = dataApiMatch[1].trim().replace(/\/+$/, "");
+					dynamicApis.add(`${apiBase}/api/friends`);
+					dynamicApis.add(`${apiBase}/api/links`);
+					dynamicApis.add(`${apiBase}/api/v1/friends`);
+					dynamicApis.add(`${apiBase}/api/v1/links`);
+					dynamicApis.add(`${apiBase}/friends`);
+					dynamicApis.add(`${apiBase}/links`);
+				}
+
+				// 从页面 script 脚本中提取 fetch(...) 请求的动态数据源（如 cuizi.top 的 youlian.json）
+				const scriptFetchMatches = html.match(
+					/fetch\(\s*['"`]([^'"`]+)['"`]/gi,
+				);
+				if (scriptFetchMatches) {
+					for (const m of scriptFetchMatches) {
+						const urlPart = m
+							.replace(/^fetch\(\s*['"`]/, "")
+							.replace(/['"`]$/, "");
+						if (
+							urlPart.endsWith(".json") ||
+							urlPart.includes("api") ||
+							urlPart.includes("youlian") ||
+							urlPart.includes("friend") ||
+							urlPart.includes("link")
+						) {
+							try {
+								dynamicApis.add(new URL(urlPart, url).href);
+							} catch {}
+						}
+					}
+				}
+
+				const apiMatches = html.match(
+					/(?:\/api\/[^"'`\s>]+|(?:\/[^"'`\s>]+)?(?:links?|friends?|youlian|yl)[^"'`\s>]*\.json)/gi,
+				);
+				if (apiMatches) {
+					for (const m of apiMatches) {
 						try {
-							dynamicApis.add(new URL(urlPart, url).href);
+							dynamicApis.add(new URL(m, url).href);
 						} catch {}
 					}
 				}
-			}
 
-			const apiMatches = html.match(
-				/(?:\/api\/[^"'`\s>]+|(?:\/[^"'`\s>]+)?(?:links?|friends?|youlian|yl)[^"'`\s>]*\.json)/gi,
-			);
-			if (apiMatches) {
-				for (const m of apiMatches) {
-					try {
-						dynamicApis.add(new URL(m, url).href);
-					} catch {}
-				}
-			}
-
-			// 从 HTML 中抓取绝对 API 域名路径 (如 Mix Space 的 https://mix-space.hoshiroko.com/api/v2)
-			const fullApiMatches = html.match(
-				/https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?(?:\/api(?:(?:\/v\d+)?|\/[^"'`\s\\>]+)?)/gi,
-			);
-			if (fullApiMatches) {
-				for (const m of fullApiMatches) {
-					try {
-						const clean = m.replace(/\\+$/, "").trim();
-						// 只请求正式已发布的友链列表，严禁探测内部未经审核的申请数据表
-						dynamicApis.add(`${clean}/links`);
-						dynamicApis.add(`${clean}/links/all`);
-						dynamicApis.add(`${clean}/links?state=0`);
-						dynamicApis.add(`${clean}/friends`);
-						dynamicApis.add(`${clean}/friends/all`);
-					} catch {}
-				}
-			}
-
-			// Mix Space / 常见第三方独立博客公开前端数据接口 (只探测 /links、/links/all 等已过审正式接口)
-			const domainParts = parsed.hostname.split(".");
-			if (domainParts.length >= 2) {
-				const rootDomain = domainParts.slice(-2).join(".");
-				dynamicApis.add(`https://mix-space.${rootDomain}/api/v2/links`);
-				dynamicApis.add(`https://mix-space.${rootDomain}/api/v2/links/all`);
-				dynamicApis.add(`https://mix-space.${rootDomain}/api/v2/links?state=0`);
-				dynamicApis.add(`https://api.${rootDomain}/api/v2/links`);
-				dynamicApis.add(`https://api.${rootDomain}/api/v2/links/all`);
-				dynamicApis.add(`https://api.${rootDomain}/api/v2/links?state=0`);
-			}
-
-			// 补充常见的博客系统动态友链接口
-			dynamicApis.add(`${origin}/api/x/get_friends/?cat=0`);
-			dynamicApis.add(`${origin}/api/x/get_friends/?cat=1`);
-			dynamicApis.add(`${origin}/api/x/get_friends/?cat=2`);
-			dynamicApis.add(`${origin}/api/x/get_friends/`);
-			dynamicApis.add(`${origin}/api-common/friend-link`);
-			dynamicApis.add(`${origin}/api/friend-link`);
-			dynamicApis.add(`${origin}/api/friend-links`);
-			dynamicApis.add(`${origin}/api/friends`);
-			dynamicApis.add(`${origin}/api/links`);
-			dynamicApis.add(`${origin}/api/youlian`);
-			dynamicApis.add(`${origin}/friends.json`);
-			dynamicApis.add(`${origin}/links.json`);
-			dynamicApis.add(`${origin}/youlian.json`);
-
-			for (const apiUrl of dynamicApis) {
-				if (apiUrl === url) continue;
-				try {
-					const apiRes = await fetch(apiUrl, {
-						signal: AbortSignal.timeout(3500),
-						headers: BROWSER_HEADERS,
-					});
-					if (apiRes.ok) {
-						const apiText = await apiRes.text();
-						let apiMatched: string | undefined;
-
+				// 从 HTML 中抓取绝对 API 域名路径 (如 Mix Space 的 https://mix-space.hoshiroko.com/api/v2)
+				const fullApiMatches = html.match(
+					/https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?(?:\/api(?:(?:\/v\d+)?|\/[^"'`\s\\>]+)?)/gi,
+				);
+				if (fullApiMatches) {
+					for (const m of fullApiMatches) {
 						try {
-							const json = JSON.parse(apiText);
-							const items = Array.isArray(json)
-								? json
-								: Array.isArray(json?.data)
-									? json.data
-									: Array.isArray(json?.links)
-										? json.links
-										: Array.isArray(json?.friends)
-											? json.friends
-											: null;
-
-							if (items) {
-								// 列表型 JSON：仅在正式已发布（过滤待审核申请、被拒绝、已封禁等草稿数据）的项目中匹配
-								for (const item of items) {
-									if (!isApprovedFriendItem(item)) continue;
-									const m = matchKeywordsInContent(
-										JSON.stringify(item),
-										keywords,
-									);
-									if (m) {
-										apiMatched = m;
-										break;
-									}
-								}
-							} else {
-								apiMatched = matchKeywordsInContent(apiText, keywords);
-							}
-						} catch {
-							// 非 JSON 文本回退到普通内容匹配
-							apiMatched = matchKeywordsInContent(apiText, keywords);
-						}
-
-						if (apiMatched) {
-							return {
-								status: "found",
-								statusCode: 200,
-								html: apiText,
-								message: `在动态数据接口 (${apiUrl}) 成功匹配关键词: "${apiMatched}"`,
-							};
-						}
+							const clean = m.replace(/\\+$/, "").replace(/\/+$/, "").trim();
+							// 只请求正式已发布的友链列表，严禁探测内部未经审核的申请数据表
+							dynamicApis.add(`${clean}/links`);
+							dynamicApis.add(`${clean}/links/all`);
+							dynamicApis.add(`${clean}/links?state=0`);
+							dynamicApis.add(`${clean}/friends`);
+							dynamicApis.add(`${clean}/friends/all`);
+						} catch {}
 					}
-				} catch {}
-			}
+				}
 
-			// D. 探测分页友链（针对一页只放几个、需要翻到第 2、3 页的友链）
-			const paginationUrls = new Set<string>();
-			const linkMatches = html.matchAll(
-				/<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi,
-			);
-			for (const match of linkMatches) {
-				const href = match[1];
-				const linkText = match[2].trim();
-				if (
-					/(?:page|p)[=/]\d+|\/page\/\d+/i.test(href) ||
-					/^[2-4]$|下一页|Next/i.test(linkText)
-				) {
+				// Mix Space / 常见第三方独立博客公开前端数据接口 (只探测 /links、/links/all 等已过审正式接口)
+				const domainParts = parsed.hostname.split(".");
+				if (domainParts.length >= 2) {
+					const rootDomain = domainParts.slice(-2).join(".");
+					dynamicApis.add(`https://mix-space.${rootDomain}/api/v2/links`);
+					dynamicApis.add(`https://mix-space.${rootDomain}/api/v2/links/all`);
+					dynamicApis.add(
+						`https://mix-space.${rootDomain}/api/v2/links?state=0`,
+					);
+					dynamicApis.add(`https://api.${rootDomain}/api/v2/links`);
+					dynamicApis.add(`https://api.${rootDomain}/api/v2/links/all`);
+					dynamicApis.add(`https://api.${rootDomain}/api/v2/links?state=0`);
+				}
+
+				// 补充常见的博客系统动态友链接口（含 /api/v1、/api/v2 现代 RESTful 路径）
+				dynamicApis.add(`${origin}/api/v1/friends`);
+				dynamicApis.add(`${origin}/api/v1/links`);
+				dynamicApis.add(`${origin}/api/v1/friend-links`);
+				dynamicApis.add(`${origin}/api/v1/friend-link`);
+				dynamicApis.add(`${origin}/api/v2/friends`);
+				dynamicApis.add(`${origin}/api/v2/links`);
+				dynamicApis.add(`${origin}/api/v2/friend-links`);
+				dynamicApis.add(`${origin}/api/x/get_friends/?cat=0`);
+				dynamicApis.add(`${origin}/api/x/get_friends/?cat=1`);
+				dynamicApis.add(`${origin}/api/x/get_friends/?cat=2`);
+				dynamicApis.add(`${origin}/api/x/get_friends/`);
+				dynamicApis.add(`${origin}/api-common/friend-link`);
+				dynamicApis.add(`${origin}/api/friend-link`);
+				dynamicApis.add(`${origin}/api/friend-links`);
+				dynamicApis.add(`${origin}/api/friends`);
+				dynamicApis.add(`${origin}/api/links`);
+				dynamicApis.add(`${origin}/api/youlian`);
+				dynamicApis.add(`${origin}/friends.json`);
+				dynamicApis.add(`${origin}/links.json`);
+				dynamicApis.add(`${origin}/youlian.json`);
+
+				const safeDynamicApiList = Array.from(dynamicApis).filter((apiUrl) => {
+					if (apiUrl === url) return false;
 					try {
-						const resolved = new URL(href, url).href;
-						if (resolved.startsWith(origin) && resolved !== url) {
-							paginationUrls.add(resolved);
+						const u = new URL(apiUrl);
+						if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+						if (isPrivateOrLocalHost(u.hostname)) return false;
+						if (isNonFriendListEndpoint(u.pathname + u.search)) return false;
+						return true;
+					} catch {
+						return false;
+					}
+				});
+
+				// 分批小并发探测动态 API，任意批次命中即立即返回
+				const API_BATCH_SIZE = 4;
+				for (let i = 0; i < safeDynamicApiList.length; i += API_BATCH_SIZE) {
+					const batch = safeDynamicApiList.slice(i, i + API_BATCH_SIZE);
+					const batchResults = await Promise.all(
+						batch.map(async (apiUrl): Promise<FetchResult | null> => {
+							try {
+								const apiRes = await fetch(apiUrl, {
+									signal: AbortSignal.timeout(3500),
+									headers: {
+										...BROWSER_HEADERS,
+										Accept: "application/json, text/plain, */*",
+									},
+								});
+								if (!apiRes.ok) return null;
+								const apiText = await apiRes.text();
+								const apiMatched = matchKeywordsInJsonPayload(
+									apiText,
+									keywords,
+								);
+								if (apiMatched) {
+									return {
+										status: "found",
+										statusCode: 200,
+										html: apiText,
+										message: `在动态数据接口 (${apiUrl}) 成功匹配关键词: "${apiMatched}"`,
+									};
+								}
+							} catch {}
+							return null;
+						}),
+					);
+					const hit = batchResults.find((r) => r !== null);
+					if (hit) return hit;
+				}
+
+				// D. 探测分页友链（针对一页只放几个、需要翻到第 2、3 页的友链）
+				const paginationUrls = new Set<string>();
+				const linkMatches = html.matchAll(
+					/<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi,
+				);
+				for (const match of linkMatches) {
+					const href = match[1];
+					const linkText = match[2].trim();
+					if (
+						/(?:page|p)[=/]\d+|\/page\/\d+/i.test(href) ||
+						/^[2-4]$|下一页|Next/i.test(linkText)
+					) {
+						try {
+							const resolved = new URL(href, url).href;
+							if (resolved.startsWith(origin) && resolved !== url) {
+								paginationUrls.add(resolved);
+							}
+						} catch {}
+					}
+				}
+
+				let checkedPages = 0;
+				for (const pageUrl of paginationUrls) {
+					if (checkedPages >= 2) break;
+					checkedPages++;
+					try {
+						const pageRes = await fetch(pageUrl, {
+							signal: AbortSignal.timeout(4000),
+							headers: BROWSER_HEADERS,
+						});
+						if (pageRes.ok) {
+							const pageHtml = await pageRes.text();
+							const pageMatched = matchKeywordsInContent(
+								pruneHtmlNoise(pageHtml),
+								keywords,
+							);
+							if (pageMatched) {
+								return {
+									status: "found",
+									statusCode: 200,
+									html: pageHtml,
+									message: `在分页友链 (${pageUrl}) 成功匹配关键词: "${pageMatched}"`,
+								};
+							}
 						}
 					} catch {}
 				}
-			}
+			} catch {}
+		}
 
-			let checkedPages = 0;
-			for (const pageUrl of paginationUrls) {
-				if (checkedPages >= 2) break;
-				checkedPages++;
-				try {
-					const pageRes = await fetch(pageUrl, {
-						signal: AbortSignal.timeout(4000),
-						headers: BROWSER_HEADERS,
-					});
-					if (pageRes.ok) {
-						const pageHtml = await pageRes.text();
-						const pageMatched = matchKeywordsInContent(pageHtml, keywords);
-						if (pageMatched) {
-							return {
-								status: "found",
-								statusCode: 200,
-								html: pageHtml,
-								message: `在分页友链 (${pageUrl}) 成功匹配关键词: "${pageMatched}"`,
-							};
-						}
-					}
-				} catch {}
+		// E. 终极动态页面渲染兜底：面对任意纯 CSR / SPA / GraphQL / 自定义客户端渲染页面，拉起无头浏览器真实渲染并拦截 JSON 接口
+		if (!options?.disableBrowser) {
+			const browserProbe = await probeWithHeadlessBrowser(url, keywords);
+			if (browserProbe.result) {
+				return browserProbe.result;
 			}
-		} catch {}
+			// 若当前环境无可用浏览器或启动失败，降级尝试 Jina Reader 动态渲染代理
+			if (!browserProbe.rendered) {
+				const jinaFallback = await probeWithJinaRenderFallback(url, keywords);
+				if (jinaFallback) {
+					return jinaFallback;
+				}
+			}
+		}
 
-		// 页面响应正常、深度动态/分页探测后均无关键词
+		// 页面响应正常、深度动态/分页/动态渲染探测后均无关键词
 		if (statusCode === 404) {
 			return {
 				status: "missing",
 				statusCode: 404,
 				html,
-				message: `SPA单页应用(Nginx返回404但带有前端外壳)，已穿透后端API探测，未检索到本站链接 (${url})`,
+				message: `SPA单页应用(Nginx返回404但带有前端外壳)，已穿透后端API与动态渲染探测，未检索到本站链接 (${url})`,
 			};
 		}
 
@@ -841,7 +1502,7 @@ export async function probeUrl(
 			status: "missing",
 			statusCode,
 			html,
-			message: `页面响应正常，经静态正文、动态接口及分页检索均未找到本站关键词 (${url})`,
+			message: `页面响应正常，经静态正文、动态接口、分页及动态渲染检索均未找到本站关键词 (${url})`,
 		};
 	} catch (err: unknown) {
 		const e = err as Error;
@@ -1108,86 +1769,88 @@ export async function runFullAudit(
 		}
 	}
 
-	// 3. 逐个并发执行智能多路径探测
-	await mapConcurrent(testableFriends, MAX_CONCURRENCY, async (friend) => {
-		const siteUrl = friend.siteurl;
+	// 3. 逐个并发执行智能多路径探测（全量巡检期间复用同一个无头浏览器实例并在结束时自动释放）
+	await withSharedBrowserSession(async () => {
+		await mapConcurrent(testableFriends, MAX_CONCURRENCY, async (friend) => {
+			const siteUrl = friend.siteurl;
 
-		const prevRecord: FriendAuditRecord = auditData[siteUrl] || {
-			missingCount: 0,
-			failCount: 0,
-			lastChecked: "",
-			lastStatus: "found",
-			decision: "normal",
-		};
-
-		// 若站长已手工加入白名单，直接跳过检测并保持 whitelisted
-		if (friend.whitelist || prevRecord.decision === "whitelisted") {
-			auditData[siteUrl] = {
-				...prevRecord,
-				decision: "whitelisted",
-				lastChecked: new Date().toISOString(),
+			const prevRecord: FriendAuditRecord = auditData[siteUrl] || {
+				missingCount: 0,
+				failCount: 0,
+				lastChecked: "",
 				lastStatus: "found",
-				lastMessage: "站长白名单免检",
+				decision: "normal",
 			};
-			return;
-		}
 
-		const probeRes = await smartProbeFriend(friend, prevRecord);
-		if (!options.silent) {
-			const tag =
-				probeRes.status === "found"
-					? "✅"
-					: probeRes.status === "protected"
-						? "🛡️"
-						: probeRes.status === "404"
-							? "❌"
-							: "⚠️";
-			console.log(
-				`[friends-audit] ${tag} [${probeRes.status.toUpperCase()}] ${friend.title} -> ${probeRes.targetUrl}`,
-			);
-		}
-		const now = new Date().toISOString();
-
-		let missingCount = prevRecord.missingCount || 0;
-		let failCount = prevRecord.failCount || 0;
-		let protectedCount = prevRecord.protectedCount || 0;
-		let decision: FriendAuditDecision = prevRecord.decision || "normal";
-
-		if (probeRes.status === "found") {
-			missingCount = 0;
-			failCount = 0;
-			protectedCount = 0;
-			// 自动自愈：一旦重新检测到友链，自动解除单向/失联隔离，恢复正常
-			if (
-				decision === "pending" ||
-				decision === "single" ||
-				decision === "quarantined"
-			) {
-				decision = "normal";
+			// 若站长已手工加入白名单，直接跳过检测并保持 whitelisted
+			if (friend.whitelist || prevRecord.decision === "whitelisted") {
+				auditData[siteUrl] = {
+					...prevRecord,
+					decision: "whitelisted",
+					lastChecked: new Date().toISOString(),
+					lastStatus: "found",
+					lastMessage: "站长白名单免检",
+				};
+				return;
 			}
-		} else if (probeRes.status === "protected") {
-			protectedCount += 1;
-			if (protectedCount >= 3 && decision === "normal") decision = "pending";
-		} else if (probeRes.status === "404") {
-			failCount += 1;
-			if (failCount >= 3 && decision === "normal") decision = "pending";
-		} else if (probeRes.status === "missing") {
-			failCount = 0; // 成功探测到正文或 SPA 接口，清除 404 故障计数
-			missingCount += 1;
-			if (missingCount >= 3 && decision === "normal") decision = "pending";
-		}
 
-		auditData[siteUrl] = {
-			missingCount,
-			failCount,
-			protectedCount,
-			lastChecked: now,
-			lastStatus: probeRes.status,
-			lastMessage: probeRes.message,
-			targetUrl: probeRes.targetUrl,
-			decision,
-			decisionTime: prevRecord.decisionTime,
-		};
+			const probeRes = await smartProbeFriend(friend, prevRecord);
+			if (!options.silent) {
+				const tag =
+					probeRes.status === "found"
+						? "✅"
+						: probeRes.status === "protected"
+							? "🛡️"
+							: probeRes.status === "404"
+								? "❌"
+								: "⚠️";
+				console.log(
+					`[friends-audit] ${tag} [${probeRes.status.toUpperCase()}] ${friend.title} -> ${probeRes.targetUrl}`,
+				);
+			}
+			const now = new Date().toISOString();
+
+			let missingCount = prevRecord.missingCount || 0;
+			let failCount = prevRecord.failCount || 0;
+			let protectedCount = prevRecord.protectedCount || 0;
+			let decision: FriendAuditDecision = prevRecord.decision || "normal";
+
+			if (probeRes.status === "found") {
+				missingCount = 0;
+				failCount = 0;
+				protectedCount = 0;
+				// 自动自愈：一旦重新检测到友链，自动解除单向/失联隔离，恢复正常
+				if (
+					decision === "pending" ||
+					decision === "single" ||
+					decision === "quarantined"
+				) {
+					decision = "normal";
+				}
+			} else if (probeRes.status === "protected") {
+				protectedCount += 1;
+				if (protectedCount >= 3 && decision === "normal") decision = "pending";
+			} else if (probeRes.status === "404") {
+				failCount += 1;
+				if (failCount >= 3 && decision === "normal") decision = "pending";
+			} else if (probeRes.status === "missing") {
+				failCount = 0; // 成功探测到正文或 SPA 接口，清除 404 故障计数
+				missingCount += 1;
+				if (missingCount >= 3 && decision === "normal") decision = "pending";
+			}
+
+			auditData[siteUrl] = {
+				missingCount,
+				failCount,
+				protectedCount,
+				lastChecked: now,
+				lastStatus: probeRes.status,
+				lastMessage: probeRes.message,
+				targetUrl: probeRes.targetUrl,
+				decision,
+				decisionTime: prevRecord.decisionTime,
+			};
+		});
 	});
 
 	// 4. 清理已在配置文件中被移除或属于导航类的无效记录（仅当友链总数正常时执行，防止未同步内容仓误清空历史数据）

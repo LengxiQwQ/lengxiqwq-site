@@ -830,8 +830,35 @@ admin.post("/friends/probe-single", authMiddleware, async (c) => {
 				status = "found";
 				lastMessage = `成功匹配关键词: "${matchedKeyword}" (${targetUrl})`;
 			} else if (status !== "protected") {
-				status = "missing";
-				lastMessage = `页面正常但未匹配到本站友链关键词 (${targetUrl})`;
+				// 动态 SPA 渲染兜底：静态 HTML 未匹配到关键词时，尝试通过只读渲染代理获取动态渲染正文
+				let dynamicMatched = "";
+				try {
+					const jinaRes = await fetch(`https://r.jina.ai/${targetUrl}`, {
+						headers: { Accept: "text/plain" },
+						signal: AbortSignal.timeout(8000),
+					});
+					if (jinaRes.ok) {
+						const jinaText = (await jinaRes.text()).replace(
+							/\n#{1,3}\s*(?:评论|留言|Comments?|Guestbook)\b[\s\S]*$/i,
+							"",
+						);
+						const lowerJina = jinaText.toLowerCase();
+						for (const kw of DEFAULT_KEYWORDS) {
+							if (lowerJina.includes(kw.toLowerCase())) {
+								dynamicMatched = kw;
+								break;
+							}
+						}
+					}
+				} catch {}
+
+				if (dynamicMatched) {
+					status = "found";
+					lastMessage = `通过动态渲染代理成功匹配关键词: "${dynamicMatched}" (${targetUrl})`;
+				} else {
+					status = "missing";
+					lastMessage = `页面正常但未匹配到本站友链关键词 (${targetUrl})`;
+				}
 			}
 		}
 	} catch (e: unknown) {

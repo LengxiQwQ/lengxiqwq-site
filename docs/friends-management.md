@@ -59,24 +59,32 @@ flowchart TD
 面对现代前端框架与静态站点生成器（VitePress、Vue 3 SPA、React、Next.js、Nuxt 3、SvelteKit 等），友链往往不直接以纯 HTML 形式呈现，爬虫执行二级前端穿透：
 1. **0 额外网络开销：内联 Hydration 数据脚本快速检索**：
    - 自动扫描 HTML 内联的 `<script type="application/json">` 标签（如 Next.js 的 `__NEXT_DATA__`、Nuxt 3 的 `__NUXT_DATA__`）以及 `window.__INITIAL_STATE__` / `window.__DATA__` 全局挂载，秒级命中预取数据。
-2. **同源前端 JS Bundle 静态嗅探（针对打包内联友链）**：
+2. **同源前端 JS Bundle 静态嗅探与 API 自动反推**：
    - 从页面 `<script src="...">` 与 `<link rel="modulepreload">` 中提取同源脚本产物（全面支持 `.js`、`.mjs`、`.cjs`、`type="module"`）；
-   - 自动排除底层数学库（KaTeX/MathJax）、图表库、语法高亮与通用统计脚本；
-   - 优先探测 `index`、`app`、`friend`、`link` 等主模块，并自动向下追踪代码分割拆分的二级 `*friend*` / `*link*` chunk，极速穿透 SPA 打包产物。
+   - 自动排除底层数学库（KaTeX/MathJax）、图表库、语法高亮、polyfill、webpack runtime 与通用统计脚本；
+   - 按三档相关度排序：最优先探测含 `friend`/`link`/`youlian` 的页面路由 chunk（如 Next.js `/_next/static/chunks/app/friends/page-*.js`），其次探测 `index`/`app`/`main`/`layout`/`api` 模块，并向下追踪二级 `*friend*`/`*link*` chunk；
+   - 除了静态关键词匹配，还会从业务脚本源码中自动提取 API 基址（如 `"/api/v1"`、`"/api/v2"`）与相对友链调用（如 `.get("/friends")`），自动拼装高置信度动态接口地址。
 
-### 第五层：现代博客动态 API 深度穿透
-面对需要通过网络请求加载友链的纯客户端应用，爬虫会自动进行三级动态 API 穿透：
-1. **Mix Space / Shiro 主题专属嗅探**：
-   - 现代很多博主使用 Next.js + Mix Space 架构，其友链数据存放在独立后端的子域名接口（例如 `https://mix-space.xxx.com/api/v2/links`）。
-   - 爬虫会自动从页面 HTML 中提取形如 `https://.../api/v2` 的跨域地址，并自动探测 `mix-space.${domain}/api/v2/links` 与 `api.${domain}/api/v2/links`。
-2. **常见博客系统 API 矩阵遍历**：
-   - 自动探测 `/api/x/get_friends/?cat=0/1/2`（如雨雪冰屋等主题的多分类接口）；
-   - 自动探测 `/api-common/friend-link`（如 Kanako 小窝等 SPA 系统）；
-   - 探测 `/api/friends`、`/api/links`、`/friends.json`、`/youlian.json` 等数十种主流接口。
-3. **页面内脚本抓取**：自动正则提取页面 `<script>` 中的 `fetch(...)` 请求地址。
+### 第五层：现代博客动态 API 深度穿透与通用 JSON 解包
+面对需要通过网络请求加载友链的纯客户端应用，爬虫会自动进行多级动态 API 并发穿透：
+1. **高置信度嗅探优先 + 版本化 RESTful 矩阵**：
+   - 优先并发探测从页面 HTML 与前端 JS Bundle 真实代码嗅探到的接口（如 `/api/v1/friends`）；
+   - 同步覆盖 Mix Space / Shiro 专属接口（`mix-space.${domain}/api/v2/links`、`api.${domain}/api/v2/links`）、现代版本化接口（`/api/v1/{friends,links,friend-links,friend-link}`、`/api/v2/{friends,links,friend-links}`）、`/api/x/get_friends/?cat=0/1/2`、`/api-common/friend-link`、`/api/friends`、`/api/links`、`/friends.json`、`/youlian.json` 等；
+   - 自动拦截内网 SSRF 与评论/申请/鉴权等非友链列表接口。
+2. **通用 JSON 友链列表递归解包与审核门控**：
+   - 支持直接数组以及 `{ items }`、`{ data }`、`{ list }`、`{ records }`、`{ rows }`、`{ results }`、`{ data: { items/list } }`、分类分组嵌套数组（`groups[].links` / `categories[].items`）；
+   - 对列表型 JSON 严格通过 `isApprovedFriendItem` 过滤待审核/隐藏/拒绝条目及博主自身卡片（`is_me`）。
 
 ### 第六层：分页友链探测
-- 针对一页只放少量友链、需要翻页的站点，爬虫自动识别包含 `page/2`、`下一页`、`Next` 等分页链接并深入抓取前 2 页。
+- 针对一页只放少量友链、需要翻页的站点，爬虫自动识别包含 `page/2`、`下一页`、`Next` 等分页链接并深入抓取前 2 页（同样剥离评论区噪声）。
+
+### 第七层：无头浏览器真实动态渲染兜底（终极通用 CSR / SPA 穿透）
+- 若前面 1～6 层极速探测均未命中，爬虫会懒加载启动系统已安装的 Chrome / Chromium / Edge（通过 `puppeteer-core`，GitHub Actions `ubuntu-latest` 原生内置 `/usr/bin/google-chrome`）执行真实页面渲染：
+  1. 拦截所有内网/私有地址请求防 SSRF，跳过图片/音视频/字体资源提速加载；
+  2. 等待 `networkidle2` 并自动滚动触发懒加载；
+  3. 同步采集两路数据：**渲染完成并剔除评论区/表单后的真实 DOM 文本与超链接** + **运行期拦截到的所有合法 JSON 接口响应（走同一套 `isApprovedFriendItem` 过滤）**；
+  4. 全站巡检复用单个浏览器实例并在结束时自动释放；单次探测随用随关不留孤儿进程；
+  5. 若运行环境无本地浏览器可用，自动降级调用 `r.jina.ai` 动态渲染代理。
 
 ### 慢速网络、冷启动与容错机制：
 - **基础超时放宽至 10 秒**：国内许多个人博客部署在家用宽带 NAS、DDNS、内网穿透或海外小主机，首次握手冷启动耗时较长，10 秒超时大幅降低假超时。
