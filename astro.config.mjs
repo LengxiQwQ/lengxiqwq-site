@@ -1,4 +1,3 @@
-import { exec } from "node:child_process";
 import { setMaxListeners } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +17,10 @@ import { pluginLanguageLogo } from "ec-lang-logo"; /* Language Logo */
 import { pluginCollapsible } from "expressive-code-collapsible"; /* Collapsible */
 import { pluginLanguageBadge } from "expressive-code-language-badge"; /* Language Badge */
 import katex from "katex";
+import {
+	createDevContentBridge,
+	runFriendsReciprocalScript,
+} from "./scripts/dev-content-bridge";
 import "katex/dist/contrib/mhchem.mjs"; // 加载 mhchem 扩展
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import rehypeCallouts from "rehype-callouts";
@@ -67,11 +70,23 @@ const adapter = process.env.CF_WORKERS
 		})
 	: undefined;
 
+// 进程内唯一开发期双仓受管桥接（所有开发写 API 与 contentRepoWatcher 共用单一异步串行队列与指纹防抖）
+let sharedBridgeReloadTarget = null;
+const devContentBridge = createDevContentBridge({
+	onConfigReload: (destFilePath) => {
+		sharedBridgeReloadTarget?.ws.send({
+			type: "full-reload",
+			triggeredBy: destFilePath.replace(/\\/g, "/"),
+		});
+	},
+});
+
 // Vite 插件：本地开发环境下处理友链审查裁决与自检巡检请求，避免纯静态模式限制
 function friendsAuditDevApiPlugin() {
 	return {
 		name: "vite-plugin-friends-audit-api",
 		configureServer(server) {
+			sharedBridgeReloadTarget = server;
 			server.middlewares.use((req, res, next) => {
 				const url = req.url?.split("?")[0];
 				if (url !== "/api/friends-audit" && url !== "/api/friends-audit/") {
@@ -117,65 +132,70 @@ function friendsAuditDevApiPlugin() {
 						const { action, siteurl, decision } = body;
 						const auditFile = path.resolve("src/constants/friends-audit.json");
 
-						// 1. 全站自检巡检动作：通过子进程安全调用巡检脚本
+						// 1. 全站自检巡检动作：跨平台无 shell 调用巡检脚本（C-4 + P1-3 透传失败状态）
 						if (action === "run-full-check") {
-							exec("npx tsx scripts/check-friends-reciprocal.ts", (_err) => {
-								let auditData = {};
-								if (fs.existsSync(auditFile)) {
-									try {
-										auditData = JSON.parse(fs.readFileSync(auditFile, "utf-8"));
-									} catch {}
-								}
-								const total = Object.keys(auditData).length;
-								const pending = Object.values(auditData).filter(
-									(r) => r.decision === "pending",
-								).length;
-								const normal = Object.values(auditData).filter(
-									(r) => r.decision === "normal",
-								).length;
-								res.statusCode = 200;
+							const fullResult = await runFriendsReciprocalScript({
+								repoRoot: process.cwd(),
+							});
+							if (!fullResult.ok) {
+								res.statusCode = 500;
 								return res.end(
 									JSON.stringify({
-										success: true,
-										summary: { total, pending, normal },
+										success: false,
+										error: fullResult.error,
 									}),
 								);
-							});
-							return;
+							}
+							let auditData = {};
+							if (fs.existsSync(auditFile)) {
+								try {
+									auditData = JSON.parse(fs.readFileSync(auditFile, "utf-8"));
+								} catch {}
+							}
+							const total = Object.keys(auditData).length;
+							const pending = Object.values(auditData).filter(
+								(r) => r.decision === "pending",
+							).length;
+							const normal = Object.values(auditData).filter(
+								(r) => r.decision === "normal",
+							).length;
+							res.statusCode = 200;
+							return res.end(
+								JSON.stringify({
+									success: true,
+									summary: { total, pending, normal },
+								}),
+							);
 						}
 
-						// 2. 单站现场重测动作：直接复用统一巡检脚本的单站探测引擎
+						// 2. 单站现场重测动作：直接复用统一巡检脚本的单站探测引擎（C-4：数组参数防注入与 Windows ENOENT）
 						if (action === "probe-single") {
-							if (!siteurl) {
+							const trimmedSiteUrl =
+								typeof siteurl === "string" ? siteurl.trim() : "";
+							if (!trimmedSiteUrl) {
 								res.statusCode = 400;
 								return res.end(JSON.stringify({ error: "Missing siteurl" }));
 							}
-							const targetParam = body.targetUrl?.trim()
-								? ` --target "${body.targetUrl.trim()}"`
-								: "";
-							exec(
-								`npx tsx scripts/check-friends-reciprocal.ts --site "${siteurl}"${targetParam}`,
-								(err) => {
-									let auditData = {};
-									if (fs.existsSync(auditFile)) {
-										try {
-											auditData = JSON.parse(
-												fs.readFileSync(auditFile, "utf-8"),
-											);
-										} catch {}
-									}
-									res.statusCode = err ? 500 : 200;
-									return res.end(
-										JSON.stringify({
-											success: !err,
-											siteurl,
-											record: auditData[siteurl] || null,
-											error: err ? String(err) : undefined,
-										}),
-									);
-								},
+							const probeResult = await runFriendsReciprocalScript({
+								repoRoot: process.cwd(),
+								siteurl: trimmedSiteUrl,
+								targetUrl: body.targetUrl ? String(body.targetUrl) : undefined,
+							});
+							let auditData = {};
+							if (fs.existsSync(auditFile)) {
+								try {
+									auditData = JSON.parse(fs.readFileSync(auditFile, "utf-8"));
+								} catch {}
+							}
+							res.statusCode = probeResult.ok ? 200 : 500;
+							return res.end(
+								JSON.stringify({
+									success: probeResult.ok,
+									siteurl: trimmedSiteUrl,
+									record: auditData[trimmedSiteUrl] || null,
+									error: probeResult.ok ? undefined : probeResult.error,
+								}),
 							);
-							return;
 						}
 
 						// 3. 修改自定义友链地址
@@ -218,82 +238,33 @@ function friendsAuditDevApiPlugin() {
 							);
 						}
 
-						// 4. 本地添加新友链动作
+						// 4. 本地添加新友链动作：严格经 dev-content-bridge 写绑定内容仓并同步主仓受管清单，绝不双写或回落改主仓模板
 						if (action === "add-friend") {
-							const {
-								title: fTitle,
-								desc: fDesc,
-								imgurl: fImg,
-								tags: fTags,
-								friendPageUrl: fCheck,
-							} = body;
-							if (!fTitle || !siteurl) {
-								res.statusCode = 400;
+							const result = await devContentBridge.addFriendToContentSource({
+								title: String(body.title || ""),
+								desc: body.desc ? String(body.desc) : "",
+								siteurl: String(siteurl || ""),
+								imgurl: body.imgurl ? String(body.imgurl) : "",
+								tags: Array.isArray(body.tags) ? body.tags : undefined,
+								friendPageUrl: body.friendPageUrl
+									? String(body.friendPageUrl)
+									: "",
+								addedAt: body.addedAt ? String(body.addedAt) : undefined,
+							});
+							res.statusCode = result.status;
+							if (!result.ok) {
 								return res.end(
-									JSON.stringify({ error: "Missing title or siteurl" }),
+									JSON.stringify({
+										error: result.error,
+										reason: result.reason,
+									}),
 								);
 							}
-
-							const contentConfigPath = path.resolve(
-								"../lengxiqwq-site-content/config/friendsConfig.ts",
-							);
-							const localConfigPath = path.resolve(
-								"src/config/friendsConfig.ts",
-							);
-							const targetPaths = [contentConfigPath, localConfigPath].filter(
-								(p) => fs.existsSync(p),
-							);
-
-							const tagsArr =
-								Array.isArray(fTags) && fTags.length > 0 ? fTags : ["博客"];
-							const newEntry = `\t{\n\t\ttitle: ${JSON.stringify(fTitle)},\n\t\tdesc: ${JSON.stringify(fDesc || "")},\n\t\tsiteurl: ${JSON.stringify(siteurl)},\n\t\tfriendPageUrl: ${JSON.stringify(fCheck || "")},\n\t\tfeedUrl: "",\n\t\timgurl: ${JSON.stringify(fImg || "")},\n\t\tscreenshot: "",\n\t\temail: "",\n\t\ttags: [${tagsArr.map((t) => JSON.stringify(t)).join(", ")}],\n\t\tweight: 1,\n\t\tenabled: true,\n\t},`;
-
-							const pattern =
-								/export const friendsConfig: FriendLink\[\] = \[([\s\S]*?)\];/;
-
-							for (const targetPath of targetPaths) {
-								const original = fs.readFileSync(targetPath, "utf-8");
-								if (!original.includes(siteurl) && pattern.test(original)) {
-									const updated = original.replace(pattern, (_m, inner) => {
-										const trimmed = inner.trim();
-										if (!trimmed) {
-											return `export const friendsConfig: FriendLink[] = [\n${newEntry}\n];`;
-										}
-										return `export const friendsConfig: FriendLink[] = [\n\t${trimmed}\n${newEntry}\n];`;
-									});
-									fs.writeFileSync(targetPath, updated, "utf-8");
-								}
-							}
-
-							// 顺带更新 auditFile
-							let auditData = {};
-							if (fs.existsSync(auditFile)) {
-								try {
-									auditData = JSON.parse(fs.readFileSync(auditFile, "utf-8"));
-								} catch {}
-							}
-							auditData[siteurl] = {
-								missingCount: 0,
-								failCount: 0,
-								protectedCount: 0,
-								lastChecked: new Date().toISOString(),
-								lastStatus: "found",
-								lastMessage: "站长在控制台添加",
-								targetUrl: fCheck || siteurl,
-								decision: "normal",
-							};
-							fs.writeFileSync(
-								auditFile,
-								JSON.stringify(auditData, null, "\t"),
-								"utf-8",
-							);
-
-							res.statusCode = 200;
 							return res.end(
 								JSON.stringify({
 									success: true,
-									message: `🎉 友链《${fTitle}》添加成功！`,
-									data: { siteurl, title: fTitle },
+									message: result.message,
+									data: result.data,
 								}),
 							);
 						}
@@ -363,6 +334,7 @@ function wallpaperHuePresetsDevApiPlugin() {
 	return {
 		name: "vite-plugin-wallpaper-hue-presets-api",
 		configureServer(server) {
+			sharedBridgeReloadTarget = server;
 			server.middlewares.use((req, res, next) => {
 				const url = req.url?.split("?")[0];
 				if (
@@ -400,36 +372,16 @@ function wallpaperHuePresetsDevApiPlugin() {
 				}
 
 				if (req.method === "GET") {
-					const targetPath = fs.existsSync(
-						path.resolve(
-							"../lengxiqwq-site-content/config/backgroundWallpaper.ts",
-						),
-					)
-						? path.resolve(
-								"../lengxiqwq-site-content/config/backgroundWallpaper.ts",
-							)
-						: path.resolve("src/config/backgroundWallpaper.ts");
-					try {
-						const content = fs.readFileSync(targetPath, "utf-8");
-						const match = content.match(
-							/wallpaperHuePresets:\s*\{([\s\S]*?)\},?/,
-						);
-						const presets = {};
-						if (match?.[1]) {
-							const lines = match[1].split("\n");
-							for (const line of lines) {
-								const lineMatch = line.match(/["']([^"']+)["']\s*:\s*(\d+)/);
-								if (lineMatch) {
-									presets[lineMatch[1]] = Number(lineMatch[2]);
-								}
-							}
-						}
-						res.setHeader("Content-Type", "application/json");
-						return res.end(JSON.stringify({ success: true, presets }));
-					} catch (e) {
-						res.statusCode = 500;
-						return res.end(JSON.stringify({ error: String(e) }));
+					const readResult =
+						devContentBridge.readWallpaperHuePresetsFromContentSource();
+					res.setHeader("Content-Type", "application/json");
+					res.statusCode = readResult.status;
+					if (!readResult.ok) {
+						return res.end(JSON.stringify({ error: readResult.error }));
 					}
+					return res.end(
+						JSON.stringify({ success: true, presets: readResult.presets }),
+					);
 				}
 
 				let bodyStr = "";
@@ -440,92 +392,24 @@ function wallpaperHuePresetsDevApiPlugin() {
 					res.setHeader("Content-Type", "application/json");
 					try {
 						const body = JSON.parse(bodyStr || "{}");
-						const { presets } = body;
-						if (!presets || typeof presets !== "object") {
-							res.statusCode = 400;
-							return res.end(JSON.stringify({ error: "Invalid presets data" }));
+						const saveResult =
+							await devContentBridge.saveWallpaperHuePresetsToContentSource(
+								body.presets,
+							);
+						res.statusCode = saveResult.status;
+						if (!saveResult.ok) {
+							return res.end(
+								JSON.stringify({
+									error: saveResult.error,
+									reason: saveResult.reason,
+								}),
+							);
 						}
-
-						const contentRepoPath = path.resolve(
-							"../lengxiqwq-site-content/config/backgroundWallpaper.ts",
-						);
-						const mainRepoPath = path.resolve(
-							"src/config/backgroundWallpaper.ts",
-						);
-						// 若存在私有内容仓，遵循 Rule 0 仅写入内容仓，依靠 contentRepoWatcher 自动热同步；仅在单代码仓时写入自身
-						const targetPaths = fs.existsSync(contentRepoPath)
-							? [contentRepoPath]
-							: [mainRepoPath];
-
-						// 先从现有配置文件中提取已有预设，与传入的数据智能合并，保证已有壁纸预设不丢失
-						const existingPresets = {};
-						const refPath = fs.existsSync(targetPaths[0])
-							? targetPaths[0]
-							: targetPaths[1];
-						if (fs.existsSync(refPath)) {
-							try {
-								const existingContent = fs.readFileSync(refPath, "utf-8");
-								const match = existingContent.match(
-									/wallpaperHuePresets:\s*\{([\s\S]*?)\},?/,
-								);
-								if (match?.[1]) {
-									for (const line of match[1].split("\n")) {
-										const lineMatch = line.match(
-											/["']([^"']+)["']\s*:\s*(\d+)/,
-										);
-										if (lineMatch) {
-											existingPresets[lineMatch[1]] = Number(lineMatch[2]);
-										}
-									}
-								}
-							} catch {}
-						}
-
-						const mergedPresets = { ...existingPresets, ...presets };
-						const formattedPresets = Object.entries(mergedPresets)
-							.map(([k, v]) => `\t\t"${k}": ${v},`)
-							.join("\n");
-						const presetBlock = `\twallpaperHuePresets: {\n${formattedPresets}\n\t},`;
-
-						let updatedCount = 0;
-						for (const targetPath of targetPaths) {
-							if (fs.existsSync(targetPath)) {
-								let content = fs.readFileSync(targetPath, "utf-8");
-								if (content.includes("wallpaperHuePresets:")) {
-									content = content.replace(
-										/wallpaperHuePresets:\s*\{[\s\S]*?\},?/,
-										presetBlock,
-									);
-								} else if (content.includes("src: {")) {
-									const srcMatch = content.match(/src:\s*\{[\s\S]*?\n\t\},/);
-									if (srcMatch) {
-										content = content.replace(
-											srcMatch[0],
-											`${srcMatch[0]}\n${presetBlock}`,
-										);
-									} else {
-										content = content.replace(
-											/export const backgroundWallpaper[^{]*\{/,
-											`$&\n${presetBlock}`,
-										);
-									}
-								} else {
-									content = content.replace(
-										/export const backgroundWallpaper[^{]*\{/,
-										`$&\n${presetBlock}`,
-									);
-								}
-								fs.writeFileSync(targetPath, content, "utf-8");
-								updatedCount++;
-							}
-						}
-
-						res.statusCode = 200;
 						return res.end(
 							JSON.stringify({
 								success: true,
-								count: Object.keys(presets).length,
-								updatedFiles: updatedCount,
+								count: saveResult.count,
+								updatedFiles: saveResult.updatedFiles,
 							}),
 						);
 					} catch (e) {
@@ -589,58 +473,10 @@ function chatWallpapersDevApiPlugin() {
 			req.on("error", reject);
 		});
 
-	const formatWallpapersTsBlock = (cfg) => {
-		const slots = ["left", "center", "right", "input"];
-		const validSlotSet = new Set(slots);
-		const normalizedItems = (cfg.items || []).map((item) => {
-			const itemSlot = validSlotSet.has(item.slot) ? item.slot : "center";
-			return { ...item, slot: itemSlot };
-		});
-		const defaultLines = slots
-			.map((s) => {
-				const cand = cfg.defaults?.[s] ?? "";
-				const valid = normalizedItems.some(
-					(i) => i.id === cand && i.slot === s,
-				);
-				return `\t\t\t${s}: ${JSON.stringify(valid ? cand : "")},`;
-			})
-			.join("\n");
-		const itemBlocks = normalizedItems
-			.map((item) => {
-				return [
-					"\t\t\t{",
-					`\t\t\t\tid: ${JSON.stringify(String(item.id || ""))},`,
-					`\t\t\t\tslot: ${JSON.stringify(item.slot)},`,
-					`\t\t\t\tname: ${JSON.stringify(String(item.name || "未命名壁纸"))},`,
-					`\t\t\t\tsrc: ${JSON.stringify(String(item.src || ""))},`,
-					`\t\t\t\tmode: ${JSON.stringify(item.mode === "sticker" ? "sticker" : "wallpaper")},`,
-					`\t\t\t\tfit: ${JSON.stringify(item.fit === "contain" ? "contain" : "cover")},`,
-					`\t\t\t\topacity: ${Number(item.opacity ?? 0.2)},`,
-					`\t\t\t\tscale: ${Number(item.scale ?? 1)},`,
-					`\t\t\t\toffsetX: ${Math.round(Number(item.offsetX ?? 0))},`,
-					`\t\t\t\toffsetY: ${Math.round(Number(item.offsetY ?? 0))},`,
-					`\t\t\t\tblurEnabled: ${Boolean(item.blurEnabled)},`,
-					`\t\t\t\tblur: ${Number(item.blur ?? 8)},`,
-					"\t\t\t},",
-				].join("\n");
-			})
-			.join("\n");
-		return [
-			"\twallpapers: {",
-			`\t\tdefaultOpacity: ${Number(cfg.defaultOpacity ?? 0.2)},`,
-			"\t\tdefaults: {",
-			defaultLines,
-			"\t\t},",
-			"\t\titems: [",
-			itemBlocks,
-			"\t\t],",
-			"\t},",
-		].join("\n");
-	};
-
 	return {
 		name: "vite-plugin-chat-wallpapers-api",
 		configureServer(server) {
+			sharedBridgeReloadTarget = server;
 			server.middlewares.use(async (req, res, next) => {
 				const url = req.url?.split("?")[0];
 				const isSaveConfig =
@@ -653,145 +489,48 @@ function chatWallpapersDevApiPlugin() {
 				if (!checkLocalOrigin(req, res)) return;
 
 				res.setHeader("Content-Type", "application/json");
-				const contentRoot = fs.existsSync(
-					path.resolve("../lengxiqwq-site-content/config/chatConfig.ts"),
-				)
-					? path.resolve("../lengxiqwq-site-content")
-					: null;
-				const targetConfigPath = contentRoot
-					? path.join(contentRoot, "config", "chatConfig.ts")
-					: path.resolve("src/config/chatConfig.ts");
-
 				try {
 					if (isUpload) {
 						const body = await readJsonBody(req);
-						const rawSlot = String(body.slot || "");
-						const validSlots = new Set(["left", "center", "right", "input"]);
-						if (!validSlots.has(rawSlot)) {
-							res.statusCode = 400;
+						const uploadRes =
+							await devContentBridge.uploadChatWallpaperToContentSource({
+								slot: String(body.slot || ""),
+								name: body.name ? String(body.name) : undefined,
+								filename: body.filename ? String(body.filename) : undefined,
+								dataUrl: String(body.dataUrl || ""),
+								transform: body.transform || {},
+							});
+						res.statusCode = uploadRes.status;
+						if (!uploadRes.ok) {
 							return res.end(
-								JSON.stringify({ error: "Invalid wallpaper slot" }),
+								JSON.stringify({
+									error: uploadRes.error,
+									reason: uploadRes.reason,
+								}),
 							);
 						}
-						const slot = rawSlot;
-						const rawName = String(body.name || body.filename || slot).trim();
-						const displayName =
-							rawName.replace(/\.[^.]+$/, "").slice(0, 32) || `${slot}-bg`;
-						const dataUrl = String(body.dataUrl || "");
-						const match = dataUrl.match(
-							/^data:image\/[^;]+;base64,([A-Za-z0-9+/=]+)$/,
+						return res.end(
+							JSON.stringify({ success: true, item: uploadRes.item }),
 						);
-						if (!match) {
-							res.statusCode = 400;
-							return res.end(JSON.stringify({ error: "Invalid image data" }));
-						}
-
-						const slugBase =
-							displayName
-								.toLowerCase()
-								.replace(/[^a-z0-9_-]+/g, "-")
-								.replace(/^-+|-+$/g, "") || `chat-${slot}`;
-						const id = `${slot}-${slugBase}-${Date.now().toString(36)}`;
-						const filename = `${id}.webp`;
-						const destSubpath = path.join(
-							"public",
-							"wallpapers",
-							"chat",
-							slot,
-							filename,
-						);
-						const thumbSubpath = path.join(
-							"public",
-							"wallpapers",
-							"chat",
-							slot,
-							"thumbs",
-							filename,
-						);
-						const primaryOut = contentRoot
-							? path.join(contentRoot, destSubpath)
-							: path.resolve(destSubpath);
-						const primaryThumbOut = contentRoot
-							? path.join(contentRoot, thumbSubpath)
-							: path.resolve(thumbSubpath);
-
-						const { default: sharp } = await import("sharp");
-						const inputBuf = Buffer.from(match[1], "base64");
-						const maxW = slot === "center" ? 1920 : 1440;
-						const maxH = 1440;
-						const pipeline = sharp(inputBuf).rotate().resize({
-							width: maxW,
-							height: maxH,
-							fit: "inside",
-							withoutEnlargement: true,
-						});
-						fs.mkdirSync(path.dirname(primaryOut), { recursive: true });
-						await pipeline.webp({ quality: 86, effort: 5 }).toFile(primaryOut);
-
-						fs.mkdirSync(path.dirname(primaryThumbOut), { recursive: true });
-						await sharp(inputBuf)
-							.rotate()
-							.resize({
-								width: 320,
-								withoutEnlargement: true,
-							})
-							.webp({ quality: 75, effort: 5 })
-							.toFile(primaryThumbOut);
-
-						if (contentRoot) {
-							const localMirror = path.resolve(destSubpath);
-							fs.mkdirSync(path.dirname(localMirror), { recursive: true });
-							fs.copyFileSync(primaryOut, localMirror);
-
-							const localThumbMirror = path.resolve(thumbSubpath);
-							fs.mkdirSync(path.dirname(localThumbMirror), { recursive: true });
-							fs.copyFileSync(primaryThumbOut, localThumbMirror);
-						}
-
-						const t = body.transform || {};
-						const item = {
-							id,
-							slot,
-							name: displayName,
-							src: `/wallpapers/chat/${slot}/${filename}`,
-							thumbSrc: `/wallpapers/chat/${slot}/thumbs/${filename}`,
-							mode: t.mode === "sticker" ? "sticker" : "wallpaper",
-							fit: t.fit === "contain" ? "contain" : "cover",
-							opacity: Number(t.opacity ?? 0.2),
-							scale: Number(t.scale ?? 1),
-							offsetX: Math.round(Number(t.offsetX ?? 0)),
-							offsetY: Math.round(Number(t.offsetY ?? 0)),
-							blurEnabled: Boolean(t.blurEnabled),
-							blur: Number(t.blur ?? 8),
-						};
-
-						res.statusCode = 200;
-						return res.end(JSON.stringify({ success: true, item }));
 					}
 
 					const body = await readJsonBody(req, 2 * 1024 * 1024);
-					const wallpapers = body.wallpapers;
-					if (!wallpapers || !Array.isArray(wallpapers.items)) {
-						res.statusCode = 400;
+					const saveRes =
+						await devContentBridge.saveChatWallpapersConfigToContentSource(
+							body.wallpapers,
+						);
+					res.statusCode = saveRes.status;
+					if (!saveRes.ok) {
 						return res.end(
-							JSON.stringify({ error: "Invalid wallpapers config" }),
+							JSON.stringify({
+								error: saveRes.error,
+								reason: saveRes.reason,
+							}),
 						);
 					}
-
-					let content = fs.readFileSync(targetConfigPath, "utf-8");
-					const block = formatWallpapersTsBlock(wallpapers);
-					if (/\twallpapers:\s*\{[\s\S]*?\n\t\},/.test(content)) {
-						content = content.replace(
-							/\twallpapers:\s*\{[\s\S]*?\n\t\},/,
-							block,
-						);
-					} else {
-						content = content.replace(/\n\};/, `\n${block}\n};`);
-					}
-					fs.writeFileSync(targetConfigPath, content, "utf-8");
-
-					res.statusCode = 200;
-					return res.end(JSON.stringify({ success: true, wallpapers }));
+					return res.end(
+						JSON.stringify({ success: true, wallpapers: saveRes.wallpapers }),
+					);
 				} catch (e) {
 					res.statusCode = 500;
 					return res.end(JSON.stringify({ error: String(e) }));
@@ -851,124 +590,42 @@ function devServerLockPlugin() {
 	};
 }
 
-// Vite 插件：本地开发时实时监听私有内容仓，变动时自动热同步并刷新页面
+// Vite 插件：本地开发时实时监听私有内容仓，统一经 dev-content-bridge 串行走受管物化清单同步
 function contentRepoWatcher() {
 	return {
 		name: "vite-plugin-content-repo-watcher",
 		configureServer(server) {
-			let contentDir = process.env.CONTENT_DIR;
-			if (!contentDir) {
-				const sibling = path.resolve("../lengxiqwq-site-content");
-				if (fs.existsSync(sibling)) {
-					contentDir = sibling;
-				}
-			}
-			if (!contentDir || !fs.existsSync(contentDir)) {
+			sharedBridgeReloadTarget = server;
+			const watcherHandle = devContentBridge.createManagedContentWatcherHandler(
+				{
+					onConfigReload: (destFilePath) => {
+						server.ws.send({
+							type: "full-reload",
+							triggeredBy: destFilePath.replace(/\\/g, "/"),
+						});
+					},
+				},
+			);
+			if (!watcherHandle.contentDir) {
 				return;
 			}
 
-			const resolvedDir = path.resolve(contentDir);
-			server.watcher.add(resolvedDir);
-
-			// 防抖与去重映射表，避免 Windows 下多重事件引发并发与重复 I/O
-			const debounceTimers = new Map();
-
-			const syncTarget = (filePath) => {
-				const rel = path.relative(resolvedDir, filePath);
-				if (
-					rel.startsWith(".git") ||
-					rel.startsWith("node_modules") ||
-					rel.endsWith(".DS_Store") ||
-					rel.endsWith("Thumbs.db")
-				) {
-					return;
+			server.watcher.add(watcherHandle.contentDir);
+			server.watcher.on("change", (filePath) =>
+				watcherHandle.handleEvent("change", filePath),
+			);
+			server.watcher.on("add", (filePath) =>
+				watcherHandle.handleEvent("add", filePath),
+			);
+			server.watcher.on("unlink", (filePath) =>
+				watcherHandle.handleEvent("unlink", filePath),
+			);
+			server.httpServer?.once("close", () => {
+				watcherHandle.dispose();
+				if (sharedBridgeReloadTarget === server) {
+					sharedBridgeReloadTarget = null;
 				}
-
-				let dest = null;
-				let isConfig = false;
-
-				if (rel.startsWith(`content${path.sep}`) || rel === "content") {
-					dest = path.resolve("src", rel);
-				} else if (rel.startsWith(`config${path.sep}`) || rel === "config") {
-					dest = path.resolve("src", rel);
-					isConfig = true;
-				} else if (rel.startsWith(`public${path.sep}`) || rel === "public") {
-					const sub = rel.slice("public".length + 1);
-					dest = path.resolve("public", sub);
-				}
-
-				if (!dest) return;
-
-				// 100ms 防抖，合并 Windows 短时间内的多重写入/元数据触发
-				if (debounceTimers.has(filePath)) {
-					clearTimeout(debounceTimers.get(filePath));
-				}
-
-				debounceTimers.set(
-					filePath,
-					setTimeout(() => {
-						debounceTimers.delete(filePath);
-						try {
-							if (fs.existsSync(filePath)) {
-								const stat = fs.statSync(filePath);
-								if (stat.isDirectory()) {
-									fs.mkdirSync(dest, { recursive: true });
-								} else {
-									// 检查目标文件是否已存在且内容一致，若未实质变更则跳过，杜绝冗余 I/O
-									if (fs.existsSync(dest)) {
-										try {
-											const destStat = fs.statSync(dest);
-											if (
-												stat.size === destStat.size &&
-												Math.abs(stat.mtimeMs - destStat.mtimeMs) < 50
-											) {
-												return;
-											}
-											const srcBuf = fs.readFileSync(filePath);
-											const destBuf = fs.readFileSync(dest);
-											if (srcBuf.equals(destBuf)) {
-												return;
-											}
-										} catch {
-											// 忽略比对异常，直接降级为覆盖写入
-										}
-									}
-
-									fs.mkdirSync(path.dirname(dest), { recursive: true });
-									fs.copyFileSync(filePath, dest);
-									console.log(
-										`[content-watcher] Synced: ${rel} -> ${path.relative(process.cwd(), dest)}`,
-									);
-								}
-							} else if (fs.existsSync(dest)) {
-								fs.rmSync(dest, { recursive: true, force: true });
-								console.log(
-									`[content-watcher] Removed: ${path.relative(process.cwd(), dest)}`,
-								);
-							}
-
-							// 细粒度刷新分流策略：
-							// 1. 内容文件（Markdown/MDX 等）：由 Astro 7 原生 Content Layer (glob-loader)
-							//    自动捕获 src/content/ 的变更做增量热更，绝对严禁触发全局 full-reload！
-							// 2. 静态资源（public/）：由 Vite 原生静态监听处理。
-							// 3. 全局配置文件（config/）：注入 triggeredBy 精确源路径通知 Vite，
-							//    仅局部重载依赖该配置的组件，彻底阻断全站雪崩式并发死锁。
-							if (isConfig) {
-								server.ws.send({
-									type: "full-reload",
-									triggeredBy: dest.replace(/\\/g, "/"),
-								});
-							}
-						} catch (err) {
-							console.error("[content-watcher] Sync error:", err);
-						}
-					}, 100),
-				);
-			};
-
-			server.watcher.on("change", syncTarget);
-			server.watcher.on("add", syncTarget);
-			server.watcher.on("unlink", syncTarget);
+			});
 		},
 	};
 }

@@ -47,6 +47,15 @@ export async function resetContent(silent = false): Promise<void> {
 				console.error(
 					`[content:reset] 🛑 未找到物化清单 (${result.manifestPath})，已安全中止重置（fail-closed，拒绝宽泛清理或回写内容仓）。`,
 				);
+			} else if (result.reason === "missing-baseline-head") {
+				console.error(
+					"[content:reset] 🛑 物化清单缺少有效 Git HEAD 基准提交（missing-baseline-head），已安全中止重置：",
+				);
+				for (const conflict of result.conflicts) {
+					console.error(
+						`  - [${conflict.reason}] ${conflict.relPath}${conflict.detail ? ` (${conflict.detail})` : ""}`,
+					);
+				}
 			} else if (result.reason === "baseline-head-moved") {
 				console.error(
 					"[content:reset] 🛑 检测到 Git HEAD 相对物化基准已移动，已安全中止重置以免覆盖新提交：",
