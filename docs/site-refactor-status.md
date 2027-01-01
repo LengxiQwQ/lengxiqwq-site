@@ -4,15 +4,14 @@
 
 ## 当前交接
 
-- **当前阶段与下一步**：外部独立架构终审整改 **全部 9 项（A1–A4、B1–B5）、4 个波次与重开阶段 1–8 均已全部完成并通过全新独立只读审查（R17 / R19 / R21 / R22 / R25 / R28 / R30 / R33 / R35 / R37 / R39 全部通过，最终整轮冻结指纹 `aff714f1+482856b8fc3d`）**。全部改动仅保留于本地工作区（未构建、未暂存、未提交、未推送、未部署），现停靠本地交付态，等待用户另行发起第二轮外部独立架构终审。
+- **当前阶段与下一步（C03 已按用户单次授权提交推送，工程发布仍维持 `BLOCKED`）**：对应 Codex R03 复审（[site-audit-codex-5cfcd6fb-r03.md](site-audit-codex-5cfcd6fb-r03.md)，裁决 `CHANGES_REQUIRED`）的 **BLOG-ARCH-C-C03** 整改已完成 Batch 0（设计复审 `R-C03-DES-V2` `有条件通过`）、Batch 1a/1b/2a/2b/3a/3b-Core/3b-UI/4a/4b（对应 **F01–F12、F14**，全部 9 个代码批次由全新最高阶独立只读审查代理复验至 `通过`/`有条件通过`，**0 P0 / 0 P1**）、全量跨模块独立集成审查（`R-C03-INT`：`有条件通过`，0 P0 / 0 P1 / 5 非阻塞 P2）、Batch 6 文档脱敏与台账收口（**F15**）及终稿独立交付审查（`R-C03-FINAL`：`有条件通过`，0 P0 / 0 P1），并完成全量只读离线工具链门禁（`pnpm test:refactor` 194/194、`pnpm type-check` 0 错、`astro check` 468 文件 0 错 0 警告、`biome check` 36/36 文件 0 错、`git diff --check` 34 份已跟踪修改文件 0 告警、3 份新增与 2 份文档 0 行尾空白）。**Batch 5（F13 / C3 三端布局与聊天视口）、隔离 Chrome 30+ 组合实测、真机与本地生产构建因本地 `4321` 端口未监听且规则禁止擅自启停服务/本地构建，明确处于 `BLOCKED / 未验` 状态，绝不判 `RELEASE_PASS`。** 按用户本次单次推送部署授权，已将 37 份冻结代码与测试候选（聚合 SHA-256 `1a740e70d8797a69f94332741534bc7e012fe005d0939ae4955eb7550abd1969`）分批提交为 `a4b25e55`（6 文件）与 `2027b72a`（31 文件），并随本台账、[site-audit-antigravity-5cfcd6fb-c03.md](site-audit-antigravity-5cfcd6fb-c03.md) 及两份 R03 原件归档提交推送主仓 `main`（零夹带 189 项本地同步影子、零触碰内容仓），供 Codex R04 按精确提交复审。
 - **基线版本、工作区既有变更、环境、允许验证范围**：
-  - 主仓基线 `HEAD`：`aff714f131c7fe01dd03e9ad9d33430a81e7ba3e`（`aff714f1 merge: 同步远端巡检提交并合入多主题改版至 main`）
-  - 工作区既有变更：协作与重构文档更新（`AGENTS.md`、`docs/*`、`README.md` 等）及本地开发同步影子（`src/content/*`、`src/config/*`、`public/*`），均完整保留不清理。
-  - 内容仓（`../lengxiqwq-site-content`）：`main...origin/main` 干净，仅只读核对，本次不修改。
-  - 运行环境：Windows PowerShell 5.1，Node `v24.20.0`，`@swup/astro@1.8.0`，`swup@4.9.2`，本地 `pnpm dev`（端口 `4321`，PID `9308`）持续运行中；Chrome DevTools MCP 已连通本机 Chrome，所有浏览器实测均在 `background: true` + 独立 `isolatedContext` 标签页完成并及时关闭。
-  - 允许验证范围：只读静态检查（`pnpm type-check`、`pnpm check:only`、`pnpm exec biome check <路径>`、只读自动化单元测试 `tsx --test`）与隔离后台 Chrome 三端真实点击；**严格禁止**启停 `pnpm dev`、执行 `pnpm build` / `pnpm check` / `pnpm lint` / `pnpm format` / 同步脚本或任何 Git 暂存/提交/推送操作。
-  - 基线静态结果：`pnpm type-check` 通过（0 errors）；`pnpm check:only` 通过（437 files, 0 errors, 0 warnings, 19 hints）；核心目录 `biome check` 通过（78 files, 0 issues）。
-- **当前分工与独占文件**：
+  - R03 原受审基线：`main@5cfcd6fb6b3ec8683ad7313654cb0070db27ee68`；当前主仓 `HEAD`：`e7edfd4ba06af15fb000d9b71443adb74f745c5a`（相对 `5cfcd6fb` 多出 3 笔用户友链/巡检同步提交 `d3f8952e`、`01a10805`、`e7edfd4b`，共涉 15 份友链与巡检文件，与 C03 37 份候选文件零交集；注：`R-C03-INT` 与 `R-C03-FINAL` 审阅时主仓为 `01a10805`，随后用户提交了原工作区 11 份友链改动形成 `e7edfd4b`，磁盘字节与 37 份候选零变动）；
+  - 工作区既有变更完整保留：2 份保留原件的 R03 外部报告及 189 项本地同步影子（`public/` 82、`src/config/` 26、`src/content/` 81），C03 零触碰、零清理；
+  - 相邻内容仓（`../lengxiqwq-site-content`）：`HEAD b407f0841068fe4ab7355cf9653e60590c719e2c`（工作区干净 `CONTENT_DIRTY=0`），C03 仅只读核对，零改动；
+  - 当前运行环境与门禁边界：本地 `4321` 端口未监听（`Port4321Listening=False`），严格遵守不启停 `pnpm dev`、不执行 `pnpm build` / `pnpm check` / `pnpm lint` / `pnpm format` / 实仓同步脚本、不暂存/提交/推送/部署；仅执行纯只读静态与离线自动化验证。
+  - 历史第二轮架构整改（R01–R39，`aff714f1+482856b8fc3d`）完整记录保留于下方不删改。
+- **当前分工与独占文件**（第二轮分工基线；C03 实际按 R03 执行单第 3 节逐批串行移交写锁，详见下方第三轮表）：
   - 总负责人（核心与集成）：`astro.config.mjs`、`package.json`（仅测试脚本）、`src/layouts/`、`src/core/`、`src/services/`、`src/themes/{contracts,registry.ts,wallpaperBinding.ts,families/}`、`src/utils/swup-*`、`src/utils/setting-utils.ts`、`src/utils/color-extract-utils.ts`、`src/components/layout/{BrowserChrome.astro,WallpaperSection.astro,SiteOverlayHost.svelte}`、`src/components/controls/DisplaySettingsIntegrated.svelte`、`src/components/home-themes/{HomeThemeInit.astro,ThemeChromeSlot.svelte,SiteStyleSwitcher.svelte,HomeThemeHost.svelte,registry.ts,state.ts,routes.ts,contract.ts,services/*}`、`src/components/home-themes/macaron/buildShellData.ts`、`src/styles/pages-bundle.css`、`tests/refactor/`、`docs/site-refactor-status.md`、`docs/site-architecture.md`。
   - 实现子代理 A（界面家族与皮肤）：`src/components/layout/`（除 `BrowserChrome.astro`、`WallpaperSection.astro`、`SiteOverlayHost.svelte`）、`src/components/widget/`、`src/components/controls/`（除 `DisplaySettingsIntegrated.svelte`）、`src/components/home-themes/{macaron,skins}/`（除 `buildShellData.ts`）、`src/styles/home-themes/`（含 `kit.css` 与 `isolation.css`）。
   - 实现子代理 B（聊天工作区）：`src/pages/chat.astro`、`src/components/pages/chat/`、`src/styles/pages/chat.css`、`src/styles/pages/chat/` 及聊天专属测试。
@@ -20,7 +19,7 @@
 - **站点壁纸策略（已由用户于 2026-12-31 拍板更新）**：
   - 主题与站点主壁纸采用**灵活多对多（M:N）配置**：单个主题可配置 1 张（固定单图）或多张（主题内自由切换）壁纸，同一张壁纸也可被多个主题共同引用；桌面与手机裁切同源绑定，不随机乱换图。
   - 当前按用户指示为 5 套公开主题按配色先各分配 1 张 `public/wallpapers/` 中真实存在的默认壁纸（`macaron-journal -> sakura-slope`、`macaron-v01 -> macaron-room`、`theme-ocean-soda -> ocean-sky`、`theme-cyber-vapor -> cyber-encore`、`classic-firefly -> firefly-breeze`），另将全部备用壁纸登记在 `SITE_WALLPAPER_ASSETS`，后续在任意主题的 `wallpapers.wallpaperIds` 增删即可灵活切换单图/多图或跨主题共用。已同步更新 `docs/site-architecture.md`。
-- **外部最终判断审查**：已于 2026-12-31 完成第一轮外部独立架构终审（[site-refactor-independent-review.md](site-refactor-independent-review.md)），结论为**需修复**；本轮整改全部在本地交付后，将再次交由用户另行发起第二轮外部终审。
+- **外部最终判断审查**：已归档第一轮外部独立架构终审（[site-refactor-independent-review.md](site-refactor-independent-review.md)）、Codex R01（[site-audit-codex-dbcc421f-r01.md](site-audit-codex-dbcc421f-r01.md)）、Codex R02（[site-audit-codex-dbcc421f-r02.md](site-audit-codex-dbcc421f-r02.md)）与 Codex R03（[site-audit-codex-5cfcd6fb-r03.md](site-audit-codex-5cfcd6fb-r03.md)，裁决 `CHANGES_REQUIRED`）；本轮 C03 总报见 [site-audit-antigravity-5cfcd6fb-c03.md](site-audit-antigravity-5cfcd6fb-c03.md)，现停靠本地候选等待 Codex R04 外部复审。
 
 ## 架构完成度重开与整改台账（对应外部独立架构终审 A1–A4 / B1–B5）
 
@@ -300,3 +299,32 @@
   1. 流萤原版 `#display-setting` 点击「Reset to Default」重置色相后，按钮在仍持焦点时切换为 `aria-hidden="true"` 隐藏态会触发 1 条浏览器 WAI-ARIA 瞬态焦点告警（既有流萤原版行为，非本次重构回归）；
   2. 本地长驻 `pnpm dev` 偶发 Astro Dev Toolbar `504 (Outdated Optimize Dep)` 预构建缓存噪声及外链头像/GitHub 限流告警，不影响站点业务与架构。
 - **第二轮外部最终判断审查状态**：**内部整轮整改与最终独立复验（R39）已全部【通过】**，改动安全停靠在本地工作区（0 构建、0 暂存、0 提交、0 推送），等待用户另行发起第二轮外部独立架构终审。
+
+---
+
+## 第三轮架构整改与收口（BLOG-ARCH-C-C03，对应 Codex R03）
+
+> 完整逐项证据、64 位逐文件 SHA-256 清单、反例与回退方案见 [site-audit-antigravity-5cfcd6fb-c03.md](site-audit-antigravity-5cfcd6fb-c03.md)。本节严格遵守 F15 脱敏规范，仅使用仓库相对路径与匿名审查代号。
+
+### 1. C03 批次进度与独立审查汇总（全部采用全新 `Gemini Neon (XHigh)` 只读代理，零复用）
+
+| 批次 | 覆盖范围（R03 编号与设计条件） | 实施者 | 独立审查链（均全新代理） | 静态与离线结论 | 运行态 / 浏览器 |
+| --- | --- | --- | --- | :---: | :---: |
+| **Batch 0** | 修订设计 `c03.1` 与排他写锁（含 C-1～C-8） | 总负责人 | `R-C03-DES`（需修复）→ `R-C03-DES-V2` | **`有条件通过`** | `未验` |
+| **Batch 1a** | **F01 / F03 / F04 / C-3**（`content-materialization.ts`、`sync-content.ts`、`reset-content.ts`、`content-sync-boundary.test.ts`） | `Impl-A` | `R-C03-B1A`（需修复）→ `R-C03-B1A-R2`（需修复）→ `R-C03-B1A-R3` | **`通过`**（0 P0 / 0 P1 / 3 P2） | `未验`（真实双仓未跑） |
+| **Batch 1b** | **F02 / C-4**（新增 `scripts/dev-content-bridge.ts`、`astro.config.mjs`、`content-sync-boundary.test.ts`） | 总负责人 | `R-C03-B1B`（需修复）→ `R-C03-B1B-R2` | **`通过`**（0 P0 / 0 P1 / 4 P2） | `未验`（真实 dev 未跑） |
+| **Batch 2a** | **F05 / F06 / C-5**（`chatDraftScope.ts`、`ChatComposer.svelte`、`ChatWindow.svelte`、`ChatThreadView.svelte`、`chat-draft-scope.test.ts`） | `Impl-B` | `R-C03-B2A` | **`通过`**（0 P0 / 0 P1） | `未验` |
+| **Batch 2b** | **F07 / C-6**（`chatPrivateMusic.svelte.ts`、`c2b2-chat-consumers.test.ts`） | 总负责人 | `R-C03-B2B`（需修复）→ `R-C03-B2B-R2` | **`通过`**（0 P0 / 0 P1） | `未验` |
+| **Batch 3a** | **F08 / C-7**（`selectionStore.ts`、`state.ts`、`themeRuntime.svelte.ts`、`swup-visit-ownership.test.ts`） | 总负责人 | `R-C03-B3A`（需修复）→ `R-C03-B3A-R2` | **`通过`**（0 P0 / 0 P1 / 2 P2） | `未验` |
+| **Batch 3b-Core** | **F09 / F10 / C-1 / C-2 / C-8a**（`homeFeedState.ts`、`state.ts`、`swup-transitions.ts`、`home-feed-state.test.ts`、`old-page-and-rail.test.ts`、`swup-visit-ownership.test.ts`）及后续核心门控微调（含 `selectionStore.ts`） | 总负责人 | `R-C03-B3B-CORE`（需修复）→ `R-C03-B3B-CORE-R2`（需修复）→ `R-C03-B3B-CORE-R3`（并入 `R-C03-INT` 核验） | **`有条件通过`**（0 P0 / 0 P1 / 2 P2，P2-1 已合入） | `未验` |
+| **Batch 3b-UI** | **F09 / F10 / C-8a**（`feedPagination.ts`、`MacaronJournalHome.svelte`、`MacaronCenterFeed.svelte`、`old-page-and-rail.test.ts`） | `Impl-A` | `R-C03-B3B-UI`（需修复）→ `R-C03-B3B-UI-R2` | **`通过`**（0 P0 / 0 P1 / 2 P2） | `未验` |
+| **Batch 4a** | **F11 / F14 / C-8b**（`NavMenuPanel.astro`、`floating-panel-utils.ts`、`siteHostAdapter.ts`、`SiteOverlayHost.svelte`、`SiteStyleSwitcher.svelte`、`wallpaperCatalog.ts`、`backgroundWallpaper.ts`、`wallpaper-selector.test.ts`、`c2b2-site-consumers.test.ts`） | 总负责人 | `R-C03-B4A`（需修复）→ `R-C03-B4A-R2`（需修复）→ `R-C03-B4A-R3` | **`有条件通过`**（0 P0 / 0 P1 / 3 P2） | `未验` |
+| **Batch 4b** | **F12**（新增 `src/utils/pagefind-client.ts`、`Search.svelte`、`AdvancedSearch.svelte`、新增 `tests/refactor/pagefind-client.test.ts`） | `Impl-B` | `R-C03-B4B`（需修复）→ `R-C03-B4B-R2`（需修复）→ `R-C03-B4B-R3` | **`通过`**（0 P0 / 0 P1 / 3 P2） | `未验`（生产索引未验） |
+| **Batch 5** | **F13 / C3** 三端布局、聊天视口与 30+ 组合实测 | — | 未启动（环境阻塞） | **`BLOCKED`**（0 改动） | **`BLOCKED`**（`4321` 未监听） |
+| **Batch 6** | **F15** 脱敏总报、状态台账、跨模块集成与终稿交付审查 | 总负责人 | `R-C03-INT`（**`有条件通过`**，0 P0 / 0 P1 / 5 P2）→ `R-C03-FINAL`（**`有条件通过`**，0 P0 / 0 P1 / 5 文档 P2 + 1 独立代码 P2） | **`有条件通过`**（终稿与脱敏合规通过） | **`BLOCKED / 未验`** |
+
+### 2. C03 冻结候选指纹与分轨结论
+- **受审基线 / 当前 HEAD**：R03 基线 `main@5cfcd6fb6b3ec8683ad7313654cb0070db27ee68`；当前主仓 `HEAD e7edfd4ba06af15fb000d9b71443adb74f745c5a`（漂移 3 笔友链/巡检提交与 C03 零交集）；内容仓 `b407f0841068fe4ab7355cf9653e60590c719e2c` 干净零触碰。
+- **冻结候选规模与聚合指纹**：共 **37 份** 代码与测试候选文件（34 修改 + 3 新增），按相对 POSIX 路径 ASCII `Ordinal` 排序、`<sha256>  <path>\n`（LF）口径聚合 SHA-256 为 `1a740e70d8797a69f94332741534bc7e012fe005d0939ae4955eb7550abd1969`。
+- **只读离线工具链校验（全绿）**：`pnpm test:refactor` **194/194 通过**（37 套件，0 失败）；`pnpm type-check` **0 错误**；`astro check` **468 文件 0 错误 0 警告**（30 hints）；`biome check`（36 份非 `.astro` 候选文件）**0 错误 0 警告**；`git diff --check`（34 份已跟踪修改文件）**0 告警**（3 份新增候选与 2 份文档另经只读正则复核 0 行尾空白）。
+- **分轨结论与不可放行声明**：静态架构设计、代码实现与离线自动化校验均达 **`通过`/`有条件通过`**（F01–F12、F14、F15 离线闭环，0 未决 P0/P1）；但 **Batch 5（F13 / C3）、隔离 Chrome 30+ 组合、物理真机与本地生产构建均为 `BLOCKED / 未验`**，因此工程发布结论仍为 **`BLOCKED`（非 `RELEASE_PASS`）**。按用户本次单次推送部署授权，已将 37 份冻结候选分批提交为 `a4b25e55` 与 `2027b72a` 并随本组审计文档推送至主仓 `main`（零夹带影子、零触碰内容仓），以供 Codex R04 独立复审。
