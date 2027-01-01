@@ -31,6 +31,9 @@ on:
       email:
         description: "联系邮箱（选填，仅保存在私有内容仓）"
         required: false
+      addedat:
+        description: "添加时间（选填，格式 YYYY-MM-DD HH:mm，留空则自动记录当前北京时间）"
+        required: false
 
 permissions:
   issues: write
@@ -91,6 +94,7 @@ jobs:
           INPUT_SCREENSHOT: ${{ github.event.inputs.screenshot }}
           INPUT_CHECKURL: ${{ github.event.inputs.checkurl }}
           INPUT_EMAIL: ${{ github.event.inputs.email }}
+          INPUT_ADDEDAT: ${{ github.event.inputs.addedat }}
           CONTENT_REPO_DIR: .content-repo
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}

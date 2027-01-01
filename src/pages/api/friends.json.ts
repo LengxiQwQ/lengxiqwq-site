@@ -31,6 +31,7 @@ export const GET: APIRoute = async () => {
 		siteurl: friend.siteurl || "",
 		imgurl: friend.imgurl || "",
 		tags: Array.isArray(friend.tags) ? friend.tags : [],
+		addedAt: friend.addedAt || "",
 		pinned: Boolean(friend.pinned || friend.weight >= 99),
 		order: configOrderMap.get(friend.siteurl) ?? idx,
 	}));

@@ -979,6 +979,13 @@ admin.post("/friends/add", authMiddleware, async (c) => {
 	const tags =
 		Array.isArray(body.tags) && body.tags.length > 0 ? body.tags : ["博客"];
 	const friendPageUrl = body.friendPageUrl?.trim() || "";
+	const addedAt =
+		body.addedAt?.trim() ||
+		(() => {
+			const d = new Date(Date.now() + 8 * 60 * 60 * 1000);
+			const pad = (n: number) => String(n).padStart(2, "0");
+			return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+		})();
 
 	if (!title) {
 		return c.json({ code: 400, error: "友链名称 (title) 不能为空" }, 400);
@@ -1039,7 +1046,7 @@ admin.post("/friends/add", authMiddleware, async (c) => {
 			);
 		}
 
-		const newEntryCode = `\t{\n\t\ttitle: ${JSON.stringify(title)},\n\t\tdesc: ${JSON.stringify(desc)},\n\t\tsiteurl: ${JSON.stringify(siteurl)},\n\t\tfriendPageUrl: ${JSON.stringify(friendPageUrl)},\n\t\tfeedUrl: "",\n\t\timgurl: ${JSON.stringify(imgurl)},\n\t\tscreenshot: "",\n\t\temail: "",\n\t\ttags: [${tags.map((t) => JSON.stringify(t)).join(", ")}],\n\t\tweight: 1,\n\t\tenabled: true,\n\t},`;
+		const newEntryCode = `\t{\n\t\ttitle: ${JSON.stringify(title)},\n\t\tdesc: ${JSON.stringify(desc)},\n\t\tsiteurl: ${JSON.stringify(siteurl)},\n\t\tfriendPageUrl: ${JSON.stringify(friendPageUrl)},\n\t\tfeedUrl: "",\n\t\timgurl: ${JSON.stringify(imgurl)},\n\t\tscreenshot: "",\n\t\temail: "",\n\t\ttags: [${tags.map((t) => JSON.stringify(t)).join(", ")}],\n\t\taddedAt: ${JSON.stringify(addedAt)},\n\t\tweight: 1,\n\t\tenabled: true,\n\t},`;
 
 		const targetPattern =
 			/export const friendsConfig: FriendLink\[\] = \[([\s\S]*?)\];/;
@@ -1113,7 +1120,7 @@ admin.post("/friends/add", authMiddleware, async (c) => {
 		return c.json({
 			code: 200,
 			message: `🎉 友链《${title}》已成功添加到 GitHub 内容仓！`,
-			data: { title, siteurl, desc, imgurl, tags, friendPageUrl },
+			data: { title, siteurl, desc, imgurl, tags, friendPageUrl, addedAt },
 		});
 	} catch (err: unknown) {
 		const msg = err instanceof Error ? err.message : String(err);

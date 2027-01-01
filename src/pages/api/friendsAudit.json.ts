@@ -76,6 +76,7 @@ export const GET: APIRoute = async () => {
 			siteurl: friend.siteurl,
 			imgurl: friend.imgurl || "",
 			tags: friend.tags || ["博客"],
+			addedAt: friend.addedAt || "",
 			whitelist: Boolean(friend.whitelist),
 			targetUrl:
 				friend.friendPageUrl?.trim() || record.targetUrl || friend.siteurl,

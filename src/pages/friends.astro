@@ -243,6 +243,7 @@ const sections = Array.from(sectionsMap.entries())
                       data-tags={item.tags?.join(",")}
                       data-pinned={item.pinned || item.weight >= 99 ? "true" : "false"}
                       data-order={configOrderMap.get(item.siteurl) ?? index}
+                      data-added-at={item.addedAt || ""}
                       class="friend-card group flex items-center gap-3 p-2.5 rounded-xl border border-(--line-divider) hover:border-(--primary) hover:bg-(--card-bg) transition-all duration-300 hover:shadow-lg relative overflow-hidden"
                     >
                       {/* 背景装饰 - 仅悬停显示 */}
@@ -526,8 +527,13 @@ const sections = Array.from(sectionsMap.entries())
         const normal = cards.filter((c) => c.dataset.pinned !== "true");
 
         if (mode === "time") {
-          // 按初始时间/添加顺序排序（data-order）
+          // 优先按精确添加时间（data-added-at: YYYY-MM-DD HH:mm）升序，缺失时回退配置顺序（data-order）
           normal.sort((a, b) => {
+            const addedA = a.dataset.addedAt || "";
+            const addedB = b.dataset.addedAt || "";
+            if (addedA && addedB && addedA !== addedB) {
+              return addedA.localeCompare(addedB);
+            }
             const orderA = parseInt(a.dataset.order || "0", 10);
             const orderB = parseInt(b.dataset.order || "0", 10);
             return orderA - orderB;

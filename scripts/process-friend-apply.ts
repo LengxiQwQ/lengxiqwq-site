@@ -43,6 +43,14 @@ const inputFeedUrl = process.env.INPUT_FEEDURL || "";
 const inputScreenshot = process.env.INPUT_SCREENSHOT || "";
 const inputCheckUrl = process.env.INPUT_CHECKURL || "";
 const inputEmail = process.env.INPUT_EMAIL || "";
+const inputAddedAt = process.env.INPUT_ADDEDAT || "";
+
+// 格式化为固定北京时间（UTC+8），精确到分钟：YYYY-MM-DD HH:mm
+function formatFriendAddedAt(date: Date = new Date()): string {
+	const d = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
 
 // 动态解析站点配置，提取主站域名与链接
 function resolveSiteInfo(repoDir: string) {
@@ -570,7 +578,8 @@ async function run() {
 	}
 
 	const safeEmail = isRedactedPlaceholder(email) ? "" : email;
-	const newEntry = `\t{\n\t\ttitle: ${JSON.stringify(title)},\n\t\tdesc: ${JSON.stringify(desc)},\n\t\tsiteurl: ${JSON.stringify(siteurl)},\n\t\tfriendPageUrl: ${JSON.stringify(checkurl)},\n\t\tfeedUrl: ${JSON.stringify(feedurl || "")},\n\t\timgurl: ${JSON.stringify(imgurl)},\n\t\tscreenshot: ${JSON.stringify(screenshot)},\n\t\temail: ${JSON.stringify(safeEmail)},\n\t\ttags: ["博客"],\n\t\tweight: 1,\n\t\tenabled: true,\n\t},`;
+	const addedAt = inputAddedAt.trim() || formatFriendAddedAt();
+	const newEntry = `\t{\n\t\ttitle: ${JSON.stringify(title)},\n\t\tdesc: ${JSON.stringify(desc)},\n\t\tsiteurl: ${JSON.stringify(siteurl)},\n\t\tfriendPageUrl: ${JSON.stringify(checkurl)},\n\t\tfeedUrl: ${JSON.stringify(feedurl || "")},\n\t\timgurl: ${JSON.stringify(imgurl)},\n\t\tscreenshot: ${JSON.stringify(screenshot)},\n\t\temail: ${JSON.stringify(safeEmail)},\n\t\ttags: ["博客"],\n\t\taddedAt: ${JSON.stringify(addedAt)},\n\t\tweight: 1,\n\t\tenabled: true,\n\t},`;
 
 	let updatedContent = "";
 	const targetHeader = "export const friendsConfig";

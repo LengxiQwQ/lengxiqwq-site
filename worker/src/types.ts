@@ -226,4 +226,5 @@ export interface AddFriendPayload {
 	imgurl?: string;
 	tags?: string[];
 	friendPageUrl?: string;
+	addedAt?: string;
 }

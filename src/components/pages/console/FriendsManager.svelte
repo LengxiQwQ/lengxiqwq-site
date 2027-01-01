@@ -20,6 +20,7 @@ export interface FriendAuditItem {
 	siteurl: string;
 	imgurl: string;
 	tags: string[];
+	addedAt?: string;
 	whitelist: boolean;
 	targetUrl: string;
 	audit: {
@@ -908,6 +909,10 @@ onMount(() => {
 
 								<!-- 诊断记录 -->
 								<div class="text-[11px] text-(--content-meta) flex flex-wrap items-center gap-x-2">
+									{#if item.addedAt}
+										<span>添加于: {item.addedAt}</span>
+										<span>·</span>
+									{/if}
 									{#if item.audit.cleanMessage || item.audit.lastMessage}
 										<span>最近记录: {item.audit.cleanMessage || item.audit.lastMessage}</span>
 									{:else}

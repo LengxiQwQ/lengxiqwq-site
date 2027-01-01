@@ -11,6 +11,14 @@ interface FriendEntry {
 	screenshot?: string;
 	email?: string;
 	tags?: string[];
+	addedAt?: string;
+}
+
+// 格式化为固定北京时间（UTC+8），精确到分钟：YYYY-MM-DD HH:mm
+function formatFriendAddedAt(date: Date = new Date()): string {
+	const d = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
 // 尝试从单段多行文本中解析友链字段
@@ -34,6 +42,8 @@ function tryParsePastedText(text: string): Partial<FriendEntry> | null {
 			else if (/描述|介绍|简介|desc|bio/i.test(key)) result.desc = val;
 			else if (/截图|screenshot|screen/i.test(key)) result.screenshot = val;
 			else if (/邮箱|邮件|email|mail/i.test(key)) result.email = val;
+			else if (/添加时间|添加日期|addedAt|added/i.test(key))
+				result.addedAt = val;
 			else if (/分类|标签|tag/i.test(key))
 				result.tags = [val.replace(/[[\]"]/g, "").trim()];
 		}
@@ -62,7 +72,8 @@ function insertFriendToConfig(filePath: string, entry: FriendEntry) {
 	}
 
 	const tags = entry.tags && entry.tags.length > 0 ? entry.tags : ["博客"];
-	const newCode = `\t{\n\t\ttitle: ${JSON.stringify(entry.title)},\n\t\tdesc: ${JSON.stringify(entry.desc)},\n\t\tsiteurl: ${JSON.stringify(entry.siteurl)},\n\t\tfeedUrl: "",\n\t\timgurl: ${JSON.stringify(entry.imgurl)},\n\t\tscreenshot: ${JSON.stringify(entry.screenshot || "")},\n\t\temail: ${JSON.stringify(entry.email || "")},\n\t\ttags: ${JSON.stringify(tags)},\n\t\tweight: 1,\n\t\tenabled: true,\n\t},`;
+	const addedAt = entry.addedAt?.trim() || formatFriendAddedAt();
+	const newCode = `\t{\n\t\ttitle: ${JSON.stringify(entry.title)},\n\t\tdesc: ${JSON.stringify(entry.desc)},\n\t\tsiteurl: ${JSON.stringify(entry.siteurl)},\n\t\tfeedUrl: "",\n\t\timgurl: ${JSON.stringify(entry.imgurl)},\n\t\tscreenshot: ${JSON.stringify(entry.screenshot || "")},\n\t\temail: ${JSON.stringify(entry.email || "")},\n\t\ttags: ${JSON.stringify(tags)},\n\t\taddedAt: ${JSON.stringify(addedAt)},\n\t\tweight: 1,\n\t\tenabled: true,\n\t},`;
 
 	const targetPattern =
 		/export const friendsConfig: FriendLink\[\] = \[([\s\S]*?)\];/;

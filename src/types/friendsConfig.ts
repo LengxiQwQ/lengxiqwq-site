@@ -8,6 +8,7 @@ export type FriendLink = {
 	screenshot?: string; // 站点网页截图 URL（可选）
 	email?: string; // 站长联系邮箱（仅保存在私有内容仓中，前端构建绝不输出）
 	tags?: string[]; // 标签数组
+	addedAt?: string; // 友链添加时间（北京时间 YYYY-MM-DD HH:mm）
 	weight: number; // 权重，数字越大排序越靠前
 	enabled: boolean; // 是否启用
 	pinned?: boolean; // 是否置顶（始终固定在分区最上方）
