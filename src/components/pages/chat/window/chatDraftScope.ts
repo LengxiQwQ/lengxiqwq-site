@@ -20,6 +20,75 @@ export interface ChatComposerMutationSnapshot {
 	threadUid: string;
 }
 
+export interface PendingAttachmentEntry<TItem> {
+	localId: string;
+	attachment: TItem;
+}
+
+export interface ScopedPendingAttachment<TItem, TSource>
+	extends PendingAttachmentEntry<TItem> {
+	source?: TSource;
+}
+
+export interface InflightSendBatch {
+	uploadSeq: number;
+	localIds: ReadonlySet<string>;
+}
+
+export interface TextDraftRevisionState {
+	revision: number;
+	lastTrackedSig: string;
+}
+
+export interface ValidateInflightSendBatchInput<TItem> {
+	snapshot: ChatComposerMutationSnapshot;
+	currentSnapshot: ChatComposerMutationSnapshot;
+	expectedUploadSeq: number;
+	currentUploadSeq: number;
+	batchLocalIds: ReadonlySet<string>;
+	currentPendingAttachments: readonly PendingAttachmentEntry<TItem>[];
+	attachmentsScopeTag: string | null;
+	currentScopeTag: string | null;
+}
+
+export interface ReconcilePostSendInput<TItem, TSource> {
+	sendAccepted: boolean;
+	snapshot: ChatComposerMutationSnapshot;
+	currentSnapshot: ChatComposerMutationSnapshot;
+	sentLocalIds: ReadonlySet<string>;
+	currentPendingAttachments: readonly PendingAttachmentEntry<TItem>[];
+	currentPendingSources: ReadonlyMap<string, TSource>;
+	sentTextDraftRevision: number;
+	currentTextDraftRevision: number;
+	isEditingNow: boolean;
+	sentReplyToUid: string;
+	currentReplyToUid: string;
+}
+
+export interface ReconcilePostSendResult<TItem, TSource> {
+	applied: boolean;
+	remainingAttachments: PendingAttachmentEntry<TItem>[];
+	remainingSources: Map<string, TSource>;
+	shouldResetImageQuality: boolean;
+	shouldClearInput: boolean;
+	shouldClearPersistedTextDraft: boolean;
+	shouldClearReply: boolean;
+}
+
+export interface ThreadReplyScope {
+	ownerKey: string;
+	roomId: string;
+	rootUid: string;
+}
+
+export type ThreadReplyScopeTransitionAction =
+	| { kind: "init" }
+	| { kind: "noop" }
+	| { kind: "login-claim-or-restore" }
+	| { kind: "login-reset-and-restore" }
+	| { kind: "logout-clear"; prevOwnerKey: string }
+	| { kind: "switch-clear-and-restore"; prevOwnerKey: string };
+
 export interface ScopedPendingAttachmentEntry<TItem, TSource> {
 	pendingImages: TItem[];
 	pendingImageSources: Map<string, TSource>;
@@ -47,6 +116,11 @@ export type ChatComposerScopeTransitionAction =
 	| { kind: "login-preserve-and-claim"; scope: ChatComposerScope }
 	| { kind: "login-load-saved"; scope: ChatComposerScope }
 	| {
+			kind: "login-switch-scope";
+			prevScope: ChatComposerScope;
+			nextScope: ChatComposerScope;
+	  }
+	| {
 			kind: "account-clear";
 			prevOwnerKey: string;
 			nextScope: ChatComposerScope;
@@ -59,6 +133,76 @@ export type ChatComposerScopeTransitionAction =
 	  };
 
 const ownerScopedCleanupHooks: Set<(ownerKey: string) => void> = new Set();
+let pendingAttachmentLocalIdSeq = 0;
+
+export function createPendingAttachmentLocalId(): string {
+	pendingAttachmentLocalIdSeq += 1;
+	return `att_${pendingAttachmentLocalIdSeq}`;
+}
+
+export function buildChatDraftTextSignature(draft: ChatDraft): string {
+	if (draft.mentionEntities.length === 0) {
+		return JSON.stringify([draft.content]);
+	}
+	return JSON.stringify([
+		draft.content,
+		draft.mentionEntities.map((m) => [m.offset, m.length, m.userKey]),
+	]);
+}
+
+export function createTextDraftRevisionState(
+	initialDraft: ChatDraft = { content: "", mentionEntities: [] },
+): TextDraftRevisionState {
+	return {
+		revision: 0,
+		lastTrackedSig: buildChatDraftTextSignature(initialDraft),
+	};
+}
+
+export function advanceTextDraftRevision(
+	state: TextDraftRevisionState,
+	draft: ChatDraft,
+	options?: { isEditing?: boolean; isEditingSeed?: boolean },
+): {
+	state: TextDraftRevisionState;
+	changed: boolean;
+	shouldPersistDraft: boolean;
+} {
+	const inEditMode = Boolean(options?.isEditing || options?.isEditingSeed);
+	if (inEditMode) {
+		return {
+			state,
+			changed: false,
+			shouldPersistDraft: false,
+		};
+	}
+	const nextSig = buildChatDraftTextSignature(draft);
+	if (nextSig === state.lastTrackedSig) {
+		return {
+			state,
+			changed: false,
+			shouldPersistDraft: true,
+		};
+	}
+	return {
+		state: {
+			revision: state.revision + 1,
+			lastTrackedSig: nextSig,
+		},
+		changed: true,
+		shouldPersistDraft: true,
+	};
+}
+
+export function syncTextDraftSignatureWithoutBump(
+	state: TextDraftRevisionState,
+	draft: ChatDraft,
+): TextDraftRevisionState {
+	return {
+		revision: state.revision,
+		lastTrackedSig: buildChatDraftTextSignature(draft),
+	};
+}
 
 export function normalizeChatDraftOwnerKey(userKey?: string | null): string {
 	return typeof userKey === "string" ? userKey.trim() : "";
@@ -365,11 +509,21 @@ export function resolveComposerScopeTransition(
 	);
 
 	if (accountTransition === "login") {
-		if (options.hasUnsavedComposerContent) {
-			return { kind: "login-preserve-and-claim", scope: normalizedNext };
+		const sameContext =
+			normalizedPrev.roomId === normalizedNext.roomId &&
+			normalizedPrev.threadUid === normalizedNext.threadUid;
+		if (!sameContext) {
+			return {
+				kind: "login-switch-scope",
+				prevScope: normalizedPrev,
+				nextScope: normalizedNext,
+			};
 		}
 		if (options.isEditing) {
 			return { kind: "noop" };
+		}
+		if (options.hasUnsavedComposerContent) {
+			return { kind: "login-preserve-and-claim", scope: normalizedNext };
 		}
 		return { kind: "login-load-saved", scope: normalizedNext };
 	}
@@ -419,4 +573,125 @@ export function shouldClearDraftAfterSend(
 		sendAccepted === true &&
 		isComposerMutationSnapshotCurrent(snapshot, current)
 	);
+}
+
+export function shouldCancelInflightSendBatch(
+	batch: InflightSendBatch | null,
+	removedLocalId: string,
+): boolean {
+	return Boolean(batch?.localIds.has(removedLocalId));
+}
+
+export function validateInflightSendBatch<TItem>(
+	input: ValidateInflightSendBatchInput<TItem>,
+): boolean {
+	if (
+		!isComposerMutationSnapshotCurrent(input.snapshot, input.currentSnapshot)
+	) {
+		return false;
+	}
+	if (input.expectedUploadSeq !== input.currentUploadSeq) {
+		return false;
+	}
+	if (
+		!assertAttachmentsMatchScope(
+			input.attachmentsScopeTag,
+			input.currentScopeTag,
+			input.batchLocalIds.size,
+		)
+	) {
+		return false;
+	}
+	if (input.batchLocalIds.size === 0) {
+		return true;
+	}
+	const currentIds = new Set<string>();
+	for (const entry of input.currentPendingAttachments) {
+		currentIds.add(entry.localId);
+	}
+	for (const localId of input.batchLocalIds) {
+		if (!currentIds.has(localId)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+export function reconcilePostSendComposerState<TItem, TSource>(
+	input: ReconcilePostSendInput<TItem, TSource>,
+): ReconcilePostSendResult<TItem, TSource> {
+	const canApply = shouldClearDraftAfterSend(
+		input.sendAccepted,
+		input.snapshot,
+		input.currentSnapshot,
+	);
+	if (!canApply) {
+		return {
+			applied: false,
+			remainingAttachments: [...input.currentPendingAttachments],
+			remainingSources: new Map(input.currentPendingSources),
+			shouldResetImageQuality: false,
+			shouldClearInput: false,
+			shouldClearPersistedTextDraft: false,
+			shouldClearReply: false,
+		};
+	}
+
+	const remainingAttachments: PendingAttachmentEntry<TItem>[] = [];
+	const remainingIds = new Set<string>();
+	for (const entry of input.currentPendingAttachments) {
+		if (!input.sentLocalIds.has(entry.localId)) {
+			remainingAttachments.push(entry);
+			remainingIds.add(entry.localId);
+		}
+	}
+
+	const remainingSources = new Map<string, TSource>();
+	for (const [localId, source] of input.currentPendingSources.entries()) {
+		if (remainingIds.has(localId)) {
+			remainingSources.set(localId, source);
+		}
+	}
+
+	const textDraftUnchanged =
+		input.currentTextDraftRevision === input.sentTextDraftRevision;
+
+	return {
+		applied: true,
+		remainingAttachments,
+		remainingSources,
+		shouldResetImageQuality: remainingAttachments.length === 0,
+		shouldClearInput: !input.isEditingNow && textDraftUnchanged,
+		shouldClearPersistedTextDraft: textDraftUnchanged,
+		shouldClearReply:
+			Boolean(input.sentReplyToUid) &&
+			input.currentReplyToUid === input.sentReplyToUid,
+	};
+}
+
+export function resolveThreadReplyScopeTransition(
+	prevScope: ThreadReplyScope | null,
+	nextScope: ThreadReplyScope,
+): ThreadReplyScopeTransitionAction {
+	if (!prevScope) {
+		return { kind: "init" };
+	}
+	const prevOwnerKey = normalizeChatDraftOwnerKey(prevScope.ownerKey);
+	const nextOwnerKey = normalizeChatDraftOwnerKey(nextScope.ownerKey);
+	const transition = classifyAccountTransition(prevOwnerKey, nextOwnerKey);
+	if (transition === "same") {
+		return { kind: "noop" };
+	}
+	if (transition === "login") {
+		const sameContext =
+			prevScope.roomId === nextScope.roomId &&
+			prevScope.rootUid === nextScope.rootUid;
+		return sameContext
+			? { kind: "login-claim-or-restore" }
+			: { kind: "login-reset-and-restore" };
+	}
+	if (transition === "logout") {
+		return { kind: "logout-clear", prevOwnerKey };
+	}
+	return { kind: "switch-clear-and-restore", prevOwnerKey };
 }

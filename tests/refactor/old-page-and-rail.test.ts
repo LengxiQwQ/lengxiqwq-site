@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { compile as compileSvelte } from "svelte/compiler";
 import {
+	createInterruptibleAlignScheduler,
+	filterAndSortFeedPosts,
+	INTERRUPTIBLE_ALIGN_POINTER_EVENTS,
+	type InterruptibleAlignEventListener,
+	type InterruptibleAlignHost,
 	MACARON_FEED_PAGE_SIZE,
+	type MacaronFeedPostLike,
 	mapClassicRoutePageToCustomPage,
 	resolveClassicPageSize,
+	resolveMacaronFeedRestore,
 } from "../../src/components/home-themes/macaron/feedPagination";
 import {
 	BOTTOM_STICKY_GAP,
@@ -21,8 +29,6 @@ import {
 	clampAnchorViewportOffset,
 	createHomeFeedStateStore,
 	findPageIndexForPostId,
-	type HomeFeedStateSnapshot,
-	type PendingThemeSwitchAnchor,
 } from "../../src/core/homeFeedState";
 import {
 	type FamilyPack,
@@ -1102,96 +1108,19 @@ describe("Batch C2A-2: Theme Assembly Resource Reachability Validation", () => {
 	});
 });
 
-describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch Anchor", () => {
-	function simulateMacaronRestore(params: {
-		postIds: readonly string[];
-		feed: HomeFeedStateSnapshot;
-		pendingAnchor: PendingThemeSwitchAnchor | null;
-		currentPageInstanceId: number;
-		initRoutePage: number;
-		classicPageSize: number;
-		getFamilyPage: (family: string, fallback: number) => number;
-	}): { page: number; matchedPendingAnchor: PendingThemeSwitchAnchor | null } {
-		const {
-			postIds,
-			feed,
-			pendingAnchor,
-			currentPageInstanceId,
-			initRoutePage,
-			classicPageSize,
-			getFamilyPage,
-		} = params;
-		const maxPages = Math.max(
-			1,
-			Math.ceil(postIds.length / MACARON_FEED_PAGE_SIZE),
-		);
-		const filterSig = buildHomeFeedFilterSig(
-			feed.selectedCategory,
-			feed.selectedTag,
-			feed.sortBy,
-		);
-
-		if (
-			pendingAnchor &&
-			pendingAnchor.targetFamily === "macaron" &&
-			pendingAnchor.pageInstanceId === currentPageInstanceId &&
-			pendingAnchor.filterSig === filterSig
-		) {
-			const anchoredPage = findPageIndexForPostId(
-				postIds,
-				pendingAnchor.postId,
-				MACARON_FEED_PAGE_SIZE,
-			);
-			if (anchoredPage !== null) {
-				return {
-					page: Math.max(1, Math.min(maxPages, anchoredPage)),
-					matchedPendingAnchor: pendingAnchor,
-				};
-			}
-		}
-
-		const hasActiveFilterOrCustomSort = Boolean(
-			feed.selectedCategory || feed.selectedTag || feed.sortBy !== "latest",
-		);
-		if (hasActiveFilterOrCustomSort) {
-			const storedPage = getFamilyPage("macaron", 1);
-			const targetPage =
-				storedPage > 1
-					? storedPage
-					: initRoutePage > 1
-						? mapClassicRoutePageToCustomPage({
-								classicRoutePage: initRoutePage,
-								classicPageSize,
-								customPageSize: MACARON_FEED_PAGE_SIZE,
-								totalPosts: postIds.length,
-							})
-						: 1;
-			return {
-				page: Math.max(1, Math.min(maxPages, targetPage)),
-				matchedPendingAnchor: null,
-			};
-		}
-
-		if (initRoutePage > 1) {
-			return {
-				page: mapClassicRoutePageToCustomPage({
-					classicRoutePage: initRoutePage,
-					classicPageSize,
-					customPageSize: MACARON_FEED_PAGE_SIZE,
-					totalPosts: postIds.length,
-				}),
-				matchedPendingAnchor: null,
-			};
-		}
-
-		return {
-			page: Math.max(1, Math.min(maxPages, getFamilyPage("macaron", 1))),
-			matchedPendingAnchor: null,
-		};
+describe("Batch R2-2 (D5) & Batch 3b-UI (F09/F10): Explicit Pagination Priority, History Restore & One-Shot Theme-Switch Anchor", () => {
+	function makePosts(count: number): MacaronFeedPostLike[] {
+		return Array.from({ length: count }, (_, idx) => ({
+			id: `post-${idx + 1}`,
+			category: idx % 3 === 0 ? "技术" : idx % 3 === 1 ? "随笔" : "日常",
+			tags: idx % 2 === 0 ? ["Astro", "前端"] : ["手账"],
+			words: (count - idx) * 100 + ((idx * 37) % 90),
+		}));
 	}
 
-	it("fixes Codex R02 counterexample: 36 posts with stale anchorPostId='post-7' navigating directly to /3/ lands on page 4 (classic=10) and page 3 (classic=8), never hijacked to page 2", () => {
-		const postIds = Array.from({ length: 36 }, (_, idx) => `post-${idx + 1}`);
+	it("fixes Codex R02 counterexample using real production resolveMacaronFeedRestore: 36 posts with stale anchorPostId='post-7' navigating directly to /3/ lands on page 4 (classic=10) and page 3 (classic=8), never hijacked to page 2", () => {
+		const posts = makePosts(36);
+		const postIds = posts.map((p) => p.id);
 		const store = createHomeFeedStateStore();
 		// Stale browsing memory from earlier page-2 reading
 		store.update({ anchorPostId: "post-7" });
@@ -1207,47 +1136,52 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 		const snap = store.getSnapshot();
 
 		// Classic 10/page -> /3/ starts at index 20 (post-21) -> Macaron 6/page page 4 (indices 18..23)
-		const resClassic10 = simulateMacaronRestore({
-			postIds,
+		const resClassic10 = resolveMacaronFeedRestore({
+			posts,
 			feed: snap,
-			pendingAnchor: store.peekPendingSwitchAnchor(),
-			currentPageInstanceId: 3,
-			initRoutePage: 3,
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
 			classicPageSize: 10,
-			getFamilyPage: (family, fallback) =>
-				store.getFamilyPage(family, fallback),
+			pendingAnchor: store.peekPendingSwitchAnchor(),
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 3,
 		});
 		assert.equal(resClassic10.page, 4);
 		assert.equal(resClassic10.matchedPendingAnchor, null);
+		assert.equal(resClassic10.usedHistoryEntry, false);
+		assert.equal(resClassic10.alignTarget, null);
 
 		// Classic 8/page -> /3/ starts at index 16 (post-17) -> Macaron 6/page page 3 (indices 12..17)
-		const resClassic8 = simulateMacaronRestore({
-			postIds,
+		const resClassic8 = resolveMacaronFeedRestore({
+			posts,
 			feed: snap,
-			pendingAnchor: store.peekPendingSwitchAnchor(),
-			currentPageInstanceId: 3,
-			initRoutePage: 3,
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
 			classicPageSize: 8,
-			getFamilyPage: (family, fallback) =>
-				store.getFamilyPage(family, fallback),
+			pendingAnchor: store.peekPendingSwitchAnchor(),
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 3,
 		});
 		assert.equal(resClassic8.page, 3);
 		assert.equal(resClassic8.matchedPendingAnchor, null);
+		assert.equal(resClassic8.usedHistoryEntry, false);
+		assert.equal(resClassic8.alignTarget, null);
 
-		// On `/` (initRoutePage === 1), stale anchorPostId="post-21" (page 4) must NOT hijack familyPages.macaron=2
+		// On `/` (initialRoutePage === 1), stale anchorPostId="post-21" (page 4) must NOT hijack familyPages.macaron=2
 		store.update({ anchorPostId: "post-21" });
-		const resRoot = simulateMacaronRestore({
-			postIds,
+		const resRoot = resolveMacaronFeedRestore({
+			posts,
 			feed: store.getSnapshot(),
-			pendingAnchor: store.peekPendingSwitchAnchor(),
-			currentPageInstanceId: 4,
-			initRoutePage: 1,
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 1,
 			classicPageSize: 10,
-			getFamilyPage: (family, fallback) =>
-				store.getFamilyPage(family, fallback),
+			pendingAnchor: store.peekPendingSwitchAnchor(),
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 4,
 		});
 		assert.equal(resRoot.page, 2);
 		assert.equal(resRoot.matchedPendingAnchor, null);
+		assert.equal(resRoot.alignTarget, null);
 
 		// When a valid one-shot switch anchor IS set for post-7 on the current pageInstanceId, it hits once;
 		// after consumption, subsequent /3/ navigation lands cleanly on page 4 (classic=10) / page 3 (classic=8).
@@ -1259,18 +1193,23 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 			targetFamily: "macaron",
 			pageInstanceId: 5,
 		});
-		const switchHit = simulateMacaronRestore({
-			postIds,
+		const switchHit = resolveMacaronFeedRestore({
+			posts,
 			feed: store.getSnapshot(),
-			pendingAnchor: store.peekPendingSwitchAnchor(),
-			currentPageInstanceId: 5,
-			initRoutePage: 3,
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
 			classicPageSize: 10,
-			getFamilyPage: (family, fallback) =>
-				store.getFamilyPage(family, fallback),
+			pendingAnchor: store.peekPendingSwitchAnchor(),
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 5,
 		});
 		assert.equal(switchHit.page, 2);
 		assert.equal(switchHit.matchedPendingAnchor?.postId, "post-7");
+		assert.deepEqual(switchHit.alignTarget, {
+			postId: "post-7",
+			relativeOffsetPx: 112,
+			source: "theme-switch",
+		});
 		const consumed = store.consumePendingSwitchAnchor({
 			targetFamily: "macaron",
 			pageInstanceId: 5,
@@ -1279,29 +1218,31 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 		assert.equal(consumed?.postId, "post-7");
 		assert.equal(store.peekPendingSwitchAnchor(), null);
 
-		const afterConsume = simulateMacaronRestore({
-			postIds,
+		const afterConsume = resolveMacaronFeedRestore({
+			posts,
 			feed: store.getSnapshot(),
-			pendingAnchor: store.peekPendingSwitchAnchor(),
-			currentPageInstanceId: 5,
-			initRoutePage: 3,
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
 			classicPageSize: 10,
-			getFamilyPage: (family, fallback) =>
-				store.getFamilyPage(family, fallback),
+			pendingAnchor: store.peekPendingSwitchAnchor(),
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 5,
 		});
 		assert.equal(afterConsume.page, 4);
 		assert.equal(afterConsume.matchedPendingAnchor, null);
+		assert.equal(afterConsume.alignTarget, null);
 	});
 
 	it("binds one-shot PendingThemeSwitchAnchor strictly to targetFamily, pageInstanceId, and filterSig and consumes at most once", () => {
-		assert.equal(buildHomeFeedFilterSig(null, null, "latest"), "||latest");
+		const defaultSig = JSON.stringify([null, null, "latest"]);
+		assert.equal(buildHomeFeedFilterSig(null, null, "latest"), defaultSig);
 		assert.equal(
 			buildHomeFeedFilterSig("技术", "Astro", "words"),
-			"技术|Astro|words",
+			JSON.stringify(["技术", "Astro", "words"]),
 		);
 		assert.equal(
 			buildHomeFeedFilterSig(undefined, undefined, undefined),
-			"||latest",
+			defaultSig,
 		);
 
 		const store = createHomeFeedStateStore();
@@ -1380,7 +1321,7 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 		store.setPendingSwitchAnchor({
 			postId: "post-2",
 			relativeOffsetPx: null,
-			filterSig: "||latest",
+			filterSig: defaultSig,
 			targetFamily: "macaron",
 			pageInstanceId: 9,
 		});
@@ -1391,7 +1332,7 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 		store.setPendingSwitchAnchor({
 			postId: "   ",
 			relativeOffsetPx: 100,
-			filterSig: "||latest",
+			filterSig: defaultSig,
 			targetFamily: "macaron",
 			pageInstanceId: 9,
 		});
@@ -1490,84 +1431,865 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 		}
 	});
 
-	it("enforces MacaronCenterFeed.svelte static invariants: pure computeRestoredPage, persisted-based filterSig (C4-3), explicit initRoutePage > 1 override, rAF guard, and zero URL mutation", () => {
-		const src = readRepoFile(
+	it("distinguishes explicit /3/ pagination from same-history Back return, forward-branch reuse, collection clamp, C-8a same-page theme switch, and offscreen Hero zero-scroll switch (F09 + F10)", () => {
+		const posts = makePosts(36);
+		const store = createHomeFeedStateStore();
+
+		// 1. Explicit fresh entry to /3/ (historyIndex=2) -> capacity-mapped page 4 (classic=10), page 3 (classic=8)
+		store.setCurrentNavigation({
+			pageInstanceId: 10,
+			entryReason: "explicit",
+			historyIndex: 2,
+		});
+		const freshEntry = store.consumeHistoryEntryForPage(10, "/3/", "macaron");
+		assert.equal(freshEntry, null);
+		const fresh10 = resolveMacaronFeedRestore({
+			posts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: freshEntry,
+			currentPageInstanceId: 10,
+		});
+		assert.equal(fresh10.page, 4);
+		assert.equal(fresh10.usedHistoryEntry, false);
+		assert.equal(fresh10.alignTarget, null);
+
+		const fresh8 = resolveMacaronFeedRestore({
+			posts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
+			classicPageSize: 8,
+			pendingAnchor: null,
+			restoredHistoryEntry: freshEntry,
+			currentPageInstanceId: 10,
+		});
+		assert.equal(fresh8.page, 3);
+		assert.equal(fresh8.alignTarget, null);
+
+		// 2. Flip to page 5 on /3/ without mutating URL, save history snapshot, leave to article (historyIndex=3), then Back to historyIndex=2
+		store.setFamilyPage("macaron", 5);
+		store.saveHistoryEntry({
+			historyIndex: 2,
+			pathname: "/3/",
+			familyId: "macaron",
+			page: 5,
+			selectedCategory: null,
+			selectedTag: null,
+			sortBy: "latest",
+			viewMode: "grid",
+			anchorPostId: "post-27",
+			anchorOffsetPx: 140,
+		});
+		store.setCurrentNavigation({
+			pageInstanceId: 11,
+			entryReason: "explicit",
+			historyIndex: 3,
+		});
+		// Back to /3/ (historyIndex=2)
+		store.setCurrentNavigation({
+			pageInstanceId: 12,
+			entryReason: "history",
+			historyIndex: 2,
+		});
+		const backHistory = store.consumeHistoryEntryForPage(12, "/3/", "macaron");
+		assert.ok(backHistory);
+		const backDecision = resolveMacaronFeedRestore({
+			posts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: backHistory,
+			currentPageInstanceId: 12,
+		});
+		assert.equal(backDecision.page, 5);
+		assert.equal(backDecision.usedHistoryEntry, true);
+		assert.deepEqual(backDecision.alignTarget, {
+			postId: "post-27",
+			relativeOffsetPx: 140,
+			source: "history",
+		});
+
+		// 3. Forward-branch collision / explicit re-entry to /3/ at historyIndex=2 -> truncates stale entry, lands back on page 4
+		store.setCurrentNavigation({
+			pageInstanceId: 13,
+			entryReason: "explicit",
+			historyIndex: 2,
+		});
+		const explicitReentry = store.consumeHistoryEntryForPage(
+			13,
+			"/3/",
+			"macaron",
+		);
+		assert.equal(explicitReentry, null);
+		const explicitReentryDecision = resolveMacaronFeedRestore({
+			posts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: store.getFamilyPage("macaron", 1),
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: explicitReentry,
+			currentPageInstanceId: 13,
+		});
+		assert.equal(explicitReentryDecision.page, 4);
+		assert.equal(explicitReentryDecision.usedHistoryEntry, false);
+		assert.equal(explicitReentryDecision.alignTarget, null);
+
+		// 4. History filter & shrunk post collection clamps page safely to [1, maxPages] and clears alignTarget when anchor vanished
+		const shrunkPosts = makePosts(10); // Category "技术" has indices 0,3,6,9 -> 4 posts -> maxPages = 1
+		const clampedHistory = resolveMacaronFeedRestore({
+			posts: shrunkPosts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: 5,
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: {
+				historyIndex: 2,
+				pathname: "/3/",
+				familyId: "macaron",
+				page: 5,
+				selectedCategory: "技术",
+				selectedTag: null,
+				sortBy: "words",
+				viewMode: "list",
+				anchorPostId: "post-999-deleted",
+				anchorOffsetPx: 140,
+				filterSig: buildHomeFeedFilterSig("技术", null, "words"),
+			},
+			currentPageInstanceId: 14,
+		});
+		assert.equal(clampedHistory.page, 1);
+		assert.equal(clampedHistory.usedHistoryEntry, true);
+		assert.equal(clampedHistory.alignTarget, null);
+
+		// History entry with anchorOffsetPx === null (e.g. left page from Hero) restores page 5 with zero scroll!
+		const noOffsetHistory = resolveMacaronFeedRestore({
+			posts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: 1,
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: {
+				historyIndex: 2,
+				pathname: "/3/",
+				familyId: "macaron",
+				page: 5,
+				selectedCategory: null,
+				selectedTag: null,
+				sortBy: "latest",
+				viewMode: "list",
+				anchorPostId: "post-27",
+				anchorOffsetPx: null,
+				filterSig: buildHomeFeedFilterSig(null, null, "latest"),
+			},
+			currentPageInstanceId: 14,
+		});
+		assert.equal(noOffsetHistory.page, 5);
+		assert.equal(noOffsetHistory.usedHistoryEntry, true);
+		assert.equal(noOffsetHistory.alignTarget, null);
+
+		// 5. Same-page theme switch (C-8a): markHistoryEntryConsumed prevents replaying old history entry / scroll
+		store.saveHistoryEntry({
+			historyIndex: 4,
+			pathname: "/3/",
+			familyId: "macaron",
+			page: 5,
+			selectedCategory: null,
+			selectedTag: null,
+			sortBy: "latest",
+			viewMode: "list",
+			anchorPostId: "post-27",
+			anchorOffsetPx: 140,
+		});
+		store.setCurrentNavigation({
+			pageInstanceId: 15,
+			entryReason: "history",
+			historyIndex: 4,
+		});
+		store.markHistoryEntryConsumed(15);
+		const afterSamePageSwitch = store.consumeHistoryEntryForPage(
+			15,
+			"/3/",
+			"macaron",
+		);
+		assert.equal(afterSamePageSwitch, null);
+		const samePageDecision = resolveMacaronFeedRestore({
+			posts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: 5,
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: afterSamePageSwitch,
+			currentPageInstanceId: 15,
+		});
+		assert.equal(samePageDecision.page, 4);
+		assert.equal(samePageDecision.usedHistoryEntry, false);
+		assert.equal(samePageDecision.alignTarget, null);
+
+		// 6. Offscreen Hero top cross-family theme switch on /3/ (relativeOffsetPx === null): maps page 4, alignTarget === null (ZERO scroll!)
+		const defaultSig = buildHomeFeedFilterSig(null, null, "latest");
+		store.setPendingSwitchAnchor({
+			postId: "post-21",
+			relativeOffsetPx: null,
+			filterSig: defaultSig,
+			targetFamily: "macaron",
+			pageInstanceId: 16,
+		});
+		const heroSwitchDecision = resolveMacaronFeedRestore({
+			posts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: 1,
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: store.peekPendingSwitchAnchor(),
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 16,
+		});
+		assert.equal(heroSwitchDecision.page, 4);
+		assert.equal(heroSwitchDecision.matchedPendingAnchor?.postId, "post-21");
+		assert.equal(heroSwitchDecision.alignTarget, null);
+
+		// 7. Priority 1 anchor-divergence falsifiability: when new posts shift anchorPostId="post-13"
+		// from historical page 2 to page 3, resolveMacaronFeedRestore MUST follow anchorPostId (page 3), NOT cling to stale hist.page=2!
+		const shiftedPosts: MacaronFeedPostLike[] = [
+			{ id: "new-post-a", category: "技术", tags: ["Astro"], words: 9999 },
+			{ id: "new-post-b", category: "随笔", tags: ["手账"], words: 8888 },
+			...posts,
+		];
+		assert.equal(
+			findPageIndexForPostId(
+				shiftedPosts.map((p) => p.id),
+				"post-13",
+				MACARON_FEED_PAGE_SIZE,
+			),
+			3,
+		);
+		const divergedHistoryDecision = resolveMacaronFeedRestore({
+			posts: shiftedPosts,
+			feed: store.getSnapshot(),
+			storedFamilyPage: 1,
+			initialRoutePage: 1,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: {
+				historyIndex: 6,
+				pathname: "/",
+				familyId: "macaron",
+				page: 2,
+				selectedCategory: null,
+				selectedTag: null,
+				sortBy: "latest",
+				viewMode: "list",
+				anchorPostId: "post-13",
+				anchorOffsetPx: 128,
+				filterSig: defaultSig,
+			},
+			currentPageInstanceId: 17,
+		});
+		assert.equal(divergedHistoryDecision.page, 3);
+		assert.equal(divergedHistoryDecision.usedHistoryEntry, true);
+		assert.equal(divergedHistoryDecision.matchedPendingAnchor, null);
+		assert.deepEqual(divergedHistoryDecision.alignTarget, {
+			postId: "post-13",
+			relativeOffsetPx: 128,
+			source: "history",
+		});
+	});
+
+	it("handles Priority 3 active filter/sort, Priority 2 mismatch/vanished-post fallthrough, empty post list across all 5 priorities, and shared filterAndSortFeedPosts (P2-1 + P2-2)", () => {
+		const posts = makePosts(36);
+		const defaultSig = buildHomeFeedFilterSig(null, null, "latest");
+
+		// Shared filterAndSortFeedPosts does not mutate source array and filters/sorts deterministically
+		const snapshotBefore = posts.map((p) => p.id);
+		const sortedWords = filterAndSortFeedPosts(posts, null, null, "words");
+		assert.deepEqual(
+			posts.map((p) => p.id),
+			snapshotBefore,
+		);
+		for (let i = 1; i < sortedWords.length; i += 1) {
+			assert.ok(sortedWords[i - 1].words >= sortedWords[i].words);
+		}
+		const filteredCatTag = filterAndSortFeedPosts(
+			posts,
+			"技术",
+			"Astro",
+			"latest",
+		);
+		assert.ok(filteredCatTag.length > 0);
+		assert.ok(
+			filteredCatTag.every(
+				(p) => p.category === "技术" && p.tags.includes("Astro"),
+			),
+		);
+
+		// 1. Priority 3: custom sort (sortBy: "words") with storedFamilyPage = 5 vs storedFamilyPage = 1 + initialRoutePage = 3
+		const wordsFeed = {
+			selectedCategory: null,
+			selectedTag: null,
+			sortBy: "words" as const,
+		};
+		const p3Stored5 = resolveMacaronFeedRestore({
+			posts,
+			feed: wordsFeed,
+			storedFamilyPage: 5,
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 20,
+		});
+		assert.equal(p3Stored5.page, 5);
+		assert.equal(p3Stored5.usedHistoryEntry, false);
+		assert.equal(p3Stored5.matchedPendingAnchor, null);
+		assert.equal(p3Stored5.alignTarget, null);
+
+		const p3RouteFallback10 = resolveMacaronFeedRestore({
+			posts,
+			feed: wordsFeed,
+			storedFamilyPage: 1,
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 20,
+		});
+		assert.equal(p3RouteFallback10.page, 4);
+		assert.equal(p3RouteFallback10.alignTarget, null);
+
+		const p3RouteFallback8 = resolveMacaronFeedRestore({
+			posts,
+			feed: wordsFeed,
+			storedFamilyPage: 1,
+			initialRoutePage: 3,
+			classicPageSize: 8,
+			pendingAnchor: null,
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 20,
+		});
+		assert.equal(p3RouteFallback8.page, 3);
+		assert.equal(p3RouteFallback8.alignTarget, null);
+
+		// Category filter with 12 matching posts (2 pages) clamps storedFamilyPage=5 safely to 2
+		const p3Clamped = resolveMacaronFeedRestore({
+			posts,
+			feed: {
+				selectedCategory: "技术",
+				selectedTag: null,
+				sortBy: "latest",
+			},
+			storedFamilyPage: 5,
+			initialRoutePage: 3,
+			classicPageSize: 10,
+			pendingAnchor: null,
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 20,
+		});
+		assert.equal(p3Clamped.page, 2);
+		assert.equal(p3Clamped.alignTarget, null);
+
+		// 2. Priority 2 mismatch (targetFamily / pageInstanceId / filterSig) & vanished postId fallthrough to Priority 3/4/5
+		const defaultFeed = {
+			selectedCategory: null,
+			selectedTag: null,
+			sortBy: "latest" as const,
+		};
+		for (const badAnchor of [
+			{
+				postId: "post-7",
+				relativeOffsetPx: 100,
+				filterSig: defaultSig,
+				targetFamily: "firefly" as const,
+				pageInstanceId: 21,
+			},
+			{
+				postId: "post-7",
+				relativeOffsetPx: 100,
+				filterSig: defaultSig,
+				targetFamily: "macaron" as const,
+				pageInstanceId: 99,
+			},
+			{
+				postId: "post-7",
+				relativeOffsetPx: 100,
+				filterSig: buildHomeFeedFilterSig("技术", null, "latest"),
+				targetFamily: "macaron" as const,
+				pageInstanceId: 21,
+			},
+			{
+				postId: "post-vanished",
+				relativeOffsetPx: 100,
+				filterSig: defaultSig,
+				targetFamily: "macaron" as const,
+				pageInstanceId: 21,
+			},
+		]) {
+			const fallbackToP4 = resolveMacaronFeedRestore({
+				posts,
+				feed: defaultFeed,
+				storedFamilyPage: 2,
+				initialRoutePage: 3,
+				classicPageSize: 10,
+				pendingAnchor: badAnchor,
+				restoredHistoryEntry: null,
+				currentPageInstanceId: 21,
+			});
+			assert.equal(fallbackToP4.page, 4);
+			assert.equal(fallbackToP4.matchedPendingAnchor, null);
+			assert.equal(fallbackToP4.alignTarget, null);
+		}
+
+		// Vanished anchor postId on `/` with sortBy="words" falls through to Priority 3 (page 5)
+		const vanishedToP3 = resolveMacaronFeedRestore({
+			posts,
+			feed: wordsFeed,
+			storedFamilyPage: 5,
+			initialRoutePage: 1,
+			classicPageSize: 10,
+			pendingAnchor: {
+				postId: "post-vanished",
+				relativeOffsetPx: 100,
+				filterSig: buildHomeFeedFilterSig(null, null, "words"),
+				targetFamily: "macaron",
+				pageInstanceId: 22,
+			},
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 22,
+		});
+		assert.equal(vanishedToP3.page, 5);
+		assert.equal(vanishedToP3.matchedPendingAnchor, null);
+		assert.equal(vanishedToP3.alignTarget, null);
+
+		// Vanished anchor postId on `/` with default feed falls through to Priority 5 (storedFamilyPage=2)
+		const vanishedToP5 = resolveMacaronFeedRestore({
+			posts,
+			feed: defaultFeed,
+			storedFamilyPage: 2,
+			initialRoutePage: 1,
+			classicPageSize: 10,
+			pendingAnchor: {
+				postId: "post-vanished",
+				relativeOffsetPx: 100,
+				filterSig: defaultSig,
+				targetFamily: "macaron",
+				pageInstanceId: 22,
+			},
+			restoredHistoryEntry: null,
+			currentPageInstanceId: 22,
+		});
+		assert.equal(vanishedToP5.page, 2);
+		assert.equal(vanishedToP5.matchedPendingAnchor, null);
+		assert.equal(vanishedToP5.alignTarget, null);
+
+		// 3. Empty post list `posts = []` across all 5 priorities always returns page 1 and alignTarget null
+		const emptyCases = [
+			resolveMacaronFeedRestore({
+				posts: [],
+				feed: defaultFeed,
+				storedFamilyPage: 5,
+				initialRoutePage: 3,
+				classicPageSize: 10,
+				pendingAnchor: null,
+				restoredHistoryEntry: {
+					historyIndex: 1,
+					pathname: "/3/",
+					familyId: "macaron",
+					page: 5,
+					selectedCategory: null,
+					selectedTag: null,
+					sortBy: "latest",
+					viewMode: "list",
+					anchorPostId: "post-1",
+					anchorOffsetPx: 140,
+					filterSig: defaultSig,
+				},
+				currentPageInstanceId: 30,
+			}),
+			resolveMacaronFeedRestore({
+				posts: [],
+				feed: defaultFeed,
+				storedFamilyPage: 5,
+				initialRoutePage: 3,
+				classicPageSize: 10,
+				pendingAnchor: {
+					postId: "post-1",
+					relativeOffsetPx: 120,
+					filterSig: defaultSig,
+					targetFamily: "macaron",
+					pageInstanceId: 30,
+				},
+				restoredHistoryEntry: null,
+				currentPageInstanceId: 30,
+			}),
+			resolveMacaronFeedRestore({
+				posts: [],
+				feed: {
+					selectedCategory: "技术",
+					selectedTag: null,
+					sortBy: "words",
+				},
+				storedFamilyPage: 5,
+				initialRoutePage: 3,
+				classicPageSize: 10,
+				pendingAnchor: null,
+				restoredHistoryEntry: null,
+				currentPageInstanceId: 30,
+			}),
+			resolveMacaronFeedRestore({
+				posts: [],
+				feed: defaultFeed,
+				storedFamilyPage: 5,
+				initialRoutePage: 3,
+				classicPageSize: 10,
+				pendingAnchor: null,
+				restoredHistoryEntry: null,
+				currentPageInstanceId: 30,
+			}),
+			resolveMacaronFeedRestore({
+				posts: [],
+				feed: defaultFeed,
+				storedFamilyPage: 5,
+				initialRoutePage: 1,
+				classicPageSize: 10,
+				pendingAnchor: null,
+				restoredHistoryEntry: null,
+				currentPageInstanceId: 30,
+			}),
+		];
+		for (const res of emptyCases) {
+			assert.equal(res.page, 1);
+			assert.equal(res.matchedPendingAnchor, null);
+			assert.equal(res.alignTarget, null);
+		}
+	});
+
+	it("exercises createInterruptibleAlignScheduler real behavior: wheel/touch/pointer/scroll-key preemption, listener detach BEFORE shouldAlign/onAlign, guard rejection, superseding schedule, and cancel cleanup (F10 + P2-2)", () => {
+		function createFakeAlignHost() {
+			const listeners = new Map<string, Set<InterruptibleAlignEventListener>>();
+			const passiveFlags = new Map<string, boolean | undefined>();
+			const rafQueue = new Map<number, FrameRequestCallback>();
+			const cancelledRafs: number[] = [];
+			let nextRafId = 1;
+
+			const host: InterruptibleAlignHost = {
+				eventTarget: {
+					addEventListener(type, listener, options) {
+						let set = listeners.get(type);
+						if (!set) {
+							set = new Set();
+							listeners.set(type, set);
+						}
+						set.add(listener);
+						passiveFlags.set(type, options?.passive);
+					},
+					removeEventListener(type, listener) {
+						const set = listeners.get(type);
+						if (!set) return;
+						set.delete(listener);
+						if (set.size === 0) listeners.delete(type);
+					},
+				},
+				requestAnimationFrame(cb) {
+					const id = nextRafId++;
+					rafQueue.set(id, cb);
+					return id;
+				},
+				cancelAnimationFrame(id) {
+					cancelledRafs.push(id);
+					rafQueue.delete(id);
+				},
+			};
+
+			const totalListeners = (): number => {
+				let n = 0;
+				for (const set of listeners.values()) n += set.size;
+				return n;
+			};
+
+			const dispatch = (type: string, event: { key?: string } = {}): void => {
+				const set = listeners.get(type);
+				if (!set) return;
+				for (const fn of [...set]) {
+					fn(event as unknown as Event);
+				}
+			};
+
+			return {
+				host,
+				listeners,
+				passiveFlags,
+				rafQueue,
+				cancelledRafs,
+				totalListeners,
+				dispatch,
+			};
+		}
+
+		// 1. Preemption by wheel, touchmove, touchstart, pointerdown, and keydown("PageDown")
+		for (const trigger of [
+			{ type: "wheel", event: {} },
+			{ type: "touchmove", event: {} },
+			{ type: "touchstart", event: {} },
+			{ type: "pointerdown", event: {} },
+			{ type: "keydown", event: { key: "PageDown" } },
+		]) {
+			const fake = createFakeAlignHost();
+			const scheduler = createInterruptibleAlignScheduler(fake.host);
+			let shouldAlignCalls = 0;
+			let alignCalls = 0;
+			scheduler.schedule({
+				shouldAlign: () => {
+					shouldAlignCalls += 1;
+					return true;
+				},
+				onAlign: () => {
+					alignCalls += 1;
+				},
+			});
+			assert.equal(scheduler.isPending(), true);
+			assert.equal(fake.totalListeners(), 5);
+			for (const ptrEvent of INTERRUPTIBLE_ALIGN_POINTER_EVENTS) {
+				assert.equal(fake.passiveFlags.get(ptrEvent), true);
+			}
+			const [[rafId, capturedCb]] = [...fake.rafQueue.entries()];
+
+			// User scroll intent preempts alignment
+			fake.dispatch(trigger.type, trigger.event);
+			assert.equal(scheduler.isPending(), false);
+			assert.deepEqual(fake.cancelledRafs, [rafId]);
+			assert.equal(fake.totalListeners(), 0);
+
+			// Even if a buggy host still invokes the stale rAF callback, it MUST no-op
+			capturedCb(16);
+			assert.equal(shouldAlignCalls, 0);
+			assert.equal(alignCalls, 0);
+			assert.equal(fake.totalListeners(), 0);
+		}
+
+		// 2. Non-scroll key ("a") does NOT interrupt; rAF detaches all 5 listeners BEFORE shouldAlign/onAlign
+		{
+			const fake = createFakeAlignHost();
+			const scheduler = createInterruptibleAlignScheduler(fake.host);
+			const events: string[] = [];
+			scheduler.schedule({
+				shouldAlign: () => {
+					events.push(`shouldAlign:listeners=${fake.totalListeners()}`);
+					return true;
+				},
+				onAlign: () => {
+					events.push(`onAlign:listeners=${fake.totalListeners()}`);
+				},
+			});
+			fake.dispatch("keydown", { key: "a" });
+			assert.equal(scheduler.isPending(), true);
+			assert.equal(fake.totalListeners(), 5);
+
+			const [[, cb]] = [...fake.rafQueue.entries()];
+			cb(16);
+			assert.equal(scheduler.isPending(), false);
+			assert.equal(fake.totalListeners(), 0);
+			assert.deepEqual(events, [
+				"shouldAlign:listeners=0",
+				"onAlign:listeners=0",
+			]);
+		}
+
+		// 3. shouldAlign() === false blocks onAlign() with zero residual listeners
+		{
+			const fake = createFakeAlignHost();
+			const scheduler = createInterruptibleAlignScheduler(fake.host);
+			let aligned = false;
+			scheduler.schedule({
+				shouldAlign: () => false,
+				onAlign: () => {
+					aligned = true;
+				},
+			});
+			const [[, cb]] = [...fake.rafQueue.entries()];
+			cb(16);
+			assert.equal(aligned, false);
+			assert.equal(fake.totalListeners(), 0);
+			assert.equal(scheduler.isPending(), false);
+		}
+
+		// 4. Explicit cancel() (unmount) & superseding schedule() leave zero leaked listeners or stale runs
+		{
+			const fake = createFakeAlignHost();
+			const scheduler = createInterruptibleAlignScheduler(fake.host);
+			const ran: string[] = [];
+			scheduler.schedule({
+				shouldAlign: () => true,
+				onAlign: () => ran.push("first"),
+			});
+			const [[firstId, firstCb]] = [...fake.rafQueue.entries()];
+			scheduler.schedule({
+				shouldAlign: () => true,
+				onAlign: () => ran.push("second"),
+			});
+			assert.deepEqual(fake.cancelledRafs, [firstId]);
+			assert.equal(fake.totalListeners(), 5);
+			const [[secondId, secondCb]] = [...fake.rafQueue.entries()];
+			// Stale first callback must be ignored
+			firstCb(16);
+			assert.deepEqual(ran, []);
+			// Second callback executes cleanly
+			fake.rafQueue.delete(secondId);
+			secondCb(32);
+			assert.deepEqual(ran, ["second"]);
+			assert.equal(fake.totalListeners(), 0);
+
+			// Schedule again then cancel (unmount)
+			scheduler.schedule({
+				shouldAlign: () => true,
+				onAlign: () => ran.push("third"),
+			});
+			const [[thirdId, thirdCb]] = [...fake.rafQueue.entries()];
+			assert.ok(thirdId > secondId);
+			scheduler.cancel();
+			assert.equal(scheduler.isPending(), false);
+			assert.equal(fake.totalListeners(), 0);
+			assert.equal(fake.cancelledRafs.includes(thirdId), true);
+			thirdCb(48);
+			assert.deepEqual(ran, ["second"]);
+		}
+
+		// 5. host: null safely no-ops (SSR / headless guard)
+		{
+			const scheduler = createInterruptibleAlignScheduler(null);
+			let aligned = false;
+			scheduler.schedule({
+				shouldAlign: () => true,
+				onAlign: () => {
+					aligned = true;
+				},
+			});
+			assert.equal(scheduler.isPending(), false);
+			assert.equal(aligned, false);
+			scheduler.cancel();
+		}
+	});
+
+	it("compiles MacaronJournalHome.svelte & MacaronCenterFeed.svelte (client + server) cleanly and enforces route-sync + family gating (P1-1/P1-2/P2-1), C-8a atomic writeback, shared filterAndSortFeedPosts/scheduler wiring, single sort persistence, and zero URL mutation", () => {
+		const homeSrc = readRepoFile(
+			"src/components/home-themes/macaron/MacaronJournalHome.svelte",
+		);
+		const feedSrc = readRepoFile(
 			"src/components/home-themes/macaron/MacaronCenterFeed.svelte",
 		);
 
-		const computeBlock = extractBraceBlock(
-			src,
-			"function computeRestoredPage(",
-		);
-		// Pure function: must accept pendingAnchor + currentPageInstanceId and must NEVER consume or mutate state
-		assert.equal(
-			computeBlock.includes("pendingAnchor") &&
-				computeBlock.includes("currentPageInstanceId"),
-			true,
-			"computeRestoredPage must accept pendingAnchor and currentPageInstanceId",
-		);
-		for (const forbiddenSideEffect of [
-			"consumePendingThemeSwitchAnchor",
-			"setHomeFeedFamilyPage",
-			"setHomeFeedAnchorPostId",
-			"alignViewportToPostAnchor",
-		]) {
-			assert.equal(
-				computeBlock.includes(forbiddenSideEffect),
-				false,
-				`computeRestoredPage must stay pure and never call ${forbiddenSideEffect}`,
-			);
+		// 1. Real svelte/compiler client + server compilation check (0 errors)
+		for (const [filename, source] of [
+			["MacaronJournalHome.svelte", homeSrc],
+			["MacaronCenterFeed.svelte", feedSrc],
+		] as const) {
+			for (const generate of ["client", "server"] as const) {
+				const compiled = compileSvelte(source, {
+					filename,
+					generate,
+				});
+				assert.ok(
+					compiled.js.code.length > 0,
+					`${filename} must compile cleanly for ${generate}`,
+				);
+			}
 		}
 
-		// R-C02-DES-V2 C4-3: filterSig inside computeRestoredPage must be derived from feed (persisted), never local sortBy
-		assert.equal(
-			/buildHomeFeedFilterSig\(\s*feed\.selectedCategory,\s*feed\.selectedTag,\s*feed\.sortBy,?\s*\)/.test(
-				computeBlock,
-			),
-			true,
-			"computeRestoredPage must compute filterSig from feed (persisted), never unhydrated local sortBy",
+		// 2. MacaronJournalHome.svelte: P1-1/P1-2 route-sync gate + P2-1 family gate + C-8a atomic writeback + dual listener bind/unbind
+		const homeOnMount = extractBraceBlock(homeSrc, "onMount(() =>");
+		const hydrateFn = extractBraceBlock(
+			homeOnMount,
+			"function hydrateFeedStateIfReady(",
 		);
-		assert.equal(
-			/buildHomeFeedFilterSig\(\s*selectedCategory/.test(computeBlock),
-			false,
-			"computeRestoredPage must not read reactive selectedCategory/sortBy for filterSig",
+		const unbindFn = extractBraceBlock(
+			homeOnMount,
+			"function unbindSyncListeners(",
 		);
-
-		// Strict 3-key binding on pendingAnchor and zero stale feed.anchorPostId hijacking
-		assert.equal(
-			computeBlock.includes('pendingAnchor.targetFamily === "macaron"') &&
-				computeBlock.includes(
-					"pendingAnchor.pageInstanceId === currentPageInstanceId",
-				) &&
-				computeBlock.includes("pendingAnchor.filterSig === filterSig") &&
-				computeBlock.includes("pendingAnchor.postId"),
-			true,
-			"computeRestoredPage must strictly match targetFamily, pageInstanceId, filterSig, and postId on pendingAnchor",
+		const routeSyncGateIdx = hydrateFn.indexOf(
+			"if (!isRouteThemeSyncedForCurrentPage())",
 		);
-		assert.equal(
-			computeBlock.includes("feed.anchorPostId"),
-			false,
-			"computeRestoredPage must not read stale feed.anchorPostId",
+		const familyGateIdx = hydrateFn.indexOf(
+			'getHomeThemeMeta(getStoredHomeTheme()).family !== "macaron"',
 		);
-
-		const filterBranchIdx = computeBlock.indexOf(
-			"if (hasActiveFilterOrCustomSort)",
+		const consumeHistoryIdx = hydrateFn.indexOf(
+			"consumeHomeFeedHistoryEntryForPage(",
 		);
-		const explicitRouteIdx = computeBlock.indexOf("if (initRoutePage > 1)");
+		const updateFeedIdx = hydrateFn.indexOf("updateHomeFeedState({");
+		const setRestoredIdx = hydrateFn.indexOf(
+			"restoredHistoryEntry = consumedHistory;",
+		);
+		const setHydratedIdx = hydrateFn.indexOf("feedStateHydrated = true;");
+		const unbindAfterHydrateIdx = hydrateFn.indexOf(
+			"unbindSyncListeners();",
+			setHydratedIdx,
+		);
 		assert.ok(
-			filterBranchIdx > 0 && explicitRouteIdx > filterBranchIdx,
-			"computeRestoredPage must check initRoutePage > 1 in the default stream after hasActiveFilterOrCustomSort",
+			routeSyncGateIdx > 0 &&
+				familyGateIdx > routeSyncGateIdx &&
+				consumeHistoryIdx > familyGateIdx &&
+				updateFeedIdx > consumeHistoryIdx &&
+				setRestoredIdx > updateFeedIdx &&
+				setHydratedIdx > setRestoredIdx &&
+				unbindAfterHydrateIdx > setHydratedIdx,
+			"MacaronJournalHome.hydrateFeedStateIfReady must enforce isRouteThemeSyncedForCurrentPage -> family gate -> consumeHistory -> atomic updateHomeFeedState & restoredHistoryEntry -> feedStateHydrated = true -> unbindSyncListeners",
 		);
 		assert.equal(
-			computeBlock
-				.slice(explicitRouteIdx)
-				.includes("mapClassicRoutePageToCustomPage("),
+			homeOnMount.includes("HOME_THEME_ROUTE_SYNC_EVENT") &&
+				homeOnMount.includes("HOME_THEME_CHANGE_EVENT") &&
+				/window\.addEventListener\(\s*HOME_THEME_ROUTE_SYNC_EVENT,\s*hydrateFeedStateIfReady,?\s*\)/.test(
+					homeOnMount,
+				) &&
+				/window\.addEventListener\(\s*HOME_THEME_CHANGE_EVENT,\s*hydrateFeedStateIfReady,?\s*\)/.test(
+					homeOnMount,
+				) &&
+				/window\.removeEventListener\(\s*HOME_THEME_ROUTE_SYNC_EVENT,\s*hydrateFeedStateIfReady,?\s*\)/.test(
+					unbindFn,
+				) &&
+				/window\.removeEventListener\(\s*HOME_THEME_CHANGE_EVENT,\s*hydrateFeedStateIfReady,?\s*\)/.test(
+					unbindFn,
+				) &&
+				/return\s*\(\)\s*=>\s*\{\s*unbindSyncListeners\(\);\s*\}/.test(
+					homeOnMount,
+				),
 			true,
-			"computeRestoredPage must map initRoutePage > 1 unconditionally via mapClassicRoutePageToCustomPage",
+			"MacaronJournalHome.onMount must bind HOME_THEME_ROUTE_SYNC_EVENT & HOME_THEME_CHANGE_EVENT when deferred and unbind both on hydration and unmount",
+		);
+		assert.equal(
+			homeSrc.includes("{restoredHistoryEntry}"),
+			true,
+			"MacaronJournalHome.svelte must pass {restoredHistoryEntry} prop to MacaronCenterFeed",
+		);
+
+		// 3. MacaronCenterFeed.svelte: consumes shared resolveMacaronFeedRestore, filterAndSortFeedPosts, and createInterruptibleAlignScheduler
+		assert.equal(
+			feedSrc.includes("function computeRestoredPage("),
+			false,
+			"MacaronCenterFeed.svelte must delegate restore decisions to shared resolveMacaronFeedRestore",
+		);
+		assert.equal(
+			feedSrc.includes("b.words - a.words"),
+			false,
+			"MacaronCenterFeed.svelte must reuse shared filterAndSortFeedPosts without duplicating inline sort logic",
+		);
+		assert.equal(
+			feedSrc.includes("resolveMacaronFeedRestore(") &&
+				feedSrc.includes("filterAndSortFeedPosts(") &&
+				feedSrc.includes("createInterruptibleAlignScheduler()") &&
+				feedSrc.includes("restoredHistoryEntry = null"),
+			true,
+			"MacaronCenterFeed.svelte must reuse resolveMacaronFeedRestore, filterAndSortFeedPosts, and createInterruptibleAlignScheduler",
 		);
 
 		// $effect hydration branch checks
-		const effectBlock = extractBraceBlock(src, "$effect(() =>");
+		const effectBlock = extractBraceBlock(feedSrc, "$effect(() =>");
 		assert.equal(
 			effectBlock.includes(
 				"const sig = buildHomeFeedFilterSig(selectedCategory, selectedTag, sortBy);",
@@ -1576,39 +2298,107 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 			"$effect top-level sig must use buildHomeFeedFilterSig(selectedCategory, selectedTag, sortBy)",
 		);
 		assert.equal(
-			effectBlock.includes("const persisted = getHomeFeedState();") &&
+			effectBlock.includes("if (!isRouteThemeSyncedForCurrentPage())") &&
+				effectBlock.includes("const persisted = getHomeFeedState();") &&
 				effectBlock.includes(
 					"const currentPageInstId = getCurrentPageInstanceId();",
 				) &&
 				effectBlock.includes(
 					"const pendingAnchor = peekPendingThemeSwitchAnchor();",
 				) &&
+				effectBlock.includes("resolveMacaronFeedRestore({") &&
 				/buildHomeFeedFilterSig\(\s*persisted\.selectedCategory,\s*persisted\.selectedTag,\s*persisted\.sortBy,?\s*\)/.test(
 					effectBlock,
 				),
 			true,
-			"$effect initial hydration must read persisted state, pageInstanceId, peekPendingThemeSwitchAnchor, and derive filterSig from persisted",
+			"$effect initial hydration must guard route-sync, read persisted state, pageInstanceId, peekPendingThemeSwitchAnchor, call resolveMacaronFeedRestore, and derive filterSig from persisted",
 		);
 		assert.equal(
-			effectBlock.includes("if (matchedPendingAnchor)") &&
+			effectBlock.includes("if (decision.matchedPendingAnchor)") &&
 				effectBlock.includes("consumePendingThemeSwitchAnchor({") &&
 				effectBlock.includes('targetFamily: "macaron"') &&
 				effectBlock.includes("pageInstanceId: currentPageInstId") &&
-				effectBlock.includes("filterSig"),
+				effectBlock.includes("filterSig") &&
+				effectBlock.includes("scheduleInterruptibleAnchorAlign("),
 			true,
-			"$effect must consume one-shot anchor only when matchedPendingAnchor hits",
-		);
-		assert.equal(
-			effectBlock.includes("requestAnimationFrame") &&
-				effectBlock.includes(
-					"getCurrentPageInstanceId() !== currentPageInstId",
-				) &&
-				effectBlock.includes("alignViewportToPostAnchor("),
-			true,
-			"$effect must recheck pageInstanceId inside requestAnimationFrame before calling alignViewportToPostAnchor",
+			"$effect must consume one-shot anchor only when matchedPendingAnchor hits and schedule interruptible alignment only when alignTarget is present",
 		);
 
-		// Zero auto-URL mutation anywhere in MacaronCenterFeed.svelte
+		// History snapshot persistence: single write on sort toggle (via $effect), guarded early-return on viewMode switch
+		const toggleSortBlock = extractBraceBlock(
+			feedSrc,
+			"function handleToggleSort(",
+		);
+		const setViewModeBlock = extractBraceBlock(
+			feedSrc,
+			"function handleSetViewMode(",
+		);
+		const goPageBlock = extractBraceBlock(feedSrc, "function goPage(");
+		const persistBlock = extractBraceBlock(
+			feedSrc,
+			"function persistCurrentHistorySnapshot(",
+		);
+		assert.equal(
+			persistBlock.includes("if (!isRouteThemeSyncedForCurrentPage())") &&
+				persistBlock.includes(
+					'getHomeThemeMeta(getStoredHomeTheme()).family !== "macaron"',
+				) &&
+				persistBlock.includes("saveHomeFeedHistoryEntry({"),
+			true,
+			"persistCurrentHistorySnapshot must guard route-sync and macaron family before writing history entry",
+		);
+		assert.equal(
+			toggleSortBlock.includes("cancelPendingAnchorAlign();") &&
+				toggleSortBlock.includes(
+					"updateHomeFeedState({ sortBy: nextSort });",
+				) &&
+				!toggleSortBlock.includes("persistCurrentHistorySnapshot("),
+			true,
+			"handleToggleSort must avoid double history persistence and delegate single write to $effect",
+		);
+		assert.equal(
+			setViewModeBlock.includes("if (nextView === viewMode) return;") &&
+				setViewModeBlock.includes("cancelPendingAnchorAlign();") &&
+				setViewModeBlock.includes("if (feedStateHydrated)") &&
+				setViewModeBlock.includes("persistCurrentHistorySnapshot("),
+			true,
+			"handleSetViewMode must no-op on identical viewMode, cancel pending align, and gate persistence on feedStateHydrated",
+		);
+		assert.equal(
+			goPageBlock.includes("persistCurrentHistorySnapshot(") &&
+				effectBlock.includes("persistCurrentHistorySnapshot(1,"),
+			true,
+			"MacaronCenterFeed.svelte must persist history snapshots on initial restore, goPage, filter/sort change, and viewMode switch",
+		);
+
+		// F10 interruptible rAF alignment wiring & unmount cleanup checks
+		const alignBlock = extractBraceBlock(
+			feedSrc,
+			"function scheduleInterruptibleAnchorAlign(",
+		);
+		assert.equal(
+			alignBlock.includes("anchorAlignScheduler.schedule({") &&
+				alignBlock.includes(
+					"getCurrentPageInstanceId() === expectedPageInstanceId",
+				) &&
+				alignBlock.includes(
+					'getHomeThemeMeta(getStoredHomeTheme()).family === "macaron"',
+				) &&
+				alignBlock.includes(
+					"buildHomeFeedFilterSig(selectedCategory, selectedTag, sortBy) ===",
+				) &&
+				alignBlock.includes("alignViewportToPostAnchor("),
+			true,
+			"scheduleInterruptibleAnchorAlign must wire anchorAlignScheduler with pageInstanceId, family, and filterSig guards",
+		);
+		const feedOnMount = extractBraceBlock(feedSrc, "onMount(() =>");
+		assert.equal(
+			feedOnMount.includes("cancelPendingAnchorAlign();"),
+			true,
+			"MacaronCenterFeed onMount cleanup must cancel pending rAF and detach interrupt listeners",
+		);
+
+		// Zero auto-URL mutation anywhere in MacaronCenterFeed.svelte or MacaronJournalHome.svelte
 		for (const forbiddenUrlMutation of [
 			"history.pushState",
 			"history.replaceState",
@@ -1617,9 +2407,14 @@ describe("Batch R2-2 (D5): Explicit Pagination Priority & One-Shot Theme-Switch 
 			"location.replace",
 		]) {
 			assert.equal(
-				src.includes(forbiddenUrlMutation),
+				feedSrc.includes(forbiddenUrlMutation),
 				false,
 				`MacaronCenterFeed.svelte must never mutate URL via ${forbiddenUrlMutation}`,
+			);
+			assert.equal(
+				homeSrc.includes(forbiddenUrlMutation),
+				false,
+				`MacaronJournalHome.svelte must never mutate URL via ${forbiddenUrlMutation}`,
 			);
 		}
 	});

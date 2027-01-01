@@ -117,6 +117,8 @@ function syncState() {
 async function selectTheme(id: HomeThemeId) {
 	if (id === activeTheme) {
 		isOpen = false;
+		// 仍走统一选择动作，确保软导航途中重新点选当前主题能推进本地意图并剥离过时冲突 ?theme=
+		void siteActions.selectTheme(id);
 		return;
 	}
 	switchingTo = id;
@@ -135,6 +137,7 @@ async function selectTheme(id: HomeThemeId) {
 function toggleMenu() {
 	const next = !isOpen;
 	if (next) {
+		siteActions.closeAllOverlays("site-style-switcher");
 		preloadOtherThemes();
 		effectivePlacement = computeSafePlacement();
 		if (rootEl && typeof window !== "undefined") {
@@ -146,7 +149,11 @@ function toggleMenu() {
 			);
 		}
 		if (typeof window !== "undefined") {
-			window.dispatchEvent(new CustomEvent("mj:style-switcher-open"));
+			window.dispatchEvent(
+				new CustomEvent("mj:style-switcher-open", {
+					detail: { source: rootEl },
+				}),
+			);
 		}
 	}
 	isOpen = next;
@@ -166,6 +173,14 @@ onMount(() => {
 
 	const handleForceClose = () => {
 		isOpen = false;
+	};
+
+	const handleSiblingOpen = (e: Event) => {
+		const source = (e as CustomEvent<{ source?: HTMLElement | null }>).detail
+			?.source;
+		if (source !== rootEl) {
+			isOpen = false;
+		}
 	};
 
 	const handleOutside = (e: PointerEvent) => {
@@ -201,12 +216,24 @@ onMount(() => {
 
 	const handleResize = () => {
 		if (isOpen) {
+			const focusInside =
+				typeof document !== "undefined" &&
+				document.activeElement instanceof HTMLElement &&
+				Boolean(popoverEl?.contains(document.activeElement));
 			isOpen = false;
+			if (focusInside) {
+				if (isElementVisible(triggerBtnEl)) {
+					triggerBtnEl.focus({ preventScroll: true });
+				} else if (document.activeElement instanceof HTMLElement) {
+					document.activeElement.blur();
+				}
+			}
 		}
 	};
 
 	window.addEventListener(HOME_THEME_CHANGE_EVENT, handleThemeChange);
 	window.addEventListener("mj:close-style-switcher", handleForceClose);
+	window.addEventListener("mj:style-switcher-open", handleSiblingOpen);
 	window.addEventListener("resize", handleResize, { passive: true });
 	document.addEventListener("pointerdown", handleOutside);
 	document.addEventListener("keydown", handleKeydown);
@@ -215,6 +242,7 @@ onMount(() => {
 	return () => {
 		window.removeEventListener(HOME_THEME_CHANGE_EVENT, handleThemeChange);
 		window.removeEventListener("mj:close-style-switcher", handleForceClose);
+		window.removeEventListener("mj:style-switcher-open", handleSiblingOpen);
 		window.removeEventListener("resize", handleResize);
 		document.removeEventListener("pointerdown", handleOutside);
 		document.removeEventListener("keydown", handleKeydown);

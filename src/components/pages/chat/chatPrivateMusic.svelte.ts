@@ -256,6 +256,8 @@ class PrivateMusicController {
 	private seekIgnoreUntil = 0;
 	private lyricAbort: AbortController | null = null;
 	private playRequestSeq = 0;
+	private sourceAttemptSeq = 0;
+	private activeAttemptSeq = 0;
 	private reportedPlaySeq = 0;
 	private bufferingSlowTimer: ReturnType<typeof setTimeout> | null = null;
 	private listenerBound = false;
@@ -404,6 +406,29 @@ class PrivateMusicController {
 		token.release();
 	}
 
+	private beginNextSourceAttempt(): number {
+		this.activeAttemptSeq = ++this.sourceAttemptSeq;
+		return this.activeAttemptSeq;
+	}
+
+	private isAttemptCurrent(
+		player: HTMLAudioElement,
+		requestSeq: number,
+		attemptSeq: number,
+		expectedToken: AudioFocusToken | null,
+	): boolean {
+		return (
+			this.audioEl === player &&
+			requestSeq === this.playRequestSeq &&
+			attemptSeq === this.activeAttemptSeq &&
+			Boolean(
+				expectedToken &&
+					this.privateFocusToken === expectedToken &&
+					expectedToken.isCurrent(),
+			)
+		);
+	}
+
 	private isSupersededByNewerPrivateFocus(
 		expectedToken: AudioFocusToken | null,
 		player: HTMLAudioElement,
@@ -414,6 +439,25 @@ class PrivateMusicController {
 				this.privateFocusToken &&
 					this.privateFocusToken !== expectedToken &&
 					this.privateFocusToken.isCurrent(),
+			)
+		);
+	}
+
+	private isSupersededBySameOrNewerPrivateAttempt(
+		expectedToken: AudioFocusToken | null,
+		player: HTMLAudioElement,
+		requestSeq: number,
+	): boolean {
+		if (this.isSupersededByNewerPrivateFocus(expectedToken, player)) {
+			return true;
+		}
+		return (
+			this.audioEl === player &&
+			requestSeq === this.playRequestSeq &&
+			Boolean(
+				expectedToken &&
+					this.privateFocusToken === expectedToken &&
+					expectedToken.isCurrent(),
 			)
 		);
 	}
@@ -838,19 +882,14 @@ class PrivateMusicController {
 		player: HTMLAudioElement,
 		allowFallback: boolean,
 		requestSeq: number,
-		backupProxyUrl = "",
+		attemptSeq: number,
+		backupProxyUrl: string,
+		boundToken: AudioFocusToken | null,
 	): void {
 		this.activeAllowFallback = allowFallback;
 		this.activeBackupProxyUrl = backupProxyUrl;
-		const boundToken = this.privateFocusToken;
-		const isCurrentRequest = (): boolean =>
-			this.audioEl === player &&
-			requestSeq === this.playRequestSeq &&
-			Boolean(
-				boundToken &&
-					this.privateFocusToken === boundToken &&
-					boundToken.isCurrent(),
-			);
+		const isCurrentAttempt = (): boolean =>
+			this.isAttemptCurrent(player, requestSeq, attemptSeq, boundToken);
 		player.ontimeupdate = () => {
 			if (
 				this.audioEl !== player ||
@@ -878,17 +917,14 @@ class PrivateMusicController {
 		};
 		player.onplaying = () => {
 			if (this.audioEl !== player) return;
-			const isStaleRequest = requestSeq !== this.playRequestSeq;
-			const isFocusCurrent = Boolean(
-				boundToken &&
-					this.privateFocusToken === boundToken &&
-					boundToken.isCurrent(),
-			);
-			if (isStaleRequest || !isFocusCurrent) {
-				// 若已有更新的私密试听请求接管焦点，绝不误停新请求或破坏新焦点
+			if (!isCurrentAttempt()) {
+				// 若已被同请求更新换源尝试或更新私密试听请求接管焦点，绝不误停同一元素上的有效播放
 				if (
-					isStaleRequest &&
-					this.isSupersededByNewerPrivateFocus(boundToken, player)
+					this.isSupersededBySameOrNewerPrivateAttempt(
+						boundToken,
+						player,
+						requestSeq,
+					)
 				) {
 					return;
 				}
@@ -915,7 +951,7 @@ class PrivateMusicController {
 			this.reportActiveSharePlay(requestSeq);
 		};
 		player.onwaiting = () => {
-			if (!isCurrentRequest()) {
+			if (!isCurrentAttempt()) {
 				return;
 			}
 			this.isLoading = true;
@@ -924,11 +960,7 @@ class PrivateMusicController {
 			}
 		};
 		player.onpause = () => {
-			if (
-				this.audioEl !== player ||
-				!player.paused ||
-				requestSeq !== this.playRequestSeq
-			) {
+			if (!player.paused || !isCurrentAttempt()) {
 				return;
 			}
 			this.clearSlowBuffering();
@@ -937,97 +969,214 @@ class PrivateMusicController {
 			this.syncMediaSession();
 		};
 		player.onended = () => {
-			if (
-				this.audioEl !== player ||
-				requestSeq !== this.playRequestSeq ||
-				!boundToken ||
-				this.privateFocusToken !== boundToken ||
-				!boundToken.isCurrent()
-			) {
+			if (!isCurrentAttempt()) {
 				return;
 			}
 			this.stop(true, true);
 		};
 		player.onerror = async () => {
-			if (!isCurrentRequest()) {
+			await this.handleSourceFailure({
+				player,
+				requestSeq,
+				failedAttemptSeq: attemptSeq,
+				focusToken: boundToken,
+				failedUrl: player.src,
+				backupProxyUrl,
+				allowServerFallback: allowFallback,
+				err: null,
+			});
+		};
+	}
+
+	private async loadAndPlayAttempt(opts: {
+		player: HTMLAudioElement;
+		url: string;
+		backupProxyUrl: string;
+		allowServerFallback: boolean;
+		requestSeq: number;
+		focusToken: AudioFocusToken;
+		toastOnSuccess?: string;
+	}): Promise<void> {
+		const {
+			player,
+			url,
+			backupProxyUrl,
+			allowServerFallback,
+			requestSeq,
+			focusToken,
+			toastOnSuccess,
+		} = opts;
+		if (
+			this.audioEl !== player ||
+			requestSeq !== this.playRequestSeq ||
+			this.privateFocusToken !== focusToken ||
+			!focusToken.isCurrent()
+		) {
+			return;
+		}
+		const attemptSeq = this.beginNextSourceAttempt();
+		// 严格先绑定新 attemptSeq 事件再赋 src，避免同步错误漏接或命中旧尝试的 onerror
+		this.bindAudioEvents(
+			player,
+			allowServerFallback,
+			requestSeq,
+			attemptSeq,
+			backupProxyUrl,
+			focusToken,
+		);
+		player.src = url;
+		this.applyVolumeToAudio(player);
+		try {
+			await player.play();
+			if (!this.isAttemptCurrent(player, requestSeq, attemptSeq, focusToken)) {
+				if (
+					!this.isSupersededBySameOrNewerPrivateAttempt(
+						focusToken,
+						player,
+						requestSeq,
+					)
+				) {
+					player.pause();
+				}
 				return;
 			}
-			const trackTitle = this.activeData?.title || "当前歌曲";
-			if (backupProxyUrl && backupProxyUrl !== player.src) {
-				try {
-					this.isLoading = true;
-					this.scheduleSlowBuffering(140);
-					player.src = backupProxyUrl;
-					this.applyVolumeToAudio(player);
-					this.bindAudioEvents(player, allowFallback, requestSeq, "");
-					await player.play();
-					if (!isCurrentRequest()) {
-						if (!this.isSupersededByNewerPrivateFocus(boundToken, player)) {
-							player.pause();
-						}
-						return;
-					}
-					notifyPrivateMusicToast(
-						`直链受限，已自动切备用线路试听《${trackTitle}》`,
-						"warning",
-					);
+			if (toastOnSuccess) {
+				notifyPrivateMusicToast(toastOnSuccess, "warning");
+			}
+		} catch (err) {
+			await this.handleSourceFailure({
+				player,
+				requestSeq,
+				failedAttemptSeq: attemptSeq,
+				focusToken,
+				failedUrl: url,
+				backupProxyUrl,
+				allowServerFallback,
+				err,
+			});
+		}
+	}
+
+	private async handleSourceFailure(opts: {
+		player: HTMLAudioElement;
+		requestSeq: number;
+		failedAttemptSeq: number;
+		focusToken: AudioFocusToken | null;
+		failedUrl: string;
+		backupProxyUrl: string;
+		allowServerFallback: boolean;
+		err: unknown;
+	}): Promise<void> {
+		const {
+			player,
+			requestSeq,
+			failedAttemptSeq,
+			focusToken,
+			failedUrl,
+			backupProxyUrl,
+			allowServerFallback,
+			err,
+		} = opts;
+		// 原子认领本次失败恢复权：无论 error 事件还是 play() reject 先到，仅首位推进 activeAttemptSeq 执行恢复，后到者立即空转
+		if (
+			!focusToken ||
+			!this.isAttemptCurrent(player, requestSeq, failedAttemptSeq, focusToken)
+		) {
+			return;
+		}
+		const recoveryAttemptSeq = this.beginNextSourceAttempt();
+
+		if (err instanceof DOMException && err.name === "NotAllowedError") {
+			this.stop(false, true);
+			this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
+			notifyPrivateMusicToast(this.audioError, "error");
+			return;
+		}
+
+		const trackTitle = this.activeData?.title || "当前歌曲";
+
+		// 1. 直链受限 → 优先切备用代理线路（分配独立 nextAttemptSeq）
+		if (backupProxyUrl && backupProxyUrl !== failedUrl) {
+			this.isLoading = true;
+			this.scheduleSlowBuffering(140);
+			await this.loadAndPlayAttempt({
+				player,
+				url: backupProxyUrl,
+				backupProxyUrl: "",
+				allowServerFallback,
+				requestSeq,
+				focusToken,
+				toastOnSuccess: `直链受限，已自动切备用线路试听《${trackTitle}》`,
+			});
+			return;
+		}
+
+		// 2. 初始缓存/分享直链失效 → 单线回源 /api/music/preview 重取新鲜链接
+		if (allowServerFallback && this.activeData) {
+			try {
+				this.isLoading = true;
+				this.scheduleSlowBuffering(140);
+				const resolved = await this.fetchFallbackPreviewUrls(
+					this.activeData,
+					this.activeChatServerUrl,
+				);
+				if (
+					!this.isAttemptCurrent(
+						player,
+						requestSeq,
+						recoveryAttemptSeq,
+						focusToken,
+					)
+				) {
 					return;
-				} catch {
-					if (!isCurrentRequest()) {
-						return;
-					}
 				}
-			}
-			if (allowFallback && this.activeData) {
-				try {
-					this.isLoading = true;
-					this.scheduleSlowBuffering(140);
-					const { primaryUrl: fallbackUrl, proxyUrl: fallbackProxy } =
-						await this.fetchFallbackPreviewUrls(
-							this.activeData,
-							this.activeChatServerUrl,
-						);
-					const nextUrl =
-						fallbackUrl && fallbackUrl !== player.src
-							? fallbackUrl
-							: fallbackProxy;
-					if (isCurrentRequest() && nextUrl && nextUrl !== player.src) {
-						const remainingProxy = nextUrl === fallbackUrl ? fallbackProxy : "";
-						player.src = nextUrl;
-						this.applyVolumeToAudio(player);
-						this.bindAudioEvents(player, false, requestSeq, remainingProxy);
-						await player.play();
-						if (!isCurrentRequest()) {
-							if (!this.isSupersededByNewerPrivateFocus(boundToken, player)) {
-								player.pause();
-							}
-							return;
-						}
-						notifyPrivateMusicToast(
-							`原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
-							"warning",
-						);
-						return;
-					}
-				} catch (err) {
-					if (isCurrentRequest()) {
-						this.stop(false, true);
-						const errMsg =
-							err instanceof Error && err.name === "Error"
-								? err.message
-								: "未能取得这首歌的试听音频，请重试或直接点歌";
-						this.audioError = errMsg;
-						notifyPrivateMusicToast(errMsg, "error");
-						return;
-					}
+				const nextUrl =
+					resolved.primaryUrl && resolved.primaryUrl !== failedUrl
+						? resolved.primaryUrl
+						: resolved.proxyUrl;
+				if (nextUrl && nextUrl !== failedUrl) {
+					const nextProxy =
+						nextUrl === resolved.primaryUrl ? resolved.proxyUrl : "";
+					await this.loadAndPlayAttempt({
+						player,
+						url: nextUrl,
+						backupProxyUrl: nextProxy,
+						allowServerFallback: false,
+						requestSeq,
+						focusToken,
+						toastOnSuccess: `原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
+					});
+					return;
 				}
+			} catch (fetchErr) {
+				if (
+					this.isAttemptCurrent(
+						player,
+						requestSeq,
+						recoveryAttemptSeq,
+						focusToken,
+					)
+				) {
+					this.stop(false, true);
+					const errMsg =
+						fetchErr instanceof Error && fetchErr.name === "Error"
+							? fetchErr.message
+							: "未能取得这首歌的试听音频，请重试或直接点歌";
+					this.audioError = errMsg;
+					notifyPrivateMusicToast(errMsg, "error");
+				}
+				return;
 			}
-			if (isCurrentRequest()) {
-				this.stop(false, true);
-				this.audioError = "未能取得这首歌的试听音频，请重试或直接点歌";
-				notifyPrivateMusicToast(this.audioError, "error");
-			}
-		};
+		}
+
+		// 3. 所有兜底耗尽且仍归本次恢复持有 → 终态停播并释放焦点
+		if (
+			this.isAttemptCurrent(player, requestSeq, recoveryAttemptSeq, focusToken)
+		) {
+			this.stop(false, true);
+			this.audioError = "未能取得这首歌的试听音频，请重试或直接点歌";
+			notifyPrivateMusicToast(this.audioError, "error");
+		}
 	}
 
 	pause(notifyRoom = true): void {
@@ -1037,6 +1186,7 @@ class PrivateMusicController {
 	stop(resetTime = false, notifyRoom = true): void {
 		const wasActive = this.isPlaying || this.isLoading;
 		this.playRequestSeq += 1;
+		this.beginNextSourceAttempt();
 		if (this.audioEl) {
 			this.audioEl.pause();
 			if (resetTime) {
@@ -1060,6 +1210,7 @@ class PrivateMusicController {
 
 	private teardownAudioOnly(): void {
 		this.playRequestSeq += 1;
+		this.beginNextSourceAttempt();
 		this.activeAllowFallback = false;
 		this.activeBackupProxyUrl = "";
 		this.clearSlowBuffering();
@@ -1151,13 +1302,16 @@ class PrivateMusicController {
 			!this.audioEl.error
 		) {
 			const player = this.audioEl;
+			const resumeAttemptSeq = this.beginNextSourceAttempt();
 			this.applyVolumeToAudio(player);
 			this.applyPendingSeek(player);
 			this.bindAudioEvents(
 				player,
 				this.activeAllowFallback,
 				reqSeq,
+				resumeAttemptSeq,
 				this.activeBackupProxyUrl,
+				focusToken,
 			);
 			this.isLoading = true;
 			if (player.readyState < 3) {
@@ -1165,16 +1319,28 @@ class PrivateMusicController {
 			}
 			try {
 				await player.play();
-				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
-					if (!this.isSupersededByNewerPrivateFocus(focusToken, player)) {
+				if (
+					!this.isAttemptCurrent(player, reqSeq, resumeAttemptSeq, focusToken)
+				) {
+					if (
+						!this.isSupersededBySameOrNewerPrivateAttempt(
+							focusToken,
+							player,
+							reqSeq,
+						)
+					) {
 						player.pause();
 					}
 				}
 				return;
 			} catch (err) {
-				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
+				// C-6：若 onerror 已先认领恢复权或已被更新意图/停播取代，绝不跌穿重载或破坏在途恢复
+				if (
+					!this.isAttemptCurrent(player, reqSeq, resumeAttemptSeq, focusToken)
+				) {
 					return;
 				}
+				this.beginNextSourceAttempt();
 				if (err instanceof DOMException && err.name === "NotAllowedError") {
 					this.stop(false, true);
 					this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
@@ -1248,139 +1414,14 @@ class PrivateMusicController {
 			return;
 		}
 
-		const trackTitle = this.activeData.title || "当前歌曲";
-		let tryingBackupProxy = false;
-		const tryPlayWithFallback = async (
-			initialUrl: string,
-			fallbackProxy: string,
-			allowServerFallback: boolean,
-		): Promise<void> => {
-			if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) return;
-			player.src = initialUrl;
-			this.applyVolumeToAudio(player);
-			this.bindAudioEvents(player, allowServerFallback, reqSeq, fallbackProxy);
-			try {
-				await player.play();
-				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
-					if (!this.isSupersededByNewerPrivateFocus(focusToken, player)) {
-						player.pause();
-					}
-				}
-				return;
-			} catch (err) {
-				if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) return;
-				if (err instanceof DOMException && err.name === "NotAllowedError") {
-					this.stop(false, true);
-					this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
-					notifyPrivateMusicToast(this.audioError, "error");
-					return;
-				}
-				// If onerror already swapped to backupProxyUrl, let that load/play proceed
-				if (
-					err instanceof DOMException &&
-					err.name === "AbortError" &&
-					fallbackProxy &&
-					player.src === fallbackProxy
-				) {
-					return;
-				}
-				// Direct streamUrl failed — cleanly fall back to signed proxyUrl
-				if (
-					!tryingBackupProxy &&
-					fallbackProxy &&
-					fallbackProxy !== initialUrl
-				) {
-					tryingBackupProxy = true;
-					try {
-						player.src = fallbackProxy;
-						this.applyVolumeToAudio(player);
-						this.bindAudioEvents(player, allowServerFallback, reqSeq, "");
-						await player.play();
-						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
-							if (!this.isSupersededByNewerPrivateFocus(focusToken, player)) {
-								player.pause();
-							}
-							return;
-						}
-						notifyPrivateMusicToast(
-							`直链受限，已自动切备用线路试听《${trackTitle}》`,
-							"warning",
-						);
-						return;
-					} catch (proxyErr) {
-						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
-							return;
-						}
-						if (
-							proxyErr instanceof DOMException &&
-							proxyErr.name === "NotAllowedError"
-						) {
-							this.stop(false, true);
-							this.audioError = "浏览器拦截了自动播放，请点击试听栏播放键继续";
-							notifyPrivateMusicToast(this.audioError, "error");
-							return;
-						}
-					}
-				}
-				// If we started from a cached/shared URL, fall back to /api/music/preview
-				if (allowServerFallback && this.activeData) {
-					try {
-						this.isLoading = true;
-						this.scheduleSlowBuffering(140);
-						const resolved = await this.fetchFallbackPreviewUrls(
-							this.activeData,
-							this.activeChatServerUrl,
-						);
-						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
-							return;
-						}
-						const nextUrl =
-							resolved.primaryUrl && resolved.primaryUrl !== initialUrl
-								? resolved.primaryUrl
-								: resolved.proxyUrl;
-						if (nextUrl) {
-							tryingBackupProxy = false;
-							const nextProxy =
-								nextUrl === resolved.primaryUrl ? resolved.proxyUrl : "";
-							await tryPlayWithFallback(nextUrl, nextProxy, false);
-							if (
-								reqSeq === this.playRequestSeq &&
-								focusToken.isCurrent() &&
-								!this.audioError
-							) {
-								notifyPrivateMusicToast(
-									`原试听链接已失效，已自动重新取链兜底播放《${trackTitle}》`,
-									"warning",
-								);
-							}
-							return;
-						}
-					} catch (fetchErr) {
-						if (reqSeq !== this.playRequestSeq || !focusToken.isCurrent()) {
-							return;
-						}
-						this.stop(false, true);
-						this.audioError =
-							fetchErr instanceof Error && fetchErr.name === "Error"
-								? fetchErr.message
-								: "未能取得这首歌的试听音频，请重试或直接点歌";
-						notifyPrivateMusicToast(this.audioError, "error");
-						return;
-					}
-				}
-				if (
-					reqSeq === this.playRequestSeq &&
-					focusToken.isCurrent() &&
-					!this.isPlaying
-				) {
-					this.stop(false, true);
-					this.audioError = "试听启动失败，请重试";
-					notifyPrivateMusicToast(this.audioError, "error");
-				}
-			}
-		};
-
-		await tryPlayWithFallback(primaryUrl, backupProxyUrl, allowFallback);
+		await this.loadAndPlayAttempt({
+			player,
+			url: primaryUrl,
+			backupProxyUrl,
+			allowServerFallback: allowFallback,
+			requestSeq: reqSeq,
+			focusToken,
+		});
 	}
 
 	async playOrToggle(req: PrivatePlayRequest): Promise<void> {

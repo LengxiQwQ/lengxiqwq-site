@@ -1,9 +1,11 @@
 import {
 	alignViewportToPostAnchor,
 	buildHomeFeedFilterSig,
+	captureFirstHomePostId,
 	captureVisibleHomePostAnchor,
 	clearPendingThemeSwitchAnchor,
 	getHomeFeedState,
+	markHomeFeedHistoryEntryConsumed,
 	setHomeFeedAnchorPostId,
 	setPendingThemeSwitchAnchor,
 } from "@/core/homeFeedState";
@@ -15,18 +17,25 @@ import {
 import {
 	acquireThemeSwitchVisualLock,
 	beginSelectionIntent,
+	type CommittedThemeMeta,
+	clearLocalThemeIntentActive,
+	getActiveLocalThemeIntentSeq,
 	getCommittedPathname,
 	getCommittedSearch,
 	getCommittedThemeId,
+	getCommittedThemeMeta,
+	getCurrentPageInstanceId,
 	getSelectionCoordinator,
-	getSelectionIntentSeq,
 	isCurrentPageInstance,
 	isLatestSelectionIntent,
 	isRealBrowserRuntime,
+	markLocalThemeIntentActive,
+	markRouteThemeSynced,
 	parseCommittedRouteParts,
 	setCommittedPathname,
 	setCommittedThemeId,
 	setCommittedWallpaperId,
+	type ThemeCommitSource,
 } from "@/core/selectionStore";
 import {
 	buildThemeDocumentAttributes,
@@ -105,6 +114,46 @@ export interface ThemeSwitchOptions {
 	preserveScrollPosition?: boolean;
 	/** 本次换肤是否由路由同步边界发起（避免提交时掐断新页 Swup 平滑滚顶） */
 	fromRouteSync?: boolean;
+	/** 显式标注是否属于本地用户主动选择（与 fromRouteSync 解耦，避免外部异步边界误标本地提交） */
+	isLocalUserSelection?: boolean;
+}
+
+export type ExternalBoundaryDecision =
+	| "apply-external"
+	| "keep-local-and-strip"
+	| "defer-to-pending-local"
+	| "noop";
+
+/**
+ * 外部主题边界裁决纯函数（统一胜出判据与剥参判据，彻底消除 URL-DOM 分裂）：
+ * - 若软导航期间仍有在途本地主动切换（activeLocalThemeIntentSeq > S0），暂缓外链覆盖且不提前剥参；
+ * - 若最新已提交主题本身是软导航期间落地的本地主动选择（source === "local-user" && intentSeq > S0），
+ *   保留本地主题并在路由同步时剥离冲突 ?theme=；
+ * - 失败/取消的切换或跨标签被动 storage-sync 绝不会既压过合法外链 ?theme= 又残留矛盾 URL。
+ */
+export function resolveExternalBoundaryDecision(input: {
+	hasExternalTarget: boolean;
+	intentSeqAtVisitStart?: number;
+	fromRouteSync?: boolean;
+	committedMeta: CommittedThemeMeta;
+	activeLocalThemeIntentSeq: number | null;
+}): ExternalBoundaryDecision {
+	const s0 = input.intentSeqAtVisitStart;
+	if (typeof s0 === "number") {
+		if (
+			input.activeLocalThemeIntentSeq !== null &&
+			input.activeLocalThemeIntentSeq > s0
+		) {
+			return "defer-to-pending-local";
+		}
+		if (
+			input.committedMeta.source === "local-user" &&
+			input.committedMeta.intentSeq > s0
+		) {
+			return input.fromRouteSync ? "keep-local-and-strip" : "noop";
+		}
+	}
+	return input.hasExternalTarget ? "apply-external" : "noop";
 }
 
 export interface ExternalThemeBoundaryOptions {
@@ -317,26 +366,24 @@ export function applyExternalThemeBoundary(
 			? document.documentElement.getAttribute("data-home-theme")
 			: null;
 
-	const userIntentAdvanced =
-		typeof opts?.intentSeqAtVisitStart === "number" &&
-		getSelectionIntentSeq() !== opts.intentSeqAtVisitStart;
-
 	const queryResolved = queryTheme
 		? resolveThemeId(queryTheme, activeCatalog)
 		: null;
 
-	let targetThemeId: HomeThemeId | null = null;
+	let externalCandidateId: HomeThemeId | null = null;
 	let fromExplicitQuery = false;
+	let isForcedDevFallback = false;
 
-	if (queryResolved && !userIntentAdvanced) {
-		targetThemeId = queryResolved.theme.id as HomeThemeId;
+	if (queryResolved) {
+		externalCandidateId = queryResolved.theme.id as HomeThemeId;
 		fromExplicitQuery = true;
 	} else if (
 		devDisabledByQuery &&
 		!resolveThemeId(currentThemeId, activeCatalog)
 	) {
-		targetThemeId = DEFAULT_PUBLIC_THEME_ID;
-	} else if (opts?.recheckStorage && !userIntentAdvanced) {
+		externalCandidateId = DEFAULT_PUBLIC_THEME_ID;
+		isForcedDevFallback = true;
+	} else if (opts?.recheckStorage) {
 		let storedTheme: string | null = null;
 		try {
 			storedTheme = window.localStorage.getItem(HOME_THEME_STORAGE_KEY);
@@ -346,22 +393,44 @@ export function applyExternalThemeBoundary(
 		if (storedTheme !== null) {
 			const storageResolved = resolveThemeId(storedTheme, activeCatalog);
 			if (storageResolved) {
-				targetThemeId = storageResolved.theme.id as HomeThemeId;
+				externalCandidateId = storageResolved.theme.id as HomeThemeId;
 			}
 		}
 	}
 
+	const decision: ExternalBoundaryDecision = isForcedDevFallback
+		? "apply-external"
+		: resolveExternalBoundaryDecision({
+				hasExternalTarget: externalCandidateId !== null,
+				intentSeqAtVisitStart: opts?.intentSeqAtVisitStart,
+				fromRouteSync: opts?.fromRouteSync,
+				committedMeta: getCommittedThemeMeta(),
+				activeLocalThemeIntentSeq: getActiveLocalThemeIntentSeq(),
+			});
+
+	const targetThemeId =
+		decision === "apply-external" ? externalCandidateId : null;
+
 	if (!targetThemeId) {
 		persistDevThemesDisabledIfNeeded();
-		setCommittedThemeId(currentThemeId);
+		if (getCommittedThemeId() === null) {
+			setCommittedThemeId(currentThemeId, "init", 0);
+		}
+		if (decision === "keep-local-and-strip") {
+			stripConflictingThemeParamFromCommittedHistory(currentThemeId);
+		}
 		return currentThemeId;
 	}
 
+	const externalCommitSource: ThemeCommitSource = opts?.skipPersist
+		? "storage-sync"
+		: "external-url";
+
 	if (targetThemeId === currentThemeId && currentDocTheme === targetThemeId) {
 		// 显式外部边界目标虽与当前已提交主题一致，仍必须推进意图序号作废更早发起的在途异步换肤（防旧异步反劫持）
-		beginSelectionIntent();
+		const { intentSeq: boundarySeq } = beginSelectionIntent();
 		persistDevThemesDisabledIfNeeded();
-		setCommittedThemeId(targetThemeId);
+		setCommittedThemeId(targetThemeId, externalCommitSource, boundarySeq);
 		if (fromExplicitQuery && !opts?.skipPersist) {
 			try {
 				window.localStorage.setItem(HOME_THEME_STORAGE_KEY, targetThemeId);
@@ -376,22 +445,49 @@ export function applyExternalThemeBoundary(
 	if (areTargetThemeResourcesReadyInMemory(targetThemeId, pathname, hint)) {
 		const prevMeta = getHomeThemeMeta(currentThemeId);
 		const nextMeta = getHomeThemeMeta(targetThemeId);
-		beginSelectionIntent();
+		const { intentSeq: boundarySeq } = beginSelectionIntent();
 		persistDevThemesDisabledIfNeeded();
 		setHomeTheme(targetThemeId, prevMeta.family === nextMeta.family, {
 			skipPersist: opts?.skipPersist,
 			fromCrossPageCommit: Boolean(opts?.fromRouteSync),
+			isLocalUserSelection: false,
+			intentSeq: boundarySeq,
 		});
 		return targetThemeId;
 	}
 
 	// 目标资源尚未在内存就绪：严禁先写存储或污染 committedThemeId，走异步准备后原子提交；
-	// 路由同步边界触发的异步换肤必须禁用旧页滚动/锚点回拽并保留新页 Swup 滚顶。
+	// 路由同步边界触发的异步换肤必须禁用旧页滚动/锚点回拽并保留新页 Swup 滚顶，且显式标记 isLocalUserSelection: false (C-7)。
+	const routeSyncPageId = opts?.fromRouteSync
+		? getCurrentPageInstanceId()
+		: null;
 	void switchHomeThemeWithStatus(targetThemeId, {
 		skipPersist: opts?.skipPersist,
 		preserveScrollPosition: !opts?.fromRouteSync,
 		fromRouteSync: opts?.fromRouteSync,
-	});
+		isLocalUserSelection: false,
+	})
+		.then((status) => {
+			if (
+				(status === "switched" || status === "unchanged") &&
+				devDisabledByQuery &&
+				!opts?.skipPersist
+			) {
+				persistDevThemesDisabledIfNeeded();
+			}
+		})
+		.finally(() => {
+			if (routeSyncPageId !== null && isCurrentPageInstance(routeSyncPageId)) {
+				markRouteThemeSynced(routeSyncPageId);
+				if (typeof window !== "undefined") {
+					window.dispatchEvent(
+						new CustomEvent<{ pathname: string }>(HOME_THEME_ROUTE_SYNC_EVENT, {
+							detail: { pathname: getCommittedPathname() },
+						}),
+					);
+				}
+			}
+		});
 	return currentThemeId;
 }
 
@@ -524,6 +620,79 @@ function commitThemeWallpaperRecord(
 	}
 }
 
+/**
+ * 安全剥离当前已提交历史项上与已生效主题冲突的 `?theme=` 查询参数（F08 + C-7）：
+ * - 严格校验当前 `window.location` 同时匹配 `committedPathname` 与 `committedSearch`，绝不改写未提交的投机历史项；
+ * - 保留所有其他查询参数、`#hash` 及 `window.history.state` 中的全部字段（`random`/`source`/`index`/插件数据）；
+ * - 浅拷贝 Swup 历史状态并同步重写 `state.url`（含 `#hash`）以及安全更新只读 `swup.location`（通过 `URL.href`），
+ *   彻底杜绝跨路径后退时 Swup 4.9.2 从旧 `state.url` 复活被改掉的 `?theme=`。
+ */
+export function stripConflictingThemeParamFromCommittedHistory(
+	canonicalId: HomeThemeId,
+): boolean {
+	if (!isRealBrowserRuntime()) return false;
+	try {
+		const currentWindowPath = normalizeRoutePathname(
+			window.location.pathname || "/",
+		);
+		const committedPathNorm = normalizeRoutePathname(getCommittedPathname());
+		const currentWindowSearch = window.location.search || "";
+		const committedSearch = getCommittedSearch();
+		if (
+			currentWindowPath !== committedPathNorm ||
+			currentWindowSearch !== committedSearch
+		) {
+			return false;
+		}
+		const url = new URL(window.location.href);
+		if (
+			!url.searchParams.has("theme") ||
+			resolveHomeThemeId(url.searchParams.get("theme")) === canonicalId
+		) {
+			return false;
+		}
+		const oldSwupUrl = `${url.pathname}${url.search}`;
+		const oldSwupUrlWithHash = `${url.pathname}${url.search}${url.hash}`;
+		url.searchParams.delete("theme");
+		const nextSwupUrlWithHash = `${url.pathname}${url.search}${url.hash}`;
+		const rawState = window.history.state;
+		let nextState: unknown = rawState;
+		if (rawState && typeof rawState === "object" && !Array.isArray(rawState)) {
+			const stateRecord = rawState as Record<string, unknown>;
+			if (stateRecord.source === "swup" || "url" in stateRecord) {
+				nextState = {
+					...stateRecord,
+					url: nextSwupUrlWithHash,
+				};
+			}
+		}
+		window.history.replaceState(nextState, "", url.toString());
+		setCommittedPathname(`${url.pathname}${url.search}`);
+
+		const swupLoc = (
+			window as Window & {
+				swup?: { location?: URL | { url?: string; href?: string } };
+			}
+		).swup?.location;
+		if (swupLoc) {
+			const locUrl =
+				"url" in swupLoc && typeof swupLoc.url === "string" ? swupLoc.url : "";
+			if (locUrl === oldSwupUrl || locUrl === oldSwupUrlWithHash) {
+				if (swupLoc instanceof URL) {
+					swupLoc.href = url.toString();
+				} else if ("href" in swupLoc && typeof swupLoc.href === "string") {
+					swupLoc.href = url.toString();
+				} else if ("url" in swupLoc) {
+					swupLoc.url = `${url.pathname}${url.search}`;
+				}
+			}
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export function setHomeTheme(
 	themeId: HomeThemeId,
 	sameFamily = false,
@@ -533,14 +702,31 @@ export function setHomeTheme(
 		wallpaperId?: string;
 		skipPersist?: boolean;
 		fromCrossPageCommit?: boolean;
+		/** 显式标注本次提交是否属于本地主动主题选择（与 fromCrossPageCommit 解耦，用于安全推进 F08 剥参门控） */
+		isLocalUserSelection?: boolean;
+		/** 本次提交关联的意图序号（直接调用 setHomeTheme 时自动分配） */
+		intentSeq?: number;
 	},
 ): void {
 	if (!isRealBrowserRuntime()) return;
 	const canonicalId = resolveHomeThemeId(themeId) ?? DEFAULT_PUBLIC_THEME_ID;
 	const meta = getHomeThemeMeta(canonicalId);
 
+	const isLocalUser = opts?.isLocalUserSelection ?? !opts?.skipPersist;
+	const commitSource: ThemeCommitSource = opts?.skipPersist
+		? "storage-sync"
+		: isLocalUser
+			? "local-user"
+			: "external-url";
+	const commitSeq =
+		typeof opts?.intentSeq === "number"
+			? opts.intentSeq
+			: isLocalUser
+				? beginSelectionIntent().intentSeq
+				: undefined;
+
 	// 1. 原子更新会话内主题与壁纸真源（必须在派发事件前全部落位，杜绝「新主题 + 旧壁纸」中间态）
-	setCommittedThemeId(canonicalId);
+	setCommittedThemeId(canonicalId, commitSource, commitSeq);
 	if (opts?.wallpaperId) {
 		commitThemeWallpaperRecord(canonicalId, opts.wallpaperId);
 	}
@@ -551,30 +737,7 @@ export function setHomeTheme(
 		} catch {
 			// ignore storage restriction
 		}
-		try {
-			const currentWindowPath = normalizeRoutePathname(
-				window.location.pathname || "/",
-			);
-			const committedPathNorm = normalizeRoutePathname(getCommittedPathname());
-			const currentWindowSearch = window.location.search || "";
-			const committedSearch = getCommittedSearch();
-			if (
-				currentWindowPath === committedPathNorm &&
-				currentWindowSearch === committedSearch
-			) {
-				const url = new URL(window.location.href);
-				if (
-					url.searchParams.has("theme") &&
-					resolveHomeThemeId(url.searchParams.get("theme")) !== canonicalId
-				) {
-					url.searchParams.delete("theme");
-					window.history.replaceState(window.history.state, "", url.toString());
-					setCommittedPathname(`${url.pathname}${url.search}`);
-				}
-			}
-		} catch {
-			// ignore history errors
-		}
+		stripConflictingThemeParamFromCommittedHistory(canonicalId);
 	}
 	const committedPath = getCommittedPathname();
 	applyHomeThemeToDocument(canonicalId, committedPath);
@@ -640,12 +803,23 @@ export async function switchHomeThemeWithStatus(
 	// 与选图动作共享单调递增意图序号，并捕获发起时的页面实例 ID
 	const { intentSeq: transitionId, pageInstanceId: startPageId } =
 		beginSelectionIntent();
+	const isLocalUser =
+		options?.isLocalUserSelection ??
+		(!options?.skipPersist && !options?.fromRouteSync);
 
 	const prevThemeId = getStoredHomeTheme();
 	const currentDocTheme =
 		document.documentElement.getAttribute("data-home-theme");
 	if (canonicalId === prevThemeId && currentDocTheme === canonicalId) {
-		setCommittedThemeId(canonicalId);
+		const unchangedSource: ThemeCommitSource = options?.skipPersist
+			? "storage-sync"
+			: isLocalUser
+				? "local-user"
+				: "external-url";
+		setCommittedThemeId(canonicalId, unchangedSource, transitionId);
+		if (isLocalUser) {
+			stripConflictingThemeParamFromCommittedHistory(canonicalId);
+		}
 		if (options?.wallpaperId) {
 			commitThemeWallpaperRecord(canonicalId, options.wallpaperId);
 			window.dispatchEvent(
@@ -662,6 +836,33 @@ export async function switchHomeThemeWithStatus(
 		return "unchanged";
 	}
 
+	if (isLocalUser) {
+		markLocalThemeIntentActive(transitionId);
+	}
+	try {
+		return await executeHomeThemeSwitch(
+			canonicalId,
+			prevThemeId,
+			transitionId,
+			startPageId,
+			isLocalUser,
+			options,
+		);
+	} finally {
+		if (isLocalUser) {
+			clearLocalThemeIntentActive(transitionId);
+		}
+	}
+}
+
+async function executeHomeThemeSwitch(
+	canonicalId: HomeThemeId,
+	prevThemeId: HomeThemeId,
+	transitionId: number,
+	startPageId: number,
+	isLocalUser: boolean,
+	options?: ThemeSwitchOptions,
+): Promise<ThemeSwitchStatus> {
 	// 开始新一轮真实换肤前清理任何残留的一次性跨族交接锚点
 	clearPendingThemeSwitchAnchor();
 
@@ -707,13 +908,28 @@ export async function switchHomeThemeWithStatus(
 		onHomeRoute &&
 		(savedScrollY > 40 || isPaginatedHomeRoute) &&
 		(prevMeta.hasCustomHomeFeed || !hasLocalFilterOrCustomSort);
-	// 仅留在本次切换请求局部，绝不在 await 前污染全局 homeFeedState，待提交瞬间再落位
-	const capturedHomeAnchor = shouldCaptureHomeAnchor
-		? captureVisibleHomePostAnchor(
-				document,
-				currentHomeFeed?.anchorPostId ?? null,
-			)
-		: null;
+	// 仅留在本次切换请求局部，绝不在 await 前污染全局 homeFeedState，待提交瞬间再落位：
+	// 1. 优先捕获真实在视口内的文章及相对偏移；
+	// 2. 若所有卡片均在屏外（例如停留在 Hero 首屏内），常规首页返 null 零误滚；
+	//    静态分页路由（pageNumber > 1）仅捕获首篇稳定 ID 搭配 relativeOffsetPx: null 用于页码换算，同样绝不触发滚动。
+	let capturedHomeAnchor: {
+		postId: string;
+		relativeOffsetPx: number | null;
+	} | null = null;
+	if (shouldCaptureHomeAnchor) {
+		const visibleAnchor = captureVisibleHomePostAnchor(
+			document,
+			currentHomeFeed?.anchorPostId ?? null,
+		);
+		if (visibleAnchor) {
+			capturedHomeAnchor = visibleAnchor;
+		} else if (isPaginatedHomeRoute) {
+			const firstPostId = captureFirstHomePostId(document);
+			if (firstPostId) {
+				capturedHomeAnchor = { postId: firstPostId, relativeOffsetPx: null };
+			}
+		}
+	}
 	const contentCol =
 		preservesPageInstance || !preserveScrollPosition
 			? null
@@ -864,21 +1080,29 @@ export async function switchHomeThemeWithStatus(
 			return;
 		}
 		if (preservesPageInstance) return;
-		if (
-			!sameFamily &&
-			onHomeRoute &&
-			capturedHomeAnchor &&
-			alignViewportToPostAnchor(
-				capturedHomeAnchor.postId,
-				document,
-				capturedHomeAnchor.relativeOffsetPx,
-			)
-		) {
-			if (nextPresentation.chromeHost === "astro-static") {
-				clearPendingThemeSwitchAnchor();
-				revealClassicNavbarAndSyncScroll();
+		if (!sameFamily && onHomeRoute && capturedHomeAnchor) {
+			// F10 唯一对齐权：目标为自定义首页流且持有带有效偏移的交接锚点时，由自定义首页组件挂载翻页后单次对齐，跳过竞态滚动
+			if (
+				nextPresentation.hasCustomHomeFeed &&
+				capturedHomeAnchor.relativeOffsetPx !== null
+			) {
+				return;
 			}
-			return;
+			if (
+				!nextPresentation.hasCustomHomeFeed &&
+				capturedHomeAnchor.relativeOffsetPx !== null &&
+				alignViewportToPostAnchor(
+					capturedHomeAnchor.postId,
+					document,
+					capturedHomeAnchor.relativeOffsetPx,
+				)
+			) {
+				if (nextPresentation.chromeHost === "astro-static") {
+					clearPendingThemeSwitchAnchor();
+					revealClassicNavbarAndSyncScroll();
+				}
+				return;
+			}
 		}
 		const maxScroll = Math.max(
 			0,
@@ -920,6 +1144,11 @@ export async function switchHomeThemeWithStatus(
 		const stillOnStartPage = isCurrentPageInstance(startPageId);
 		const atCommitSameFamily =
 			getHomeThemeMeta(getStoredHomeTheme()).family === nextMeta.family;
+		// C-8a：同页主动换肤立即将当前页面实例的历史恢复标记置为已消费，杜绝换肤后复发旧历史页码与旧滚动位；
+		// 排除 fromRouteSync 路由边界异步换肤，避免误消当前新页自身的历史恢复（R-C03-B3B-CORE-R2 P2-2b）
+		if (stillOnStartPage && !options?.fromRouteSync) {
+			markHomeFeedHistoryEntryConsumed(startPageId);
+		}
 		if (
 			stillOnStartPage &&
 			!atCommitSameFamily &&
@@ -944,6 +1173,8 @@ export async function switchHomeThemeWithStatus(
 			wallpaperId: options?.wallpaperId,
 			skipPersist: options?.skipPersist,
 			fromCrossPageCommit: !stillOnStartPage || Boolean(options?.fromRouteSync),
+			isLocalUserSelection: isLocalUser,
+			intentSeq: transitionId,
 		});
 		if (
 			preserveScrollPosition &&
@@ -991,17 +1222,27 @@ export function syncHomeThemeForRoute(
 	clearPendingThemeSwitchAnchor();
 	setCommittedPathname(pathname);
 	const committedPath = getCommittedPathname();
+	const beforeIntentSeq = getSelectionCoordinator().getCurrentIntentSeq();
 	const activeThemeId = applyExternalThemeBoundary(pathname, {
 		...opts,
 		fromRouteSync: true,
 	});
 	const hint = readDeclaredPageHintFromDom();
 	applyHomeThemeToDocument(activeThemeId, committedPath, hint);
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(
-			new CustomEvent<{ pathname: string }>(HOME_THEME_ROUTE_SYNC_EVENT, {
-				detail: { pathname: committedPath },
-			}),
-		);
+	// 若 applyExternalThemeBoundary 走同步分支（或无需切肤），立即标记本页路由主题已就绪并广播；
+	// 若触发了异步资源拉取（intentSeq 已推进且目标尚未落位），则由上方 .finally() 在落定后标记并广播，防止旧家族首页瞬态抢写历史桶（R-C03-B3B-UI P1-2）
+	const pendingAsyncRouteSwitch =
+		getSelectionCoordinator().getCurrentIntentSeq() !== beforeIntentSeq &&
+		getSelectionCoordinator().getCommittedThemeMeta().intentSeq !==
+			getSelectionCoordinator().getCurrentIntentSeq();
+	if (!pendingAsyncRouteSwitch) {
+		markRouteThemeSynced();
+		if (typeof window !== "undefined") {
+			window.dispatchEvent(
+				new CustomEvent<{ pathname: string }>(HOME_THEME_ROUTE_SYNC_EVENT, {
+					detail: { pathname: committedPath },
+				}),
+			);
+		}
 	}
 }

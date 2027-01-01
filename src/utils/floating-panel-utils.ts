@@ -2,14 +2,18 @@ import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
 
 const CLOSED_CLASS = "float-panel-closed";
 const PANEL_SELECTOR = "[data-floating-panel]";
+const MODAL_DRAWER_ATTRIBUTE = "data-floating-panel-modal-drawer";
 const FOCUS_RETURN_ATTRIBUTE = "data-floating-panel-focus-return";
+const SITE_THEME_CHANGE_EVENT = "lengxi:home-theme-change";
+const FOCUSABLE_SELECTOR =
+	'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
 export const FLOATING_PANEL_CLOSE_EVENT = "floating-panel:close";
 
 const panelObservers = new Map<HTMLElement, MutationObserver>();
 const panelOpenStates = new WeakMap<HTMLElement, boolean>();
 const panelDynamicTriggers = new Map<string, HTMLElement>();
 const panelSameTickOpenGuard = new Set<string>();
-let escapeListenerAttached = false;
+let globalListenersAttached = false;
 
 /**
  * 标记面板在当前点击事件 tick 中被程序化打开：
@@ -89,6 +93,11 @@ const mobileMenuViewports = new WeakMap<
 	{ width: number; scale: number; orientation: string }
 >();
 const scrollUnlockCleanup = new WeakMap<HTMLElement, () => void>();
+const pendingImmediateUnlockPanels = new WeakSet<HTMLElement>();
+
+function isModalDrawerPanel(panel: HTMLElement): boolean {
+	return panel.hasAttribute(MODAL_DRAWER_ATTRIBUTE);
+}
 
 function isVisible(element: HTMLElement): boolean {
 	if (!element.isConnected || element.closest("[inert]")) return false;
@@ -103,6 +112,77 @@ function isVisible(element: HTMLElement): boolean {
 function isSiteSearchOverlayOpen(): boolean {
 	const overlay = document.querySelector<HTMLElement>(".mj-search-overlay");
 	return Boolean(overlay && isVisible(overlay));
+}
+
+function getVisibleFocusableElements(panel: HTMLElement): HTMLElement[] {
+	return Array.from(
+		panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+	).filter(
+		(el) =>
+			isVisible(el) && el.tabIndex >= 0 && !el.closest('[aria-hidden="true"]'),
+	);
+}
+
+function getModalDrawerFallbackContainer(
+	panel: HTMLElement,
+): HTMLElement | null {
+	return panel.querySelector<HTMLElement>('[role="dialog"][tabindex="-1"]');
+}
+
+function findFamilyNeutralFallbackControl(
+	panel: HTMLElement,
+): HTMLElement | null {
+	const filterCandidate = (el: HTMLElement): boolean =>
+		!panel.contains(el) &&
+		isVisible(el) &&
+		el.tabIndex >= 0 &&
+		!el.closest('[aria-hidden="true"]');
+
+	// 跨家族中立优先级：先命宿主顶栏语义区域 [data-region="topbar"]（覆盖流萤 #top-row 且零 #navbar 硬编码），再回退 <header>/<nav>
+	const topbarCandidates = Array.from(
+		document.querySelectorAll<HTMLElement>(
+			'[data-region="topbar"] a[href], [data-region="topbar"] button:not([disabled])',
+		),
+	);
+	const topbarHit = topbarCandidates.find(filterCandidate);
+	if (topbarHit) return topbarHit;
+
+	const landmarkCandidates = Array.from(
+		document.querySelectorAll<HTMLElement>(
+			"header a[href], header button:not([disabled]), nav a[href], nav button:not([disabled])",
+		),
+	);
+	return landmarkCandidates.find(filterCandidate) ?? null;
+}
+
+function focusTriggerWithReturnMarker(trigger: HTMLElement): void {
+	try {
+		trigger.setAttribute(FOCUS_RETURN_ATTRIBUTE, "");
+		trigger.focus({ preventScroll: true });
+	} finally {
+		trigger.removeAttribute(FOCUS_RETURN_ATTRIBUTE);
+	}
+}
+
+function scheduleModalDrawerInitialFocus(panel: HTMLElement): void {
+	queueMicrotask(() => {
+		if (
+			!panel.isConnected ||
+			panel.classList.contains(CLOSED_CLASS) ||
+			panel.inert ||
+			hasActiveBlockingModal(document) ||
+			isSiteSearchOverlayOpen()
+		) {
+			return;
+		}
+		const activeEl = document.activeElement;
+		if (activeEl instanceof HTMLElement && panel.contains(activeEl)) {
+			return;
+		}
+		const focusables = getVisibleFocusableElements(panel);
+		const target = focusables[0] ?? getModalDrawerFallbackContainer(panel);
+		target?.focus({ preventScroll: true });
+	});
 }
 
 // 文档定位绕过 Safari 对 fixed 图层在浮动工具栏上方的裁剪。
@@ -149,18 +229,32 @@ function restoreFocusBeforeHidingPanel(panel: HTMLElement): void {
 	const triggers = getPanelTriggers(panel);
 	const trigger = triggers.find(isVisible);
 	if (trigger) {
-		try {
-			trigger.setAttribute(FOCUS_RETURN_ATTRIBUTE, "");
-			trigger.focus({ preventScroll: true });
-		} finally {
-			trigger.removeAttribute(FOCUS_RETURN_ATTRIBUTE);
-		}
+		focusTriggerWithReturnMarker(trigger);
 		return;
+	}
+	if (isModalDrawerPanel(panel)) {
+		const fallbackControl = findFamilyNeutralFallbackControl(panel);
+		if (fallbackControl) {
+			fallbackControl.focus({ preventScroll: true });
+			return;
+		}
 	}
 	activeEl.blur();
 }
 
-function syncFloatingPanelState(panel: HTMLElement): void {
+function releaseBodyScrollLockIfUnused(): void {
+	const anotherOpen = document.querySelector(
+		"[data-floating-panel-scroll-lock]:not(.float-panel-closed)",
+	);
+	if (!anotherOpen) {
+		document.body.classList.remove("menu-open");
+	}
+}
+
+function syncFloatingPanelState(
+	panel: HTMLElement,
+	opts?: { immediateUnlock?: boolean },
+): void {
 	const isOpen = !panel.classList.contains(CLOSED_CLASS);
 	const wasOpen = panelOpenStates.get(panel);
 	if (isOpen && wasOpen !== true) updateMobileMenuBounds(panel, true);
@@ -192,27 +286,33 @@ function syncFloatingPanelState(panel: HTMLElement): void {
 		panel.dispatchEvent(new Event(FLOATING_PANEL_CLOSE_EVENT));
 	}
 
+	// 模态抽屉打开并在 panel.inert = false 落位后，异步微任务聚焦首个可见可聚焦元素（过滤折叠子菜单）
+	if (isOpen && wasOpen !== true && isModalDrawerPanel(panel)) {
+		scheduleModalDrawerInitialFocus(panel);
+	}
+
 	// 带 data-floating-panel-scroll-lock 的面板打开时锁定背景滚动（app drawer 行为）；
 	// 该函数在初始化/class 变化/Swup 重扫时都会跑，各类关闭路径都会同步滚动锁。
 	if (panel.hasAttribute("data-floating-panel-scroll-lock")) {
+		const immediateUnlock =
+			Boolean(opts?.immediateUnlock) || pendingImmediateUnlockPanels.has(panel);
+		pendingImmediateUnlockPanels.delete(panel);
 		const cancelUnlock = scrollUnlockCleanup.get(panel);
 		if (isOpen) {
 			cancelUnlock?.();
 			scrollUnlockCleanup.delete(panel);
 			document.body.classList.add("menu-open");
-		} else if (wasOpen === true) {
-			// 保持关闭动画期间视口稳定，避免 iOS 滚动解锁触发工具栏/布局跳动。
-			const delay = window.matchMedia("(prefers-reduced-motion: reduce)")
-				.matches
-				? 0
-				: Number(panel.dataset.floatingPanelCloseDelay) || 0;
+		} else if (wasOpen === true || (immediateUnlock && cancelUnlock)) {
+			// 保持关闭动画期间视口稳定，避免 iOS 滚动解锁触发工具栏/布局跳动；跨断点自动收起立即解锁。
+			const delay =
+				immediateUnlock ||
+				window.matchMedia("(prefers-reduced-motion: reduce)").matches
+					? 0
+					: Number(panel.dataset.floatingPanelCloseDelay) || 0;
 			const unlock = () => {
 				scrollUnlockCleanup.get(panel)?.();
 				scrollUnlockCleanup.delete(panel);
-				const anotherOpen = document.querySelector(
-					"[data-floating-panel-scroll-lock]:not(.float-panel-closed)",
-				);
-				if (!anotherOpen) document.body.classList.remove("menu-open");
+				releaseBodyScrollLockIfUnused();
 				panel.style.removeProperty("--mobile-menu-document-top");
 			};
 			if (delay > 0) {
@@ -243,25 +343,87 @@ function syncFloatingPanelState(panel: HTMLElement): void {
 	}
 }
 
-function setFloatingPanelOpen(panel: HTMLElement, isOpen: boolean): void {
+function setFloatingPanelOpen(
+	panel: HTMLElement,
+	isOpen: boolean,
+	opts?: { immediateUnlock?: boolean },
+): void {
+	if (!isOpen && opts?.immediateUnlock) {
+		pendingImmediateUnlockPanels.add(panel);
+	}
 	panel.classList.toggle(CLOSED_CLASS, !isOpen);
-	syncFloatingPanelState(panel);
+	syncFloatingPanelState(panel, opts);
 }
 
-function handleEscape(event: KeyboardEvent): void {
-	if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) {
+/** 受控关闭指定浮层（支持切页/跨族隐身时立即冲刷延迟滚锁计时器并释放 body.menu-open） */
+export function closeFloatingPanel(
+	panel: HTMLElement | null,
+	opts?: { immediateUnlock?: boolean },
+): void {
+	if (!panel) return;
+	setFloatingPanelOpen(panel, false, opts);
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+	if (event.defaultPrevented || event.isComposing) {
 		return;
 	}
 	if (hasActiveBlockingModal(document) || isSiteSearchOverlayOpen()) {
 		return;
 	}
 
-	const target = event.target instanceof Node ? event.target : null;
 	const openPanels = Array.from(
 		document.querySelectorAll<HTMLElement>(PANEL_SELECTOR),
 	).filter((panel) => !panel.classList.contains(CLOSED_CLASS));
 	if (openPanels.length === 0) return;
 
+	if (event.key === "Tab") {
+		const openModalDrawers = openPanels.filter(
+			(panel) => isModalDrawerPanel(panel) && !panel.inert && isVisible(panel),
+		);
+		if (openModalDrawers.length === 0) return;
+		const topDrawer = openModalDrawers[openModalDrawers.length - 1];
+		const focusables = getVisibleFocusableElements(topDrawer);
+		if (focusables.length === 0) {
+			const fallbackDialog = getModalDrawerFallbackContainer(topDrawer);
+			if (fallbackDialog && isVisible(fallbackDialog)) {
+				event.preventDefault();
+				fallbackDialog.focus({ preventScroll: true });
+			}
+			return;
+		}
+		const first = focusables[0];
+		const last = focusables[focusables.length - 1];
+		const activeEl =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		const insideDrawer = Boolean(activeEl && topDrawer.contains(activeEl));
+
+		if (!insideDrawer || !focusables.includes(activeEl as HTMLElement)) {
+			event.preventDefault();
+			(event.shiftKey ? last : first).focus({ preventScroll: true });
+			return;
+		}
+		if (event.shiftKey) {
+			if (activeEl === first) {
+				event.preventDefault();
+				last.focus({ preventScroll: true });
+			}
+			return;
+		}
+		if (activeEl === last) {
+			event.preventDefault();
+			first.focus({ preventScroll: true });
+		}
+		return;
+	}
+
+	if (event.key !== "Escape") {
+		return;
+	}
+
+	const target = event.target instanceof Node ? event.target : null;
 	let activePanel = openPanels.find((panel) => {
 		if (!target) return false;
 		return (
@@ -269,6 +431,14 @@ function handleEscape(event: KeyboardEvent): void {
 			getPanelTriggers(panel).some((trigger) => trigger.contains(target))
 		);
 	});
+
+	// 模态抽屉处于打开态时，即便焦点意外漂移至外部控件，按 Escape 仍关闭栈顶模态抽屉
+	if (!activePanel) {
+		const openModalDrawers = openPanels.filter(isModalDrawerPanel);
+		if (openModalDrawers.length > 0) {
+			activePanel = openModalDrawers[openModalDrawers.length - 1];
+		}
+	}
 
 	// 若原触发菜单项销毁导致焦点回落至 body/documentElement，兜底关闭最顶层已打开浮层并归还焦点
 	if (
@@ -287,22 +457,84 @@ function handleEscape(event: KeyboardEvent): void {
 	// 仅向真实可见且未 inert 的触发器归还焦点，绝不强行聚焦隐藏的 triggers[0]
 	const trigger = triggers.find(isVisible);
 	if (!trigger) return;
+	if (document.activeElement !== trigger) {
+		focusTriggerWithReturnMarker(trigger);
+	}
+}
 
-	try {
-		trigger.setAttribute(FOCUS_RETURN_ATTRIBUTE, "");
-		trigger.focus({ preventScroll: true });
-	} finally {
-		trigger.removeAttribute(FOCUS_RETURN_ATTRIBUTE);
+function handleViewportResize(): void {
+	const openPanels = Array.from(
+		document.querySelectorAll<HTMLElement>(PANEL_SELECTOR),
+	).filter((panel) => !panel.classList.contains(CLOSED_CLASS));
+	for (const panel of openPanels) {
+		if (isModalDrawerPanel(panel)) {
+			const triggers = getPanelTriggers(panel);
+			if (triggers.length > 0 && !triggers.some(isVisible)) {
+				setFloatingPanelOpen(panel, false, { immediateUnlock: true });
+				continue;
+			}
+		}
+		updateMobileMenuBounds(panel);
 	}
 }
 
 function disconnectRemovedPanelObservers(): void {
+	let hadRemovedScrollLockPanel = false;
 	for (const [panel, observer] of panelObservers) {
 		if (panel.isConnected) continue;
 
 		observer.disconnect();
 		panelObservers.delete(panel);
 		panelOpenStates.delete(panel);
+		scrollUnlockCleanup.get(panel)?.();
+		scrollUnlockCleanup.delete(panel);
+		mobileMenuViewports.delete(panel);
+		if (panel.id) {
+			panelDynamicTriggers.delete(panel.id);
+		}
+		if (panel.hasAttribute("data-floating-panel-scroll-lock")) {
+			hadRemovedScrollLockPanel = true;
+		}
+	}
+	if (hadRemovedScrollLockPanel) {
+		releaseBodyScrollLockIfUnused();
+	}
+}
+
+function handleSwupContentReplace(): void {
+	// P1-A：即使 closeAllHostOverlays 或抽屉链接点击已提前添加 float-panel-closed 并挂载了 300ms 延迟滚锁计时器，
+	// 仍需通过 scrollUnlockCleanup.has(panel) 冲刷并立即释放 body.menu-open 与 --mobile-menu-document-top
+	const targetPanels = Array.from(
+		document.querySelectorAll<HTMLElement>(PANEL_SELECTOR),
+	).filter(
+		(panel) =>
+			(isModalDrawerPanel(panel) && !panel.classList.contains(CLOSED_CLASS)) ||
+			scrollUnlockCleanup.has(panel),
+	);
+	for (const panel of targetPanels) {
+		setFloatingPanelOpen(panel, false, { immediateUnlock: true });
+	}
+}
+
+function handleThemeChangeModalCleanup(): void {
+	// P1-B：在途或跨标签换肤（如流萤 -> 手账由 isolation.css 隐藏 #nav-menu-panel）时，
+	// 立即收起变不可见或触发器不可见的模态抽屉并释放 body.menu-open 与 Tab 陷阱
+	const modalDrawers = Array.from(
+		document.querySelectorAll<HTMLElement>(PANEL_SELECTOR),
+	).filter(
+		(panel) =>
+			isModalDrawerPanel(panel) &&
+			(!panel.classList.contains(CLOSED_CLASS) ||
+				scrollUnlockCleanup.has(panel)),
+	);
+	for (const panel of modalDrawers) {
+		const triggers = getPanelTriggers(panel);
+		if (
+			!isVisible(panel) ||
+			(triggers.length > 0 && !triggers.some(isVisible))
+		) {
+			setFloatingPanelOpen(panel, false, { immediateUnlock: true });
+		}
 	}
 }
 
@@ -330,18 +562,18 @@ export function initializeFloatingPanels(root: ParentNode = document): void {
 		panelObservers.set(panel, observer);
 	}
 
-	if (!escapeListenerAttached) {
-		document.addEventListener("keydown", handleEscape);
-		const updateOpenMenu = () => {
-			const panel = document.getElementById("nav-menu-panel");
-			if (panel && !panel.classList.contains(CLOSED_CLASS))
-				updateMobileMenuBounds(panel);
-		};
-		window.addEventListener("resize", updateOpenMenu, { passive: true });
-		window.visualViewport?.addEventListener("resize", updateOpenMenu, {
+	if (!globalListenersAttached) {
+		document.addEventListener("keydown", handleKeydown);
+		document.addEventListener("swup:content:replace", handleSwupContentReplace);
+		window.addEventListener(
+			SITE_THEME_CHANGE_EVENT,
+			handleThemeChangeModalCleanup,
+		);
+		window.addEventListener("resize", handleViewportResize, { passive: true });
+		window.visualViewport?.addEventListener("resize", handleViewportResize, {
 			passive: true,
 		});
-		escapeListenerAttached = true;
+		globalListenersAttached = true;
 	}
 }
 

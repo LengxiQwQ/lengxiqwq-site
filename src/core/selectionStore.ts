@@ -1,5 +1,17 @@
 import type { ThemeId } from "@/themes/contracts";
 
+export type ThemeCommitSource =
+	| "local-user"
+	| "external-url"
+	| "storage-sync"
+	| "init";
+
+export interface CommittedThemeMeta {
+	themeId: ThemeId | null;
+	intentSeq: number;
+	source: ThemeCommitSource;
+}
+
 export interface SelectionIntentSnapshot {
 	intentSeq: number;
 	pageInstanceId: number;
@@ -7,7 +19,12 @@ export interface SelectionIntentSnapshot {
 
 export interface SelectionCoordinator {
 	getCommittedThemeId: () => ThemeId | null;
-	setCommittedThemeId: (themeId: ThemeId) => void;
+	getCommittedThemeMeta: () => CommittedThemeMeta;
+	setCommittedThemeId: (
+		themeId: ThemeId,
+		source?: ThemeCommitSource,
+		intentSeq?: number,
+	) => void;
 	getCommittedWallpaperId: (themeId: ThemeId) => string | null;
 	setCommittedWallpaperId: (themeId: ThemeId, wallpaperId: string) => void;
 	getCommittedPathname: () => string;
@@ -18,9 +35,14 @@ export interface SelectionCoordinator {
 	beginSelectionIntent: () => SelectionIntentSnapshot;
 	getCurrentIntentSeq: () => number;
 	isLatestSelectionIntent: (intentSeq: number) => boolean;
+	markLocalThemeIntentActive: (intentSeq: number) => void;
+	clearLocalThemeIntentActive: (intentSeq: number) => void;
+	getActiveLocalThemeIntentSeq: () => number | null;
 	getCurrentPageInstanceId: () => number;
 	isCurrentPageInstance: (pageInstanceId: number) => boolean;
 	bumpPageInstance: () => number;
+	markRouteThemeSynced: (pageInstanceId?: number) => void;
+	isRouteThemeSyncedForCurrentPage: () => boolean;
 	acquireVisualSwitchLock: (onChange: (active: boolean) => void) => () => void;
 	resetVisualSwitchLocks: (onChange: (active: boolean) => void) => void;
 	getVisualSwitchLockCount: () => number;
@@ -75,11 +97,20 @@ export function parseCommittedRouteParts(raw: string): {
  */
 export function createSelectionCoordinator(): SelectionCoordinator {
 	let committedThemeId: ThemeId | null = null;
+	let committedThemeMeta: CommittedThemeMeta = {
+		themeId: null,
+		intentSeq: 0,
+		source: "init",
+	};
 	const committedWallpapers = new Map<string, string>();
 	let committedPathname: string | null = null;
 	let committedSearch = "";
 	let intentSeq = 0;
+	let activeLocalThemeIntentSeq: number | null = null;
 	let pageInstanceId = 1;
+	// 冷启动首帧已由 HomeThemeInit.astro 同步落位主题，故初始页实例 1 默认已同步；
+	// 每次 Swup bumpPageInstance() 推进后自动变为未同步，直至 syncHomeThemeForRoute 提交新页主题并调 markRouteThemeSynced()
+	let routeThemeSyncedPageInstanceId = 1;
 	let visualSwitchLockCount = 0;
 	let visualSwitchLockEpoch = 0;
 
@@ -98,8 +129,20 @@ export function createSelectionCoordinator(): SelectionCoordinator {
 		getCommittedThemeId(): ThemeId | null {
 			return committedThemeId;
 		},
-		setCommittedThemeId(themeId: ThemeId): void {
+		getCommittedThemeMeta(): CommittedThemeMeta {
+			return { ...committedThemeMeta };
+		},
+		setCommittedThemeId(
+			themeId: ThemeId,
+			source: ThemeCommitSource = "local-user",
+			seq?: number,
+		): void {
 			committedThemeId = themeId;
+			committedThemeMeta = {
+				themeId,
+				intentSeq: typeof seq === "number" ? seq : intentSeq,
+				source,
+			};
 		},
 		getCommittedWallpaperId(themeId: ThemeId): string | null {
 			return committedWallpapers.get(themeId) ?? null;
@@ -140,6 +183,22 @@ export function createSelectionCoordinator(): SelectionCoordinator {
 		isLatestSelectionIntent(seq: number): boolean {
 			return seq === intentSeq;
 		},
+		markLocalThemeIntentActive(seq: number): void {
+			if (seq === intentSeq) {
+				activeLocalThemeIntentSeq = seq;
+			}
+		},
+		clearLocalThemeIntentActive(seq: number): void {
+			if (activeLocalThemeIntentSeq === seq) {
+				activeLocalThemeIntentSeq = null;
+			}
+		},
+		getActiveLocalThemeIntentSeq(): number | null {
+			return activeLocalThemeIntentSeq !== null &&
+				activeLocalThemeIntentSeq === intentSeq
+				? activeLocalThemeIntentSeq
+				: null;
+		},
 		getCurrentPageInstanceId(): number {
 			return pageInstanceId;
 		},
@@ -149,6 +208,13 @@ export function createSelectionCoordinator(): SelectionCoordinator {
 		bumpPageInstance(): number {
 			pageInstanceId += 1;
 			return pageInstanceId;
+		},
+		markRouteThemeSynced(id?: number): void {
+			routeThemeSyncedPageInstanceId =
+				typeof id === "number" ? id : pageInstanceId;
+		},
+		isRouteThemeSyncedForCurrentPage(): boolean {
+			return routeThemeSyncedPageInstanceId === pageInstanceId;
 		},
 		acquireVisualSwitchLock(onChange: (active: boolean) => void): () => void {
 			let released = false;
@@ -176,11 +242,18 @@ export function createSelectionCoordinator(): SelectionCoordinator {
 		},
 		resetForTests(): void {
 			committedThemeId = null;
+			committedThemeMeta = {
+				themeId: null,
+				intentSeq: 0,
+				source: "init",
+			};
 			committedWallpapers.clear();
 			committedPathname = null;
 			committedSearch = "";
 			intentSeq = 0;
+			activeLocalThemeIntentSeq = null;
 			pageInstanceId = 1;
+			routeThemeSyncedPageInstanceId = 1;
 			visualSwitchLockEpoch += 1;
 			visualSwitchLockCount = 0;
 		},
@@ -209,8 +282,16 @@ export function getCommittedThemeId(): ThemeId | null {
 	return getSelectionCoordinator().getCommittedThemeId();
 }
 
-export function setCommittedThemeId(themeId: ThemeId): void {
-	getSelectionCoordinator().setCommittedThemeId(themeId);
+export function getCommittedThemeMeta(): CommittedThemeMeta {
+	return getSelectionCoordinator().getCommittedThemeMeta();
+}
+
+export function setCommittedThemeId(
+	themeId: ThemeId,
+	source?: ThemeCommitSource,
+	intentSeq?: number,
+): void {
+	getSelectionCoordinator().setCommittedThemeId(themeId, source, intentSeq);
 }
 
 export function getCommittedWallpaperId(themeId: ThemeId): string | null {
@@ -256,6 +337,18 @@ export function isLatestSelectionIntent(intentSeq: number): boolean {
 	return getSelectionCoordinator().isLatestSelectionIntent(intentSeq);
 }
 
+export function markLocalThemeIntentActive(intentSeq: number): void {
+	getSelectionCoordinator().markLocalThemeIntentActive(intentSeq);
+}
+
+export function clearLocalThemeIntentActive(intentSeq: number): void {
+	getSelectionCoordinator().clearLocalThemeIntentActive(intentSeq);
+}
+
+export function getActiveLocalThemeIntentSeq(): number | null {
+	return getSelectionCoordinator().getActiveLocalThemeIntentSeq();
+}
+
 export function getCurrentPageInstanceId(): number {
 	return getSelectionCoordinator().getCurrentPageInstanceId();
 }
@@ -266,6 +359,14 @@ export function isCurrentPageInstance(pageInstanceId: number): boolean {
 
 export function bumpPageInstance(): number {
 	return getSelectionCoordinator().bumpPageInstance();
+}
+
+export function markRouteThemeSynced(pageInstanceId?: number): void {
+	getSelectionCoordinator().markRouteThemeSynced(pageInstanceId);
+}
+
+export function isRouteThemeSyncedForCurrentPage(): boolean {
+	return getSelectionCoordinator().isRouteThemeSyncedForCurrentPage();
 }
 
 function applyThemeSwitchingClass(active: boolean): void {

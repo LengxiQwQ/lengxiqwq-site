@@ -3,6 +3,7 @@ import type { ChatDraft } from "../chatMentions";
 import type { ImageAttachment } from "../chatTypes";
 import {
 	createScopedAttachmentCache,
+	type PendingAttachmentEntry,
 	purgeOwnedEntriesFromMap,
 	registerOwnerScopedCleanup,
 } from "./chatDraftScope";
@@ -11,13 +12,13 @@ type PendingImageSourceEntry = { file: File; prefer: "waline" | "chat" };
 
 interface ThreadComposerDraftEntry {
 	draft: ChatDraft;
-	pendingImages: ImageAttachment[];
+	pendingImages: PendingAttachmentEntry<ImageAttachment>[];
 	pendingImageSources: Map<string, PendingImageSourceEntry>;
 }
 
 const threadComposerDrafts = new Map<string, ThreadComposerDraftEntry>();
 const roomAttachmentDrafts = createScopedAttachmentCache<
-	ImageAttachment,
+	PendingAttachmentEntry<ImageAttachment>,
 	PendingImageSourceEntry
 >();
 registerOwnerScopedCleanup((ownerKey) => {
@@ -78,6 +79,7 @@ import {
 } from "../stickerLoader";
 import { useChat } from "../stores/chatContext.svelte";
 import {
+	advanceTextDraftRevision,
 	assertAttachmentsMatchScope,
 	buildActiveAttachmentScopeTag,
 	buildComposerScopeKey,
@@ -85,13 +87,19 @@ import {
 	type ChatComposerMutationSnapshot,
 	type ChatComposerScope,
 	clearScopedRoomDraft,
+	createPendingAttachmentLocalId,
+	createTextDraftRevisionState,
 	hasComposerDraftContent,
+	type InflightSendBatch,
 	isComposerMutationSnapshotCurrent,
 	normalizeChatDraftOwnerKey,
 	purgeAllOwnerScopedCaches,
 	readScopedRoomDraft,
+	reconcilePostSendComposerState,
 	resolveComposerScopeTransition,
-	shouldClearDraftAfterSend,
+	shouldCancelInflightSendBatch,
+	syncTextDraftSignatureWithoutBump,
+	validateInflightSendBatch,
 	writeScopedRoomDraft,
 } from "./chatDraftScope";
 import { formatCandidateMentionName, formatOfflineTime } from "./windowHelpers";
@@ -135,7 +143,7 @@ let inputMentionEntities = $state<ChatMentionEntity[]>([]);
 let isInputEmpty = $state(true);
 let hasCoarsePointer = $state(false);
 let hasAnyCoarsePointer = $state(false);
-let pendingImages = $state<ImageAttachment[]>([]);
+let pendingImages = $state<PendingAttachmentEntry<ImageAttachment>[]>([]);
 let activeImageUploadCount = $state(0);
 let activeMediaUploadCount = $state(0);
 const isUploadingImage = $derived(activeImageUploadCount > 0);
@@ -162,6 +170,8 @@ let typingTimer: ReturnType<typeof setTimeout> | null = null;
 let lastTypingSentAt = 0;
 let composerEpoch = 0;
 let sendUploadSeq = 0;
+let inflightSendBatch: InflightSendBatch | null = null;
+let textDraftRevisionState = createTextDraftRevisionState();
 let inputDragCounter = 0;
 let mentionSavedRange: Range | null = null;
 let emojiRange: Range | null = null;
@@ -181,7 +191,7 @@ const isSoftKeyboardDevice = $derived(
 );
 
 const hasPendingImage = $derived(
-	pendingImages.some((att) => att.type === "image"),
+	pendingImages.some((entry) => entry.attachment.type === "image"),
 );
 
 const inputBgUrl = $derived(
@@ -265,6 +275,10 @@ function applyLoadedDraft(draft: ChatDraft): void {
 	const synced = readChatComposer(inputEl);
 	inputText = synced.content;
 	inputMentionEntities = synced.mentionEntities;
+	textDraftRevisionState = syncTextDraftSignatureWithoutBump(
+		textDraftRevisionState,
+		synced,
+	);
 	const hasPills = inputEl.querySelector(".chat-mention-pill") !== null;
 	const isVisuallyEmpty = !hasPills && inputText.length === 0;
 	isInputEmpty = isVisuallyEmpty;
@@ -486,6 +500,7 @@ function saveThreadAttachmentsOnly(
 function resetComposerForAccountTransition(prevOwnerKey: string): void {
 	composerEpoch += 1;
 	sendUploadSeq += 1;
+	inflightSendBatch = null;
 	if (typingTimer) {
 		clearTimeout(typingTimer);
 		typingTimer = null;
@@ -503,6 +518,10 @@ function resetComposerForAccountTransition(prevOwnerKey: string): void {
 	uploadNote = "";
 	activePopover = "none";
 	mentionMenuOpen = false;
+	mentionQuery = "";
+	mentionActiveIndex = -1;
+	mentionSavedRange = null;
+	emojiRange = null;
 	// 回复/编辑态生命周期由父组件（ChatWindow / ChatThreadView）单一负责，
 	// 避免跨账号切换时误抹除父组件刚为新账号恢复的线程回复目标。
 	purgeOwnedEntriesFromMap(threadComposerDrafts, prevOwnerKey);
@@ -547,7 +566,7 @@ function handleCompositionEnd(): void {
 	syncInputState();
 }
 
-function syncInputState(): void {
+function syncInputStateInternal(isEditingSeed = false): void {
 	if (!inputEl) return;
 	if (document.activeElement === inputEl) {
 		emojiRange = null;
@@ -555,6 +574,11 @@ function syncInputState(): void {
 	const draft = readChatComposer(inputEl);
 	inputText = draft.content;
 	inputMentionEntities = draft.mentionEntities;
+	const revisionStep = advanceTextDraftRevision(textDraftRevisionState, draft, {
+		isEditing: Boolean(editingMessage),
+		isEditingSeed,
+	});
+	textDraftRevisionState = revisionStep.state;
 	const hasPills = inputEl.querySelector(".chat-mention-pill") !== null;
 	const isBrowserBlankPlaceholder =
 		!hasPills &&
@@ -587,17 +611,23 @@ function syncInputState(): void {
 			engine.sendTyping(false);
 			lastTypingSentAt = 0;
 		}
-	} else {
+	} else if (!isEditingSeed) {
 		triggerTyping();
 	}
-	if (isThreadMode) {
-		saveThreadDraft(activeUserKey, effectiveRoomId, threadRootUid);
-	} else {
-		saveRoomDraft(activeUserKey, effectiveRoomId, draft);
+	if (revisionStep.shouldPersistDraft) {
+		if (isThreadMode) {
+			saveThreadDraft(activeUserKey, effectiveRoomId, threadRootUid);
+		} else {
+			saveRoomDraft(activeUserKey, effectiveRoomId, draft);
+		}
 	}
 	if (!isComposing) {
 		syncMentionTrigger();
 	}
+}
+
+function syncInputState(): void {
+	syncInputStateInternal(false);
 }
 
 function insertAtCursor(snippet: string, keepKeyboardHidden = false): void {
@@ -670,11 +700,18 @@ function selectMentionCandidate(candidate: ChatMentionCandidate): void {
 	syncInputState();
 }
 
-export function setInputDraft(draft: ChatDraft, shouldFocus = true): void {
+export function setInputDraft(
+	draft: ChatDraft,
+	options: boolean | { shouldFocus?: boolean; isEditingSeed?: boolean } = true,
+): void {
 	if (!inputEl) return;
+	const shouldFocus =
+		typeof options === "boolean" ? options : (options.shouldFocus ?? true);
+	const isEditingSeed =
+		typeof options === "boolean" ? false : Boolean(options.isEditingSeed);
 	emojiRange = null;
 	writeChatComposer(inputEl, draft);
-	syncInputState();
+	syncInputStateInternal(isEditingSeed);
 	if (shouldFocus) focusInput(true);
 }
 
@@ -683,6 +720,10 @@ export function clearInput(): void {
 	isInputEmpty = true;
 	inputText = "";
 	inputMentionEntities = [];
+	textDraftRevisionState = syncTextDraftSignatureWithoutBump(
+		textDraftRevisionState,
+		{ content: "", mentionEntities: [] },
+	);
 	if (inputEl) {
 		const wasFocused = document.activeElement === inputEl;
 		inputEl.replaceChildren();
@@ -773,12 +814,16 @@ function toggleImageQuality() {
 }
 
 function describePendingImages(): string {
-	const images = pendingImages.filter((att) => att.type === "image");
+	const images = pendingImages.filter(
+		(entry) => entry.attachment.type === "image",
+	);
 	if (images.length === 0) return "";
 	let original = 0;
 	let output = 0;
-	for (const att of images) {
-		original += pendingImageSources.get(att.url)?.file.size ?? att.size ?? 0;
+	for (const entry of images) {
+		const att = entry.attachment;
+		original +=
+			pendingImageSources.get(entry.localId)?.file.size ?? att.size ?? 0;
 		output += att.size ?? 0;
 	}
 	if (imageQuality === "original") {
@@ -795,13 +840,17 @@ async function uploadImageAttachment(
 	prefer: "waline" | "chat",
 	quality: ChatImageQuality = imageQuality,
 	guardSnapshot?: ChatComposerMutationSnapshot,
+	isStillValid?: () => boolean,
 ): Promise<{
 	attachment: ImageAttachment;
 	originalSize: number;
 	outputSize: number;
 } | null> {
 	const prepared = await prepareChatImageForSend(file, quality);
-	if (guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) {
+	if (
+		(guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) ||
+		(isStillValid && !isStillValid())
+	) {
 		return null;
 	}
 	const chatBase = (
@@ -817,7 +866,10 @@ async function uploadImageAttachment(
 			prepared.file,
 			config.walineServerUrl,
 		);
-		if (guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) {
+		if (
+			(guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) ||
+			(isStillValid && !isStillValid())
+		) {
 			return null;
 		}
 		return {
@@ -842,7 +894,10 @@ async function uploadImageAttachment(
 		chatBase,
 		session.walineToken,
 	);
-	if (guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) {
+	if (
+		(guardSnapshot && !isMutationSnapshotCurrent(guardSnapshot)) ||
+		(isStillValid && !isStillValid())
+	) {
 		return null;
 	}
 	return {
@@ -859,14 +914,41 @@ async function uploadImageAttachment(
 	};
 }
 
+function isSendBatchValid(
+	guardSnapshot: ChatComposerMutationSnapshot,
+	batchLocalIds: ReadonlySet<string>,
+	uploadSeq: number,
+): boolean {
+	return validateInflightSendBatch({
+		snapshot: guardSnapshot,
+		currentSnapshot: captureComposerMutationSnapshot(),
+		expectedUploadSeq: uploadSeq,
+		currentUploadSeq: sendUploadSeq,
+		batchLocalIds,
+		currentPendingAttachments: pendingImages,
+		attachmentsScopeTag: pendingAttachmentsScopeTag,
+		currentScopeTag: buildActiveAttachmentScopeTag(
+			activeUserKey,
+			effectiveRoomId,
+			threadRootUid,
+		),
+	});
+}
+
 async function uploadPendingOriginals(
 	guardSnapshot: ChatComposerMutationSnapshot,
+	batchEntries: readonly PendingAttachmentEntry<ImageAttachment>[],
+	batchLocalIds: ReadonlySet<string>,
+	uploadSeq: number,
 ): Promise<ImageAttachment[] | null> {
-	const sourceImages = [...pendingImages];
 	const sourceMap = new Map(pendingImageSources);
 	const uploaded: ImageAttachment[] = [];
-	for (const att of sourceImages) {
-		const source = att.type === "image" ? sourceMap.get(att.url) : null;
+	const checkValid = () =>
+		isSendBatchValid(guardSnapshot, batchLocalIds, uploadSeq);
+	for (const entry of batchEntries) {
+		const att = entry.attachment;
+		const source =
+			att.type === "image" ? sourceMap.get(entry.localId) : undefined;
 		if (!source) {
 			uploaded.push(att);
 			continue;
@@ -876,8 +958,9 @@ async function uploadPendingOriginals(
 			source.prefer,
 			"original",
 			guardSnapshot,
+			checkValid,
 		);
-		if (!result || !isMutationSnapshotCurrent(guardSnapshot)) {
+		if (!result || !checkValid()) {
 			return null;
 		}
 		uploaded.push({
@@ -931,19 +1014,37 @@ export async function processImageFiles(
 			if (!result || !isMutationSnapshotCurrent(snapshot)) {
 				return;
 			}
-			pendingImages = [...pendingImages, result.attachment];
-			pendingImageSources.set(result.attachment.url, {
+			const entry: PendingAttachmentEntry<ImageAttachment> = {
+				localId: createPendingAttachmentLocalId(),
+				attachment: result.attachment,
+			};
+			pendingImages = [...pendingImages, entry];
+			pendingImageSources.set(entry.localId, {
 				file,
 				prefer: "waline",
 			});
-			uploadNote = describePendingImages();
+			uploadNote = isSendingAttachments
+				? "正在上传原图…"
+				: describePendingImages();
 			syncCurrentRoomAttachmentsCache(
 				snapshot.ownerKey,
 				snapshot.roomId,
 				snapshot.threadUid,
 			);
 			if (snapshot.threadUid) {
-				saveThreadDraft(snapshot.ownerKey, snapshot.roomId, snapshot.threadUid);
+				if (editingMessage) {
+					saveThreadAttachmentsOnly(
+						snapshot.ownerKey,
+						snapshot.roomId,
+						snapshot.threadUid,
+					);
+				} else {
+					saveThreadDraft(
+						snapshot.ownerKey,
+						snapshot.roomId,
+						snapshot.threadUid,
+					);
+				}
 			}
 		}
 	} catch (err) {
@@ -1017,10 +1118,16 @@ export async function processMediaFiles(
 				width: prepared?.width,
 				height: prepared?.height,
 			};
-			pendingImages = [...pendingImages, attachment];
+			const entry: PendingAttachmentEntry<ImageAttachment> = {
+				localId: createPendingAttachmentLocalId(),
+				attachment,
+			};
+			pendingImages = [...pendingImages, entry];
 			if (isImage) {
-				pendingImageSources.set(attachment.url, { file, prefer: "chat" });
-				uploadNote = describePendingImages();
+				pendingImageSources.set(entry.localId, { file, prefer: "chat" });
+				uploadNote = isSendingAttachments
+					? "正在上传原图…"
+					: describePendingImages();
 			}
 			syncCurrentRoomAttachmentsCache(
 				snapshot.ownerKey,
@@ -1028,7 +1135,19 @@ export async function processMediaFiles(
 				snapshot.threadUid,
 			);
 			if (snapshot.threadUid) {
-				saveThreadDraft(snapshot.ownerKey, snapshot.roomId, snapshot.threadUid);
+				if (editingMessage) {
+					saveThreadAttachmentsOnly(
+						snapshot.ownerKey,
+						snapshot.roomId,
+						snapshot.threadUid,
+					);
+				} else {
+					saveThreadDraft(
+						snapshot.ownerKey,
+						snapshot.roomId,
+						snapshot.threadUid,
+					);
+				}
 			}
 		}
 	} catch (err) {
@@ -1042,16 +1161,26 @@ export async function processMediaFiles(
 	}
 }
 
-function removePendingImage(index: number) {
-	const removed = pendingImages[index];
-	if (removed) {
-		pendingImageSources.delete(removed.url);
+function removePendingImage(localId: string): void {
+	const existed = pendingImages.some((entry) => entry.localId === localId);
+	if (!existed) return;
+	pendingImageSources.delete(localId);
+	pendingImages = pendingImages.filter((entry) => entry.localId !== localId);
+	if (shouldCancelInflightSendBatch(inflightSendBatch, localId)) {
+		sendUploadSeq += 1;
+		inflightSendBatch = null;
+		isSendingAttachments = false;
 	}
-	pendingImages = pendingImages.filter((_, i) => i !== index);
-	uploadNote = describePendingImages();
+	uploadNote = isSendingAttachments
+		? "正在上传原图…"
+		: describePendingImages();
 	syncCurrentRoomAttachmentsCache();
 	if (isThreadMode) {
-		saveThreadDraft(activeUserKey, effectiveRoomId, threadRootUid);
+		if (editingMessage) {
+			saveThreadAttachmentsOnly(activeUserKey, effectiveRoomId, threadRootUid);
+		} else {
+			saveThreadDraft(activeUserKey, effectiveRoomId, threadRootUid);
+		}
 	}
 }
 
@@ -1147,6 +1276,12 @@ async function handleSend() {
 		const liveDraft = readChatComposer(inputEl);
 		inputText = liveDraft.content;
 		inputMentionEntities = liveDraft.mentionEntities;
+		const revisionStep = advanceTextDraftRevision(
+			textDraftRevisionState,
+			liveDraft,
+			{ isEditing: Boolean(editingMessage) },
+		);
+		textDraftRevisionState = revisionStep.state;
 		isComposing = false;
 		inputEl.blur();
 	}
@@ -1161,6 +1296,7 @@ async function handleSend() {
 	}
 
 	const sendSnapshot = captureComposerMutationSnapshot();
+	const sentTextDraftRevision = textDraftRevisionState.revision;
 	const currentScopeTag = buildActiveAttachmentScopeTag(
 		sendSnapshot.ownerKey,
 		sendSnapshot.roomId,
@@ -1210,55 +1346,70 @@ async function handleSend() {
 		}
 	}
 
-	let attachments: ImageAttachment[] = hasValidScopedAttachments
-		? [...pendingImages]
-		: [];
+	const batchEntries: PendingAttachmentEntry<ImageAttachment>[] =
+		hasValidScopedAttachments ? [...pendingImages] : [];
+	const batchLocalIds = new Set<string>(
+		batchEntries.map((entry) => entry.localId),
+	);
+	let attachments: ImageAttachment[] = batchEntries.map(
+		(entry) => entry.attachment,
+	);
+	let activeUploadSeq = sendUploadSeq;
+
 	if (
-		attachments.length > 0 &&
+		batchEntries.length > 0 &&
 		imageQuality === "original" &&
-		attachments.some(
-			(att) => att.type === "image" && pendingImageSources.has(att.url),
+		batchEntries.some(
+			(entry) =>
+				entry.attachment.type === "image" &&
+				pendingImageSources.has(entry.localId),
 		)
 	) {
 		const uploadSeq = ++sendUploadSeq;
+		activeUploadSeq = uploadSeq;
+		inflightSendBatch = {
+			uploadSeq,
+			localIds: batchLocalIds,
+		};
 		isSendingAttachments = true;
 		uploadError = "";
 		uploadNote = "正在上传原图…";
 		try {
-			const uploaded = await uploadPendingOriginals(sendSnapshot);
-			if (!uploaded || !isMutationSnapshotCurrent(sendSnapshot)) {
+			const uploaded = await uploadPendingOriginals(
+				sendSnapshot,
+				batchEntries,
+				batchLocalIds,
+				uploadSeq,
+			);
+			if (
+				!uploaded ||
+				!isSendBatchValid(sendSnapshot, batchLocalIds, uploadSeq)
+			) {
 				return;
 			}
 			attachments = uploaded;
 		} catch (err) {
-			if (isMutationSnapshotCurrent(sendSnapshot)) {
+			if (
+				isMutationSnapshotCurrent(sendSnapshot) &&
+				sendUploadSeq === uploadSeq
+			) {
 				uploadError = err instanceof Error ? err.message : "原图上传失败";
 				uploadNote = describePendingImages();
 			}
 			return;
 		} finally {
-			if (
-				isMutationSnapshotCurrent(sendSnapshot) &&
-				sendUploadSeq === uploadSeq
-			) {
-				isSendingAttachments = false;
+			if (sendUploadSeq === uploadSeq) {
+				if (inflightSendBatch?.uploadSeq === uploadSeq) {
+					inflightSendBatch = null;
+				}
+				if (isMutationSnapshotCurrent(sendSnapshot)) {
+					isSendingAttachments = false;
+				}
 			}
 		}
 	}
 
-	const preSendScopeTag = buildActiveAttachmentScopeTag(
-		activeUserKey,
-		effectiveRoomId,
-		threadRootUid,
-	);
-	if (
-		!isMutationSnapshotCurrent(sendSnapshot) ||
-		!assertAttachmentsMatchScope(
-			pendingAttachmentsScopeTag,
-			preSendScopeTag,
-			attachments.length,
-		)
-	) {
+	if (!isSendBatchValid(sendSnapshot, batchLocalIds, activeUploadSeq)) {
 		return;
 	}
 
@@ -1269,45 +1420,110 @@ async function handleSend() {
 		replyToUid || undefined,
 		sendSnapshot.threadUid || undefined,
 	);
-	if (
-		!shouldClearDraftAfterSend(
-			sent,
-			sendSnapshot,
-			captureComposerMutationSnapshot(),
-		)
-	) {
+	const postSend = reconcilePostSendComposerState({
+		sendAccepted: sent,
+		snapshot: sendSnapshot,
+		currentSnapshot: captureComposerMutationSnapshot(),
+		sentLocalIds: batchLocalIds,
+		currentPendingAttachments: pendingImages,
+		currentPendingSources: pendingImageSources,
+		sentTextDraftRevision,
+		currentTextDraftRevision: textDraftRevisionState.revision,
+		isEditingNow: Boolean(editingMessage),
+		sentReplyToUid: replyToUid,
+		currentReplyToUid: replyingTo?.msgUid || "",
+	});
+	if (!postSend.applied) {
 		if (isMutationSnapshotCurrent(sendSnapshot)) {
 			uploadNote = describePendingImages();
 		}
 		return;
 	}
-	onDidSend?.();
-	clearInput();
+	if (postSend.shouldClearInput) {
+		clearInput();
+		isPreviewingMarkdown = false;
+	}
+	pendingImages = postSend.remainingAttachments;
+	pendingImageSources = postSend.remainingSources;
 	if (sendSnapshot.threadUid) {
 		const threadKey = buildThreadScopeKey(
 			sendSnapshot.ownerKey,
 			sendSnapshot.roomId,
 			sendSnapshot.threadUid,
 		);
-		if (threadKey) {
-			threadComposerDrafts.delete(threadKey);
+		if (postSend.shouldClearPersistedTextDraft) {
+			if (threadKey) {
+				if (pendingImages.length > 0) {
+					threadComposerDrafts.set(threadKey, {
+						draft: { content: "", mentionEntities: [] },
+						pendingImages: [...pendingImages],
+						pendingImageSources: new Map(pendingImageSources),
+					});
+				} else {
+					threadComposerDrafts.delete(threadKey);
+				}
+			}
+		} else if (editingMessage) {
+			saveThreadAttachmentsOnly(
+				sendSnapshot.ownerKey,
+				sendSnapshot.roomId,
+				sendSnapshot.threadUid,
+			);
+		} else {
+			saveThreadDraft(
+				sendSnapshot.ownerKey,
+				sendSnapshot.roomId,
+				sendSnapshot.threadUid,
+			);
 		}
+		pendingAttachmentsScopeTag =
+			pendingImages.length > 0
+				? buildActiveAttachmentScopeTag(
+						sendSnapshot.ownerKey,
+						sendSnapshot.roomId,
+						sendSnapshot.threadUid,
+					)
+				: null;
 	} else {
-		clearRoomDraft(sendSnapshot.ownerKey, sendSnapshot.roomId);
-		roomAttachmentDrafts.clear(
-			buildComposerScopeKey(sendSnapshot.ownerKey, sendSnapshot.roomId, ""),
+		if (postSend.shouldClearPersistedTextDraft) {
+			clearRoomDraft(sendSnapshot.ownerKey, sendSnapshot.roomId);
+		}
+		const roomAttachKey = buildComposerScopeKey(
+			sendSnapshot.ownerKey,
+			sendSnapshot.roomId,
+			"",
 		);
+		if (pendingImages.length > 0) {
+			pendingAttachmentsScopeTag = buildActiveAttachmentScopeTag(
+				sendSnapshot.ownerKey,
+				sendSnapshot.roomId,
+				"",
+			);
+			if (roomAttachKey) {
+				roomAttachmentDrafts.save(
+					roomAttachKey,
+					pendingImages,
+					pendingImageSources,
+				);
+			}
+		} else {
+			pendingAttachmentsScopeTag = null;
+			roomAttachmentDrafts.clear(roomAttachKey);
+		}
 	}
-	pendingImages = [];
-	pendingImageSources = new Map();
-	pendingAttachmentsScopeTag = null;
-	isPreviewingMarkdown = false;
-	onClearReply();
+	if (postSend.shouldClearReply) {
+		onClearReply();
+	}
+	onDidSend?.();
 	uploadError = "";
-	uploadNote = "";
-	imageQuality = "compressed";
-	saveChatImageQuality(imageQuality);
-	activePopover = "none";
+	if (postSend.shouldResetImageQuality) {
+		imageQuality = "compressed";
+		saveChatImageQuality(imageQuality);
+	}
+	uploadNote = describePendingImages();
+	if (postSend.shouldClearInput) {
+		activePopover = "none";
+	}
 }
 
 function handleShareBlogContent(payload: string) {
@@ -1627,6 +1843,42 @@ $effect(() => {
 		return;
 	}
 
+	if (action.kind === "login-switch-scope") {
+		untrack(() => {
+			composerEpoch += 1;
+			sendUploadSeq += 1;
+			inflightSendBatch = null;
+			if (typingTimer) {
+				clearTimeout(typingTimer);
+				typingTimer = null;
+			}
+			lastTypingSentAt = 0;
+			activeImageUploadCount = 0;
+			activeMediaUploadCount = 0;
+			isSendingAttachments = false;
+			isPreviewingMarkdown = false;
+			activePopover = "none";
+			mentionMenuOpen = false;
+			mentionQuery = "";
+			mentionActiveIndex = -1;
+			mentionSavedRange = null;
+			emojiRange = null;
+			uploadError = "";
+			uploadNote = "";
+			clearInput();
+			pendingImages = [];
+			pendingImageSources = new Map();
+			pendingAttachmentsScopeTag = null;
+			loadScopeDraft(
+				action.nextScope.ownerKey,
+				action.nextScope.roomId,
+				action.nextScope.threadUid,
+				{ ignoreEditingGuard: true },
+			);
+		});
+		return;
+	}
+
 	if (action.kind === "account-clear") {
 		untrack(() => {
 			resetComposerForAccountTransition(action.prevOwnerKey);
@@ -1646,6 +1898,7 @@ $effect(() => {
 		untrack(() => {
 			composerEpoch += 1;
 			sendUploadSeq += 1;
+			inflightSendBatch = null;
 			activeImageUploadCount = 0;
 			activeMediaUploadCount = 0;
 			isSendingAttachments = false;
@@ -1765,6 +2018,7 @@ onMount(() => {
 	return () => {
 		composerEpoch += 1;
 		sendUploadSeq += 1;
+		inflightSendBatch = null;
 		coarseQuery.removeEventListener("change", syncPointerCapabilities);
 		anyCoarseQuery.removeEventListener("change", syncPointerCapabilities);
 		if (typingTimer) {
@@ -2067,15 +2321,16 @@ onMount(() => {
 
     {#if pendingImages.length > 0 || isUploadingImage || isUploadingMedia || uploadError}
       <div class="chat-attachment-bar flex flex-wrap items-center gap-2 border-b border-black/5 dark:border-white/10">
-        {#each pendingImages as att, idx (att.url)}
-          {#if att.type === "image"}
+        {#each pendingImages as att (att.localId)}
+          {@const item = att.attachment}
+          {#if item.type === "image"}
             <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-[var(--chat-divider-color)] bg-black/10 shrink-0">
-              <img src={att.url} alt="待发送图片" decoding="async" class="w-full h-full object-cover" />
+              <img src={item.url} alt="待发送图片" decoding="async" class="w-full h-full object-cover" />
               <button
                 type="button"
                 aria-label="移除图片"
                 class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/65 text-white border-none text-[10px] leading-none flex items-center justify-center cursor-pointer"
-                onclick={() => removePendingImage(idx)}
+                onclick={() => removePendingImage(att.localId)}
               >
                 ×
               </button>
@@ -2083,13 +2338,13 @@ onMount(() => {
           {:else}
             <div class="relative flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--skin-line)] bg-[var(--btn-regular-bg)] max-w-[14rem] shrink-0">
               <span class="text-base shrink-0">
-                {att.type === "audio" ? "🎵" : att.type === "video" ? "🎬" : "📎"}
+                {item.type === "audio" ? "🎵" : item.type === "video" ? "🎬" : "📎"}
               </span>
               <div class="min-w-0 flex-1">
-                <div class="text-xs font-medium truncate text-[var(--skin-text)]">{att.name || "附件"}</div>
-                {#if att.size}
+                <div class="text-xs font-medium truncate text-[var(--skin-text)]">{item.name || "附件"}</div>
+                {#if item.size}
                   <div class="text-[10px] text-[var(--chat-meta-color)]">
-                    {att.size > 1024 * 1024 ? `${(att.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.round(att.size / 1024)} KB`}
+                    {item.size > 1024 * 1024 ? `${(item.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.round(item.size / 1024)} KB`}
                   </div>
                 {/if}
               </div>
@@ -2097,7 +2352,7 @@ onMount(() => {
                 type="button"
                 aria-label="移除附件"
                 class="w-4 h-4 rounded-full bg-black/40 hover:bg-black/70 text-white border-none text-[10px] leading-none flex items-center justify-center cursor-pointer ml-1"
-                onclick={() => removePendingImage(idx)}
+                onclick={() => removePendingImage(att.localId)}
               >
                 ×
               </button>

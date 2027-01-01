@@ -38,16 +38,46 @@ const resolvedProjects = $derived(
 	projects.length > 0 ? projects : (shellDataStore.data?.projects ?? []),
 );
 
+function isElementVisible(
+	el: HTMLElement | null | undefined,
+): el is HTMLElement {
+	if (
+		!el?.isConnected ||
+		typeof window === "undefined" ||
+		el.closest("[inert]")
+	) {
+		return false;
+	}
+	const style = window.getComputedStyle(el);
+	return (
+		style.display !== "none" &&
+		style.visibility !== "hidden" &&
+		el.getClientRects().length > 0
+	);
+}
+
 function closeColorModeOverlay(restoreFocus = false) {
 	if (!colorModeOpen) return;
+	const activeWasInside =
+		typeof document !== "undefined" &&
+		document.activeElement instanceof HTMLElement &&
+		Boolean(colorModePanelEl?.contains(document.activeElement));
 	colorModeOpen = false;
 	const trigger = colorModeTrigger;
 	colorModeTrigger = null;
-	if (trigger?.isConnected && trigger.hasAttribute("aria-expanded")) {
+	if (
+		trigger?.isConnected &&
+		trigger.hasAttribute("aria-expanded") &&
+		!trigger.hasAttribute("data-floating-panel-no-expanded")
+	) {
 		trigger.setAttribute("aria-expanded", "false");
 	}
-	if (restoreFocus && trigger?.isConnected) {
+	if (restoreFocus && isElementVisible(trigger)) {
 		trigger.focus({ preventScroll: true });
+		return;
+	}
+	if (activeWasInside && document.activeElement instanceof HTMLElement) {
+		document.activeElement.blur();
 	}
 }
 
@@ -92,11 +122,19 @@ onMount(() => {
 		colorModeOpen = true;
 		if (
 			colorModeTrigger?.isConnected &&
-			colorModeTrigger.hasAttribute("aria-expanded")
+			colorModeTrigger.hasAttribute("aria-expanded") &&
+			!colorModeTrigger.hasAttribute("data-floating-panel-no-expanded")
 		) {
 			colorModeTrigger.setAttribute("aria-expanded", "true");
 		}
 		void tick().then(() => {
+			if (
+				!colorModeOpen ||
+				hasActiveBlockingModal(document) ||
+				siteOverlayState.searchOpen
+			) {
+				return;
+			}
 			const firstBtn =
 				colorModePanelEl?.querySelector<HTMLButtonElement>("button");
 			firstBtn?.focus({ preventScroll: true });
@@ -114,10 +152,10 @@ onMount(() => {
 		if (!colorModeOpen) return;
 		const target = event.target as Node | null;
 		if (!target) return;
-		if (
-			colorModePanelEl?.contains(target) ||
-			colorModeTrigger?.contains(target)
-		) {
+		const skipTriggerToggle =
+			Boolean(colorModeTrigger?.contains(target)) &&
+			!colorModeTrigger?.hasAttribute("data-floating-panel-no-expanded");
+		if (colorModePanelEl?.contains(target) || skipTriggerToggle) {
 			return;
 		}
 		closeColorModeOverlay(false);
@@ -128,12 +166,26 @@ onMount(() => {
 		if (
 			event.defaultPrevented ||
 			event.isComposing ||
-			hasActiveBlockingModal(document)
+			hasActiveBlockingModal(document) ||
+			siteOverlayState.searchOpen
 		) {
 			return;
 		}
 		event.preventDefault();
 		closeColorModeOverlay(true);
+	};
+
+	const onResize = () => {
+		if (!colorModeOpen || !colorModeTrigger) return;
+		if (!isElementVisible(colorModeTrigger)) {
+			closeColorModeOverlay(false);
+			return;
+		}
+		const rect = colorModeTrigger.getBoundingClientRect();
+		if (rect.width > 0 || rect.height > 0) {
+			colorModeTop = Math.max(8, Math.round(rect.bottom + 8));
+			colorModeRight = Math.max(8, Math.round(window.innerWidth - rect.right));
+		}
 	};
 
 	const onSwupReplace = () => {
@@ -142,6 +194,7 @@ onMount(() => {
 
 	window.addEventListener(SITE_COLOR_MODE_OVERLAY_EVENT, onOpenColorMode);
 	window.addEventListener(SITE_CLOSE_OVERLAYS_EVENT, onCloseAll);
+	window.addEventListener("resize", onResize, { passive: true });
 	document.addEventListener("pointerdown", onPointerDown);
 	document.addEventListener("keydown", onKeydown);
 	document.addEventListener("swup:content:replace", onSwupReplace);
@@ -151,6 +204,7 @@ onMount(() => {
 		releaseEnv();
 		window.removeEventListener(SITE_COLOR_MODE_OVERLAY_EVENT, onOpenColorMode);
 		window.removeEventListener(SITE_CLOSE_OVERLAYS_EVENT, onCloseAll);
+		window.removeEventListener("resize", onResize);
 		document.removeEventListener("pointerdown", onPointerDown);
 		document.removeEventListener("keydown", onKeydown);
 		document.removeEventListener("swup:content:replace", onSwupReplace);

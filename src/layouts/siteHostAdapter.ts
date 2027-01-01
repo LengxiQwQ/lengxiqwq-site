@@ -33,6 +33,7 @@ import {
 } from "@/themes/dev/runtimeRegistry";
 import { getThemeCatalog } from "@/themes/registry";
 import {
+	closeFloatingPanel,
 	guardFloatingPanelOpenThisTick,
 	setFloatingPanelDynamicTrigger,
 } from "@/utils/floating-panel-utils";
@@ -73,8 +74,12 @@ function closeAllHostOverlays(exceptPanelId?: string): void {
 	for (const id of FLOATING_PANEL_IDS) {
 		if (id === exceptPanelId) continue;
 		const el = document.getElementById(id);
-		if (el && !el.classList.contains("float-panel-closed")) {
-			el.classList.add("float-panel-closed");
+		if (
+			el &&
+			(!el.classList.contains("float-panel-closed") ||
+				el.hasAttribute("data-floating-panel-scroll-lock"))
+		) {
+			closeFloatingPanel(el, { immediateUnlock: true });
 		}
 	}
 	if (exceptPanelId !== "site-search") {
@@ -86,8 +91,12 @@ function closeAllHostOverlays(exceptPanelId?: string): void {
 				detail: { exceptPanelId },
 			}),
 		);
-		window.dispatchEvent(new CustomEvent("mj:close-nav-menus"));
-		window.dispatchEvent(new CustomEvent("mj:close-style-switcher"));
+		if (exceptPanelId !== "nav-menus") {
+			window.dispatchEvent(new CustomEvent("mj:close-nav-menus"));
+		}
+		if (exceptPanelId !== "site-style-switcher") {
+			window.dispatchEvent(new CustomEvent("mj:close-style-switcher"));
+		}
 	}
 }
 

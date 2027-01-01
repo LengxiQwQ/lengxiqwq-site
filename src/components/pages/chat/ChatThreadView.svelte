@@ -44,9 +44,10 @@ import {
 import ChatComposer from "./window/ChatComposer.svelte";
 import {
 	buildThreadScopeKey,
-	classifyAccountTransition,
 	normalizeChatDraftOwnerKey,
 	purgeAllOwnerScopedCaches,
+	resolveThreadReplyScopeTransition,
+	type ThreadReplyScope,
 } from "./window/chatDraftScope";
 import ChatWindowOverlays from "./window/ChatWindowOverlays.svelte";
 import type { MobileActionTarget } from "./window/windowHelpers";
@@ -187,7 +188,7 @@ let fetchSeq = 0;
 let lastReplyCount = 0;
 let nowMs = $state(Date.now());
 let activeDraftKey = "";
-let lastThreadOwnerKey: string | null = null;
+let lastThreadScope: ThreadReplyScope | null = null;
 let lastThreadScrollHeight = 0;
 let lastThreadClientHeight = 0;
 let prevThreadScrollTop = 0;
@@ -288,19 +289,25 @@ $effect(() => {
 });
 
 $effect(() => {
-	const nextOwnerKey = currentOwnerKey;
-	if (lastThreadOwnerKey === null) {
-		lastThreadOwnerKey = nextOwnerKey;
+	const nextScope: ThreadReplyScope = {
+		ownerKey: currentOwnerKey,
+		roomId,
+		rootUid,
+	};
+	const action = resolveThreadReplyScopeTransition(lastThreadScope, nextScope);
+	lastThreadScope = nextScope;
+	if (action.kind === "init" || action.kind === "noop") {
 		return;
 	}
-	const transition = classifyAccountTransition(
-		lastThreadOwnerKey,
-		nextOwnerKey,
-	);
-	if (transition === "login") {
+	if (action.kind === "login-claim-or-restore") {
 		untrack(() => {
-			if (!active || !rootUid) return;
-			const nextKey = buildThreadScopeKey(nextOwnerKey, roomId, rootUid) ?? "";
+			if (!active || !nextScope.rootUid) return;
+			const nextKey =
+				buildThreadScopeKey(
+					nextScope.ownerKey,
+					nextScope.roomId,
+					nextScope.rootUid,
+				) ?? "";
 			activeDraftKey = nextKey;
 			if (!nextKey) return;
 			if (replyingTarget) {
@@ -309,17 +316,20 @@ $effect(() => {
 				replyingTarget = threadReplyTargetCache.get(nextKey) ?? null;
 			}
 		});
-	} else if (transition === "logout" || transition === "switch") {
-		const prevOwnerKey = lastThreadOwnerKey;
+		return;
+	}
+	if (action.kind === "login-reset-and-restore") {
 		untrack(() => {
-			purgeOwnedEntriesFromMap(threadReplyTargetCache, prevOwnerKey);
-			purgeAllOwnerScopedCaches(prevOwnerKey);
 			replyingTarget = null;
 			editingTarget = null;
 			mobileActionTarget = null;
-			if (transition === "switch" && active && rootUid) {
+			if (active && nextScope.rootUid) {
 				const nextKey =
-					buildThreadScopeKey(nextOwnerKey, roomId, rootUid) ?? "";
+					buildThreadScopeKey(
+						nextScope.ownerKey,
+						nextScope.roomId,
+						nextScope.rootUid,
+					) ?? "";
 				activeDraftKey = nextKey;
 				replyingTarget = nextKey
 					? (threadReplyTargetCache.get(nextKey) ?? null)
@@ -328,8 +338,33 @@ $effect(() => {
 				activeDraftKey = "";
 			}
 		});
+		return;
 	}
-	lastThreadOwnerKey = nextOwnerKey;
+	untrack(() => {
+		purgeOwnedEntriesFromMap(threadReplyTargetCache, action.prevOwnerKey);
+		purgeAllOwnerScopedCaches(action.prevOwnerKey);
+		replyingTarget = null;
+		editingTarget = null;
+		mobileActionTarget = null;
+		if (
+			action.kind === "switch-clear-and-restore" &&
+			active &&
+			nextScope.rootUid
+		) {
+			const nextKey =
+				buildThreadScopeKey(
+					nextScope.ownerKey,
+					nextScope.roomId,
+					nextScope.rootUid,
+				) ?? "";
+			activeDraftKey = nextKey;
+			replyingTarget = nextKey
+				? (threadReplyTargetCache.get(nextKey) ?? null)
+				: null;
+		} else {
+			activeDraftKey = "";
+		}
+	});
 });
 
 const liveRootMessage = $derived.by<ChatMessageRecord | null>(() => {
@@ -670,10 +705,13 @@ function handleMentionInThread(name: string, userKey?: string) {
 function handleStartEditInThread(msg: ChatMessageRecord) {
 	replyingTarget = null;
 	editingTarget = msg;
-	composerRef?.setInputDraft({
-		content: msg.content,
-		mentionEntities: msg.mentionEntities ?? [],
-	});
+	composerRef?.setInputDraft(
+		{
+			content: msg.content,
+			mentionEntities: msg.mentionEntities ?? [],
+		},
+		{ isEditingSeed: true },
+	);
 	composerRef?.focusInput(true);
 }
 
@@ -981,7 +1019,11 @@ const rootPreviewText = $derived.by(() => {
     }}
     onDidSend={() => {
       if (activeDraftKey) {
-        threadReplyTargetCache.delete(activeDraftKey);
+        if (replyingTarget) {
+          threadReplyTargetCache.set(activeDraftKey, replyingTarget);
+        } else {
+          threadReplyTargetCache.delete(activeDraftKey);
+        }
       }
       isStickyAtBottom = true;
       void tick().then(() => {

@@ -5,6 +5,7 @@ import {
 import { isCustomThemeRoute } from "@/components/home-themes/routes";
 import {
 	getStoredHomeTheme,
+	readDeclaredPageHintFromDom,
 	syncHomeThemeForRoute,
 } from "@/components/home-themes/state";
 import {
@@ -14,9 +15,22 @@ import {
 } from "@/components/pages/chat/chatAppearance";
 import { expressiveCodeConfig, navbarMode, siteConfig } from "@/config";
 import {
+	captureVisibleHomePostAnchor,
+	clearPendingThemeSwitchAnchor,
+	getCurrentHomeFeedNavigation,
+	patchHomeFeedHistoryAnchor,
+	setCurrentHomeFeedNavigation,
+	syncInitialHomeFeedHistoryIndex,
+} from "@/core/homeFeedState";
+import {
+	normalizeRoutePathname,
+	resolvePageDescriptor,
+} from "@/core/pageDescriptor";
+import {
 	bumpPageInstance,
 	getCommittedPathname,
 	getCommittedSearch,
+	getCommittedUrl,
 	getSelectionIntentSeq,
 	hasCommittedPathname,
 	parseCommittedRouteParts,
@@ -464,6 +478,88 @@ function resolveLiveHashTarget(
 let pendingPreSwapSnapshot: SwupPreSwapScrollSnapshot | null = null;
 const swupVisitTracker = createSwupVisitTracker();
 const visitIntentSeqMap = new WeakMap<object, number>();
+const committedSwapVisits = new WeakSet<object>();
+
+interface SwupContentReplaceVisitLike {
+	to?: { url?: string; hash?: string };
+	history?: { popstate?: boolean; action?: "push" | "replace" };
+	scroll?: { target?: string | false };
+}
+
+function readWindowHistoryIndex(): number | null {
+	if (typeof window === "undefined") return null;
+	const rawIndex = (window.history?.state as { index?: unknown } | null)?.index;
+	return typeof rawIndex === "number" && Number.isFinite(rawIndex)
+		? Math.max(0, Math.floor(rawIndex))
+		: null;
+}
+
+function readSwupCurrentHistoryIndex(): number | null {
+	if (typeof window === "undefined") return null;
+	const rawIndex = (
+		window as Window & { swup?: { currentHistoryIndex?: unknown } }
+	).swup?.currentHistoryIndex;
+	return typeof rawIndex === "number" && Number.isFinite(rawIndex)
+		? Math.max(0, Math.floor(rawIndex))
+		: null;
+}
+
+/**
+ * 在 Swup `content:replace` 同步替换 DOM 返回的同一调用栈（0 microtask 间隙）立即推进页面实例号、
+ * 中立首页导航态与已提交路径真源，确保新插入的已缓存 `<astro-island>` 在任何 microtask 水合前
+ * 均读取到最新 `pageInstanceId`、`committedPathname` 与 `historyIndex`（闭合 R-C03-B3B-CORE P0-1）。
+ */
+function commitSwapNavigationState(visit?: SwupContentReplaceVisitLike): {
+	targetUrl: string;
+	targetPathOnly: string;
+	isPopState: boolean;
+} {
+	const targetUrl =
+		visit?.to?.url ||
+		`${window.location.pathname || "/"}${window.location.search || ""}`;
+	const targetPathOnly = parseCommittedRouteParts(targetUrl).pathname;
+	const isPopState = Boolean(visit?.history?.popstate);
+
+	if (visit && typeof visit === "object" && committedSwapVisits.has(visit)) {
+		return { targetUrl, targetPathOnly, isPopState };
+	}
+
+	const nextPageInstanceId = bumpPageInstance();
+	resetThemeSwitchVisualLock();
+	clearPendingThemeSwitchAnchor();
+
+	const prevHomeNav = getCurrentHomeFeedNavigation();
+	const stateHistoryIndex =
+		readWindowHistoryIndex() ?? readSwupCurrentHistoryIndex();
+	const historyAction =
+		visit?.history?.action === "replace" ||
+		(!isPopState &&
+			stateHistoryIndex !== null &&
+			stateHistoryIndex === prevHomeNav.historyIndex)
+			? "replace"
+			: "push";
+	const nextHistoryIndex =
+		stateHistoryIndex !== null
+			? stateHistoryIndex
+			: isPopState
+				? Math.max(1, prevHomeNav.historyIndex - 1)
+				: historyAction === "replace"
+					? prevHomeNav.historyIndex
+					: prevHomeNav.historyIndex + 1;
+
+	setCurrentHomeFeedNavigation({
+		pageInstanceId: nextPageInstanceId,
+		entryReason: isPopState ? "history" : "explicit",
+		historyIndex: nextHistoryIndex,
+		historyAction,
+	});
+	setCommittedPathname(targetUrl);
+
+	if (visit && typeof visit === "object") {
+		committedSwapVisits.add(visit);
+	}
+	return { targetUrl, targetPathOnly, isPopState };
+}
 let pageLoadedTimer: number | null = null;
 let visitEndTimer: number | null = null;
 let sidebarRefreshTimer: number | null = null;
@@ -498,9 +594,29 @@ function clearScheduledVisitTimers(): void {
  * 注册 link:click / page:load / content:replace / visit:start / page:view / visit:end 钩子。
  */
 function registerSwupHooks(): void {
+	// P1-1：若 setupSwupTransitions() 早于 new Swup() 执行，swup:enable 注册钩子时立即按真实 Swup 初始索引校准并迁移首屏历史桶
+	const liveInitialHistoryIndex =
+		readWindowHistoryIndex() ?? readSwupCurrentHistoryIndex();
+	if (liveInitialHistoryIndex !== null) {
+		syncInitialHomeFeedHistoryIndex(liveInitialHistoryIndex);
+	}
+
 	window.swup.hooks.before("content:replace", () => {
 		pendingPreSwapSnapshot = captureSwupPreSwapSnapshot();
 	});
+
+	window.swup.hooks.replace(
+		"content:replace",
+		(
+			visit: SwupContentReplaceVisitLike,
+			args: unknown,
+			defaultHandler: (v: SwupContentReplaceVisitLike, a: unknown) => unknown,
+		) => {
+			const result = defaultHandler(visit, args);
+			commitSwapNavigationState(visit);
+			return result;
+		},
+	);
 
 	const cleanupOwnedActiveVisit = (visitSeq: number) => {
 		pendingPreSwapSnapshot = null;
@@ -637,16 +753,9 @@ function registerSwupHooks(): void {
 	);
 	window.swup.hooks.on(
 		"content:replace",
-		(visit?: {
-			to?: { url?: string; hash?: string };
-			history?: { popstate?: boolean };
-			scroll?: { target?: string | false };
-		}) => {
+		(visit?: SwupContentReplaceVisitLike) => {
 			const snapshot = pendingPreSwapSnapshot;
 			pendingPreSwapSnapshot = null;
-			// 每次 Swup 容器替换立即推进页面实例号，防止换肤在途旧滚动回调跨页回写
-			bumpPageInstance();
-			resetThemeSwitchVisualLock();
 			const rootEl = document.documentElement;
 			const wasCustomActive =
 				snapshot?.wasCustomActive ??
@@ -655,17 +764,24 @@ function registerSwupHooks(): void {
 				snapshot?.wasChatPage ??
 				rootEl.getAttribute("data-scroll-owner") === "workspace";
 
-			const targetUrl =
-				visit?.to?.url ||
-				`${window.location.pathname || "/"}${window.location.search || ""}`;
-			const targetPathOnly = parseCommittedRouteParts(targetUrl).pathname;
-			const isPopState = Boolean(visit?.history?.popstate);
+			// 主路径已由 hooks.replace("content:replace") 在 DOM 替换后 0 microtask 间隙原子推进；
+			// 此处幂等复用（并在未经过 replace 钩子的测试场景下自动兜底提交）；
+			// R-C03-B3B-CORE-R2 P1-1：若微任务间隙中在途本地换肤已完成并剥离 ?theme=，严禁用陈旧 visit.to.url 倒写污染 committedSearch
+			const alreadyCommittedByReplace = Boolean(
+				visit && typeof visit === "object" && committedSwapVisits.has(visit),
+			);
+			const { targetUrl, targetPathOnly, isPopState } =
+				commitSwapNavigationState(visit);
+			const routeSyncUrl =
+				alreadyCommittedByReplace &&
+				normalizeRoutePathname(getCommittedPathname()) ===
+					normalizeRoutePathname(targetPathOnly)
+					? getCommittedUrl()
+					: targetUrl;
 			const intentSeqAtVisitStart =
 				visit && typeof visit === "object"
 					? visitIntentSeqMap.get(visit)
 					: undefined;
-			// 仅在容器真实替换成功后推进已提交路径真源（隔离 Swup 提前 pushState 造成的投机 URL）
-			setCommittedPathname(targetUrl);
 
 			// 先清理上一页残留的全站浮层与背景阻塞锁，避免进出或反向返回残留遮罩
 			closeAllSiteOverlays();
@@ -677,7 +793,7 @@ function registerSwupHooks(): void {
 			} catch (err) {
 				console.error("[Swup] transitionChatPageWithWallpaper failed:", err);
 			}
-			syncHomeThemeForRoute(targetUrl, { intentSeqAtVisitStart });
+			syncHomeThemeForRoute(routeSyncUrl, { intentSeqAtVisitStart });
 
 			const nowCustomActive =
 				rootEl.getAttribute("data-theme-chrome") === "persistent";
@@ -783,6 +899,25 @@ function registerSwupHooks(): void {
 					visit?.from?.url ||
 						`${window.location.pathname || "/"}${window.location.search || ""}`,
 				);
+			}
+			// F09 / C-2：离页前补采当前首页可见文章锚点，严格写入 homeFeedState 记录的当前页 historyIndex（严禁读已被 popstate 切换的 window.history.state.index）
+			const leavingPath = getCommittedPathname();
+			const leavingPage = resolvePageDescriptor(
+				leavingPath,
+				readDeclaredPageHintFromDom(),
+			);
+			if (leavingPage.isHome) {
+				const leavingNav = getCurrentHomeFeedNavigation();
+				const visibleAnchor = captureVisibleHomePostAnchor(document);
+				const leavingMeta = getHomeThemeMeta(getStoredHomeTheme());
+				patchHomeFeedHistoryAnchor({
+					historyIndex: leavingNav.historyIndex,
+					pathname: leavingPath,
+					familyId: leavingMeta.family,
+					anchorPostId: visibleAnchor?.postId ?? null,
+					anchorOffsetPx: visibleAnchor?.relativeOffsetPx ?? null,
+					preserveFilters: leavingMeta.hasCustomHomeFeed,
+				});
 			}
 			if (visit && typeof visit === "object") {
 				swupVisitTracker.beginVisit(visit);
@@ -1054,6 +1189,9 @@ export function setupSwupTransitions(): void {
 				`${window.location.pathname || "/"}${window.location.search || ""}`,
 			);
 		}
+		syncInitialHomeFeedHistoryIndex(
+			readWindowHistoryIndex() ?? readSwupCurrentHistoryIndex() ?? 1,
+		);
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, (e) => {
 			const detail = (
 				e as CustomEvent<{

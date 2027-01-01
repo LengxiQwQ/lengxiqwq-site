@@ -52,7 +52,7 @@ let isDraggingFiles = $state(false);
 let dragCounter = 0;
 
 let lastRoomId = "";
-let lastAccountOwnerKey: string | null = null;
+let lastAccountScope: { ownerKey: string; roomId: string } | null = null;
 
 const localSiteName = $derived(
 	getLocalSiteChatBadge(engine.effectiveInterconnectSites) || "冷汐的杂货铺",
@@ -283,24 +283,30 @@ $effect(() => {
 	}
 });
 
-// 登出或跨账号切换时同步清理回复、编辑和移动端操作表（"" -> userA 不清理）
+// 登出、跨账号切换或同拍登录并换房时同步清理回复、编辑和移动端操作表（仅同房 "" -> userA 首登保留）
 $effect(() => {
 	const nextOwnerKey = normalizeChatDraftOwnerKey(session.currentUser?.userKey);
-	if (lastAccountOwnerKey === null) {
-		lastAccountOwnerKey = nextOwnerKey;
+	const currentRoomId = room.currentRoom;
+	if (lastAccountScope === null) {
+		lastAccountScope = { ownerKey: nextOwnerKey, roomId: currentRoomId };
 		return;
 	}
 	const transition = classifyAccountTransition(
-		lastAccountOwnerKey,
+		lastAccountScope.ownerKey,
 		nextOwnerKey,
 	);
+	const roomChanged = lastAccountScope.roomId !== currentRoomId;
 	if (transition === "logout" || transition === "switch") {
-		purgeAllOwnerScopedCaches(lastAccountOwnerKey);
+		purgeAllOwnerScopedCaches(lastAccountScope.ownerKey);
+		replyingTo = null;
+		editingMessage = null;
+		mobileActionTarget = null;
+	} else if (transition === "login" && roomChanged) {
 		replyingTo = null;
 		editingMessage = null;
 		mobileActionTarget = null;
 	}
-	lastAccountOwnerKey = nextOwnerKey;
+	lastAccountScope = { ownerKey: nextOwnerKey, roomId: currentRoomId };
 });
 
 function handleStartReply(msg: ChatMessageRecord) {
@@ -316,10 +322,13 @@ function handleStartReply(msg: ChatMessageRecord) {
 
 function handleStartEdit(msg: ChatMessageRecord) {
 	editingMessage = msg;
-	composerRef?.setInputDraft({
-		content: msg.content,
-		mentionEntities: msg.mentionEntities ?? [],
-	});
+	composerRef?.setInputDraft(
+		{
+			content: msg.content,
+			mentionEntities: msg.mentionEntities ?? [],
+		},
+		{ isEditingSeed: true },
+	);
 	composerRef?.focusInput(true);
 }
 

@@ -806,25 +806,41 @@ describe("Batch C2B-2: chatPrivateMusic ('chat-private') AudioFocusCoordinator i
 			"chatPrivateMusic must NEVER call bare releaseFocus/releaseAudioFocus without epoch",
 		);
 
-		// Async player.onplaying MUST check focus & requestSeq and immediately player.pause() when stale
+		// F07 unified attempt gate: isAttemptCurrent must enforce player, requestSeq, activeAttemptSeq, and boundToken.isCurrent()
+		const attemptGateStart = code.indexOf("private isAttemptCurrent(");
+		assert.ok(attemptGateStart > 0);
+		const attemptGateSlice = code.slice(
+			attemptGateStart,
+			attemptGateStart + 420,
+		);
+		assert.equal(
+			attemptGateSlice.includes("requestSeq === this.playRequestSeq") &&
+				attemptGateSlice.includes("attemptSeq === this.activeAttemptSeq") &&
+				attemptGateSlice.includes("this.privateFocusToken === expectedToken") &&
+				attemptGateSlice.includes("expectedToken.isCurrent()"),
+			true,
+			"isAttemptCurrent must verify requestSeq, activeAttemptSeq, and expectedToken.isCurrent()",
+		);
+
+		// Async player.onplaying MUST check isCurrentAttempt() and immediately player.pause() when stale
 		const onplayingStart = code.indexOf("player.onplaying = () =>");
 		const onplayingSlice = code.slice(onplayingStart, onplayingStart + 620);
 		assert.equal(
-			onplayingSlice.includes("isStaleRequest") &&
-				onplayingSlice.includes("boundToken.isCurrent()") &&
+			onplayingSlice.includes("!isCurrentAttempt()") &&
+				onplayingSlice.includes("isSupersededBySameOrNewerPrivateAttempt") &&
 				onplayingSlice.includes("player.pause()"),
 			true,
-			"player.onplaying must check requestSeq & boundToken.isCurrent() and immediately pause() when stale",
+			"player.onplaying must check isCurrentAttempt() and immediately pause() when stale",
 		);
 
-		// P0-1 & D3-Chat static guard: existingSrc fast path must capture local player, re-bind audio events with latest reqSeq before player.play(), and guard late pause with isSupersededByNewerPrivateFocus
+		// P0-1, D3-Chat & F07 C-6 static guard: existingSrc fast path must capture local player, allocate resumeAttemptSeq, re-bind audio events before player.play(), and guard catch fallthrough
 		const existingSrcStart = code.indexOf(
 			'const existingSrc = this.audioEl?.getAttribute("src") || "";',
 		);
 		assert.ok(existingSrcStart > 0);
 		const existingSrcSlice = code.slice(
 			existingSrcStart,
-			existingSrcStart + 760,
+			existingSrcStart + 1100,
 		);
 		const localPlayerIdx = existingSrcSlice.indexOf(
 			"const player = this.audioEl;",
@@ -835,34 +851,39 @@ describe("Batch C2B-2: chatPrivateMusic ('chat-private') AudioFocusCoordinator i
 			localPlayerIdx > 0 &&
 				rebindIdx > localPlayerIdx &&
 				fastPlayIdx > rebindIdx,
-			"startPlayback existingSrc fast path must capture local player and re-call bindAudioEvents(..., reqSeq, ...) before player.play()",
+			"startPlayback existingSrc fast path must capture local player and re-call bindAudioEvents(..., reqSeq, resumeAttemptSeq, ...) before player.play()",
 		);
+		const existingCatchIdx = existingSrcSlice.indexOf("catch (err)");
+		assert.ok(existingCatchIdx > fastPlayIdx);
+		const existingCatchSlice = existingSrcSlice.slice(existingCatchIdx);
 		assert.equal(
 			existingSrcSlice.includes(
-				"this.isSupersededByNewerPrivateFocus(focusToken, player)",
-			),
+				"this.isSupersededBySameOrNewerPrivateAttempt(",
+			) &&
+				existingCatchSlice.includes(
+					"!this.isAttemptCurrent(player, reqSeq, resumeAttemptSeq, focusToken)",
+				),
 			true,
-			"existingSrc fast path must guard late player.pause() with isSupersededByNewerPrivateFocus(focusToken, player)",
+			"existingSrc fast path must guard late pause and catch fallthrough with resumeAttemptSeq",
 		);
 
-		// D3-Chat static guards: onpause, onended, and onerror boundToken isolation
+		// D3-Chat & F07 static guards: onpause, onended, onerror -> handleSourceFailure, and bind-before-src in loadAndPlayAttempt
 		const onpauseStart = code.indexOf("player.onpause = () =>");
-		const onpauseSlice = code.slice(onpauseStart, onpauseStart + 260);
+		const onpauseSlice = code.slice(onpauseStart, onpauseStart + 240);
 		assert.equal(
 			onpauseSlice.includes("!player.paused") &&
-				onpauseSlice.includes("requestSeq !== this.playRequestSeq"),
+				onpauseSlice.includes("!isCurrentAttempt()"),
 			true,
-			"player.onpause must guard !player.paused and requestSeq !== this.playRequestSeq",
+			"player.onpause must guard !player.paused and !isCurrentAttempt()",
 		);
 
 		const onendedStart = code.indexOf("player.onended = () =>");
-		const onendedSlice = code.slice(onendedStart, onendedStart + 280);
+		const onendedSlice = code.slice(onendedStart, onendedStart + 220);
 		assert.equal(
-			onendedSlice.includes("requestSeq !== this.playRequestSeq") &&
-				onendedSlice.includes("this.privateFocusToken !== boundToken") &&
-				onendedSlice.includes("!boundToken.isCurrent()"),
+			onendedSlice.includes("!isCurrentAttempt()") &&
+				onendedSlice.includes("this.stop(true, true)"),
 			true,
-			"player.onended must verify requestSeq and boundToken currency before calling stop()",
+			"player.onended must verify isCurrentAttempt() before calling stop()",
 		);
 
 		const onerrorStart = code.indexOf("player.onerror = async () =>");
@@ -875,16 +896,29 @@ describe("Batch C2B-2: chatPrivateMusic ('chat-private') AudioFocusCoordinator i
 		assert.equal(
 			onerrorSlice.includes("this.privateFocusToken?.isCurrent()"),
 			false,
-			"player.onerror must use closure-bound boundToken via isCurrentRequest() rather than mutable this.privateFocusToken?.isCurrent()",
+			"player.onerror and recovery pipeline must use bound focusToken via isAttemptCurrent() rather than mutable this.privateFocusToken?.isCurrent()",
+		);
+		const loadAttemptIdx = onerrorSlice.indexOf(
+			"private async loadAndPlayAttempt(",
+		);
+		const bindInAttemptIdx = onerrorSlice.indexOf(
+			"this.bindAudioEvents(",
+			loadAttemptIdx,
+		);
+		const srcInAttemptIdx = onerrorSlice.indexOf(
+			"player.src = url;",
+			loadAttemptIdx,
+		);
+		assert.ok(
+			loadAttemptIdx > 0 &&
+				bindInAttemptIdx > loadAttemptIdx &&
+				srcInAttemptIdx > bindInAttemptIdx,
+			"loadAndPlayAttempt must bindAudioEvents strictly BEFORE assigning player.src = url",
 		);
 		assert.equal(
-			(
-				onerrorSlice.match(
-					/this\.isSupersededByNewerPrivateFocus\(boundToken, player\)/g,
-				) ?? []
-			).length >= 2,
+			onerrorSlice.includes("this.isSupersededBySameOrNewerPrivateAttempt("),
 			true,
-			"both await player.play() retries inside player.onerror must guard late pause() with isSupersededByNewerPrivateFocus(boundToken, player)",
+			"loadAndPlayAttempt must guard late pause() with isSupersededBySameOrNewerPrivateAttempt",
 		);
 
 		// syncMediaSessionPosition & syncMediaSession must check privateFocusToken?.isCurrent()
@@ -928,12 +962,24 @@ describe("Batch C2B-2: chatPrivateMusic ('chat-private') AudioFocusCoordinator i
 		const stopStart = code.indexOf(
 			"stop(resetTime = false, notifyRoom = true): void",
 		);
+		const stopEnd = code.indexOf(
+			"private teardownAudioOnly(): void",
+			stopStart,
+		);
+		assert.ok(stopStart > 0 && stopEnd > stopStart);
+		const stopSlice = code.slice(stopStart, stopEnd);
 		assert.equal(
-			code
-				.slice(stopStart, stopStart + 460)
-				.includes("this.releasePrivateAudioFocus()"),
+			stopSlice.includes("this.beginNextSourceAttempt()") &&
+				stopSlice.includes("this.releasePrivateAudioFocus()"),
 			true,
-			"stop() must release private audio focus via token",
+			"stop() must advance source attempt sequence and release private audio focus via token",
+		);
+
+		const teardownSlice = code.slice(stopEnd, stopEnd + 220);
+		assert.equal(
+			teardownSlice.includes("this.beginNextSourceAttempt()"),
+			true,
+			"teardownAudioOnly() must advance source attempt sequence to invalidate in-flight recoveries",
 		);
 
 		const resetStart = code.indexOf("resetSessionState(): void");
@@ -1786,6 +1832,573 @@ describe("Batch C2B-2: chatPrivateMusic ('chat-private') AudioFocusCoordinator i
 			assert.equal(pm.currentTimeSec, 0);
 			assert.equal(coordinator.getActiveOwner(), null);
 			assert.deepEqual(previewStateEvents, [false]);
+		} finally {
+			unregSite();
+			for (const key of savedKeys) {
+				if (saved[key] === undefined) delete g[key];
+				else g[key] = saved[key];
+			}
+			if (savedNavigatorDesc) {
+				Object.defineProperty(globalThis, "navigator", savedNavigatorDesc);
+			} else {
+				delete g.navigator;
+			}
+		}
+	});
+
+	it("guarantees single atomic failure recovery per source attempt (F07 + C-6): blocks concurrent error + play() reject double fallback, NotAllowedError source switch, existingSrc fallthrough, and stale attempt events", async () => {
+		const g = globalThis as Record<string, unknown>;
+		const savedKeys = [
+			"window",
+			"Audio",
+			"MediaMetadata",
+			"CustomEvent",
+			"fetch",
+		] as const;
+		const saved: Record<string, unknown> = {};
+		for (const key of savedKeys) saved[key] = g[key];
+		const savedNavigatorDesc = Object.getOwnPropertyDescriptor(
+			globalThis,
+			"navigator",
+		);
+
+		const coordinator = createAudioFocusCoordinator();
+		const mediaSession = {
+			metadata: null as unknown,
+			playbackState: "none",
+			setActionHandler: () => {},
+			setPositionState: () => {},
+		};
+		const unregSite = coordinator.registerSource("site-music", {
+			pause: () => {},
+			restoreMediaSession: () => {
+				mediaSession.playbackState = "paused";
+			},
+		});
+
+		type PlayAction = (audio: F07Audio) => Promise<void>;
+		const playQueue: PlayAction[] = [];
+		const audioInstances: F07Audio[] = [];
+		const srcSetOrder: Array<{
+			url: string;
+			hasOnError: boolean;
+			onErrorChangedBeforeSrc: boolean;
+		}> = [];
+		let prevOnErrorAtSrcSet: (() => Promise<void> | void) | null = null;
+
+		class F07Audio {
+			preload = "auto";
+			muted = false;
+			volume = 1;
+			paused = true;
+			readyState = 4;
+			duration = 180;
+			currentTime = 0;
+			playbackRate = 1;
+			error: unknown = null;
+			pauseCalls = 0;
+			playCalls = 0;
+			private _src = "";
+			onplaying: (() => void) | null = null;
+			onpause: (() => void) | null = null;
+			onwaiting: (() => void) | null = null;
+			onended: (() => void) | null = null;
+			onerror: (() => Promise<void> | void) | null = null;
+			ontimeupdate: (() => void) | null = null;
+			onloadedmetadata: (() => void) | null = null;
+			onseeked: (() => void) | null = null;
+
+			constructor() {
+				audioInstances.push(this);
+			}
+
+			get src(): string {
+				return this._src;
+			}
+			set src(val: string) {
+				this._src = val;
+				// Verify a fresh onerror closure was already bound BEFORE src assignment (even on 2nd+ swaps!)
+				srcSetOrder.push({
+					url: val,
+					hasOnError: Boolean(this.onerror),
+					onErrorChangedBeforeSrc:
+						Boolean(this.onerror) && this.onerror !== prevOnErrorAtSrcSet,
+				});
+				if (this.onerror) {
+					prevOnErrorAtSrcSet = this.onerror;
+				}
+			}
+			getAttribute(name: string): string | null {
+				return name === "src" ? this._src || null : null;
+			}
+			removeAttribute(name: string): void {
+				if (name === "src") this._src = "";
+			}
+			load(): void {}
+			play(): Promise<void> {
+				this.playCalls += 1;
+				this.paused = false;
+				const action = playQueue.shift();
+				if (action) {
+					return action(this);
+				}
+				return Promise.resolve().then(() => {
+					if (!this.paused) {
+						this.onplaying?.();
+					}
+				});
+			}
+			pause(): void {
+				this.pauseCalls += 1;
+				this.paused = true;
+				this.onpause?.();
+			}
+		}
+
+		let previewFetchCount = 0;
+		let previewFetchHandler: () => Promise<{
+			ok: boolean;
+			status: number;
+			text: () => Promise<string>;
+			json: () => Promise<Record<string, unknown>>;
+		}> = async () => ({
+			ok: true,
+			status: 200,
+			text: async () => "",
+			json: async () => ({
+				ok: true,
+				streamUrl: "https://cdn.test/fallback-ok.mp3",
+				proxyUrl: "https://cdn.test/fallback-proxy.mp3",
+				durationSec: 180,
+			}),
+		});
+
+		try {
+			g.window = {
+				location: { origin: "https://lengxiqwq.com" },
+				localStorage: {
+					getItem: () => null,
+					setItem: () => {},
+				},
+				addEventListener: () => {},
+				dispatchEvent: () => true,
+			};
+			Object.defineProperty(globalThis, "navigator", {
+				configurable: true,
+				value: { mediaSession },
+			});
+			g.Audio = F07Audio;
+			g.MediaMetadata = class {
+				constructor(public init: unknown) {}
+			};
+			g.CustomEvent = class {
+				detail: unknown;
+				constructor(
+					public type: string,
+					init?: { detail?: unknown },
+				) {
+					this.detail = init?.detail;
+				}
+			};
+			g.fetch = async (input: string) => {
+				if (String(input).includes("/api/music/preview")) {
+					previewFetchCount += 1;
+					return previewFetchHandler();
+				}
+				return {
+					ok: false,
+					status: 404,
+					text: async () => "",
+					json: async () => ({ ok: false }),
+				};
+			};
+
+			const mod = loadCompiledSvelteTsModule(
+				"src/components/pages/chat/chatPrivateMusic.svelte.ts",
+				(specifier: string) => {
+					switch (specifier) {
+						case "svelte/internal/client":
+							return svelteClient;
+						case "@/core/audioCoordinator":
+							return {
+								acquireAudioFocus: coordinator.acquireFocus,
+								registerAudioFocusSource: coordinator.registerSource,
+							};
+						case "./services/format":
+							return { getSafeLocalStorage, sanitizeChatUrl };
+						default:
+							throw new Error(
+								`Unexpected import in chatPrivateMusic: ${specifier}`,
+							);
+					}
+				},
+			);
+
+			const pm = mod.privateMusic as {
+				isPlaying: boolean;
+				isLoading: boolean;
+				audioError: string;
+				ownsMediaSession: boolean;
+				playOrToggle: (req: unknown) => Promise<void>;
+				pause: (notifyRoom?: boolean) => void;
+			};
+
+			// Case 1 (Exact Codex R03 F07 counterexample, Order A: error event fires FIRST, fallback reaches playing BEFORE old play() rejects):
+			// Must invoke /api/music/preview ONCE (never twice) and keep winning fallback stream playing!
+			previewFetchCount = 0;
+			let rejectDirectPlay!: (err: unknown) => void;
+			playQueue.push(
+				() =>
+					new Promise<void>((_res, rej) => {
+						rejectDirectPlay = rej;
+					}),
+			);
+			const startP1 = pm.playOrToggle({
+				data: {
+					id: "qq:f07-1",
+					title: "F07 Dual Fail A",
+					artist: "Artist",
+					durationSec: 180,
+					sharedAudioUrl: "https://cdn.test/direct-bad-1.mp3",
+				},
+				msgUid: "msg-f07-1",
+				chatServerUrl: "https://chat.test",
+			});
+			await Promise.resolve();
+			const audio = audioInstances[0];
+			assert.ok(
+				srcSetOrder.some(
+					(s) =>
+						s.url === "https://cdn.test/direct-bad-1.mp3" &&
+						s.hasOnError &&
+						s.onErrorChangedBeforeSrc,
+				),
+				"bindAudioEvents MUST bind a fresh onerror closure strictly before player.src assignment",
+			);
+
+			const staleOnPlayingAttempt1 = audio.onplaying;
+			const staleOnPauseAttempt1 = audio.onpause;
+			const staleOnEndedAttempt1 = audio.onended;
+			assert.ok(
+				staleOnPlayingAttempt1 && staleOnPauseAttempt1 && staleOnEndedAttempt1,
+			);
+
+			// Fire error event FIRST and let fallback-ok.mp3 FULLY reach isPlaying === true BEFORE old play() rejects!
+			const errP1 = audio.onerror?.();
+			await errP1;
+			assert.equal(previewFetchCount, 1);
+			assert.equal(audio.src, "https://cdn.test/fallback-ok.mp3");
+			assert.ok(
+				srcSetOrder.some(
+					(s) =>
+						s.url === "https://cdn.test/fallback-ok.mp3" &&
+						s.onErrorChangedBeforeSrc,
+				),
+				"subsequent fallback attempt MUST also bind a fresh onerror before setting player.src",
+			);
+			assert.equal(pm.isPlaying, true);
+			assert.equal(audio.paused, false);
+
+			// Now old attempt #1's play() rejects LATE while fallback is ALREADY playing -> MUST NOT pause, stop, or double-fetch!
+			const pausesAfterFallbackPlaying = audio.pauseCalls;
+			rejectDirectPlay(new DOMException("unsupported", "NotSupportedError"));
+			await startP1;
+
+			assert.equal(
+				previewFetchCount,
+				1,
+				"concurrent onerror + late play() reject MUST trigger /api/music/preview strictly ONCE",
+			);
+			assert.equal(audio.pauseCalls, pausesAfterFallbackPlaying);
+			assert.equal(audio.src, "https://cdn.test/fallback-ok.mp3");
+			assert.equal(pm.isPlaying, true);
+			assert.equal(audio.paused, false);
+			assert.equal(coordinator.getActiveOwner()?.sourceId, "chat-private");
+
+			// Same-requestSeq stale onplaying / onpause / onended from attempt #1 MUST NOT pause or disrupt active attempt #2!
+			staleOnPlayingAttempt1();
+			assert.equal(
+				audio.pauseCalls,
+				pausesAfterFallbackPlaying,
+				"stale onplaying from earlier attempt in SAME requestSeq must NOT pause active fallback playback",
+			);
+			audio.paused = true;
+			staleOnPauseAttempt1();
+			assert.equal(pm.isPlaying, true);
+			audio.paused = false;
+			staleOnEndedAttempt1();
+			assert.equal(pm.isPlaying, true);
+			assert.equal(coordinator.getActiveOwner()?.sourceId, "chat-private");
+
+			// Case 1b: Same-requestSeq late play() RESOLVE from attempt #1 after attempt #2 is already playing (falsifies isSupersededBySameOrNewerPrivateAttempt same-request branch!)
+			previewFetchCount = 0;
+			let resolveDirectLate!: () => void;
+			playQueue.push(
+				() =>
+					new Promise<void>((res) => {
+						resolveDirectLate = res;
+					}),
+			);
+			const startP1b = pm.playOrToggle({
+				data: {
+					id: "qq:f07-1b",
+					title: "F07 Same-Req Late Resolve",
+					artist: "Artist",
+					durationSec: 180,
+					sharedAudioUrl: "https://cdn.test/direct-slow-1b.mp3",
+				},
+				msgUid: "msg-f07-1b",
+				chatServerUrl: "https://chat.test",
+			});
+			await Promise.resolve();
+			await audio.onerror?.();
+			assert.equal(pm.isPlaying, true);
+			assert.equal(audio.src, "https://cdn.test/fallback-ok.mp3");
+			const pausesBeforeSameReqResolve = audio.pauseCalls;
+			resolveDirectLate();
+			await startP1b;
+			assert.equal(
+				audio.pauseCalls,
+				pausesBeforeSameReqResolve,
+				"late play() resolve from earlier attempt in SAME requestSeq must NEVER call player.pause()",
+			);
+			assert.equal(pm.isPlaying, true);
+			assert.equal(audio.paused, false);
+
+			// Case 2 (Genuine Order B: play() rejects FIRST and claims recovery via microtasks BEFORE stale onerror arrives!):
+			previewFetchCount = 0;
+			let releasePreviewB!: () => void;
+			const previewGateB = new Promise<void>((res) => {
+				releasePreviewB = res;
+			});
+			previewFetchHandler = async () => {
+				await previewGateB;
+				return {
+					ok: true,
+					status: 200,
+					text: async () => "",
+					json: async () => ({
+						ok: true,
+						streamUrl: "https://cdn.test/fallback-order-b.mp3",
+						proxyUrl: "https://cdn.test/fallback-order-b-proxy.mp3",
+						durationSec: 180,
+					}),
+				};
+			};
+			let rejectDirectPlay2!: (err: unknown) => void;
+			playQueue.push(
+				() =>
+					new Promise<void>((_res, rej) => {
+						rejectDirectPlay2 = rej;
+					}),
+			);
+			const startP2 = pm.playOrToggle({
+				data: {
+					id: "qq:f07-2",
+					title: "F07 Dual Fail B",
+					artist: "Artist",
+					durationSec: 180,
+					sharedAudioUrl: "https://cdn.test/direct-bad-2.mp3",
+				},
+				msgUid: "msg-f07-2",
+				chatServerUrl: "https://chat.test",
+			});
+			await Promise.resolve();
+			const capturedOldOnError = audio.onerror;
+			rejectDirectPlay2(new DOMException("unsupported", "NotSupportedError"));
+			// Flush microtasks so loadAndPlayAttempt's catch runs FIRST and claims recovery BEFORE stale onerror fires!
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(
+				previewFetchCount,
+				1,
+				"Order B: play().catch() MUST have already claimed recovery and invoked /api/music/preview BEFORE stale onerror arrives",
+			);
+			const lateErrP2 = capturedOldOnError?.();
+			releasePreviewB();
+			await Promise.all([startP2, lateErrP2]);
+
+			assert.equal(previewFetchCount, 1);
+			assert.equal(audio.src, "https://cdn.test/fallback-order-b.mp3");
+			assert.equal(pm.isPlaying, true);
+			assert.equal(audio.paused, false);
+			assert.equal(coordinator.getActiveOwner()?.sourceId, "chat-private");
+
+			// Case 2b: In-flight fetchFallbackPreviewUrls aborted by pause() and by external chat-room focus theft -> late resolve MUST NOT steal focus or overwrite state!
+			previewFetchCount = 0;
+			let releaseAbortedFetch!: () => void;
+			const abortedFetchGate = new Promise<void>((res) => {
+				releaseAbortedFetch = res;
+			});
+			previewFetchHandler = async () => {
+				await abortedFetchGate;
+				return {
+					ok: true,
+					status: 200,
+					text: async () => "",
+					json: async () => ({
+						ok: true,
+						streamUrl: "https://cdn.test/should-never-play.mp3",
+						proxyUrl: "",
+						durationSec: 180,
+					}),
+				};
+			};
+			playQueue.push(async () => {
+				throw new DOMException("unsupported", "NotSupportedError");
+			});
+			const abortedRecoveryP = pm.playOrToggle({
+				data: {
+					id: "qq:f07-abort",
+					title: "F07 Mid-Fetch Abort",
+					artist: "Artist",
+					durationSec: 180,
+					sharedAudioUrl: "https://cdn.test/direct-abort.mp3",
+				},
+				msgUid: "msg-f07-abort",
+				chatServerUrl: "https://chat.test",
+			});
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(previewFetchCount, 1);
+			// External room acquires focus mid-fetch
+			const roomTokenMidFetch = coordinator.acquireFocus("chat-room");
+			releaseAbortedFetch();
+			await abortedRecoveryP;
+			assert.equal(pm.isPlaying, false);
+			assert.notEqual(audio.src, "https://cdn.test/should-never-play.mp3");
+			assert.equal(roomTokenMidFetch.isCurrent(), true);
+			roomTokenMidFetch.release();
+
+			// Restore default immediate preview handler for remaining cases
+			previewFetchHandler = async () => ({
+				ok: true,
+				status: 200,
+				text: async () => "",
+				json: async () => ({
+					ok: true,
+					streamUrl: "https://cdn.test/fallback-ok.mp3",
+					proxyUrl: "https://cdn.test/fallback-proxy.mp3",
+					durationSec: 180,
+				}),
+			});
+
+			// Case 3 (NotAllowedError short-circuits immediately without fallback fetch or proxy switch):
+			previewFetchCount = 0;
+			playQueue.push(async () => {
+				throw new DOMException("blocked", "NotAllowedError");
+			});
+			await pm.playOrToggle({
+				data: {
+					id: "qq:f07-3",
+					title: "F07 Autoplay Blocked",
+					artist: "Artist",
+					durationSec: 180,
+					sharedAudioUrl: "https://cdn.test/direct-blocked.mp3",
+				},
+				msgUid: "msg-f07-3",
+				chatServerUrl: "https://chat.test",
+			});
+			assert.equal(previewFetchCount, 0);
+			assert.equal(pm.isPlaying, false);
+			assert.equal(coordinator.getActiveOwner(), null);
+
+			// Case 4 (C-6 existingSrc resume race: onerror claims recovery BEFORE play() rejects -> catch MUST NOT fall through):
+			// First load a track cleanly with backupProxy available via /api/music/preview
+			previewFetchCount = 0;
+			previewFetchHandler = async () => ({
+				ok: true,
+				status: 200,
+				text: async () => "",
+				json: async () => ({
+					ok: true,
+					streamUrl: "https://cdn.test/resume-direct.mp3",
+					proxyUrl: "https://cdn.test/resume-proxy.mp3",
+					durationSec: 180,
+				}),
+			});
+			await pm.playOrToggle({
+				data: {
+					id: "qq:f07-4",
+					title: "F07 Resume Race",
+					artist: "Artist",
+					durationSec: 180,
+				},
+				msgUid: "msg-f07-4",
+				chatServerUrl: "https://chat.test",
+			});
+			assert.equal(previewFetchCount, 1);
+			assert.equal(audio.src, "https://cdn.test/resume-direct.mp3");
+			pm.pause(true);
+			assert.equal(pm.isPlaying, false);
+
+			// Resume existingSrc; onerror fires FIRST switching to resume-proxy.mp3, then original play() rejects!
+			let rejectResumePlay!: (err: unknown) => void;
+			playQueue.push(
+				() =>
+					new Promise<void>((_res, rej) => {
+						rejectResumePlay = rej;
+					}),
+			);
+			const resumeP = pm.playOrToggle({
+				data: {
+					id: "qq:f07-4",
+					title: "F07 Resume Race",
+					artist: "Artist",
+					durationSec: 180,
+				},
+				msgUid: "msg-f07-4",
+				chatServerUrl: "https://chat.test",
+			});
+			await Promise.resolve();
+			const resumeErrP = audio.onerror?.();
+			rejectResumePlay(new DOMException("aborted", "AbortError"));
+			await Promise.all([resumeP, resumeErrP]);
+
+			assert.equal(
+				previewFetchCount,
+				1,
+				"existingSrc catch MUST NOT fall through to reload when onerror already claimed recovery",
+			);
+			assert.equal(audio.src, "https://cdn.test/resume-proxy.mp3");
+			assert.equal(pm.isPlaying, true);
+			assert.equal(audio.paused, false);
+			assert.equal(coordinator.getActiveOwner()?.sourceId, "chat-private");
+
+			// Case 4b (C-6 existingSrc Order B: play() rejects FIRST advancing attemptSeq, then stale resume onerror fires late -> ignored cleanly):
+			pm.pause(true);
+			let rejectResumePlayB!: (err: unknown) => void;
+			playQueue.push(
+				() =>
+					new Promise<void>((_res, rej) => {
+						rejectResumePlayB = rej;
+					}),
+			);
+			const resumePB = pm.playOrToggle({
+				data: {
+					id: "qq:f07-4",
+					title: "F07 Resume Race",
+					artist: "Artist",
+					durationSec: 180,
+				},
+				msgUid: "msg-f07-4",
+				chatServerUrl: "https://chat.test",
+			});
+			await Promise.resolve();
+			const staleResumeOnErrorB = audio.onerror;
+			rejectResumePlayB(new DOMException("decode error", "NotSupportedError"));
+			await resumePB;
+			assert.equal(previewFetchCount, 2);
+			assert.equal(pm.isPlaying, true);
+			const pausesBeforeStaleResumeErrB = audio.pauseCalls;
+			await staleResumeOnErrorB?.();
+			assert.equal(
+				previewFetchCount,
+				2,
+				"stale existingSrc onerror arriving after play().catch() reloaded MUST be ignored",
+			);
+			assert.equal(audio.pauseCalls, pausesBeforeStaleResumeErrB);
+			assert.equal(pm.isPlaying, true);
 		} finally {
 			unregSite();
 			for (const key of savedKeys) {

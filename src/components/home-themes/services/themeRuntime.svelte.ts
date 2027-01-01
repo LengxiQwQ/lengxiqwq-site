@@ -6,6 +6,7 @@ import {
 } from "@/core/pageDescriptor";
 import {
 	getCommittedPathname,
+	getCommittedSearch,
 	hasCommittedPathname,
 	isRealBrowserRuntime,
 	setCommittedPathname,
@@ -433,7 +434,7 @@ export function retainThemeEnvSync(): () => void {
 		const onSync = () => {
 			syncThemeRuntimeFromEnvironment();
 		};
-		const onPopState = () => {
+		const onPopState = (event: PopStateEvent) => {
 			// 若 Swup 尚未完成跨页替换（pathname 已变但 committedPathname 仍为旧页），不提前以投机 URL 重算旧 DOM
 			const currentWindowPath = normalizeRoutePathname(
 				window.location.pathname || "/",
@@ -442,7 +443,26 @@ export function retainThemeEnvSync(): () => void {
 			if (currentWindowPath !== normalizeRoutePathname(committed)) {
 				return;
 			}
-			const fullUrl = `${window.location.pathname || "/"}${window.location.search || ""}`;
+			// F08 / R-C03-B3A P1-3：纯 #hash 变更（同路径同 search）绝不重放外部主题边界，防止跨标签同步后锚点退回复活未剥离的 ?theme=
+			const currentWindowSearch = window.location.search || "";
+			if (currentWindowSearch === getCommittedSearch()) {
+				return;
+			}
+			// F08 / P0-4：同路径不同 search 且归 Swup 接管并会真正触发导航（swup.location.url !== currentSwupUrl）时交由 content:replace 提交；
+			// 若 swup.location.url 已等于 currentSwupUrl（Swup 将因 isSameResolvedUrl 早退）或非 Swup 历史项，则由本监听兜底收口防双漏
+			const rawState = event.state as { source?: unknown } | null | undefined;
+			const swup = (
+				window as Window & { swup?: { location?: { url?: string } } }
+			).swup;
+			const currentSwupUrl = `${window.location.pathname || "/"}${currentWindowSearch}`;
+			if (
+				swup &&
+				rawState?.source === "swup" &&
+				swup.location?.url !== currentSwupUrl
+			) {
+				return;
+			}
+			const fullUrl = `${window.location.pathname || "/"}${currentWindowSearch}`;
 			setCommittedPathname(fullUrl);
 			applyExternalThemeBoundary(fullUrl);
 			syncThemeRuntimeFromEnvironment(getCommittedPathname());

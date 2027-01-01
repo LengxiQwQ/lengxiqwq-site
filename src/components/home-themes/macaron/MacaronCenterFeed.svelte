@@ -6,22 +6,34 @@ import {
 	alignViewportToPostAnchor,
 	buildHomeFeedFilterSig,
 	consumePendingThemeSwitchAnchor,
-	findPageIndexForPostId,
+	getCurrentHomeFeedNavigation,
 	getHomeFeedFamilyPage,
 	getHomeFeedState,
-	type HomeFeedStateSnapshot,
-	type PendingThemeSwitchAnchor,
+	type HomeFeedHistoryEntry,
+	type HomeFeedSortMode,
+	type HomeFeedViewMode,
 	peekPendingThemeSwitchAnchor,
+	saveHomeFeedHistoryEntry,
 	setHomeFeedAnchorPostId,
 	setHomeFeedFamilyPage,
 	updateHomeFeedState,
 } from "@/core/homeFeedState";
-import { getCurrentPageInstanceId } from "@/core/selectionStore";
+import {
+	getCommittedPathname,
+	getCurrentPageInstanceId,
+	isRouteThemeSyncedForCurrentPage,
+} from "@/core/selectionStore";
+import { getHomeThemeMeta } from "../registry";
+import { getStoredHomeTheme } from "../state";
 import { CURATED_EMPTY_STICKER } from "./curatedStickers";
 import {
+	createInterruptibleAlignScheduler,
+	filterAndSortFeedPosts,
 	MACARON_FEED_PAGE_SIZE,
+	type MacaronFeedAlignTarget,
 	mapClassicRoutePageToCustomPage,
 	resolveClassicPageSize,
+	resolveMacaronFeedRestore,
 } from "./feedPagination";
 import MacaronIcon from "./MacaronIcon.svelte";
 import type { MacaronCategory, MacaronPost, MacaronProject } from "./types";
@@ -33,6 +45,7 @@ interface Props {
 	categories: MacaronCategory[];
 	selectedCategory: string | null;
 	selectedTag: string | null;
+	restoredHistoryEntry?: HomeFeedHistoryEntry | null;
 	feedStateHydrated?: boolean;
 	initialPage: number;
 	onSelectCategory: (cat: string | null) => void;
@@ -46,6 +59,7 @@ let {
 	categories,
 	selectedCategory,
 	selectedTag,
+	restoredHistoryEntry = null,
 	feedStateHydrated = false,
 	initialPage,
 	onSelectCategory,
@@ -70,110 +84,85 @@ function computeSsrRoutePage(): number {
 	});
 }
 
-interface RestoredPageResult {
-	page: number;
-	matchedPendingAnchor: PendingThemeSwitchAnchor | null;
-}
-
-function computeRestoredPage(
-	feed: HomeFeedStateSnapshot,
-	pendingAnchor: PendingThemeSwitchAnchor | null,
-	currentPageInstanceId: number,
-): RestoredPageResult {
-	const initPosts = untrack(() => posts);
-	const initCategory = feed.selectedCategory;
-	const initTag = feed.selectedTag;
-	const initSortBy = feed.sortBy;
-	const initRoutePage = Math.max(1, untrack(() => initialPage) || 1);
-	const filterSig = buildHomeFeedFilterSig(
-		feed.selectedCategory,
-		feed.selectedTag,
-		feed.sortBy,
-	);
-
-	let list = initPosts;
-	if (initCategory) {
-		list = list.filter((p) => p.category === initCategory);
-	}
-	if (initTag) {
-		list = list.filter((p) => p.tags.includes(initTag));
-	}
-	if (initSortBy === "words") {
-		list = [...list].sort((a, b) => b.words - a.words);
-	}
-	const maxPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-
-	// 1. 仅当一次性换肤交接锚点严格匹配目标家族、页面实例与筛选签名且文章在当前流中命中时优先接管（纯函数，不在此消费）
-	if (
-		pendingAnchor &&
-		pendingAnchor.targetFamily === "macaron" &&
-		pendingAnchor.pageInstanceId === currentPageInstanceId &&
-		pendingAnchor.filterSig === filterSig
-	) {
-		const anchoredPage = findPageIndexForPostId(
-			list.map((p) => p.id),
-			pendingAnchor.postId,
-			PAGE_SIZE,
-		);
-		if (anchoredPage !== null) {
-			return {
-				page: Math.max(1, Math.min(maxPages, anchoredPage)),
-				matchedPendingAnchor: pendingAnchor,
-			};
-		}
-	}
-
-	const hasActiveFilterOrCustomSort = Boolean(
-		initCategory || initTag || initSortBy !== "latest",
-	);
-
-	// 2. 活跃筛选或自定义排序时维持既有页码恢复策略
-	if (hasActiveFilterOrCustomSort) {
-		const storedPage = getHomeFeedFamilyPage("macaron", 1);
-		const targetPage =
-			storedPage > 1
-				? storedPage
-				: initRoutePage > 1
-					? mapClassicRoutePageToCustomPage({
-							classicRoutePage: initRoutePage,
-							classicPageSize: CLASSIC_PAGE_SIZE,
-							customPageSize: PAGE_SIZE,
-							totalPosts: list.length,
-						})
-					: 1;
-		return {
-			page: Math.max(1, Math.min(maxPages, targetPage)),
-			matchedPendingAnchor: null,
-		};
-	}
-
-	// 3. 默认流无匹配一次性换肤锚点：显式静态分页（如 /3/）无条件按容量换算优先，压过陈旧 anchorPostId 与 familyPages
-	if (initRoutePage > 1) {
-		return {
-			page: mapClassicRoutePageToCustomPage({
-				classicRoutePage: initRoutePage,
-				classicPageSize: CLASSIC_PAGE_SIZE,
-				customPageSize: PAGE_SIZE,
-				totalPosts: list.length,
-			}),
-			matchedPendingAnchor: null,
-		};
-	}
-	return {
-		page: Math.max(1, Math.min(maxPages, getHomeFeedFamilyPage("macaron", 1))),
-		matchedPendingAnchor: null,
-	};
-}
-
 // 顶层状态严格匹配 SSR 默认输出，水合后再由下方 feedStateHydrated $effect 原子恢复，彻底消除 hydration 失配
-let viewMode = $state<"list" | "grid">("list");
-let sortBy = $state<"latest" | "words">("latest");
+let viewMode = $state<HomeFeedViewMode>("list");
+let sortBy = $state<HomeFeedSortMode>("latest");
 let currentPage = $state(computeSsrRoutePage());
 let appliedInitialFeedState = false;
 let prevFilterSig: string | null = null;
-let pendingAnchorAlignRafId: number | null = null;
+const anchorAlignScheduler = createInterruptibleAlignScheduler();
 
 const featuredProjects = $derived(projects.slice(0, 2));
+
+function cancelPendingAnchorAlign(): void {
+	anchorAlignScheduler.cancel();
+}
+
+function scheduleInterruptibleAnchorAlign(
+	alignTarget: MacaronFeedAlignTarget,
+	expectedPageInstanceId: number,
+	expectedFilterSig: string,
+): void {
+	anchorAlignScheduler.schedule({
+		shouldAlign: () =>
+			getCurrentPageInstanceId() === expectedPageInstanceId &&
+			getHomeThemeMeta(getStoredHomeTheme()).family === "macaron" &&
+			buildHomeFeedFilterSig(selectedCategory, selectedTag, sortBy) ===
+				expectedFilterSig,
+		onAlign: () => {
+			alignViewportToPostAnchor(
+				alignTarget.postId,
+				document,
+				alignTarget.relativeOffsetPx,
+			);
+		},
+	});
+}
+
+function persistCurrentHistorySnapshot(
+	targetPage: number,
+	opts?: {
+		category?: string | null;
+		tag?: string | null;
+		sort?: HomeFeedSortMode;
+		view?: HomeFeedViewMode;
+		anchorPostId?: string | null;
+		anchorOffsetPx?: number | null;
+	},
+): void {
+	if (!isRouteThemeSyncedForCurrentPage()) {
+		return;
+	}
+	if (getHomeThemeMeta(getStoredHomeTheme()).family !== "macaron") {
+		return;
+	}
+	const nav = getCurrentHomeFeedNavigation();
+	const nextCategory =
+		opts?.category !== undefined ? opts.category : selectedCategory;
+	const nextTag = opts?.tag !== undefined ? opts.tag : selectedTag;
+	const nextSort = opts?.sort !== undefined ? opts.sort : sortBy;
+	const nextView = opts?.view !== undefined ? opts.view : viewMode;
+	const safePage = Math.max(1, Math.floor(Number(targetPage) || 1));
+	let resolvedAnchorId = opts?.anchorPostId;
+	if (resolvedAnchorId === undefined) {
+		const list = filterAndSortFeedPosts(posts, nextCategory, nextTag, nextSort);
+		const maxP = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+		const clamped = Math.min(safePage, maxP);
+		resolvedAnchorId = list[(clamped - 1) * PAGE_SIZE]?.id ?? null;
+	}
+	saveHomeFeedHistoryEntry({
+		historyIndex: nav.historyIndex,
+		pathname: getCommittedPathname(),
+		familyId: "macaron",
+		page: safePage,
+		selectedCategory: nextCategory,
+		selectedTag: nextTag,
+		sortBy: nextSort,
+		viewMode: nextView,
+		anchorPostId: resolvedAnchorId ?? null,
+		anchorOffsetPx: opts?.anchorOffsetPx ?? null,
+	});
+}
 
 onMount(() => {
 	// 通知全站 GithubCardManager 对懒加载挂载的马卡龙项目 Star 徽章执行实时刷新
@@ -181,26 +170,13 @@ onMount(() => {
 		window.dispatchEvent(new CustomEvent("lengxi:github-stars-refresh"));
 	}
 	return () => {
-		if (pendingAnchorAlignRafId !== null && typeof window !== "undefined") {
-			window.cancelAnimationFrame(pendingAnchorAlignRafId);
-			pendingAnchorAlignRafId = null;
-		}
+		cancelPendingAnchorAlign();
 	};
 });
 
-const filteredPosts = $derived.by(() => {
-	let list = posts;
-	if (selectedCategory) {
-		list = list.filter((p) => p.category === selectedCategory);
-	}
-	if (selectedTag) {
-		list = list.filter((p) => p.tags.includes(selectedTag));
-	}
-	if (sortBy === "words") {
-		return [...list].sort((a, b) => b.words - a.words);
-	}
-	return list;
-});
+const filteredPosts = $derived(
+	filterAndSortFeedPosts(posts, selectedCategory, selectedTag, sortBy),
+);
 
 const totalPages = $derived(
 	Math.max(1, Math.ceil(filteredPosts.length / PAGE_SIZE)),
@@ -217,6 +193,12 @@ $effect(() => {
 	if (!feedStateHydrated) return;
 	const sig = buildHomeFeedFilterSig(selectedCategory, selectedTag, sortBy);
 	if (!appliedInitialFeedState) {
+		if (!isRouteThemeSyncedForCurrentPage()) {
+			return;
+		}
+		if (getHomeThemeMeta(getStoredHomeTheme()).family !== "macaron") {
+			return;
+		}
 		appliedInitialFeedState = true;
 		untrack(() => {
 			const persisted = getHomeFeedState();
@@ -227,37 +209,60 @@ $effect(() => {
 				persisted.selectedTag,
 				persisted.sortBy,
 			);
-			const { page: restoredPage, matchedPendingAnchor } = computeRestoredPage(
-				persisted,
+			const decision = resolveMacaronFeedRestore({
+				posts,
+				feed: persisted,
+				storedFamilyPage: getHomeFeedFamilyPage("macaron", 1),
+				initialRoutePage: Math.max(1, initialPage || 1),
+				classicPageSize: CLASSIC_PAGE_SIZE,
+				customPageSize: PAGE_SIZE,
 				pendingAnchor,
-				currentPageInstId,
+				restoredHistoryEntry,
+				currentPageInstanceId: currentPageInstId,
+			});
+			const effectiveFeed =
+				decision.usedHistoryEntry && restoredHistoryEntry
+					? restoredHistoryEntry
+					: persisted;
+			const effectiveFilterSig = buildHomeFeedFilterSig(
+				effectiveFeed.selectedCategory,
+				effectiveFeed.selectedTag,
+				effectiveFeed.sortBy,
 			);
-			viewMode = persisted.viewMode;
-			sortBy = persisted.sortBy;
-			currentPage = restoredPage;
-			setHomeFeedFamilyPage("macaron", restoredPage);
-			prevFilterSig = filterSig;
-			if (matchedPendingAnchor) {
+			viewMode = effectiveFeed.viewMode;
+			sortBy = effectiveFeed.sortBy;
+			currentPage = decision.page;
+			setHomeFeedFamilyPage("macaron", decision.page);
+			prevFilterSig = effectiveFilterSig;
+			persistCurrentHistorySnapshot(decision.page, {
+				category: effectiveFeed.selectedCategory,
+				tag: effectiveFeed.selectedTag,
+				sort: effectiveFeed.sortBy,
+				view: effectiveFeed.viewMode,
+				anchorPostId: decision.alignTarget
+					? decision.alignTarget.postId
+					: undefined,
+				anchorOffsetPx: decision.alignTarget
+					? decision.alignTarget.relativeOffsetPx
+					: null,
+			});
+			let verifiedAlignTarget = decision.alignTarget;
+			if (decision.matchedPendingAnchor) {
 				const consumed = consumePendingThemeSwitchAnchor({
 					targetFamily: "macaron",
 					pageInstanceId: currentPageInstId,
 					filterSig,
 				});
-				if (
-					consumed &&
-					typeof window !== "undefined" &&
-					typeof window.requestAnimationFrame === "function"
-				) {
-					pendingAnchorAlignRafId = window.requestAnimationFrame(() => {
-						pendingAnchorAlignRafId = null;
-						if (getCurrentPageInstanceId() !== currentPageInstId) return;
-						alignViewportToPostAnchor(
-							consumed.postId,
-							document,
-							consumed.relativeOffsetPx,
-						);
-					});
+				if (!consumed) {
+					verifiedAlignTarget = null;
 				}
+			}
+			if (verifiedAlignTarget) {
+				scheduleInterruptibleAnchorAlign(
+					verifiedAlignTarget,
+					currentPageInstId,
+					effectiveFilterSig,
+				);
 			}
 		});
 		return;
@@ -268,10 +273,20 @@ $effect(() => {
 	}
 	if (sig !== prevFilterSig) {
 		prevFilterSig = sig;
+		cancelPendingAnchorAlign();
 		currentPage = 1;
 		untrack(() => {
+			const firstId = filteredPosts[0]?.id ?? null;
 			setHomeFeedFamilyPage("macaron", 1);
-			setHomeFeedAnchorPostId(filteredPosts[0]?.id ?? null);
+			setHomeFeedAnchorPostId(firstId);
+			persistCurrentHistorySnapshot(1, {
+				category: selectedCategory,
+				tag: selectedTag,
+				sort: sortBy,
+				view: viewMode,
+				anchorPostId: firstId,
+				anchorOffsetPx: null,
+			});
 		});
 	}
 });
@@ -282,13 +297,43 @@ function formatWords(words: number): string {
 	return `${words} 字`;
 }
 
+function handleToggleSort(): void {
+	playZakkaSfx("paper");
+	cancelPendingAnchorAlign();
+	const nextSort: HomeFeedSortMode = sortBy === "latest" ? "words" : "latest";
+	sortBy = nextSort;
+	updateHomeFeedState({ sortBy: nextSort });
+}
+
+function handleSetViewMode(nextView: HomeFeedViewMode): void {
+	if (nextView === viewMode) return;
+	playZakkaSfx("paper");
+	cancelPendingAnchorAlign();
+	viewMode = nextView;
+	updateHomeFeedState({ viewMode: nextView });
+	if (feedStateHydrated) {
+		persistCurrentHistorySnapshot(currentPage, {
+			view: nextView,
+			anchorOffsetPx: null,
+		});
+	}
+}
+
 function goPage(p: number, shouldScroll = true) {
 	playZakkaSfx("paper");
+	cancelPendingAnchorAlign();
 	const nextPage = Math.max(1, Math.min(totalPages, p));
 	currentPage = nextPage;
 	setHomeFeedFamilyPage("macaron", nextPage);
 	const nextFirstPost = filteredPosts[(nextPage - 1) * PAGE_SIZE];
-	setHomeFeedAnchorPostId(nextFirstPost?.id ?? null);
+	const nextFirstId = nextFirstPost?.id ?? null;
+	setHomeFeedAnchorPostId(nextFirstId);
+	if (feedStateHydrated) {
+		persistCurrentHistorySnapshot(nextPage, {
+			anchorPostId: nextFirstId,
+			anchorOffsetPx: null,
+		});
+	}
 	if (shouldScroll) {
 		const feedEl = document.getElementById("mj-articles-anchor");
 		if (feedEl) {
@@ -457,11 +502,7 @@ function goPage(p: number, shouldScroll = true) {
 					type="button"
 					class="mj-mini-action"
 					aria-label={sortBy === "latest" ? "切换按字数排序" : "切换按最新排序"}
-					onclick={() => {
-						playZakkaSfx("paper");
-						sortBy = sortBy === "latest" ? "words" : "latest";
-						updateHomeFeedState({ sortBy });
-					}}
+					onclick={handleToggleSort}
 				>
 					<MacaronIcon name="sort" size={14} />
 					<span>{sortBy === "latest" ? "最新" : "字数"}</span>
@@ -473,11 +514,7 @@ function goPage(p: number, shouldScroll = true) {
 						class="mj-view-btn"
 						class:is-active={viewMode === "list"}
 						aria-label="舒适列表视图"
-						onclick={() => {
-							playZakkaSfx("paper");
-							viewMode = "list";
-							updateHomeFeedState({ viewMode });
-						}}
+						onclick={() => handleSetViewMode("list")}
 					>
 						<MacaronIcon name="list" size={14} />
 					</button>
@@ -486,11 +523,7 @@ function goPage(p: number, shouldScroll = true) {
 						class="mj-view-btn"
 						class:is-active={viewMode === "grid"}
 						aria-label="双列手账视图"
-						onclick={() => {
-							playZakkaSfx("paper");
-							viewMode = "grid";
-							updateHomeFeedState({ viewMode });
-						}}
+						onclick={() => handleSetViewMode("grid")}
 					>
 						<MacaronIcon name="grid" size={14} />
 					</button>

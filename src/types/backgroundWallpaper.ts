@@ -1,4 +1,5 @@
 import type { SiteWallpaperAsset } from "@/themes/contracts";
+import type { SiteWallpaperAssetOverride } from "@/themes/wallpaperCatalog";
 
 export type FullscreenWallpaperLayout = "classic" | "hero";
 
@@ -22,8 +23,8 @@ export type BackgroundWallpaperConfig = {
 	 * }
 	 */
 	wallpaperHuePresets?: Record<string, number>;
-	/** 按预设壁纸 ID 局部覆写站点壁纸资产属性（内容仓覆盖默认图源、位置或色相） */
-	assetOverrides?: Readonly<Record<string, Partial<SiteWallpaperAsset>>>;
+	/** 按预设壁纸 ID 局部覆写站点壁纸资产属性（内容仓覆盖默认图源、位置或色相，严禁篡改 id） */
+	assetOverrides?: Readonly<Record<string, SiteWallpaperAssetOverride>>;
 	/** 内容仓追加扩展站点壁纸资产（不覆盖已有同 ID 预设） */
 	extraAssets?: readonly SiteWallpaperAsset[];
 	// 横幅壁纸和全屏壁纸共享配置

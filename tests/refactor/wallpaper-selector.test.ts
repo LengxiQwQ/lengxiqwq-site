@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
-import { createSelectionCoordinator } from "../../src/core/selectionStore";
+import {
+	createSelectionCoordinator,
+	getSelectionCoordinator,
+} from "../../src/core/selectionStore";
+import {
+	getPreferredWallpaperIdForTheme,
+	readThemeWallpaperPreferenceMap,
+	saveThemeWallpaperPreference,
+} from "../../src/core/siteActions";
 import {
 	buildSerializableWallpaperRuntimeConfig,
 	resolveEffectiveSiteWallpaper,
@@ -12,9 +22,11 @@ import {
 	SITE_THEME_WALLPAPER_MAP_KEY,
 	SITE_WALLPAPER_ASSETS,
 } from "../../src/themes/registry";
+import { validateWallpaperBindings } from "../../src/themes/wallpaperBinding";
 import {
 	getRuntimeSiteWallpaperAssets,
 	resolveSiteWallpaperCatalog,
+	type SiteWallpaperAssetOverride,
 } from "../../src/themes/wallpaperCatalog";
 
 describe("B2: Unified Site Wallpaper Decision, Content-Repo Override & Atomic Shared Intent", () => {
@@ -182,6 +194,314 @@ describe("B2: Unified Site Wallpaper Decision, Content-Repo Override & Atomic Sh
 				delete (globalThis as { window?: unknown }).window;
 			} else {
 				(globalThis as { window?: unknown }).window = prevWin;
+			}
+		}
+	});
+
+	it("R03 F14: locks asset id at runtime, deduplicates/trims extraAssets & runtime config keys, handles missing default, dual-ID shared mobileSrc, and official/carousel/previewOnly isolation", () => {
+		// 1. Runtime cast attempting to overwrite asset.id must NOT mutate id or corrupt wallpaper bindings
+		const tamperedOverride = {
+			id: "hijacked-id",
+			label: "安全改名樱花",
+		} as unknown as SiteWallpaperAssetOverride;
+
+		const resolved = resolveSiteWallpaperCatalog({
+			assetOverrides: {
+				"sakura-slope": tamperedOverride,
+				" custom-moon ": {
+					id: "hijacked-extra",
+					label: "修剪键覆写月夜",
+				} as unknown as SiteWallpaperAssetOverride,
+			},
+			extraAssets: [
+				{
+					id: "   ",
+					label: "空白应跳过",
+					desktopSrc: "/wallpapers/custom/blank.webp",
+					position: "center",
+					dot: "#000000",
+					fallbackColor: "#FFFFFF",
+					darkFallbackColor: "#000000",
+				},
+				{
+					id: " sakura-slope ",
+					label: "与预设碰撞应跳过",
+					desktopSrc: "/wallpapers/custom/collide.webp",
+					position: "center",
+					dot: "#111111",
+					fallbackColor: "#FFFFFF",
+					darkFallbackColor: "#000000",
+				},
+				{
+					id: " custom-moon ",
+					label: "初版月夜",
+					desktopSrc: "/wallpapers/custom/moon-1.webp",
+					position: "center",
+					dot: "#4455AA",
+					fallbackColor: "#111622",
+					darkFallbackColor: "#0B0E17",
+				},
+				{
+					id: "custom-moon",
+					label: "重复月夜应跳过",
+					desktopSrc: "/wallpapers/custom/moon-2.webp",
+					position: "center",
+					dot: "#999999",
+					fallbackColor: "#222222",
+					darkFallbackColor: "#111111",
+				},
+			],
+		});
+
+		assert.equal(
+			resolved.some((a) => a.id === "hijacked-id" || a.id === "hijacked-extra"),
+			false,
+			"runtime cast override must never mutate asset.id",
+		);
+		const sakura = resolved.find((a) => a.id === "sakura-slope");
+		assert.equal(sakura?.label, "安全改名樱花");
+		assert.equal(
+			resolved.filter((a) => a.id.trim() === "sakura-slope").length,
+			1,
+		);
+		const customMoons = resolved.filter((a) => a.id === "custom-moon");
+		assert.equal(customMoons.length, 1);
+		assert.equal(customMoons[0]?.label, "修剪键覆写月夜");
+		assert.equal(customMoons[0]?.desktopSrc, "/wallpapers/custom/moon-1.webp");
+		assert.equal(
+			resolved.some((a) => a.id.trim() === ""),
+			false,
+		);
+
+		const bindingCheck = validateWallpaperBindings(
+			PUBLIC_THEME_DECLARATIONS,
+			resolved,
+		);
+		assert.equal(bindingCheck.valid, true);
+
+		// 2. getRuntimeSiteWallpaperAssets trims and deduplicates keys from __lengxiWallpaperRuntimeConfig
+		const prevWin = (globalThis as { window?: unknown }).window;
+		try {
+			(globalThis as { window?: unknown }).window = {
+				__lengxiWallpaperRuntimeConfig: {
+					assets: {
+						"   ": { desktopSrc: "/wallpapers/custom/empty-key.webp" },
+						" sakura-slope ": {
+							label: "运行态修剪樱花",
+							desktopSrc: "/wallpapers/custom/sakura-trim.webp",
+						},
+						" extra-sky ": {
+							label: "运行态天空一",
+							desktopSrc: "/wallpapers/custom/sky-1.webp",
+						},
+						"extra-sky": {
+							label: "运行态天空二应去重",
+							desktopSrc: "/wallpapers/custom/sky-2.webp",
+						},
+					},
+				},
+			};
+			const runtimeAssets = getRuntimeSiteWallpaperAssets();
+			assert.equal(
+				runtimeAssets.find((a) => a.id === "sakura-slope")?.label,
+				"运行态修剪樱花",
+			);
+			const extraSkies = runtimeAssets.filter((a) => a.id === "extra-sky");
+			assert.equal(extraSkies.length, 1);
+			assert.equal(extraSkies[0]?.desktopSrc, "/wallpapers/custom/sky-1.webp");
+			assert.equal(
+				runtimeAssets.some((a) => a.id.trim() === ""),
+				false,
+			);
+		} finally {
+			if (prevWin === undefined) {
+				delete (globalThis as { window?: unknown }).window;
+			} else {
+				(globalThis as { window?: unknown }).window = prevWin;
+			}
+		}
+
+		// 2b. P2-1/P2-3 resilience: array patch ignored, non-string desktopSrc safely tolerated, whitespace runtime desktopSrc trimmed
+		const resilient = resolveSiteWallpaperCatalog({
+			assetOverrides: {
+				"sakura-slope": ["bad-array"] as unknown as SiteWallpaperAssetOverride,
+				"ocean-sky": {
+					desktopSrc: 123 as unknown as string,
+				},
+			},
+		});
+		assert.equal(
+			resilient.find((a) => a.id === "sakura-slope")?.desktopSrc,
+			SITE_WALLPAPER_ASSETS.find((a) => a.id === "sakura-slope")?.desktopSrc,
+		);
+		assert.equal(
+			resilient.find((a) => a.id === "ocean-sky")?.desktopSrc,
+			SITE_WALLPAPER_ASSETS.find((a) => a.id === "ocean-sky")?.desktopSrc,
+		);
+
+		// 3. Missing defaultWallpaperId asset falls back to remaining valid allowed asset or fallback-color;
+		//    mobile falls back to desktopSrc when mobileSrc is absent/empty
+		const fullCatalog = getThemeCatalog(DEV_EXTENSION_THEME_DECLARATIONS);
+		const assetsWithoutDuskDefault = resolved.filter(
+			(a) => a.id !== "miku-love-letter",
+		);
+		const duskRecovered = resolveEffectiveSiteWallpaper({
+			themeId: "dev-firefly-dusk",
+			device: "desktop",
+			catalog: fullCatalog,
+			assets: assetsWithoutDuskDefault,
+		});
+		assert.equal(duskRecovered.status, "resolved");
+		assert.equal(duskRecovered.wallpaperId, "qiqi-klee-warm");
+
+		const assetsWithoutAllFirefly = resolved.filter(
+			(a) => a.id !== "firefly-breeze",
+		);
+		const fireflyFallback = resolveEffectiveSiteWallpaper({
+			themeId: "classic-firefly",
+			device: "desktop",
+			catalog: PUBLIC_THEME_DECLARATIONS,
+			assets: assetsWithoutAllFirefly,
+		});
+		assert.equal(fireflyFallback.status, "fallback-color");
+		assert.equal(fireflyFallback.src, null);
+
+		const desktopOnlyTheme = {
+			...PUBLIC_THEME_DECLARATIONS[0],
+			id: "test-mobile-fallback-theme",
+			wallpapers: {
+				defaultWallpaperId: "custom-moon",
+				wallpaperIds: ["custom-moon"],
+			},
+		};
+		const mobileFallback = resolveEffectiveSiteWallpaper({
+			themeId: "test-mobile-fallback-theme",
+			device: "mobile",
+			catalog: [desktopOnlyTheme],
+			assets: resolved,
+		});
+		assert.equal(mobileFallback.status, "resolved");
+		assert.equal(mobileFallback.src, "/wallpapers/custom/moon-1.webp");
+		assert.deepEqual(mobileFallback.allowedSrcs, [
+			"/wallpapers/custom/moon-1.webp",
+		]);
+
+		// 4. Two distinct wallpaper IDs sharing the same mobileSrc keep distinct allowedWallpaperIds (2)
+		//    while deduplicating allowedSrcs (1) and honoring each ID's independent preferredMap selection
+		const sharedMobileTheme = {
+			...PUBLIC_THEME_DECLARATIONS[0],
+			id: "test-shared-mobile-theme",
+			wallpapers: {
+				defaultWallpaperId: "miku-love-letter",
+				wallpaperIds: ["miku-love-letter", "klee-nahida-dining"],
+			},
+		};
+		const sharedMobileDefault = resolveEffectiveSiteWallpaper({
+			themeId: "test-shared-mobile-theme",
+			device: "mobile",
+			catalog: [sharedMobileTheme],
+			assets: resolved,
+		});
+		assert.deepEqual(sharedMobileDefault.allowedWallpaperIds, [
+			"miku-love-letter",
+			"klee-nahida-dining",
+		]);
+		assert.deepEqual(sharedMobileDefault.allowedSrcs, [
+			"/wallpapers/mobile/yanno-chan.webp",
+		]);
+		assert.equal(sharedMobileDefault.wallpaperId, "miku-love-letter");
+
+		const sharedMobileSecond = resolveEffectiveSiteWallpaper({
+			themeId: "test-shared-mobile-theme",
+			device: "mobile",
+			catalog: [sharedMobileTheme],
+			assets: resolved,
+			preferredMap: { "test-shared-mobile-theme": "klee-nahida-dining" },
+		});
+		assert.equal(sharedMobileSecond.wallpaperId, "klee-nahida-dining");
+		assert.equal(sharedMobileSecond.src, "/wallpapers/mobile/yanno-chan.webp");
+
+		// 5. Three-state memory separation (official preference vs carousel vs previewOnly):
+		//    official saveThemeWallpaperPreference persists under SITE_THEME_WALLPAPER_MAP_KEY,
+		//    while previewOnly & carousel frames in WallpaperSection / DisplaySettingsIntegrated never write SITE_THEME_WALLPAPER_MAP_KEY
+		const prevWin2 = (globalThis as { window?: unknown }).window;
+		const prevDoc2 = (globalThis as { document?: unknown }).document;
+		try {
+			const storage = new Map<string, string>();
+			(globalThis as { window?: unknown }).window = {
+				addEventListener: () => {},
+				localStorage: {
+					getItem: (k: string) => storage.get(k) ?? null,
+					setItem: (k: string, v: string) => {
+						storage.set(k, v);
+					},
+					removeItem: (k: string) => {
+						storage.delete(k);
+					},
+				},
+			};
+			(globalThis as { document?: unknown }).document = {};
+
+			saveThemeWallpaperPreference("dev-firefly-dusk", "qiqi-klee-warm");
+			assert.deepEqual(readThemeWallpaperPreferenceMap(), {
+				"dev-firefly-dusk": "qiqi-klee-warm",
+			});
+			assert.equal(
+				getPreferredWallpaperIdForTheme("dev-firefly-dusk"),
+				"qiqi-klee-warm",
+			);
+
+			const wallpaperSectionSrc = fs
+				.readFileSync(
+					path.join(
+						process.cwd(),
+						"src/components/layout/WallpaperSection.astro",
+					),
+					"utf8",
+				)
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.replace(/\/\/[^\n]*/g, "");
+			assert.equal(
+				wallpaperSectionSrc.includes("if (e.detail.previewOnly)"),
+				true,
+				"WallpaperSection must track previewOnly separately from official theme wallpaper selection",
+			);
+			assert.equal(
+				wallpaperSectionSrc.includes("localStorage.setItem") ||
+					wallpaperSectionSrc.includes("saveThemeWallpaperPreference") ||
+					wallpaperSectionSrc.includes("selectSiteWallpaper"),
+				false,
+				"WallpaperSection carousel/preview must never write localStorage or call official wallpaper persistence (R-C03-B4A-R2 P2-1)",
+			);
+
+			const displaySettingsSrc = fs
+				.readFileSync(
+					path.join(
+						process.cwd(),
+						"src/components/controls/DisplaySettingsIntegrated.svelte",
+					),
+					"utf8",
+				)
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.replace(/\/\/[^\n]*/g, "");
+			assert.equal(
+				displaySettingsSrc.includes(
+					"if (customEvent.detail?.previewOnly) return;",
+				),
+				true,
+				"DisplaySettingsIntegrated must ignore previewOnly events when updating persistent hue/wallpaper state",
+			);
+		} finally {
+			getSelectionCoordinator().resetForTests();
+			if (prevWin2 === undefined) {
+				delete (globalThis as { window?: unknown }).window;
+			} else {
+				(globalThis as { window?: unknown }).window = prevWin2;
+			}
+			if (prevDoc2 === undefined) {
+				delete (globalThis as { document?: unknown }).document;
+			} else {
+				(globalThis as { document?: unknown }).document = prevDoc2;
 			}
 		}
 	});

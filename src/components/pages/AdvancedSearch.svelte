@@ -4,6 +4,13 @@ import { i18n } from "@i18n/translation";
 import { onMount } from "svelte";
 import Icon from "@/components/common/Icon.svelte";
 import type { SearchResult } from "@/global";
+import {
+	createPagefindSearchController,
+	getSharedPagefindClient,
+	type PagefindLoadStatus,
+	type PagefindSearchController,
+	type PagefindSearchSnapshot,
+} from "@/utils/pagefind-client";
 import { url as formatUrl } from "@/utils/url-utils";
 
 // --- Props ---
@@ -14,7 +21,10 @@ export let description = "";
 let keyword = "";
 let results: SearchResult[] = [];
 let isSearching = false;
-let initialized = false;
+let loadStatus: PagefindLoadStatus = import.meta.env.DEV ? "ready" : "idle";
+let searchError = false;
+let isRetrying = false;
+let searchController: PagefindSearchController | null = null;
 
 // 在客户端获取 URL 参数
 const getInitialKeyword = (): string => {
@@ -39,76 +49,67 @@ const fakeResult: SearchResult[] = [
 	},
 ];
 
-// --- Core Search Logic ---
-const search = async () => {
-	if (!initialized || !keyword.trim()) {
-		results = [];
-		return;
-	}
-	isSearching = true;
-
-	try {
-		if (import.meta.env.PROD && window.pagefind) {
-			const response = await window.pagefind.search(keyword);
-			const rawResults = await Promise.all(
-				response.results.map((item) => item.data()),
-			);
-			results = rawResults;
-		} else if (import.meta.env.DEV) {
-			// 开发模式下的模拟结果
-			results = fakeResult.filter(
-				(item) =>
-					item.excerpt.toLowerCase().includes(keyword.toLowerCase()) ||
-					item.meta.title.toLowerCase().includes(keyword.toLowerCase()),
-			);
-		}
-	} catch (error) {
-		console.error("Search error:", error);
-		results = [];
-	} finally {
-		isSearching = false;
-	}
-};
-
 // --- Initialization onMount ---
 onMount(() => {
-	const initialize = async () => {
-		initialized = true;
+	// 立即回显 URL 中的 ?q= 参数，不等待索引加载完成
+	const initialKeyword = getInitialKeyword();
+	if (initialKeyword) {
+		keyword = initialKeyword;
+	}
 
-		// 从 URL 获取初始关键词
-		const initialKeyword = getInitialKeyword();
-		if (initialKeyword) {
-			keyword = initialKeyword;
-		}
-
-		// 如果有关键词，自动执行搜索
-		if (keyword.trim()) {
-			await search();
-		}
+	const client = getSharedPagefindClient();
+	const applySnapshot = (snapshot: PagefindSearchSnapshot): void => {
+		loadStatus = snapshot.loadStatus;
+		isSearching = snapshot.isSearching;
+		isRetrying = snapshot.isRetrying;
+		results = snapshot.results;
+		searchError = snapshot.searchError;
 	};
 
-	// 开发环境直接初始化
-	if (import.meta.env.DEV) {
-		initialize();
+	const controller = createPagefindSearchController({
+		client,
+		getKeyword: () => keyword,
+		executeSearch: async (query: string): Promise<SearchResult[]> => {
+			if (import.meta.env.DEV) {
+				const lower = query.toLowerCase();
+				return fakeResult.filter(
+					(item) =>
+						item.excerpt.toLowerCase().includes(lower) ||
+						item.meta.title.toLowerCase().includes(lower),
+				);
+			}
+			return client.search(query);
+		},
+		debounceMs: 300,
+		onStateChange: applySnapshot,
+	});
+	searchController = controller;
+	applySnapshot(controller.getState());
+
+	if (keyword.trim()) {
+		void controller.runSearchNow(keyword);
 	} else {
-		// 生产环境等待 Pagefind 加载
-		window.__loadPagefind?.();
-		if (window.pagefind) {
-			initialize();
-		} else {
-			document.addEventListener("pagefindready", initialize, {
-				once: true,
-			});
-		}
+		void controller.requestLoad();
 	}
+
+	return () => {
+		controller.dispose();
+		if (searchController === controller) {
+			searchController = null;
+		}
+	};
 });
 
-let debounceTimer: NodeJS.Timeout;
-const handleInput = () => {
-	clearTimeout(debounceTimer);
-	debounceTimer = setTimeout(() => {
-		search();
-	}, 300);
+const handleInput = (event: Event): void => {
+	const target = event.currentTarget;
+	if (target instanceof HTMLInputElement) {
+		keyword = target.value;
+	}
+	searchController?.scheduleSearch(keyword);
+};
+
+const handleRetry = (): void => {
+	void searchController?.retry();
 };
 </script>
 
@@ -151,7 +152,22 @@ const handleInput = () => {
 <div class="grid grid-cols-1 gap-4">
     <!-- Results Area -->
     <div>
-        {#if isSearching}
+        {#if loadStatus === "error" || searchError}
+            <div role="alert" class="card-base p-10 text-center rounded-(--radius-large) flex flex-col items-center gap-4">
+                <p class="text-75 m-0">
+                    {loadStatus === "error"
+                        ? "搜索索引加载失败，请检查网络后重试"
+                        : "搜索请求失败，请重试"}
+                </p>
+                <button
+                    type="button"
+                    on:click={handleRetry}
+                    class="btn-regular px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
+                >
+                    重试
+                </button>
+            </div>
+        {:else if isSearching || (loadStatus === "loading" && (isRetrying || Boolean(keyword.trim())))}
             <div class="flex justify-center py-10">
                 <Icon icon="svg-spinners:ring-resize" class="text-4xl text-(--primary)" />
             </div>
@@ -170,12 +186,12 @@ const handleInput = () => {
                     </div>
                 {/each}
             </div>
-        {:else if keyword}
+        {:else if keyword.trim()}
             <div class="card-base p-10 text-center text-50 rounded-(--radius-large)">
                 {i18n(I18nKey.searchNoResults)}
             </div>
         {:else}
-             <div class="card-base p-10 text-center text-50 rounded-(--radius-large)">
+            <div class="card-base p-10 text-center text-50 rounded-(--radius-large)">
                 {i18n(I18nKey.searchTypeSomething)}
             </div>
         {/if}

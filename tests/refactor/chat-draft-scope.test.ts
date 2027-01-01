@@ -20,8 +20,10 @@ import {
 	writeChatThemePreset,
 } from "../../src/components/pages/chat/chatPreferences";
 import {
+	advanceTextDraftRevision,
 	assertAttachmentsMatchScope,
 	buildActiveAttachmentScopeTag,
+	buildChatDraftTextSignature,
 	buildComposerScopeKey,
 	buildRoomDraftStorageKey,
 	buildThreadScopeKey,
@@ -30,16 +32,25 @@ import {
 	type ChatDraftStorageLike,
 	classifyAccountTransition,
 	clearScopedRoomDraft,
+	createPendingAttachmentLocalId,
 	createScopedAttachmentCache,
+	createTextDraftRevisionState,
 	hasComposerDraftContent,
+	type InflightSendBatch,
 	isComposerMutationSnapshotCurrent,
 	normalizeChatDraftOwnerKey,
+	type PendingAttachmentEntry,
 	purgeAllOwnerScopedCaches,
 	purgeOwnedEntriesFromMap,
 	readScopedRoomDraft,
+	reconcilePostSendComposerState,
 	registerOwnerScopedCleanup,
 	resolveComposerScopeTransition,
+	resolveThreadReplyScopeTransition,
+	shouldCancelInflightSendBatch,
 	shouldClearDraftAfterSend,
+	syncTextDraftSignatureWithoutBump,
+	validateInflightSendBatch,
 	writeScopedRoomDraft,
 } from "../../src/components/pages/chat/window/chatDraftScope";
 import { resetSessionStorageFallback } from "../../src/utils/setting-utils";
@@ -1680,6 +1691,892 @@ describe("Codex R02 D2: Normal-Room Pending Attachment Cross-Room Isolation & Ha
 		assert.ok(
 			composerSrc.includes("roomAttachmentDrafts.clear("),
 			"ChatComposer.svelte handleSend must clear roomAttachmentDrafts after accepted send.",
+		);
+	});
+});
+
+describe("Codex R03 F05/F06 & C-5: In-Flight Send Batch Reconciliation, Edit Seed Guard & Same-Context First Login", () => {
+	interface MockImage {
+		type: "image" | "file";
+		url: string;
+		name: string;
+		size: number;
+	}
+	interface MockImageSource {
+		fileName: string;
+		prefer: "waline" | "chat";
+	}
+
+	function createDeferred<T>() {
+		let resolve!: (value: T) => void;
+		let reject!: (reason?: unknown) => void;
+		const promise = new Promise<T>((res, rej) => {
+			resolve = res;
+			reject = rej;
+		});
+		return { promise, resolve, reject };
+	}
+
+	function createAsyncSendComposerDriver(storage: ChatDraftStorageLike) {
+		const roomAttachmentDrafts = createScopedAttachmentCache<
+			PendingAttachmentEntry<MockImage>,
+			MockImageSource
+		>();
+		let scope: ChatComposerScope = {
+			ownerKey: "waline:userA",
+			roomId: "chat",
+			threadUid: "",
+		};
+		let epoch = 1;
+		let sendUploadSeq = 0;
+		let inflightSendBatch: InflightSendBatch | null = null;
+		let isSendingAttachments = false;
+		let imageQuality: "compressed" | "original" = "original";
+		let inputDraft = {
+			content: "",
+			mentionEntities: [] as Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>,
+		};
+		let textDraftRevisionState = createTextDraftRevisionState();
+		let editingMessageUid = "";
+		let replyingToUid = "";
+		let pendingImages: PendingAttachmentEntry<MockImage>[] = [];
+		let pendingImageSources = new Map<string, MockImageSource>();
+		let pendingAttachmentsScopeTag: string | null = null;
+		let onClearReplyCalls = 0;
+		const sentPayloads: Array<{
+			content: string;
+			attachments: MockImage[];
+			replyToUid?: string;
+			roomId: string;
+		}> = [];
+		const uploadQueue: Array<{
+			localId: string;
+			deferred: ReturnType<typeof createDeferred<MockImage>>;
+		}> = [];
+
+		const captureSnapshot = (): ChatComposerMutationSnapshot => ({
+			epoch,
+			ownerKey: scope.ownerKey,
+			roomId: scope.roomId,
+			threadUid: scope.threadUid,
+		});
+
+		const syncAttachmentsCache = () => {
+			pendingAttachmentsScopeTag =
+				pendingImages.length > 0
+					? buildActiveAttachmentScopeTag(
+							scope.ownerKey,
+							scope.roomId,
+							scope.threadUid,
+						)
+					: null;
+			const key = buildComposerScopeKey(scope.ownerKey, scope.roomId, "");
+			if (!key) return;
+			if (pendingImages.length > 0) {
+				roomAttachmentDrafts.save(key, pendingImages, pendingImageSources);
+			} else {
+				roomAttachmentDrafts.clear(key);
+			}
+		};
+
+		return {
+			sentPayloads,
+			uploadQueue,
+			roomAttachmentDrafts,
+			get state() {
+				return {
+					scope,
+					epoch,
+					sendUploadSeq,
+					inflightSendBatch,
+					isSendingAttachments,
+					imageQuality,
+					inputDraft,
+					textDraftRevision: textDraftRevisionState.revision,
+					editingMessageUid,
+					replyingToUid,
+					pendingImages,
+					pendingImageSources,
+					onClearReplyCalls,
+				};
+			},
+			typeDraft(
+				content: string,
+				mentionEntities: Array<{
+					offset: number;
+					length: number;
+					userKey: string;
+				}> = [],
+			) {
+				inputDraft = { content, mentionEntities };
+				const step = advanceTextDraftRevision(
+					textDraftRevisionState,
+					inputDraft,
+					{ isEditing: Boolean(editingMessageUid) },
+				);
+				textDraftRevisionState = step.state;
+				if (step.shouldPersistDraft) {
+					writeScopedRoomDraft(
+						scope.ownerKey,
+						scope.roomId,
+						inputDraft,
+						storage,
+					);
+				}
+			},
+			clickInputWithoutEditingText() {
+				const step = advanceTextDraftRevision(
+					textDraftRevisionState,
+					inputDraft,
+					{ isEditing: Boolean(editingMessageUid) },
+				);
+				textDraftRevisionState = step.state;
+			},
+			startEditBeforePropFlush(msgUid: string, msgContent: string) {
+				// Simulate C-5: handleStartEdit invokes setInputDraft({ isEditingSeed: true })
+				// BEFORE Svelte 5 prop flush updates child `editingMessage`.
+				inputDraft = { content: msgContent, mentionEntities: [] };
+				const step = advanceTextDraftRevision(
+					textDraftRevisionState,
+					inputDraft,
+					{ isEditing: false, isEditingSeed: true },
+				);
+				textDraftRevisionState = step.state;
+				if (step.shouldPersistDraft) {
+					writeScopedRoomDraft(
+						scope.ownerKey,
+						scope.roomId,
+						inputDraft,
+						storage,
+					);
+				}
+				// Prop then arrives on child
+				editingMessageUid = msgUid;
+			},
+			cancelEdit() {
+				editingMessageUid = "";
+				const saved = readScopedRoomDraft(
+					scope.ownerKey,
+					scope.roomId,
+					storage,
+				);
+				inputDraft = saved ?? { content: "", mentionEntities: [] };
+				textDraftRevisionState = syncTextDraftSignatureWithoutBump(
+					textDraftRevisionState,
+					inputDraft,
+				);
+			},
+			setReplyingTo(msgUid: string) {
+				replyingToUid = msgUid;
+			},
+			setImageQuality(quality: "compressed" | "original") {
+				imageQuality = quality;
+			},
+			addAttachment(att: MockImage, source?: MockImageSource): string {
+				const localId = createPendingAttachmentLocalId();
+				pendingImages = [...pendingImages, { localId, attachment: att }];
+				if (source) {
+					pendingImageSources.set(localId, source);
+				}
+				syncAttachmentsCache();
+				return localId;
+			},
+			removeAttachment(localId: string) {
+				pendingImageSources.delete(localId);
+				pendingImages = pendingImages.filter((e) => e.localId !== localId);
+				if (shouldCancelInflightSendBatch(inflightSendBatch, localId)) {
+					sendUploadSeq += 1;
+					inflightSendBatch = null;
+					isSendingAttachments = false;
+				}
+				syncAttachmentsCache();
+			},
+			switchRoom(nextRoomId: string) {
+				epoch += 1;
+				sendUploadSeq += 1;
+				inflightSendBatch = null;
+				isSendingAttachments = false;
+				scope = { ...scope, roomId: nextRoomId };
+				const cached = roomAttachmentDrafts.load(
+					buildComposerScopeKey(scope.ownerKey, nextRoomId, ""),
+				);
+				pendingImages = cached ? [...cached.pendingImages] : [];
+				pendingImageSources = cached
+					? new Map(cached.pendingImageSources)
+					: new Map();
+				pendingAttachmentsScopeTag =
+					pendingImages.length > 0
+						? buildActiveAttachmentScopeTag(scope.ownerKey, nextRoomId, "")
+						: null;
+				const saved = readScopedRoomDraft(scope.ownerKey, nextRoomId, storage);
+				inputDraft = saved ?? { content: "", mentionEntities: [] };
+				textDraftRevisionState = syncTextDraftSignatureWithoutBump(
+					textDraftRevisionState,
+					inputDraft,
+				);
+			},
+			async startSend(acceptSend = true): Promise<boolean> {
+				if (isSendingAttachments) return false;
+				const snapshot = captureSnapshot();
+				const sentTextDraftRevision = textDraftRevisionState.revision;
+				const sentReplyToUid = replyingToUid;
+				const trimmed = inputDraft.content.trim();
+				const batchEntries = [...pendingImages];
+				const batchLocalIds = new Set(batchEntries.map((e) => e.localId));
+				let activeUploadSeq = sendUploadSeq;
+				let payloadAttachments = batchEntries.map((e) => e.attachment);
+
+				const checkBatch = (seq: number) =>
+					validateInflightSendBatch({
+						snapshot,
+						currentSnapshot: captureSnapshot(),
+						expectedUploadSeq: seq,
+						currentUploadSeq: sendUploadSeq,
+						batchLocalIds,
+						currentPendingAttachments: pendingImages,
+						attachmentsScopeTag: pendingAttachmentsScopeTag,
+						currentScopeTag: buildActiveAttachmentScopeTag(
+							scope.ownerKey,
+							scope.roomId,
+							scope.threadUid,
+						),
+					});
+
+				if (
+					batchEntries.length > 0 &&
+					imageQuality === "original" &&
+					batchEntries.some((e) => pendingImageSources.has(e.localId))
+				) {
+					const uploadSeq = ++sendUploadSeq;
+					activeUploadSeq = uploadSeq;
+					inflightSendBatch = { uploadSeq, localIds: batchLocalIds };
+					isSendingAttachments = true;
+					try {
+						const uploaded: MockImage[] = [];
+						for (const entry of batchEntries) {
+							if (!pendingImageSources.has(entry.localId)) {
+								uploaded.push(entry.attachment);
+								continue;
+							}
+							const deferred = createDeferred<MockImage>();
+							uploadQueue.push({ localId: entry.localId, deferred });
+							const result = await deferred.promise;
+							if (!checkBatch(uploadSeq)) {
+								return false;
+							}
+							uploaded.push(result);
+						}
+						if (!checkBatch(uploadSeq)) {
+							return false;
+						}
+						payloadAttachments = uploaded;
+					} finally {
+						if (sendUploadSeq === uploadSeq) {
+							if (inflightSendBatch?.uploadSeq === uploadSeq) {
+								inflightSendBatch = null;
+							}
+							if (
+								isComposerMutationSnapshotCurrent(snapshot, captureSnapshot())
+							) {
+								isSendingAttachments = false;
+							}
+						}
+					}
+				}
+
+				if (!checkBatch(activeUploadSeq)) {
+					return false;
+				}
+
+				if (acceptSend) {
+					sentPayloads.push({
+						content: trimmed,
+						attachments: payloadAttachments,
+						replyToUid: sentReplyToUid || undefined,
+						roomId: snapshot.roomId,
+					});
+				}
+
+				const postSend = reconcilePostSendComposerState({
+					sendAccepted: acceptSend,
+					snapshot,
+					currentSnapshot: captureSnapshot(),
+					sentLocalIds: batchLocalIds,
+					currentPendingAttachments: pendingImages,
+					currentPendingSources: pendingImageSources,
+					sentTextDraftRevision,
+					currentTextDraftRevision: textDraftRevisionState.revision,
+					isEditingNow: Boolean(editingMessageUid),
+					sentReplyToUid,
+					currentReplyToUid: replyingToUid,
+				});
+				if (!postSend.applied) {
+					return false;
+				}
+				if (postSend.shouldClearInput) {
+					inputDraft = { content: "", mentionEntities: [] };
+					textDraftRevisionState = syncTextDraftSignatureWithoutBump(
+						textDraftRevisionState,
+						inputDraft,
+					);
+				}
+				if (postSend.shouldClearPersistedTextDraft) {
+					clearScopedRoomDraft(snapshot.ownerKey, snapshot.roomId, storage);
+				}
+				pendingImages = postSend.remainingAttachments;
+				pendingImageSources = postSend.remainingSources;
+				syncAttachmentsCache();
+				if (postSend.shouldClearReply) {
+					replyingToUid = "";
+					onClearReplyCalls += 1;
+				}
+				if (postSend.shouldResetImageQuality) {
+					imageQuality = "compressed";
+				}
+				return true;
+			},
+		};
+	}
+
+	it("F05 core counterexamples (1-4): room switch mid-upload aborts; typing T2 mid-upload preserves T2; adding attachment B delivers only A and preserves B + quality; removing B while A uploads cancels batch immediately", async () => {
+		// 1. Room switch mid-upload bumps epoch & uploadSeq -> zero sends, zero draft clear
+		{
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userA",
+				"interconnect",
+				{ content: "B 房已有草稿", mentionEntities: [] },
+				storage,
+			);
+			const d = createAsyncSendComposerDriver(storage);
+			d.typeDraft("A 房图文");
+			const idA = d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+			assert.equal(d.uploadQueue.length, 1);
+			assert.equal(d.uploadQueue[0].localId, idA);
+
+			d.switchRoom("interconnect");
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, false);
+			assert.equal(d.sentPayloads.length, 0);
+			assert.equal(d.state.inputDraft.content, "B 房已有草稿");
+			assert.deepEqual(readScopedRoomDraft("waline:userA", "chat", storage), {
+				content: "A 房图文",
+				mentionEntities: [],
+			});
+		}
+
+		// 2. Same-room typing T2 mid-upload preserves T2 (input + persisted) while removing sent attachment A
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			d.typeDraft("T1 旧正文");
+			const revAfterT1 = d.state.textDraftRevision;
+			// Clicking/cursor movement without content change must NOT bump revision
+			d.clickInputWithoutEditingText();
+			assert.equal(d.state.textDraftRevision, revAfterT1);
+
+			d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+			d.typeDraft("T2 新输入草稿");
+			assert.ok(d.state.textDraftRevision > revAfterT1);
+
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, true);
+			assert.equal(d.sentPayloads.length, 1);
+			assert.equal(d.sentPayloads[0].content, "T1 旧正文");
+			assert.equal(d.sentPayloads[0].attachments.length, 1);
+			assert.equal(d.state.inputDraft.content, "T2 新输入草稿");
+			assert.deepEqual(readScopedRoomDraft("waline:userA", "chat", storage), {
+				content: "T2 新输入草稿",
+				mentionEntities: [],
+			});
+			assert.equal(d.state.pendingImages.length, 0);
+			assert.equal(d.state.imageQuality, "compressed");
+		}
+
+		// 3. Same-room adding attachment B (even with identical URL!) mid-upload delivers only A and preserves B + source + imageQuality
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			d.typeDraft("发 A");
+			const idA = d.addAttachment(
+				{
+					type: "image",
+					url: "https://cdn/same-hash.webp",
+					name: "a.webp",
+					size: 100,
+				},
+				{ fileName: "a-orig.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+			const idB = d.addAttachment(
+				{
+					type: "image",
+					url: "https://cdn/same-hash.webp",
+					name: "b.webp",
+					size: 200,
+				},
+				{ fileName: "b-orig.png", prefer: "chat" },
+			);
+			assert.notEqual(idA, idB, "identical URLs must get distinct localIds");
+
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a-orig.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, true);
+			assert.equal(d.sentPayloads.length, 1);
+			assert.equal(d.sentPayloads[0].attachments.length, 1);
+			assert.equal(
+				d.sentPayloads[0].attachments[0].url,
+				"https://cdn/a-orig.png",
+			);
+			// B and B's source remain intact, and imageQuality stays "original"
+			assert.equal(d.state.pendingImages.length, 1);
+			assert.equal(d.state.pendingImages[0].localId, idB);
+			assert.deepEqual(d.state.pendingImageSources.get(idB), {
+				fileName: "b-orig.png",
+				prefer: "chat",
+			});
+			assert.equal(d.state.pendingImageSources.has(idA), false);
+			assert.equal(d.state.imageQuality, "original");
+			// Room attachment cache also preserves B
+			const cached = d.roomAttachmentDrafts.load(
+				buildComposerScopeKey("waline:userA", "chat", ""),
+			);
+			assert.equal(cached?.pendingImages.length, 1);
+			assert.equal(cached?.pendingImages[0].localId, idB);
+		}
+
+		// 4. Two pending attachments [A, B]: removing B while A is uploading cancels in-flight batch immediately and never sends removed B
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			const idA = d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			const idB = d.addAttachment(
+				{ type: "image", url: "https://cdn/b.webp", name: "b.webp", size: 200 },
+				{ fileName: "b.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+			assert.equal(d.state.isSendingAttachments, true);
+			assert.equal(d.uploadQueue.length, 1);
+
+			// User clicks × on B while A is uploading -> immediate batch cancellation & send button restored
+			d.removeAttachment(idB);
+			assert.equal(d.state.isSendingAttachments, false);
+			assert.equal(d.state.inflightSendBatch, null);
+			assert.equal(d.state.pendingImages.length, 1);
+			assert.equal(d.state.pendingImages[0].localId, idA);
+
+			// Old upload for A resolves late -> aborted cleanly, zero payloads sent
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, false);
+			assert.equal(d.sentPayloads.length, 0);
+			// A remains ready for immediate re-send
+			assert.equal(d.state.pendingImages.length, 1);
+			assert.equal(d.state.pendingImages[0].localId, idA);
+		}
+
+		// 4b. Adding a new attachment C mid-upload and then removing C (NOT in inflight batch) must NOT cancel A's batch
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+			const idC = d.addAttachment(
+				{ type: "image", url: "https://cdn/c.webp", name: "c.webp", size: 300 },
+				{ fileName: "c.png", prefer: "waline" },
+			);
+			d.removeAttachment(idC);
+			assert.equal(d.state.isSendingAttachments, true);
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, true);
+			assert.equal(d.sentPayloads.length, 1);
+			assert.equal(d.sentPayloads[0].attachments.length, 1);
+			assert.equal(d.state.pendingImages.length, 0);
+		}
+	});
+
+	it("F05 extended counterexamples (5-8) & C-5: rejected send keeps pending items; T1 -> T2 -> Edit M preserves edit box M AND persisted T2; T1 -> Edit M (no T2) clears persisted T1; new/switched reply mid-upload is never wiped", async () => {
+		// 5. Rejected send (sendMessage === false) preserves all pending attachments, sources, and text draft
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			d.typeDraft("断网重发草稿");
+			const idA = d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			d.setReplyingTo("msg-r1");
+			const sendPromise = d.startSend(false);
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, false);
+			assert.equal(d.state.inputDraft.content, "断网重发草稿");
+			assert.equal(d.state.pendingImages.length, 1);
+			assert.equal(d.state.pendingImages[0].localId, idA);
+			assert.equal(d.state.replyingToUid, "msg-r1");
+			assert.equal(d.state.imageQuality, "original");
+			assert.deepEqual(readScopedRoomDraft("waline:userA", "chat", storage), {
+				content: "断网重发草稿",
+				mentionEntities: [],
+			});
+		}
+
+		// 6. P1-5 + C-5: Send T1 -> type T2 (persisted) -> click Edit M (isEditingSeed=true before prop flush) -> old send finishes -> preserves edit box M AND persisted T2
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			d.typeDraft("T1");
+			d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+
+			// User types T2 while uploading (persisted to storage)
+			d.typeDraft("T2 未发完的新草稿");
+			assert.deepEqual(readScopedRoomDraft("waline:userA", "chat", storage), {
+				content: "T2 未发完的新草稿",
+				mentionEntities: [],
+			});
+
+			// User clicks Edit M -> setInputDraft(..., { isEditingSeed: true }) must NOT overwrite persisted T2 or bump revision
+			const revBeforeEdit = d.state.textDraftRevision;
+			d.startEditBeforePropFlush("msg-M", "历史消息 M 原文");
+			assert.equal(d.state.textDraftRevision, revBeforeEdit);
+			assert.deepEqual(readScopedRoomDraft("waline:userA", "chat", storage), {
+				content: "T2 未发完的新草稿",
+				mentionEntities: [],
+			});
+
+			// User edits M further in edit mode -> still must NOT bump revision or touch persisted T2
+			d.typeDraft("历史消息 M 修改版");
+			assert.equal(d.state.textDraftRevision, revBeforeEdit);
+
+			// Old send of T1 + A finishes
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, true);
+			assert.equal(d.state.inputDraft.content, "历史消息 M 修改版");
+			assert.deepEqual(readScopedRoomDraft("waline:userA", "chat", storage), {
+				content: "T2 未发完的新草稿",
+				mentionEntities: [],
+			});
+
+			// Cancelling edit restores T2 intact
+			d.cancelEdit();
+			assert.equal(d.state.inputDraft.content, "T2 未发完的新草稿");
+		}
+
+		// 7. P1-5 second half + C-5: Send T1 -> do NOT type T2 -> directly click Edit M -> old send finishes -> preserves edit box M, clears old persisted T1 so cancelling edit does NOT resurrect T1
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			d.typeDraft("T1 已发正文");
+			d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+
+			// Directly enter Edit M without typing T2 (C-5 isEditingSeed keeps revision === sentTextDraftRevision)
+			const revSent = d.state.textDraftRevision;
+			d.startEditBeforePropFlush("msg-M", "历史消息 M 原文");
+			assert.equal(d.state.textDraftRevision, revSent);
+			d.typeDraft("历史消息 M 修改中");
+			assert.equal(d.state.textDraftRevision, revSent);
+
+			// Old send of T1 + A finishes
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, true);
+			// Edit box is untouched
+			assert.equal(d.state.inputDraft.content, "历史消息 M 修改中");
+			// Persisted T1 IS cleared so cancelling edit won't resurrect already-sent T1
+			assert.equal(readScopedRoomDraft("waline:userA", "chat", storage), null);
+			d.cancelEdit();
+			assert.equal(d.state.inputDraft.content, "");
+		}
+
+		// 8. Replying started or switched mid-upload must NOT be cleared by old send; matching reply IS cleared
+		{
+			const storage = createMemoryStorage();
+			const d = createAsyncSendComposerDriver(storage);
+			d.typeDraft("无回复消息");
+			d.addAttachment(
+				{ type: "image", url: "https://cdn/a.webp", name: "a.webp", size: 100 },
+				{ fileName: "a.png", prefer: "waline" },
+			);
+			const sendPromise = d.startSend(true);
+			// Mid-upload, user clicks Reply on msg-new
+			d.setReplyingTo("msg-new");
+			d.uploadQueue[0].deferred.resolve({
+				type: "image",
+				url: "https://cdn/a-orig.png",
+				name: "a.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise, true);
+			assert.equal(d.state.replyingToUid, "msg-new");
+			assert.equal(d.state.onClearReplyCalls, 0);
+			assert.equal(d.state.imageQuality, "compressed");
+
+			// Now re-enable original quality, send while replying to msg-new, and switch reply target to msg-other mid-upload
+			d.setImageQuality("original");
+			d.typeDraft("回复 msg-new");
+			d.addAttachment(
+				{ type: "image", url: "https://cdn/b.webp", name: "b.webp", size: 100 },
+				{ fileName: "b.png", prefer: "waline" },
+			);
+			const sendPromise2 = d.startSend(true);
+			d.setReplyingTo("msg-other");
+			d.uploadQueue[1].deferred.resolve({
+				type: "image",
+				url: "https://cdn/b-orig.png",
+				name: "b.png",
+				size: 500,
+			});
+			assert.equal(await sendPromise2, true);
+			assert.equal(d.state.replyingToUid, "msg-other");
+			assert.equal(d.state.onClearReplyCalls, 0);
+
+			// Finally send while replying to msg-other without switching -> SHOULD clear reply
+			d.typeDraft("真正发给 msg-other");
+			assert.equal(await d.startSend(true), true);
+			assert.equal(d.state.replyingToUid, "");
+			assert.equal(d.state.onClearReplyCalls, 1);
+		}
+
+		// Verify mention entity signature sensitivity in buildChatDraftTextSignature
+		assert.notEqual(
+			buildChatDraftTextSignature({
+				content: "@Alice hi",
+				mentionEntities: [{ offset: 0, length: 6, userKey: "u:alice1" }],
+			}),
+			buildChatDraftTextSignature({
+				content: "@Alice hi",
+				mentionEntities: [{ offset: 0, length: 6, userKey: "u:alice2" }],
+			}),
+		);
+	});
+
+	it("F06 counterexamples (9-11): same-room/same-thread first login preserves & claims; cross-room (assistant -> chat) and cross-thread first login return login-switch-scope without overwriting target draft; same-room login while editing returns noop", () => {
+		// 9. Same-room and same-thread first login preserve and claim
+		assert.deepEqual(
+			resolveComposerScopeTransition(
+				{ ownerKey: "", roomId: "chat", threadUid: "" },
+				{ ownerKey: "waline:userA", roomId: "chat", threadUid: "" },
+				{ hasUnsavedComposerContent: true, isEditing: false },
+			),
+			{
+				kind: "login-preserve-and-claim",
+				scope: { ownerKey: "waline:userA", roomId: "chat", threadUid: "" },
+			},
+		);
+		assert.deepEqual(
+			resolveComposerScopeTransition(
+				{ ownerKey: "", roomId: "chat", threadUid: "root_1" },
+				{ ownerKey: "waline:userA", roomId: "chat", threadUid: "root_1" },
+				{ hasUnsavedComposerContent: true, isEditing: false },
+			),
+			{
+				kind: "login-preserve-and-claim",
+				scope: {
+					ownerKey: "waline:userA",
+					roomId: "chat",
+					threadUid: "root_1",
+				},
+			},
+		);
+
+		// 10a. Cross-room first login (""|assistant -> U|chat via room:init or auth:ok) returns login-switch-scope and preserves target room's saved draft
+		const storage = createMemoryStorage();
+		writeScopedRoomDraft(
+			"waline:userA",
+			"chat",
+			{ content: "userA 在闲聊房的既有草稿", mentionEntities: [] },
+			storage,
+		);
+		const crossRoomAction = resolveComposerScopeTransition(
+			{ ownerKey: "", roomId: "assistant", threadUid: "" },
+			{ ownerKey: "waline:userA", roomId: "chat", threadUid: "" },
+			{ hasUnsavedComposerContent: true, isEditing: false },
+		);
+		assert.deepEqual(crossRoomAction, {
+			kind: "login-switch-scope",
+			prevScope: { ownerKey: "", roomId: "assistant", threadUid: "" },
+			nextScope: { ownerKey: "waline:userA", roomId: "chat", threadUid: "" },
+		});
+		// Target room draft must NEVER be overwritten and loads cleanly
+		assert.deepEqual(
+			readScopedRoomDraft(
+				crossRoomAction.nextScope.ownerKey,
+				crossRoomAction.nextScope.roomId,
+				storage,
+			),
+			{ content: "userA 在闲聊房的既有草稿", mentionEntities: [] },
+		);
+
+		// 10b. Cross-thread first login (""|chat|t1 -> U|chat|t2) returns login-switch-scope
+		assert.deepEqual(
+			resolveComposerScopeTransition(
+				{ ownerKey: "", roomId: "chat", threadUid: "t1" },
+				{ ownerKey: "waline:userA", roomId: "chat", threadUid: "t2" },
+				{ hasUnsavedComposerContent: true, isEditing: false },
+			),
+			{
+				kind: "login-switch-scope",
+				prevScope: { ownerKey: "", roomId: "chat", threadUid: "t1" },
+				nextScope: {
+					ownerKey: "waline:userA",
+					roomId: "chat",
+					threadUid: "t2",
+				},
+			},
+		);
+
+		// 10c. Thread reply scope transition (ChatThreadView production function)
+		assert.deepEqual(
+			resolveThreadReplyScopeTransition(
+				{ ownerKey: "", roomId: "chat", rootUid: "r1" },
+				{ ownerKey: "waline:userA", roomId: "chat", rootUid: "r1" },
+			),
+			{ kind: "login-claim-or-restore" },
+		);
+		assert.deepEqual(
+			resolveThreadReplyScopeTransition(
+				{ ownerKey: "", roomId: "assistant", rootUid: "r1" },
+				{ ownerKey: "waline:userA", roomId: "chat", rootUid: "r1" },
+			),
+			{ kind: "login-reset-and-restore" },
+		);
+		assert.deepEqual(
+			resolveThreadReplyScopeTransition(
+				{ ownerKey: "", roomId: "chat", rootUid: "r1" },
+				{ ownerKey: "waline:userA", roomId: "chat", rootUid: "r2" },
+			),
+			{ kind: "login-reset-and-restore" },
+		);
+		assert.deepEqual(
+			resolveThreadReplyScopeTransition(
+				{ ownerKey: "waline:userA", roomId: "chat", rootUid: "r1" },
+				{ ownerKey: "", roomId: "chat", rootUid: "r1" },
+			),
+			{ kind: "logout-clear", prevOwnerKey: "waline:userA" },
+		);
+		assert.deepEqual(
+			resolveThreadReplyScopeTransition(
+				{ ownerKey: "waline:userA", roomId: "chat", rootUid: "r1" },
+				{ ownerKey: "waline:userB", roomId: "chat", rootUid: "r1" },
+			),
+			{ kind: "switch-clear-and-restore", prevOwnerKey: "waline:userA" },
+		);
+
+		// 11. Same-room first login while editing prioritizes isEditing -> returns noop (even with unsaved content!)
+		assert.deepEqual(
+			resolveComposerScopeTransition(
+				{ ownerKey: "", roomId: "chat", threadUid: "" },
+				{ ownerKey: "waline:userA", roomId: "chat", threadUid: "" },
+				{ hasUnsavedComposerContent: true, isEditing: true },
+			),
+			{ kind: "noop" },
+		);
+
+		// Static production wiring checks across ChatComposer, ChatWindow, and ChatThreadView
+		const composerSrc = fs.readFileSync(
+			path.join(
+				ROOT_DIR,
+				"src/components/pages/chat/window/ChatComposer.svelte",
+			),
+			"utf8",
+		);
+		assert.ok(
+			composerSrc.includes("validateInflightSendBatch(") &&
+				composerSrc.includes("reconcilePostSendComposerState(") &&
+				composerSrc.includes("shouldCancelInflightSendBatch(") &&
+				composerSrc.includes("advanceTextDraftRevision(") &&
+				composerSrc.includes("createPendingAttachmentLocalId()"),
+			"ChatComposer.svelte must wire all production F05 helpers from chatDraftScope.ts.",
+		);
+		assert.ok(
+			composerSrc.includes("{#each pendingImages as att (att.localId)}"),
+			"ChatComposer.svelte must key pendingImages by stable att.localId (C-5).",
+		);
+		assert.ok(
+			composerSrc.includes('action.kind === "login-switch-scope"'),
+			"ChatComposer.svelte must handle login-switch-scope with transient sweep and isolated load.",
+		);
+
+		const windowSrc = fs.readFileSync(
+			path.join(ROOT_DIR, "src/components/pages/chat/ChatWindow.svelte"),
+			"utf8",
+		);
+		assert.ok(
+			windowSrc.includes("isEditingSeed: true"),
+			"ChatWindow.svelte handleStartEdit must pass { isEditingSeed: true } to setInputDraft (C-5).",
+		);
+
+		const threadSrc = fs.readFileSync(
+			path.join(ROOT_DIR, "src/components/pages/chat/ChatThreadView.svelte"),
+			"utf8",
+		);
+		assert.ok(
+			threadSrc.includes("isEditingSeed: true") &&
+				threadSrc.includes("resolveThreadReplyScopeTransition(") &&
+				threadSrc.includes("lastThreadScope"),
+			"ChatThreadView.svelte must pass { isEditingSeed: true } and guard first-login reply claim with lastThreadScope.",
 		);
 	});
 });

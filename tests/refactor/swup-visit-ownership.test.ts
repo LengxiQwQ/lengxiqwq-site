@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import vm from "node:vm";
+import { compileModule } from "svelte/compiler";
+import * as svelteClient from "svelte/internal/client";
 import ts from "typescript";
 import * as homeFeedStateMod from "../../src/core/homeFeedState";
 import * as pageDescriptorMod from "../../src/core/pageDescriptor";
@@ -495,13 +497,22 @@ describe("P0-05 / P0-09 / P0-A: Committed Pathname, Firefly Layout Contract & Un
 	});
 });
 
+class FakeSwupLocation extends URL {
+	get url(): string {
+		return this.pathname + this.search;
+	}
+}
+
 function createStateRuntimeHarness(initialHref: string) {
 	const attrs = new Map<string, string>();
 	const classes = new Set<string>();
 	const storage = new Map<string, string>();
 	let storageWriteCount = 0;
 	let currentHref = initialHref;
+	let historyState: unknown = null;
+	let swupLocation: FakeSwupLocation | null = new FakeSwupLocation(initialHref);
 	const replaceStateCalls: string[] = [];
+	const replaceStateRecords: Array<{ state: unknown; url: string }> = [];
 	const scrollToCalls: Array<{ top?: number; behavior?: string }> = [];
 	const dispatchedEvents: Array<{ type: string; detail: unknown }> = [];
 	let currentScrollY = 0;
@@ -549,6 +560,9 @@ function createStateRuntimeHarness(initialHref: string) {
 		get search() {
 			return new URL(currentHref).search;
 		},
+		get hash() {
+			return new URL(currentHref).hash;
+		},
 		setHref(nextHref: string) {
 			currentHref = nextHref;
 		},
@@ -568,10 +582,20 @@ function createStateRuntimeHarness(initialHref: string) {
 	const fakeWindow = {
 		location: fakeLocation,
 		localStorage: fakeLocalStorage,
+		get swup() {
+			return swupLocation ? { location: swupLocation } : undefined;
+		},
 		history: {
-			state: null,
-			replaceState: (_state: unknown, _title: string, nextUrl: string) => {
+			get state() {
+				return historyState;
+			},
+			set state(val: unknown) {
+				historyState = val;
+			},
+			replaceState: (state: unknown, _title: string, nextUrl: string) => {
+				historyState = state;
 				replaceStateCalls.push(nextUrl);
+				replaceStateRecords.push({ state, url: nextUrl });
 				currentHref = new URL(nextUrl, currentHref).toString();
 			},
 		},
@@ -685,6 +709,9 @@ function createStateRuntimeHarness(initialHref: string) {
 			return {
 				shellDataStore: shellDataStoreState,
 				ensureShellDataLoaded: async () => {
+					if (shellDataStoreState.data && shellDataStoreState.hasFullSlices) {
+						return shellDataStoreState.data;
+					}
 					ensureShellDataCalls += 1;
 					const resolved = ensureShellDataFactory
 						? await ensureShellDataFactory()
@@ -757,7 +784,11 @@ function createStateRuntimeHarness(initialHref: string) {
 			setHomeTheme: (
 				themeId: string,
 				sameFamily?: boolean,
-				opts?: { skipPersist?: boolean },
+				opts?: {
+					skipPersist?: boolean;
+					fromCrossPageCommit?: boolean;
+					isLocalUserSelection?: boolean;
+				},
 			) => void;
 			switchHomeThemeWithStatus: (
 				themeId: string,
@@ -767,6 +798,10 @@ function createStateRuntimeHarness(initialHref: string) {
 					fromRouteSync?: boolean;
 				},
 			) => Promise<string>;
+			syncThemeSelectionFromStorageEvent: (rawValue: string | null) => string;
+			stripConflictingThemeParamFromCommittedHistory: (
+				canonicalId: string,
+			) => boolean;
 			getStoredHomeTheme: () => string;
 		},
 		attrs,
@@ -776,6 +811,15 @@ function createStateRuntimeHarness(initialHref: string) {
 			storageWriteCount = 0;
 		},
 		replaceStateCalls,
+		replaceStateRecords,
+		getHistoryState: () => historyState,
+		setHistoryState: (val: unknown) => {
+			historyState = val;
+		},
+		getSwupLocation: () => swupLocation,
+		setSwupLocation: (href: string | null) => {
+			swupLocation = href ? new FakeSwupLocation(href) : null;
+		},
 		scrollToCalls,
 		setScrollY: (y: number) => {
 			currentScrollY = y;
@@ -1125,7 +1169,11 @@ describe("R02 D4 & D5: External ?theme= Boundary, Safe replaceState, BFCache & P
 			homeFeedStateMod.setPendingThemeSwitchAnchor({
 				postId: "post-21",
 				relativeOffsetPx: 140,
-				filterSig: "||latest",
+				filterSig: homeFeedStateMod.buildHomeFeedFilterSig(
+					null,
+					null,
+					"latest",
+				),
 				targetFamily: "macaron",
 				pageInstanceId: 1,
 			});
@@ -1166,7 +1214,7 @@ describe("R02 D4 & D5: External ?theme= Boundary, Safe replaceState, BFCache & P
 		);
 		assert.equal(
 			swupSrc.includes(
-				"syncHomeThemeForRoute(targetUrl, { intentSeqAtVisitStart })",
+				"syncHomeThemeForRoute(routeSyncUrl, { intentSeqAtVisitStart })",
 			),
 			true,
 		);
@@ -1196,5 +1244,1611 @@ describe("R02 D4 & D5: External ?theme= Boundary, Safe replaceState, BFCache & P
 			runtimeSrc.includes("normalizeRoutePathname(committed)"),
 			true,
 		);
+	});
+});
+
+describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Precedence & Same-Path Popstate Guard", () => {
+	it("Counterexample 1: shallow-copies Swup history.state.url (with #hash), updates read-only swup.location via href, and prevents Back resurrection", async () => {
+		const initialHref =
+			"https://example.com/posts/hello/?theme=classic-firefly&keep=1#sec-2";
+		const h = createStateRuntimeHarness(initialHref);
+		try {
+			selectionStoreMod.setCommittedPathname(
+				"/posts/hello/?theme=classic-firefly&keep=1#sec-2",
+			);
+			selectionStoreMod.setCommittedThemeId("classic-firefly");
+			h.attrs.set("data-home-theme", "classic-firefly");
+			h.attrs.set("data-site-theme", "classic-firefly");
+			h.shellDataStoreState.data = { posts: [] };
+			h.shellDataStoreState.hasFullSlices = true;
+			h.shellDataStoreState.status = "ready";
+
+			// Freeze original history.state to prove we shallow-copy rather than mutating in place
+			const originalState = Object.freeze({
+				url: "/posts/hello/?theme=classic-firefly&keep=1#sec-2",
+				random: 0.42,
+				source: "swup",
+				index: 3,
+				customPlugin: "kept",
+			});
+			h.setHistoryState(originalState);
+			h.setSwupLocation(initialHref);
+
+			const status =
+				await h.state.switchHomeThemeWithStatus("theme-ocean-soda");
+			assert.equal(status, "switched");
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "theme-ocean-soda");
+			assert.equal(h.replaceStateRecords.length, 1);
+
+			const updatedState = h.getHistoryState() as Record<string, unknown>;
+			assert.notEqual(
+				updatedState,
+				originalState,
+				"must shallow-copy history.state instead of mutating frozen state",
+			);
+			assert.equal(updatedState.url, "/posts/hello/?keep=1#sec-2");
+			assert.equal(updatedState.random, 0.42);
+			assert.equal(updatedState.source, "swup");
+			assert.equal(updatedState.index, 3);
+			assert.equal(updatedState.customPlugin, "kept");
+			assert.equal(
+				h.fakeLocation.href,
+				"https://example.com/posts/hello/?keep=1#sec-2",
+			);
+			assert.equal(selectionStoreMod.getCommittedSearch(), "?keep=1");
+
+			// Swup 4.9.2 Location extends URL with read-only .url getter -> updated safely via .href
+			const swupLoc = h.getSwupLocation();
+			assert.ok(swupLoc);
+			assert.equal(
+				swupLoc.href,
+				"https://example.com/posts/hello/?keep=1#sec-2",
+			);
+			assert.equal(swupLoc.url, "/posts/hello/?keep=1");
+			assert.equal(swupLoc.hash, "#sec-2");
+
+			// Simulate forward visit to /about/, then browser Back reading event.state.url (Swup handlePopState)
+			const savedBackUrl = updatedState.url as string;
+			h.fakeLocation.setHref("https://example.com/about/");
+			h.state.syncHomeThemeForRoute("/about/");
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "theme-ocean-soda");
+
+			h.fakeLocation.setHref(
+				new URL(savedBackUrl, "https://example.com").toString(),
+			);
+			h.state.syncHomeThemeForRoute(savedBackUrl);
+			assert.equal(
+				selectionStoreMod.getCommittedThemeId(),
+				"theme-ocean-soda",
+				"Back navigation using Swup history.state.url must NOT resurrect classic-firefly",
+			);
+			assert.equal(h.attrs.get("data-home-theme"), "theme-ocean-soda");
+		} finally {
+			h.cleanup();
+		}
+	});
+
+	it("Counterexample 2: strips stale conflicting ?theme= and updates Swup state.url when local user switch commits BEFORE content:replace", async () => {
+		const h = createStateRuntimeHarness("https://example.com/");
+		try {
+			selectionStoreMod.setCommittedPathname("/");
+			selectionStoreMod.setCommittedThemeId("macaron-journal");
+			h.attrs.set("data-home-theme", "macaron-journal");
+			h.attrs.set("data-site-theme", "macaron-journal");
+			h.shellDataStoreState.data = { posts: [] };
+			h.shellDataStoreState.hasFullSlices = true;
+			h.shellDataStoreState.status = "ready";
+
+			const seqAtVisitStart = selectionStoreMod.getSelectionIntentSeq();
+			// Swup speculatively updates window.location & history.state BEFORE content:replace
+			const targetHref =
+				"https://example.com/posts/a/?theme=classic-firefly&keep=1#h2";
+			h.fakeLocation.setHref(targetHref);
+			h.setHistoryState({
+				url: "/posts/a/?theme=classic-firefly&keep=1#h2",
+				random: 0.77,
+				source: "swup",
+				index: 5,
+			});
+			h.setSwupLocation(targetHref);
+
+			// User manually switches theme BEFORE content:replace commits the new route
+			const status =
+				await h.state.switchHomeThemeWithStatus("theme-ocean-soda");
+			assert.equal(status, "switched");
+			assert.equal(
+				h.replaceStateCalls.length,
+				0,
+				"must not replaceState on speculative URL before content:replace commits",
+			);
+			assert.equal(
+				selectionStoreMod.getCommittedThemeMeta().source,
+				"local-user",
+			);
+			assert.ok(
+				selectionStoreMod.getCommittedThemeMeta().intentSeq > seqAtVisitStart,
+			);
+
+			// Now content:replace runs syncHomeThemeForRoute
+			selectionStoreMod.bumpPageInstance();
+			h.state.syncHomeThemeForRoute(
+				"/posts/a/?theme=classic-firefly&keep=1#h2",
+				{ intentSeqAtVisitStart: seqAtVisitStart },
+			);
+
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "theme-ocean-soda");
+			assert.equal(h.attrs.get("data-home-theme"), "theme-ocean-soda");
+			assert.equal(h.replaceStateRecords.length, 1);
+			assert.equal(
+				h.fakeLocation.href,
+				"https://example.com/posts/a/?keep=1#h2",
+			);
+			assert.equal(selectionStoreMod.getCommittedSearch(), "?keep=1");
+			const stateAfterSwap = h.getHistoryState() as Record<string, unknown>;
+			assert.equal(stateAfterSwap.url, "/posts/a/?keep=1#h2");
+			assert.equal(stateAfterSwap.index, 5);
+			assert.equal(
+				h.getSwupLocation()?.href,
+				"https://example.com/posts/a/?keep=1#h2",
+			);
+		} finally {
+			h.cleanup();
+		}
+	});
+
+	it("Counterexample 2b (R-C03-B3A P1-1 & P1-2): unified decision truth table for unchanged local click, cross-tab storage sync, failed switch, local-then-storage, and async external boundary", async () => {
+		// Sub-case A: user re-clicks currently active theme ("unchanged") mid-visit -> marks local-user commit & strips conflicting ?theme=
+		const hA = createStateRuntimeHarness("https://example.com/");
+		try {
+			selectionStoreMod.setCommittedPathname("/");
+			selectionStoreMod.setCommittedThemeId("macaron-journal", "init", 0);
+			hA.attrs.set("data-home-theme", "macaron-journal");
+			hA.attrs.set("data-site-theme", "macaron-journal");
+
+			const seqAtVisitStart = selectionStoreMod.getSelectionIntentSeq();
+			const targetHref =
+				"https://example.com/posts/b/?theme=classic-firefly&k=2#top";
+			hA.fakeLocation.setHref(targetHref);
+			hA.setHistoryState({
+				url: "/posts/b/?theme=classic-firefly&k=2#top",
+				random: 0.11,
+				source: "swup",
+				index: 2,
+			});
+			hA.setSwupLocation(targetHref);
+
+			const unchangedStatus =
+				await hA.state.switchHomeThemeWithStatus("macaron-journal");
+			assert.equal(unchangedStatus, "unchanged");
+			assert.equal(
+				selectionStoreMod.getCommittedThemeMeta().source,
+				"local-user",
+			);
+			assert.ok(
+				selectionStoreMod.getCommittedThemeMeta().intentSeq > seqAtVisitStart,
+			);
+
+			hA.state.syncHomeThemeForRoute(
+				"/posts/b/?theme=classic-firefly&k=2#top",
+				{ intentSeqAtVisitStart: seqAtVisitStart },
+			);
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "macaron-journal");
+			assert.equal(hA.replaceStateRecords.length, 1);
+			assert.equal(
+				hA.fakeLocation.href,
+				"https://example.com/posts/b/?k=2#top",
+			);
+			assert.equal(
+				(hA.getHistoryState() as Record<string, unknown>).url,
+				"/posts/b/?k=2#top",
+			);
+		} finally {
+			hA.cleanup();
+		}
+
+		// Sub-case B (P1-1 Link B): cross-tab storage sync (skipPersist: true) mid-visit is NOT a local active choice ->
+		// explicit ?theme=classic-firefly link applies cleanly (zero URL-DOM split and zero replaceState for skipPersist)
+		const hB = createStateRuntimeHarness("https://example.com/");
+		try {
+			selectionStoreMod.setCommittedPathname("/");
+			selectionStoreMod.setCommittedThemeId("macaron-journal", "init", 0);
+			hB.attrs.set("data-home-theme", "macaron-journal");
+			hB.attrs.set("data-site-theme", "macaron-journal");
+			hB.shellDataStoreState.data = { posts: [] };
+			hB.shellDataStoreState.hasFullSlices = true;
+			hB.shellDataStoreState.status = "ready";
+
+			const seqAtVisitStart = selectionStoreMod.getSelectionIntentSeq();
+			const targetHref = "https://example.com/posts/c/?theme=classic-firefly";
+			hB.fakeLocation.setHref(targetHref);
+			hB.setHistoryState({
+				url: "/posts/c/?theme=classic-firefly",
+				random: 0.22,
+				source: "swup",
+				index: 3,
+			});
+
+			hB.state.syncThemeSelectionFromStorageEvent("theme-ocean-soda");
+			await new Promise((r) => setTimeout(r, 15));
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "theme-ocean-soda");
+			assert.equal(
+				selectionStoreMod.getCommittedThemeMeta().source,
+				"storage-sync",
+				"cross-tab skipPersist storage sync must record source='storage-sync', not 'local-user'",
+			);
+
+			hB.state.syncHomeThemeForRoute("/posts/c/?theme=classic-firefly", {
+				intentSeqAtVisitStart: seqAtVisitStart,
+			});
+			assert.equal(
+				selectionStoreMod.getCommittedThemeId(),
+				"classic-firefly",
+				"explicit ?theme= link must not split URL vs DOM after passive cross-tab storage sync",
+			);
+			assert.equal(hB.attrs.get("data-home-theme"), "classic-firefly");
+			assert.equal(
+				hB.replaceStateCalls.length,
+				0,
+				"passive cross-tab sync must never trigger replaceState on URL",
+			);
+		} finally {
+			hB.cleanup();
+		}
+
+		// Sub-case C (P1-1 Link A): failed local switch mid-visit clears activeLocalThemeIntentSeq ->
+		// explicit ?theme=classic-firefly link applies cleanly with ZERO URL-DOM split
+		const hC = createStateRuntimeHarness("https://example.com/archive/");
+		try {
+			selectionStoreMod.setCommittedPathname("/archive/");
+			selectionStoreMod.setCommittedThemeId("macaron-v01", "init", 0);
+			hC.attrs.set("data-home-theme", "macaron-v01");
+			hC.attrs.set("data-site-theme", "macaron-v01");
+			hC.setEnsureShellDataResult(null);
+
+			const seqAtVisitStart = selectionStoreMod.getSelectionIntentSeq();
+			const targetHref = "https://example.com/posts/d/?theme=classic-firefly";
+			hC.fakeLocation.setHref(targetHref);
+			hC.setHistoryState({
+				url: "/posts/d/?theme=classic-firefly",
+				random: 0.33,
+				source: "swup",
+				index: 4,
+			});
+
+			const failStatus =
+				await hC.state.switchHomeThemeWithStatus("macaron-journal");
+			assert.equal(failStatus, "failed");
+			assert.equal(selectionStoreMod.getActiveLocalThemeIntentSeq(), null);
+			assert.equal(selectionStoreMod.getCommittedThemeMeta().source, "init");
+
+			hC.state.syncHomeThemeForRoute("/posts/d/?theme=classic-firefly", {
+				intentSeqAtVisitStart: seqAtVisitStart,
+			});
+			assert.equal(
+				selectionStoreMod.getCommittedThemeId(),
+				"classic-firefly",
+				"failed local switch must not block explicit ?theme= link and leave URL-DOM mismatch",
+			);
+			assert.equal(hC.attrs.get("data-home-theme"), "classic-firefly");
+			assert.equal(
+				hC.replaceStateCalls.length,
+				0,
+				"failed switch must not trigger replaceState on URL",
+			);
+		} finally {
+			hC.cleanup();
+		}
+
+		// Sub-case D (P1-1 Link C): local commit THEN cross-tab storage sync before content:replace ->
+		// latest committed source is storage-sync, so content:replace must NOT strip URL for stale local seq
+		const hD = createStateRuntimeHarness("https://example.com/");
+		try {
+			selectionStoreMod.setCommittedPathname("/");
+			selectionStoreMod.setCommittedThemeId("macaron-journal", "init", 0);
+			hD.attrs.set("data-home-theme", "macaron-journal");
+			hD.attrs.set("data-site-theme", "macaron-journal");
+			hD.shellDataStoreState.data = { posts: [] };
+			hD.shellDataStoreState.hasFullSlices = true;
+			hD.shellDataStoreState.status = "ready";
+
+			const seqAtVisitStart = selectionStoreMod.getSelectionIntentSeq();
+			const targetHref =
+				"https://example.com/posts/f/?theme=classic-firefly&keep=1";
+			hD.fakeLocation.setHref(targetHref);
+			hD.setHistoryState({
+				url: "/posts/f/?theme=classic-firefly&keep=1",
+				random: 0.44,
+				source: "swup",
+				index: 5,
+			});
+
+			assert.equal(
+				await hD.state.switchHomeThemeWithStatus("theme-ocean-soda"),
+				"switched",
+			);
+			assert.equal(
+				selectionStoreMod.getCommittedThemeMeta().source,
+				"local-user",
+			);
+			hD.state.syncThemeSelectionFromStorageEvent("macaron-v01");
+			await new Promise((r) => setTimeout(r, 15));
+			assert.equal(
+				selectionStoreMod.getCommittedThemeMeta().source,
+				"storage-sync",
+			);
+
+			hD.state.syncHomeThemeForRoute("/posts/f/?theme=classic-firefly&keep=1", {
+				intentSeqAtVisitStart: seqAtVisitStart,
+			});
+			assert.equal(
+				hD.replaceStateCalls.length,
+				0,
+				"cross-tab storage-sync superseding local commit must not trigger replaceState",
+			);
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "classic-firefly");
+		} finally {
+			hD.cleanup();
+		}
+
+		// Sub-case E (P1-2 / C-7): async external boundary (non-fromRouteSync) MUST commit with source='external-url', NOT 'local-user'
+		const hE = createStateRuntimeHarness("https://example.com/archive/");
+		try {
+			selectionStoreMod.setCommittedPathname("/archive/");
+			selectionStoreMod.setCommittedThemeId("classic-firefly", "init", 0);
+			hE.attrs.set("data-home-theme", "classic-firefly");
+			hE.attrs.set("data-site-theme", "classic-firefly");
+
+			let resolveShellE!: (val: Record<string, unknown> | null) => void;
+			hE.setEnsureShellDataFactory(
+				() =>
+					new Promise<Record<string, unknown> | null>((res) => {
+						resolveShellE = res;
+					}),
+			);
+
+			const seqBeforeExternal = selectionStoreMod.getSelectionIntentSeq();
+			// Cold-start / non-Swup popstate boundary (fromRouteSync omitted) triggers async switch
+			hE.state.applyExternalThemeBoundary("/archive/?theme=macaron-journal");
+			assert.equal(
+				selectionStoreMod.getActiveLocalThemeIntentSeq(),
+				null,
+				"async external boundary must NOT mark activeLocalThemeIntentSeq",
+			);
+
+			resolveShellE({ posts: [] });
+			await new Promise((r) => setTimeout(r, 15));
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "macaron-journal");
+			assert.equal(
+				selectionStoreMod.getCommittedThemeMeta().source,
+				"external-url",
+				"async external boundary must commit with source='external-url' (C-7)",
+			);
+
+			// Subsequent soft-nav using seqBeforeExternal must NOT mistake that external boundary for a local choice
+			const nextHref = "https://example.com/posts/g/?theme=classic-firefly";
+			hE.fakeLocation.setHref(nextHref);
+			hE.setHistoryState({
+				url: "/posts/g/?theme=classic-firefly",
+				random: 0.55,
+				source: "swup",
+				index: 6,
+			});
+			hE.state.syncHomeThemeForRoute("/posts/g/?theme=classic-firefly", {
+				intentSeqAtVisitStart: seqBeforeExternal,
+			});
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "classic-firefly");
+			assert.equal(hE.replaceStateCalls.length, 0);
+		} finally {
+			hE.cleanup();
+		}
+	});
+
+	it("Counterexample 2c (C-7 decoupled flag): late async local switch committing AFTER content:replace strips ?theme= and updates Swup state.url", async () => {
+		const h = createStateRuntimeHarness("https://example.com/archive/");
+		try {
+			selectionStoreMod.setCommittedPathname("/archive/");
+			selectionStoreMod.setCommittedThemeId("classic-firefly");
+			h.attrs.set("data-home-theme", "classic-firefly");
+			h.attrs.set("data-site-theme", "classic-firefly");
+
+			let resolveShell!: (val: Record<string, unknown> | null) => void;
+			h.setEnsureShellDataFactory(
+				() =>
+					new Promise<Record<string, unknown> | null>((res) => {
+						resolveShell = res;
+					}),
+			);
+
+			const seqAtVisitStart = selectionStoreMod.getSelectionIntentSeq();
+			const targetHref =
+				"https://example.com/posts/e/?theme=classic-firefly&p=1#end";
+			h.fakeLocation.setHref(targetHref);
+			h.setHistoryState({
+				url: "/posts/e/?theme=classic-firefly&p=1#end",
+				random: 0.88,
+				source: "swup",
+				index: 6,
+			});
+			h.setSwupLocation(targetHref);
+
+			// User clicks macaron-journal mid-visit; shell data is still in flight
+			const pendingSwitch =
+				h.state.switchHomeThemeWithStatus("macaron-journal");
+
+			// content:replace arrives FIRST while pendingSwitch has NOT committed yet
+			selectionStoreMod.bumpPageInstance();
+			h.state.syncHomeThemeForRoute("/posts/e/?theme=classic-firefly&p=1#end", {
+				intentSeqAtVisitStart: seqAtVisitStart,
+			});
+			assert.equal(
+				h.replaceStateCalls.length,
+				0,
+				"content:replace must not strip ?theme= before pending local switch commits",
+			);
+
+			// Now late async local switch resolves and commits cross-page
+			resolveShell({ posts: [] });
+			const lateStatus = await pendingSwitch;
+			assert.equal(lateStatus, "switched");
+			assert.equal(selectionStoreMod.getCommittedThemeId(), "macaron-journal");
+			assert.equal(
+				selectionStoreMod.getCommittedThemeMeta().source,
+				"local-user",
+			);
+			assert.ok(
+				selectionStoreMod.getCommittedThemeMeta().intentSeq > seqAtVisitStart,
+				"cross-page local user commit must record local-user meta (C-7)",
+			);
+			assert.equal(h.replaceStateRecords.length, 1);
+			assert.equal(h.fakeLocation.href, "https://example.com/posts/e/?p=1#end");
+			assert.equal(
+				(h.getHistoryState() as Record<string, unknown>).url,
+				"/posts/e/?p=1#end",
+			);
+			assert.equal(
+				h.getSwupLocation()?.href,
+				"https://example.com/posts/e/?p=1#end",
+			);
+			const themeEv = h.dispatchedEvents.find(
+				(ev) => ev.type === themesRegistryMod.SITE_THEME_CHANGE_EVENT,
+			);
+			assert.equal(
+				(themeEv?.detail as { fromCrossPageCommit?: boolean } | undefined)
+					?.fromCrossPageCommit,
+				true,
+			);
+		} finally {
+			h.cleanup();
+		}
+	});
+
+	it("defers same-path different-search Swup popstate in themeRuntime.svelte.ts to Swup content:replace while handling non-Swup popstate", () => {
+		const runtimePath = path.join(
+			ROOT,
+			"src/components/home-themes/services/themeRuntime.svelte.ts",
+		);
+		const rawSrc = fs.readFileSync(runtimePath, "utf8");
+		const jsModule = ts.transpileModule(rawSrc, {
+			compilerOptions: {
+				module: ts.ModuleKind.ESNext,
+				target: ts.ScriptTarget.ES2022,
+			},
+		}).outputText;
+		const compiled = compileModule(jsModule, {
+			filename: runtimePath,
+			generate: "client",
+		});
+		const cjsCode = ts.transpileModule(compiled.js.code, {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+			},
+		}).outputText;
+
+		const g = globalThis as Record<string, unknown>;
+		const origWindow = g.window;
+		const origDocument = g.document;
+		const origRuntimeSymbol = (g as Record<symbol, unknown>)[
+			Symbol.for("lengxi.themeRuntime.v2")
+		];
+		const origHandlesSymbol = (g as Record<symbol, unknown>)[
+			Symbol.for("lengxi.themeRuntimeHandles.v1")
+		];
+
+		let winHref = "https://example.com/archive/?theme=macaron-journal";
+		const winListeners = new Map<string, Set<(ev: unknown) => void>>();
+		const docListeners = new Map<string, Set<(ev: unknown) => void>>();
+		const boundaryCalls: string[] = [];
+		const attrs = new Map<string, string>();
+		const classes = new Set<string>();
+
+		const fakeWindow = {
+			swup: { location: new FakeSwupLocation(winHref) },
+			location: {
+				get href() {
+					return winHref;
+				},
+				get pathname() {
+					return new URL(winHref).pathname;
+				},
+				get search() {
+					return new URL(winHref).search;
+				},
+			},
+			addEventListener: (type: string, fn: (ev: unknown) => void) => {
+				let set = winListeners.get(type);
+				if (!set) {
+					set = new Set();
+					winListeners.set(type, set);
+				}
+				set.add(fn);
+			},
+			removeEventListener: (type: string, fn: (ev: unknown) => void) => {
+				winListeners.get(type)?.delete(fn);
+			},
+			dispatchEvent: () => true,
+		};
+		const fakeDocument = {
+			documentElement: {
+				getAttribute: (k: string) => attrs.get(k) ?? null,
+				setAttribute: (k: string, v: string) => {
+					attrs.set(k, v);
+				},
+				classList: {
+					contains: (c: string) => classes.has(c),
+				},
+			},
+			addEventListener: (type: string, fn: (ev: unknown) => void) => {
+				let set = docListeners.get(type);
+				if (!set) {
+					set = new Set();
+					docListeners.set(type, set);
+				}
+				set.add(fn);
+			},
+			removeEventListener: (type: string, fn: (ev: unknown) => void) => {
+				docListeners.get(type)?.delete(fn);
+			},
+		};
+
+		try {
+			delete (g as Record<symbol, unknown>)[
+				Symbol.for("lengxi.themeRuntime.v2")
+			];
+			delete (g as Record<symbol, unknown>)[
+				Symbol.for("lengxi.themeRuntimeHandles.v1")
+			];
+			g.window = fakeWindow;
+			g.document = fakeDocument;
+			selectionStoreMod.getSelectionCoordinator().resetForTests();
+
+			const families = [FIREFLY_FAMILY, MACARON_FAMILY];
+			const options = PUBLIC_THEME_DECLARATIONS.map((decl) => {
+				const fam =
+					families.find((f) => f.id === decl.family) ?? MACARON_FAMILY;
+				return {
+					...decl,
+					chromeHost: fam.chromeHost,
+					hasCustomHomeFeed: fam.hasCustomHomeFeed,
+				};
+			});
+
+			const modExports: Record<string, unknown> = {};
+			const modObj = { exports: modExports };
+			const customRequire = (spec: string) => {
+				switch (spec) {
+					case "svelte":
+						return { untrack: <T>(fn: () => T) => fn() };
+					case "svelte/internal/client":
+						return svelteClient;
+					case "@/constants/constants":
+						return { DARK_MODE: "dark", LIGHT_MODE: "light" };
+					case "@/core/pageDescriptor":
+						return pageDescriptorMod;
+					case "@/core/selectionStore":
+						return selectionStoreMod;
+					case "@/core/siteActions":
+						return {
+							siteActions: { openSearch: () => {}, closeSearch: () => {} },
+						};
+					case "@/core/siteOverlayState.svelte":
+						return {
+							acquireDocumentScrollLock: () => () => {},
+							resetDocumentScrollLocks: () => {},
+							showSiteOverlayToast: () => {},
+						};
+					case "@/core/themeResolver":
+						return themeResolverMod;
+					case "@/utils/setting-utils":
+						return { setTheme: () => {} };
+					case "../macaron/motionPrefs":
+						return {
+							applyMotionPrefsToDom: () => {},
+							clearMotionPrefsFromDom: () => {},
+							readMotionPrefs: () => ({}),
+						};
+					case "../macaron/musicStore.svelte":
+						return {
+							createMusicBridge: () => ({
+								state: { playlist: [] },
+								mount: () => () => {},
+							}),
+						};
+					case "../macaron/zakkaSfx":
+						return {
+							loadZakkaSfxEnabled: () => false,
+							playZakkaSfx: () => {},
+							setZakkaSfxEnabled: () => {},
+						};
+					case "../registry":
+						return {
+							DEFAULT_HOME_THEME: "macaron-journal",
+							getCachedThemeSkin: () => null,
+							getHomeThemeMeta: (id: string) =>
+								options.find((o) => o.id === id) ?? options[0],
+							getRuntimeFamilyDefinitions: () => families,
+							HOME_THEME_CHANGE_EVENT:
+								themesRegistryMod.SITE_THEME_CHANGE_EVENT,
+							loadThemeSkin: async () => null,
+						};
+					case "../state":
+						return {
+							applyExternalThemeBoundary: (url: string) => {
+								boundaryCalls.push(url);
+								return "macaron-journal";
+							},
+							ensureThemeStorageSyncListener: () => {},
+							getStoredHomeTheme: () => "macaron-journal",
+							HOME_THEME_ROUTE_SYNC_EVENT:
+								themesRegistryMod.SITE_THEME_ROUTE_SYNC_EVENT,
+							readDeclaredPageHintFromDom: () => undefined,
+							syncThemeSelectionFromExternalBoundary: () => "macaron-journal",
+						};
+					default:
+						throw new Error(`Unexpected require in themeRuntime test: ${spec}`);
+				}
+			};
+
+			const fn = vm.runInThisContext(
+				`(function(exports, require, module) { ${cjsCode}\n})`,
+			);
+			fn(modExports, customRequire, modObj);
+
+			const runtimeMod = modObj.exports as {
+				retainThemeEnvSync: () => () => void;
+			};
+			const release = runtimeMod.retainThemeEnvSync();
+			const popHandlers = Array.from(winListeners.get("popstate") ?? []);
+			assert.equal(popHandlers.length, 1);
+			const firePopState = (state: unknown) => {
+				for (const handler of popHandlers) {
+					handler({ state });
+				}
+			};
+
+			// Case A: same-path different-search Swup popstate (swup.location.url !== currentSwupUrl) -> MUST defer to Swup content:replace!
+			winHref = "https://example.com/archive/?theme=classic-firefly";
+			firePopState({
+				source: "swup",
+				url: "/archive/?theme=classic-firefly",
+				random: 0.5,
+			});
+			assert.deepEqual(
+				boundaryCalls,
+				[],
+				"Swup-owned same-path different-search popstate must defer to Swup content:replace",
+			);
+			assert.equal(
+				selectionStoreMod.getCommittedSearch(),
+				"?theme=macaron-journal",
+				"committedSearch must remain unchanged before Swup content:replace commits",
+			);
+
+			// Case B (P1-3 Link A): pure #hash popstate (same path AND same search) -> MUST NOT replay applyExternalThemeBoundary
+			winHref = "https://example.com/archive/?theme=macaron-journal#sec-1";
+			firePopState({
+				source: "swup",
+				url: "/archive/?theme=macaron-journal#sec-1",
+				random: 0.51,
+			});
+			assert.deepEqual(
+				boundaryCalls,
+				[],
+				"pure #hash popstate must never replay stale ?theme= boundary",
+			);
+
+			// Case C (P1-3 Link B): Swup isSameResolvedUrl early-exit (swup.location.url === currentSwupUrl while committedSearch lagged behind) -> handled immediately without double-miss!
+			winHref = "https://example.com/archive/?theme=classic-firefly";
+			fakeWindow.swup.location = new FakeSwupLocation(winHref);
+			firePopState({
+				source: "swup",
+				url: "/archive/?theme=classic-firefly",
+				random: 0.52,
+			});
+			assert.deepEqual(
+				boundaryCalls,
+				["/archive/?theme=classic-firefly"],
+				"when swup.location.url already equals currentSwupUrl, onPopState must settle boundary instead of double-missing",
+			);
+			assert.equal(
+				selectionStoreMod.getCommittedSearch(),
+				"?theme=classic-firefly",
+			);
+
+			// Case D: cross-path popstate -> still deferred to Swup content:replace
+			winHref = "https://example.com/posts/other/?theme=classic-firefly";
+			firePopState({
+				source: "swup",
+				url: "/posts/other/?theme=classic-firefly",
+			});
+			assert.deepEqual(boundaryCalls, ["/archive/?theme=classic-firefly"]);
+			assert.equal(selectionStoreMod.getCommittedPathname(), "/archive/");
+
+			// Case E: non-Swup same-path different-search popstate (Swup skips it) -> handled immediately
+			winHref = "https://example.com/archive/?theme=theme-ocean-soda";
+			firePopState({ custom: true });
+			assert.deepEqual(boundaryCalls, [
+				"/archive/?theme=classic-firefly",
+				"/archive/?theme=theme-ocean-soda",
+			]);
+			assert.equal(
+				selectionStoreMod.getCommittedSearch(),
+				"?theme=theme-ocean-soda",
+			);
+
+			release();
+		} finally {
+			selectionStoreMod.getSelectionCoordinator().resetForTests();
+			if (origWindow === undefined) delete g.window;
+			else g.window = origWindow;
+			if (origDocument === undefined) delete g.document;
+			else g.document = origDocument;
+			if (origRuntimeSymbol === undefined) {
+				delete (g as Record<symbol, unknown>)[
+					Symbol.for("lengxi.themeRuntime.v2")
+				];
+			} else {
+				(g as Record<symbol, unknown>)[Symbol.for("lengxi.themeRuntime.v2")] =
+					origRuntimeSymbol;
+			}
+			if (origHandlesSymbol === undefined) {
+				delete (g as Record<symbol, unknown>)[
+					Symbol.for("lengxi.themeRuntimeHandles.v1")
+				];
+			} else {
+				(g as Record<symbol, unknown>)[
+					Symbol.for("lengxi.themeRuntimeHandles.v1")
+				] = origHandlesSymbol;
+			}
+		}
+	});
+
+	it("R03 Batch 3b-Core (F09/F10/C-2/C-8a): enforces single alignment owner, same-page history consumption, offscreen /3/ zero-scroll handoff, and C-2 visit:start historyIndex isolation", async () => {
+		// 1. Switching from Firefly home (/ with visible post-08) into custom home feed (macaron-journal)
+		//    must NOT perform competing window.scrollTo in state.ts and MUST mark current page history consumed (C-8a)
+		const h1 = createStateRuntimeHarness("https://example.com/");
+		try {
+			selectionStoreMod.setCommittedPathname("/");
+			selectionStoreMod.setCommittedThemeId("classic-firefly", "init", 0);
+			h1.attrs.set("data-home-theme", "classic-firefly");
+			h1.attrs.set("data-site-theme", "classic-firefly");
+			h1.shellDataStoreState.data = { posts: [] };
+			h1.shellDataStoreState.hasFullSlices = true;
+			h1.shellDataStoreState.status = "ready";
+			h1.setLoadComponentResult({ mockComp: true });
+			h1.cachedComponents.add("macaron-journal");
+			h1.setScrollY(620);
+
+			// Seed an unconsumed history entry on current page instance 1
+			homeFeedStateMod.saveHomeFeedHistoryEntry({
+				historyIndex: 2,
+				pathname: "/",
+				familyId: "macaron",
+				page: 3,
+				selectedCategory: null,
+				selectedTag: null,
+				sortBy: "latest",
+				viewMode: "list",
+				anchorPostId: "post-15",
+				anchorOffsetPx: 120,
+			});
+			homeFeedStateMod.setCurrentHomeFeedNavigation({
+				pageInstanceId: 1,
+				entryReason: "history",
+				historyIndex: 2,
+			});
+
+			// Inject a visible post-08 card into document
+			const docObj = (globalThis as Record<string, unknown>).document as {
+				querySelectorAll: (sel: string) => unknown[];
+			};
+			docObj.querySelectorAll = (sel: string) =>
+				sel === "[data-post-id]"
+					? [
+							{
+								getAttribute: (name: string) =>
+									name === "data-post-id" ? "post-08" : null,
+								getBoundingClientRect: () => ({
+									top: 180,
+									bottom: 380,
+									width: 320,
+									height: 200,
+								}),
+							},
+						]
+					: [];
+
+			const status =
+				await h1.state.switchHomeThemeWithStatus("macaron-journal");
+			assert.equal(status, "switched");
+			assert.equal(
+				homeFeedStateMod.getCurrentHomeFeedNavigation().historyEntryConsumed,
+				true,
+				"same-page theme switch must mark historyEntryConsumed=true (C-8a)",
+			);
+			assert.equal(
+				homeFeedStateMod.consumeHomeFeedHistoryEntryForPage(1, "/", "macaron"),
+				null,
+			);
+			const pending = homeFeedStateMod.peekPendingThemeSwitchAnchor();
+			assert.ok(pending);
+			assert.equal(pending.postId, "post-08");
+			assert.equal(pending.relativeOffsetPx, 180);
+			assert.deepEqual(
+				h1.scrollToCalls,
+				[],
+				"state.ts must cede sole alignment ownership to custom home feed when pending anchor has numeric offset (F10)",
+			);
+		} finally {
+			h1.cleanup();
+		}
+
+		// 2. Switching from /3/ at scrollY=0 (all cards offscreen under Hero) into macaron-journal
+		//    captures first post ID with relativeOffsetPx=null for page conversion ONLY and zero scrollTo
+		const h2 = createStateRuntimeHarness("https://example.com/3/");
+		try {
+			selectionStoreMod.setCommittedPathname("/3/");
+			selectionStoreMod.setCommittedThemeId("classic-firefly", "init", 0);
+			h2.attrs.set("data-home-theme", "classic-firefly");
+			h2.attrs.set("data-site-theme", "classic-firefly");
+			h2.shellDataStoreState.data = { posts: [] };
+			h2.shellDataStoreState.hasFullSlices = true;
+			h2.shellDataStoreState.status = "ready";
+			h2.setLoadComponentResult({ mockComp: true });
+			h2.cachedComponents.add("macaron-journal");
+			h2.setScrollY(0);
+
+			const docObj = (globalThis as Record<string, unknown>).document as {
+				querySelectorAll: (sel: string) => unknown[];
+			};
+			docObj.querySelectorAll = (sel: string) =>
+				sel === "[data-post-id]"
+					? [
+							{
+								getAttribute: (name: string) =>
+									name === "data-post-id" ? "post-21" : null,
+								getBoundingClientRect: () => ({
+									top: 980,
+									bottom: 1180,
+									width: 320,
+									height: 200,
+								}),
+							},
+						]
+					: [];
+
+			const status =
+				await h2.state.switchHomeThemeWithStatus("macaron-journal");
+			assert.equal(status, "switched");
+			const pending = homeFeedStateMod.peekPendingThemeSwitchAnchor();
+			assert.ok(pending);
+			assert.equal(pending.postId, "post-21");
+			assert.equal(pending.relativeOffsetPx, null);
+			assert.deepEqual(h2.scrollToCalls, []);
+		} finally {
+			h2.cleanup();
+		}
+
+		// 3. Static C-2 & F09 guard on swup-transitions.ts: visit:start MUST write to leavingNav.historyIndex, NEVER window.history.state?.index
+		const swupSrc = fs.readFileSync(
+			path.join(ROOT, "src/utils/swup-transitions.ts"),
+			"utf8",
+		);
+		const visitStartBlock = swupSrc.match(
+			/window\.swup\.hooks\.on\(\s*"visit:start",[\s\S]*?window\.swup\.hooks\.on\(\s*"animation:out:start"/,
+		);
+		assert.ok(visitStartBlock);
+		const visitStartCode = visitStartBlock[0]
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/\/\/[^\n]*/g, "");
+		assert.equal(
+			visitStartCode.includes("getCurrentHomeFeedNavigation()"),
+			true,
+			"visit:start must read tracked leavingNav from homeFeedState (C-2)",
+		);
+		assert.equal(visitStartCode.includes("patchHomeFeedHistoryAnchor("), true);
+		assert.equal(
+			visitStartCode.includes("window.history.state") ||
+				visitStartCode.includes("readWindowHistoryIndex"),
+			false,
+			"visit:start must NEVER read window.history.state.index (already swapped on popstate, C-2)",
+		);
+
+		// 4. R-C03-B3B-CORE P0-1 & P1-1 & P2-1 guards on swup-transitions.ts:
+		//    hooks.replace("content:replace") commits bumpPageInstance + setCurrentHomeFeedNavigation + setCommittedPathname
+		//    synchronously right after defaultHandler (0 microtask gap ahead of cached <astro-island> hydration),
+		//    and registerSwupHooks recalibrates initial historyIndex on swup:enable.
+		const swupCode = swupSrc
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/\/\/[^\n]*/g, "");
+		assert.equal(
+			swupCode.includes('window.swup.hooks.replace(\n\t\t"content:replace",'),
+			true,
+			"swup-transitions must register hooks.replace('content:replace') to advance navigation state at 0-microtask gap (P0-1)",
+		);
+		const replaceBlock = swupCode.match(
+			/window\.swup\.hooks\.replace\(\s*"content:replace",[\s\S]*?return result;\s*\},?\s*\);/,
+		);
+		assert.ok(replaceBlock);
+		assert.ok(
+			replaceBlock[0].indexOf("defaultHandler(visit, args)") > -1 &&
+				replaceBlock[0].indexOf("defaultHandler(visit, args)") <
+					replaceBlock[0].indexOf("commitSwapNavigationState(visit)"),
+			"commitSwapNavigationState must run synchronously immediately after defaultHandler(visit, args) succeeds",
+		);
+		assert.equal(
+			swupCode.includes("syncInitialHomeFeedHistoryIndex("),
+			true,
+			"registerSwupHooks must recalibrate initial historyIndex on swup:enable (P1-1)",
+		);
+		assert.equal(
+			swupCode.includes('visit?.history?.action === "replace"'),
+			true,
+			"commitSwapNavigationState must forward historyAction='replace' to preserve browser Forward stack (P2-1)",
+		);
+
+		// 5. Runtime microtask race verification executing real compiled swup-transitions.ts:
+		//    proves cached <astro-island> hydrating at microtask 2 ALREADY sees bumped pageInstanceId,
+		//    history entryReason/historyIndex, and committedPathname BEFORE hooks.on("content:replace") at microtask 15,
+		//    while a throwing defaultHandler advances nothing, and delayed swup:enable recalibrates initial historyIndex.
+		const swupTranspiled = ts.transpileModule(swupSrc, {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+			},
+		}).outputText;
+
+		const g = globalThis as Record<string, unknown>;
+		const origWindow = g.window;
+		const origDocument = g.document;
+		try {
+			selectionStoreMod.getSelectionCoordinator().resetForTests();
+			homeFeedStateMod.resetHomeFeedState();
+
+			const hookOnHandlers = new Map<
+				string,
+				Array<(...a: unknown[]) => unknown>
+			>();
+			const hookBeforeHandlers = new Map<
+				string,
+				Array<(...a: unknown[]) => unknown>
+			>();
+			const hookReplaceHandlers = new Map<
+				string,
+				(...a: unknown[]) => unknown
+			>();
+			const docListeners = new Map<string, Set<(...a: unknown[]) => void>>();
+			const winListeners = new Map<string, Set<(...a: unknown[]) => void>>();
+			const classSet = new Set<string>();
+			let currentHistState: unknown = null;
+			let currentWinPath = "/3/";
+
+			const mockSwup = {
+				currentHistoryIndex: 3,
+				hooks: {
+					before: (name: string, fn: (...a: unknown[]) => unknown) => {
+						const arr = hookBeforeHandlers.get(name) ?? [];
+						arr.push(fn);
+						hookBeforeHandlers.set(name, arr);
+					},
+					on: (name: string, fn: (...a: unknown[]) => unknown) => {
+						const arr = hookOnHandlers.get(name) ?? [];
+						arr.push(fn);
+						hookOnHandlers.set(name, arr);
+					},
+					replace: (name: string, fn: (...a: unknown[]) => unknown) => {
+						hookReplaceHandlers.set(name, fn);
+					},
+				},
+			};
+
+			const fakeDocEl = {
+				classList: {
+					add: (c: string) => classSet.add(c),
+					remove: (c: string) => classSet.delete(c),
+					toggle: (c: string, force?: boolean) => {
+						const next = force ?? !classSet.has(c);
+						if (next) classSet.add(c);
+						else classSet.delete(c);
+						return next;
+					},
+					contains: (c: string) => classSet.has(c),
+				},
+				hasAttribute: () => false,
+				getAttribute: () => null,
+				setAttribute: () => {},
+				style: { setProperty: () => {}, removeProperty: () => {} },
+			};
+
+			const fakeWin: Record<string, unknown> = {
+				location: {
+					get pathname() {
+						return currentWinPath;
+					},
+					search: "",
+					href: "https://example.com/3/",
+				},
+				history: {
+					get state() {
+						return currentHistState;
+					},
+				},
+				innerWidth: 1280,
+				innerHeight: 800,
+				scrollTo: () => {},
+				setTimeout,
+				clearTimeout,
+				addEventListener: (t: string, fn: (...a: unknown[]) => void) => {
+					const s = winListeners.get(t) ?? new Set();
+					s.add(fn);
+					winListeners.set(t, s);
+				},
+				removeEventListener: (t: string, fn: (...a: unknown[]) => void) => {
+					winListeners.get(t)?.delete(fn);
+				},
+				dispatchEvent: () => true,
+			};
+
+			const fakeDoc = {
+				documentElement: fakeDocEl,
+				body: {
+					classList: { toggle: () => false, remove: () => {} },
+				},
+				getElementById: () => null,
+				querySelector: () => null,
+				querySelectorAll: () => [],
+				addEventListener: (t: string, fn: (...a: unknown[]) => void) => {
+					const s = docListeners.get(t) ?? new Set();
+					s.add(fn);
+					docListeners.set(t, s);
+				},
+				removeEventListener: (t: string, fn: (...a: unknown[]) => void) => {
+					docListeners.get(t)?.delete(fn);
+				},
+				dispatchEvent: () => true,
+			};
+
+			g.window = fakeWin;
+			g.document = fakeDoc;
+
+			const modExports: Record<string, unknown> = {};
+			const modObj = { exports: modExports };
+			const fn = vm.runInThisContext(
+				`(function(exports, require, module) { ${swupTranspiled}\n})`,
+			);
+			fn(
+				modExports,
+				(spec: string) => {
+					switch (spec) {
+						case "@/components/home-themes/registry":
+							return {
+								getHomeThemeMeta: () => ({
+									family: "macaron",
+									chromeHost: "persistent-slots",
+									hasCustomHomeFeed: true,
+								}),
+								HOME_THEME_CHANGE_EVENT:
+									themesRegistryMod.SITE_THEME_CHANGE_EVENT,
+							};
+						case "@/components/home-themes/routes":
+							return { isCustomThemeRoute: () => true };
+						case "@/components/home-themes/state":
+							return {
+								getStoredHomeTheme: () => "macaron-journal",
+								readDeclaredPageHintFromDom: () => undefined,
+								syncHomeThemeForRoute: () => {},
+							};
+						case "@/components/pages/chat/chatAppearance":
+							return {
+								applyChatAppearanceToDocument: () => {},
+								clearChatAppearanceFromDocument: () => {},
+								loadChatAppearanceSettings: () => ({}),
+							};
+						case "@/config":
+							return {
+								expressiveCodeConfig: { darkTheme: "d", lightTheme: "l" },
+								navbarMode: "fixed",
+								siteConfig: { themeColor: { defaultMode: "light" } },
+							};
+						case "@/core/homeFeedState":
+							return homeFeedStateMod;
+						case "@/core/pageDescriptor":
+							return pageDescriptorMod;
+						case "@/core/selectionStore":
+							return selectionStoreMod;
+						case "@/core/siteActions":
+							return {
+								closeAllSiteOverlays: () => {},
+								resetSiteChromeInert: () => {},
+							};
+						case "@/core/swupVisitGuard":
+							return {
+								createSwupVisitTracker,
+								SWUP_VISIT_ROLLBACK_EVENT,
+							};
+						case "@/utils/color-extract-utils":
+							return { applyCurrentWallpaperHue: async () => {} };
+						case "@/utils/content-overflow-utils":
+							return { scheduleContentOverflowEnhancements: () => {} };
+						case "@/utils/floating-panel-utils":
+							return { initializeFloatingPanels: () => {} };
+						case "@/utils/fullscreen-wallpaper-utils":
+							return {
+								syncFullscreenBlur: () => {},
+								syncFullscreenOverlays: () => {},
+								updateFullscreenTitleParallax: () => {},
+							};
+						case "@/utils/grid-layout-utils":
+							return {
+								updateMainGridCols: () => {},
+								updateSidebarComponentsVisibility: () => {},
+							};
+						case "@/utils/scroll-utils":
+							return {
+								revealClassicNavbarAndSyncScroll: () => {},
+								scrollFunction: () => {},
+								syncLastScrollTop: () => {},
+							};
+						case "@/utils/setting-utils":
+							return {
+								getDefaultHue: () => 250,
+								getPresetHueForWallpaper: () => undefined,
+								getStoredBannerCarouselEnabled: () => false,
+								getThemeHueMode: () => "preset",
+								normalizeWallpaperKey: (s: string) => s,
+								safeGetStorageItem: () => null,
+								setHue: () => {},
+								syncBannerHomeTextVisibility: () => {},
+								updateNavbarTransparency: () => {},
+							};
+						case "@/utils/swup-scroll-transition":
+							return {
+								cancelCenterContentLeaveAnimation: () => {},
+								cancelSwupNavScroll: () => {},
+								captureSwupPreSwapSnapshot: () => null,
+								playCenterContentEnterAnimation: () => {},
+								playCenterContentLeaveAnimation: () => {},
+								runSwupPostSwapScroll: () => {},
+								smoothScrollCurrentPageToTop: () => {},
+							};
+						case "@/utils/url-utils":
+							return {
+								pathsEqual: (a: string, b: string) =>
+									pageDescriptorMod.normalizeRoutePathname(a) ===
+									pageDescriptorMod.normalizeRoutePathname(b),
+								url: (p: string) => p,
+							};
+						case "@/utils/icon-loader":
+							return { initIconLoader: () => {} };
+						default:
+							throw new Error(
+								`Unexpected require in swup-transitions test: ${spec}`,
+							);
+					}
+				},
+				modObj,
+			);
+
+			const swupMod = modObj.exports as { setupSwupTransitions: () => void };
+			// (a) Cold start before new Swup(): window.swup absent, window.history.state = null -> defaults historyIndex=1
+			swupMod.setupSwupTransitions();
+			assert.equal(
+				homeFeedStateMod.getCurrentHomeFeedNavigation().historyIndex,
+				1,
+			);
+			homeFeedStateMod.saveHomeFeedHistoryEntry({
+				historyIndex: 1,
+				pathname: "/3/",
+				familyId: "macaron",
+				page: 5,
+				selectedCategory: null,
+				selectedTag: null,
+				sortBy: "latest",
+				viewMode: "list",
+				anchorPostId: "post-27",
+				anchorOffsetPx: 140,
+			});
+
+			// (b) Delayed swup:enable recalibrates initial historyIndex=3 & migrates saved entry from 1 -> 3 (P1-1)
+			fakeWin.swup = mockSwup;
+			currentHistState = { source: "swup", index: 3, url: "/3/" };
+			for (const listener of docListeners.get("swup:enable") ?? []) {
+				listener({});
+			}
+			assert.equal(
+				homeFeedStateMod.getCurrentHomeFeedNavigation().historyIndex,
+				3,
+			);
+			assert.equal(homeFeedStateMod.getHomeFeedHistoryEntry(3)?.page, 5);
+
+			// Move forward to /posts/a/ at index 4
+			const replaceHook = hookReplaceHandlers.get("content:replace");
+			assert.ok(replaceHook);
+			const visitForward = {
+				to: { url: "/posts/a/" },
+				history: { popstate: false, action: "push" },
+			};
+			currentWinPath = "/posts/a/";
+			currentHistState = { source: "swup", index: 4, url: "/posts/a/" };
+			replaceHook(visitForward, {}, () => true);
+			assert.equal(selectionStoreMod.getCommittedPathname(), "/posts/a/");
+			assert.equal(
+				homeFeedStateMod.getCurrentHomeFeedNavigation().historyIndex,
+				4,
+			);
+
+			// (c) Throwing defaultHandler MUST NOT advance pageInstanceId or committedPathname
+			const pageBeforeFail = selectionStoreMod.getCurrentPageInstanceId();
+			const badVisit = {
+				to: { url: "/broken/" },
+				history: { popstate: false },
+			};
+			assert.throws(
+				() =>
+					replaceHook(badVisit, {}, () => {
+						throw new Error("[swup] Container mismatch, aborting");
+					}),
+				/Container mismatch/,
+			);
+			assert.equal(
+				selectionStoreMod.getCurrentPageInstanceId(),
+				pageBeforeFail,
+			);
+			assert.equal(selectionStoreMod.getCommittedPathname(), "/posts/a/");
+
+			// (d) Back to /3/ (index 3): cached <astro-island> hydrates via microtasks BEFORE hooks.on("content:replace") runs!
+			const visitBack = {
+				to: { url: "/3/" },
+				history: { popstate: true },
+			};
+			currentWinPath = "/3/";
+			currentHistState = { source: "swup", index: 3, url: "/3/" };
+			let islandObservedPageId = 0;
+			let islandObservedPath = "";
+			let islandConsumedPage: number | null = null;
+			let islandHydrationPromise: Promise<void> = Promise.resolve();
+
+			replaceHook(visitBack, {}, () => {
+				// Simulate <astro-island> connectedCallback queuing cached import hydration microtasks
+				islandHydrationPromise = Promise.resolve()
+					.then(() => Promise.resolve())
+					.then(() => {
+						islandObservedPageId = selectionStoreMod.getCurrentPageInstanceId();
+						islandObservedPath = selectionStoreMod.getCommittedPathname();
+						islandConsumedPage =
+							homeFeedStateMod.consumeHomeFeedHistoryEntryForPage(
+								islandObservedPageId,
+								islandObservedPath,
+								"macaron",
+							)?.page ?? null;
+					});
+				return true;
+			});
+
+			// Await island hydration BEFORE hooks.on("content:replace") is even invoked!
+			await islandHydrationPromise;
+
+			assert.equal(
+				islandObservedPageId,
+				pageBeforeFail + 1,
+				"cached <astro-island> must already see bumped pageInstanceId before hooks.on('content:replace') (P0-1)",
+			);
+			assert.equal(islandObservedPath, "/3/");
+			assert.equal(
+				islandConsumedPage,
+				5,
+				"cached <astro-island> onMount must successfully consume history page 5 on Back (P0-1)",
+			);
+
+			// Late hooks.on("content:replace") runs afterwards and MUST NOT double-bump pageInstanceId
+			const onReplaceHandlers = hookOnHandlers.get("content:replace") ?? [];
+			for (const h of onReplaceHandlers) {
+				h(visitBack);
+			}
+			assert.equal(
+				selectionStoreMod.getCurrentPageInstanceId(),
+				pageBeforeFail + 1,
+				"hooks.on('content:replace') must not double-bump pageInstanceId already committed by hooks.replace",
+			);
+			await Promise.resolve();
+
+			// (e) R-C03-B3B-CORE-R2 P1-1 regression: real state.ts wired into swup-transitions.ts —
+			//     if an in-flight local switch commits & strips ?theme= in the microtask gap between
+			//     hooks.replace("content:replace") and hooks.on("content:replace"), hooks.on MUST pass
+			//     getCommittedUrl() rather than stale visit.to.url so committedSearch stays "?p=1" (never reverted to "?theme=...&p=1")!
+			const hReal = createStateRuntimeHarness("https://example.com/archive/");
+			try {
+				selectionStoreMod.setCommittedPathname("/archive/");
+				selectionStoreMod.setCommittedThemeId("classic-firefly", "init", 0);
+				hReal.attrs.set("data-home-theme", "classic-firefly");
+				hReal.attrs.set("data-site-theme", "classic-firefly");
+
+				let resolveShellGap!: (val: Record<string, unknown> | null) => void;
+				hReal.setEnsureShellDataFactory(
+					() =>
+						new Promise<Record<string, unknown> | null>((res) => {
+							resolveShellGap = res;
+						}),
+				);
+
+				const gapWin = (globalThis as Record<string, unknown>).window as Record<
+					string,
+					unknown
+				>;
+				const gapDoc = (globalThis as Record<string, unknown>)
+					.document as Record<string, unknown>;
+				const gapHookOn = new Map<
+					string,
+					Array<(...a: unknown[]) => unknown>
+				>();
+				const gapHookReplace = new Map<string, (...a: unknown[]) => unknown>();
+				const gapSwupObj = {
+					get location() {
+						return hReal.getSwupLocation();
+					},
+					currentHistoryIndex: 6,
+					hooks: {
+						before: () => {},
+						on: (name: string, cb: (...a: unknown[]) => unknown) => {
+							const arr = gapHookOn.get(name) ?? [];
+							arr.push(cb);
+							gapHookOn.set(name, arr);
+						},
+						replace: (name: string, cb: (...a: unknown[]) => unknown) => {
+							gapHookReplace.set(name, cb);
+						},
+					},
+				};
+				gapWin.setTimeout = () => 1;
+				gapWin.clearTimeout = () => {};
+				Object.defineProperty(gapWin, "swup", {
+					configurable: true,
+					get: () => gapSwupObj,
+				});
+				gapDoc.body = {
+					classList: { toggle: () => false, remove: () => {} },
+				};
+				gapDoc.querySelector = () => null;
+				(gapDoc.documentElement as Record<string, unknown>).style = {
+					setProperty: () => {},
+					removeProperty: () => {},
+				};
+
+				const swupExportsGap: Record<string, unknown> = {};
+				const swupModGap = { exports: swupExportsGap };
+				const fnGap = vm.runInThisContext(
+					`(function(exports, require, module) { ${swupTranspiled}\n})`,
+				);
+				fnGap(
+					swupExportsGap,
+					(spec: string) => {
+						if (spec === "@/components/home-themes/state") {
+							return {
+								getStoredHomeTheme: hReal.state.getStoredHomeTheme,
+								readDeclaredPageHintFromDom: () => undefined,
+								syncHomeThemeForRoute: hReal.state.syncHomeThemeForRoute,
+							};
+						}
+						if (spec === "@/components/home-themes/registry") {
+							return {
+								getHomeThemeMeta: () => ({
+									family: "macaron",
+									chromeHost: "persistent-slots",
+									hasCustomHomeFeed: true,
+								}),
+								HOME_THEME_CHANGE_EVENT:
+									themesRegistryMod.SITE_THEME_CHANGE_EVENT,
+							};
+						}
+						if (spec === "@/components/home-themes/routes") {
+							return { isCustomThemeRoute: () => true };
+						}
+						if (spec === "@/components/pages/chat/chatAppearance") {
+							return {
+								applyChatAppearanceToDocument: () => {},
+								clearChatAppearanceFromDocument: () => {},
+								loadChatAppearanceSettings: () => ({}),
+							};
+						}
+						if (spec === "@/config") {
+							return {
+								expressiveCodeConfig: { darkTheme: "d", lightTheme: "l" },
+								navbarMode: "fixed",
+								siteConfig: { themeColor: { defaultMode: "light" } },
+							};
+						}
+						if (spec === "@/core/homeFeedState") return homeFeedStateMod;
+						if (spec === "@/core/pageDescriptor") return pageDescriptorMod;
+						if (spec === "@/core/selectionStore") return selectionStoreMod;
+						if (spec === "@/core/siteActions") {
+							return {
+								closeAllSiteOverlays: () => {},
+								resetSiteChromeInert: () => {},
+							};
+						}
+						if (spec === "@/core/swupVisitGuard") {
+							return {
+								createSwupVisitTracker,
+								SWUP_VISIT_ROLLBACK_EVENT,
+							};
+						}
+						if (spec === "@/utils/color-extract-utils") {
+							return { applyCurrentWallpaperHue: async () => {} };
+						}
+						if (spec === "@/utils/content-overflow-utils") {
+							return { scheduleContentOverflowEnhancements: () => {} };
+						}
+						if (spec === "@/utils/floating-panel-utils") {
+							return { initializeFloatingPanels: () => {} };
+						}
+						if (spec === "@/utils/fullscreen-wallpaper-utils") {
+							return {
+								syncFullscreenBlur: () => {},
+								syncFullscreenOverlays: () => {},
+								updateFullscreenTitleParallax: () => {},
+							};
+						}
+						if (spec === "@/utils/grid-layout-utils") {
+							return {
+								updateMainGridCols: () => {},
+								updateSidebarComponentsVisibility: () => {},
+							};
+						}
+						if (spec === "@/utils/scroll-utils") {
+							return {
+								revealClassicNavbarAndSyncScroll: () => {},
+								scrollFunction: () => {},
+								syncLastScrollTop: () => {},
+							};
+						}
+						if (spec === "@/utils/setting-utils") {
+							return {
+								getDefaultHue: () => 250,
+								getPresetHueForWallpaper: () => undefined,
+								getStoredBannerCarouselEnabled: () => false,
+								getThemeHueMode: () => "preset",
+								normalizeWallpaperKey: (s: string) => s,
+								safeGetStorageItem: () => null,
+								setHue: () => {},
+								syncBannerHomeTextVisibility: () => {},
+								updateNavbarTransparency: () => {},
+							};
+						}
+						if (spec === "@/utils/swup-scroll-transition") {
+							return {
+								cancelCenterContentLeaveAnimation: () => {},
+								cancelSwupNavScroll: () => {},
+								captureSwupPreSwapSnapshot: () => null,
+								playCenterContentEnterAnimation: () => {},
+								playCenterContentLeaveAnimation: () => {},
+								runSwupPostSwapScroll: () => {},
+								smoothScrollCurrentPageToTop: () => {},
+							};
+						}
+						if (spec === "@/utils/url-utils") {
+							return {
+								pathsEqual: (a: string, b: string) =>
+									pageDescriptorMod.normalizeRoutePathname(a) ===
+									pageDescriptorMod.normalizeRoutePathname(b),
+								url: (p: string) => p,
+							};
+						}
+						if (spec === "@/utils/icon-loader") {
+							return { initIconLoader: () => {} };
+						}
+						throw new Error(`Unexpected require in gap test: ${spec}`);
+					},
+					swupModGap,
+				);
+				(
+					swupModGap.exports as { setupSwupTransitions: () => void }
+				).setupSwupTransitions();
+
+				const gapVisit = {
+					to: { url: "/posts/e/?theme=classic-firefly&p=1#end" },
+					history: { popstate: false, action: "push" },
+					animation: {},
+					scroll: {},
+				};
+				// 1. visit:start records intentSeqAtVisitStart=0; Swup pushes speculative URL
+				for (const vs of gapHookOn.get("visit:start") ?? []) {
+					vs(gapVisit);
+				}
+				const targetHref =
+					"https://example.com/posts/e/?theme=classic-firefly&p=1#end";
+				hReal.fakeLocation.setHref(targetHref);
+				hReal.setHistoryState({
+					url: "/posts/e/?theme=classic-firefly&p=1#end",
+					random: 0.91,
+					source: "swup",
+					index: 6,
+				});
+				hReal.setSwupLocation(targetHref);
+
+				// 2. Mid-visit local user switch starts awaiting shell data
+				const inflightLocal =
+					hReal.state.switchHomeThemeWithStatus("macaron-journal");
+
+				// 3. hooks.replace("content:replace") commits new route at microtask 0
+				const gapReplace = gapHookReplace.get("content:replace");
+				assert.ok(gapReplace);
+				gapReplace(gapVisit, {}, () => true);
+
+				// 4. Local user switch resolves in the microtask gap BEFORE hooks.on("content:replace") -> strips ?theme=!
+				resolveShellGap({ posts: [] });
+				assert.equal(await inflightLocal, "switched");
+				assert.equal(hReal.fakeLocation.search, "?p=1");
+				assert.equal(selectionStoreMod.getCommittedSearch(), "?p=1");
+
+				// 5. Late hooks.on("content:replace") runs with real state.ts syncHomeThemeForRoute -> MUST NOT revert committedSearch!
+				for (const onRep of gapHookOn.get("content:replace") ?? []) {
+					onRep(gapVisit);
+				}
+				assert.equal(hReal.fakeLocation.search, "?p=1");
+				assert.equal(
+					selectionStoreMod.getCommittedSearch(),
+					"?p=1",
+					"hooks.on('content:replace') must pass getCommittedUrl() so committedSearch is never reverted to stale ?theme= (P1-1)",
+				);
+				assert.equal(
+					selectionStoreMod.getCommittedThemeId(),
+					"macaron-journal",
+				);
+				assert.equal(
+					selectionStoreMod.isRouteThemeSyncedForCurrentPage(),
+					true,
+					"syncHomeThemeForRoute must mark route theme synced for current page instance (R-C03-B3B-UI P1-1/P1-2)",
+				);
+
+				// Verify bumpPageInstance() immediately flips isRouteThemeSyncedForCurrentPage() to false until next syncHomeThemeForRoute settles
+				selectionStoreMod.bumpPageInstance();
+				assert.equal(
+					selectionStoreMod.isRouteThemeSyncedForCurrentPage(),
+					false,
+				);
+				hReal.fakeLocation.setHref(
+					"https://example.com/3/?theme=classic-firefly",
+				);
+				hReal.state.syncHomeThemeForRoute("/3/?theme=classic-firefly");
+				assert.equal(
+					selectionStoreMod.isRouteThemeSyncedForCurrentPage(),
+					true,
+				);
+				assert.equal(
+					selectionStoreMod.getCommittedThemeId(),
+					"classic-firefly",
+				);
+				await Promise.resolve();
+			} finally {
+				hReal.cleanup();
+			}
+		} finally {
+			selectionStoreMod.getSelectionCoordinator().resetForTests();
+			homeFeedStateMod.resetHomeFeedState();
+			if (origWindow === undefined) delete g.window;
+			else g.window = origWindow;
+			if (origDocument === undefined) delete g.document;
+			else g.document = origDocument;
+		}
 	});
 });

@@ -125,15 +125,19 @@ export const PROVISIONAL_SITE_WALLPAPER_ASSETS: readonly SiteWallpaperAsset[] =
 		},
 	] as const;
 
+export type SiteWallpaperAssetOverride = Partial<
+	Omit<SiteWallpaperAsset, "id">
+>;
+
 export interface SiteWallpaperCatalogOverrides {
 	wallpaperHuePresets?: Record<string, number>;
-	assetOverrides?: Readonly<Record<string, Partial<SiteWallpaperAsset>>>;
+	assetOverrides?: Readonly<Record<string, SiteWallpaperAssetOverride>>;
 	extraAssets?: readonly SiteWallpaperAsset[];
 }
 
 /**
  * 合并主仓安全模板默认与内容仓配置覆写（例如同步自内容仓的 `wallpaperHuePresets` 或个人资产覆盖）：
- * 不修改原始常量数组，返回纯净的只读壁纸资产列表。
+ * 不修改原始常量数组，返回纯净的只读壁纸资产列表；运行时强制锁定 `id` 不可被覆写，并对扩展资产执行 `.trim()` 去空与去重。
  */
 export function resolveSiteWallpaperCatalog(
 	overrides?: SiteWallpaperCatalogOverrides,
@@ -146,29 +150,62 @@ export function resolveSiteWallpaperCatalog(
 		return PROVISIONAL_SITE_WALLPAPER_ASSETS;
 	}
 	const huePresets = overrides.wallpaperHuePresets ?? {};
-	const assetOverrides = overrides.assetOverrides ?? {};
+	const normalizedOverrides = new Map<string, SiteWallpaperAssetOverride>();
+	if (overrides.assetOverrides) {
+		for (const [rawId, patch] of Object.entries(overrides.assetOverrides)) {
+			const cleanId = rawId.trim();
+			if (
+				!cleanId ||
+				!patch ||
+				typeof patch !== "object" ||
+				Array.isArray(patch)
+			) {
+				continue;
+			}
+			if (!normalizedOverrides.has(cleanId)) {
+				normalizedOverrides.set(cleanId, patch);
+			}
+		}
+	}
 
-	const applyOverride = (asset: SiteWallpaperAsset): SiteWallpaperAsset => {
-		const patch = assetOverrides[asset.id];
-		const merged: SiteWallpaperAsset = patch ? { ...asset, ...patch } : asset;
-		const filename = merged.desktopSrc.split("/").pop() ?? "";
+	const applyOverride = (
+		asset: SiteWallpaperAsset,
+		normalizedId: string,
+	): SiteWallpaperAsset => {
+		const patch = normalizedOverrides.get(normalizedId);
+		const merged: SiteWallpaperAsset = patch
+			? { ...asset, ...patch, id: normalizedId }
+			: { ...asset, id: normalizedId };
+		const desktopSrc =
+			typeof merged.desktopSrc === "string"
+				? merged.desktopSrc
+				: typeof asset.desktopSrc === "string"
+					? asset.desktopSrc
+					: "";
+		const filename = (desktopSrc || "").split("/").pop() ?? "";
 		const stem = filename.replace(/\.[^.]+$/, "");
 		const presetHue =
-			huePresets[merged.desktopSrc] ?? huePresets[filename] ?? huePresets[stem];
+			huePresets[desktopSrc] ?? huePresets[filename] ?? huePresets[stem];
 		if (typeof presetHue === "number" && Number.isFinite(presetHue)) {
-			return { ...merged, defaultHue: presetHue };
+			return { ...merged, desktopSrc, id: normalizedId, defaultHue: presetHue };
 		}
-		return merged;
+		return desktopSrc === merged.desktopSrc
+			? merged
+			: { ...merged, desktopSrc, id: normalizedId };
 	};
 
-	const result: SiteWallpaperAsset[] =
-		PROVISIONAL_SITE_WALLPAPER_ASSETS.map(applyOverride);
+	const result: SiteWallpaperAsset[] = PROVISIONAL_SITE_WALLPAPER_ASSETS.map(
+		(asset) => applyOverride(asset, asset.id),
+	);
+	const seenIds = new Set<string>(result.map((item) => item.id));
 
 	if (overrides.extraAssets?.length) {
 		for (const extra of overrides.extraAssets) {
-			if (!result.some((existing) => existing.id === extra.id)) {
-				result.push(applyOverride(extra));
-			}
+			if (!extra || typeof extra.id !== "string") continue;
+			const cleanId = extra.id.trim();
+			if (!cleanId || seenIds.has(cleanId)) continue;
+			seenIds.add(cleanId);
+			result.push(applyOverride(extra, cleanId));
 		}
 	}
 
@@ -216,18 +253,25 @@ export function getRuntimeSiteWallpaperAssets(): readonly SiteWallpaperAsset[] {
 		return cachedRuntimeAssets;
 	}
 	const baseIds = new Set(PROVISIONAL_SITE_WALLPAPER_ASSETS.map((a) => a.id));
-	const assetOverrides: Record<string, Partial<SiteWallpaperAsset>> = {};
+	const assetOverrides: Record<string, SiteWallpaperAssetOverride> = {};
 	const extraAssets: SiteWallpaperAsset[] = [];
+	const seenExtraIds = new Set<string>();
 
-	for (const [id, entry] of Object.entries(runtimeCfg.assets)) {
-		if (!entry || typeof entry !== "object") continue;
+	for (const [rawId, entry] of Object.entries(runtimeCfg.assets)) {
+		const id = rawId.trim();
+		if (!id || !entry || typeof entry !== "object" || Array.isArray(entry)) {
+			continue;
+		}
+		const trimmedDesktopSrc =
+			typeof entry.desktopSrc === "string" ? entry.desktopSrc.trim() : "";
 		if (baseIds.has(id)) {
-			const patch: Partial<SiteWallpaperAsset> = {};
-			if (typeof entry.desktopSrc === "string" && entry.desktopSrc) {
-				patch.desktopSrc = entry.desktopSrc;
+			if (assetOverrides[id]) continue;
+			const patch: SiteWallpaperAssetOverride = {};
+			if (trimmedDesktopSrc) {
+				patch.desktopSrc = trimmedDesktopSrc;
 			}
-			if (typeof entry.mobileSrc === "string" && entry.mobileSrc) {
-				patch.mobileSrc = entry.mobileSrc;
+			if (typeof entry.mobileSrc === "string" && entry.mobileSrc.trim()) {
+				patch.mobileSrc = entry.mobileSrc.trim();
 			}
 			if (typeof entry.position === "string" && entry.position) {
 				patch.position = entry.position;
@@ -256,12 +300,15 @@ export function getRuntimeSiteWallpaperAssets(): readonly SiteWallpaperAsset[] {
 			if (Object.keys(patch).length > 0) {
 				assetOverrides[id] = patch;
 			}
-		} else if (typeof entry.desktopSrc === "string" && entry.desktopSrc) {
+		} else if (!seenExtraIds.has(id) && trimmedDesktopSrc) {
+			seenExtraIds.add(id);
+			const trimmedMobileSrc =
+				typeof entry.mobileSrc === "string" ? entry.mobileSrc.trim() : "";
 			extraAssets.push({
 				id,
 				label: entry.label || id,
-				desktopSrc: entry.desktopSrc,
-				mobileSrc: entry.mobileSrc || entry.desktopSrc,
+				desktopSrc: trimmedDesktopSrc,
+				mobileSrc: trimmedMobileSrc || trimmedDesktopSrc,
 				position: entry.position || "center",
 				dot: entry.dot || "#888888",
 				fallbackColor: entry.fallbackColor || "#F4F6FA",

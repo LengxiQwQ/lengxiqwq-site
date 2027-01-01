@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import vm from "node:vm";
+import { compile } from "svelte/compiler";
+import ts from "typescript";
 import {
 	getConfiguredSiteWallpaperAssets,
 	resolveConfiguredSiteWallpaperAssets,
@@ -1001,11 +1003,9 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 			"floating-panel isVisible must reject disconnected or inert elements",
 		);
 		assert.equal(
-			floatSrc.includes(
-				'if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)',
-			),
+			floatSrc.includes("if (event.defaultPrevented || event.isComposing)"),
 			true,
-			"floating-panel Escape must respect defaultPrevented and isComposing",
+			"floating-panel handleKeydown must respect defaultPrevented and isComposing",
 		);
 		assert.equal(
 			floatSrc.includes(
@@ -1029,15 +1029,911 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 		);
 		assert.equal(
 			wpTypeSrc.includes(
-				"assetOverrides?: Readonly<Record<string, Partial<SiteWallpaperAsset>>>;",
+				"assetOverrides?: Readonly<Record<string, SiteWallpaperAssetOverride>>;",
 			),
 			true,
-			"BackgroundWallpaperConfig must declare optional assetOverrides",
+			"BackgroundWallpaperConfig must declare optional assetOverrides with SiteWallpaperAssetOverride (id omitted)",
 		);
 		assert.equal(
 			wpTypeSrc.includes("extraAssets?: readonly SiteWallpaperAsset[];"),
 			true,
 			"BackgroundWallpaperConfig must declare optional extraAssets",
 		);
+	});
+
+	it("R03 F11 & C-8b: enforces modal drawer initial focus, Tab/Shift+Tab trap, inert submenu skip, external Escape, resize auto-dismiss, unmount scroll-lock cleanup and switcher overlay exclusion", async () => {
+		// 1. Structural & compile verification of NavMenuPanel.astro, SiteOverlayHost.svelte, SiteStyleSwitcher.svelte, siteHostAdapter.ts
+		const navMenuSrc = readRepoFile("src/components/layout/NavMenuPanel.astro");
+		assert.equal(
+			navMenuSrc.includes("data-floating-panel-modal-drawer"),
+			true,
+			"NavMenuPanel must declare data-floating-panel-modal-drawer",
+		);
+		assert.equal(
+			navMenuSrc.includes(
+				'role="dialog" aria-modal="true" aria-label="导航菜单" tabindex="-1"',
+			),
+			true,
+			"NavMenuPanel .mobile-menu-drawer must declare tabindex=-1 fallback (C-8b)",
+		);
+
+		const overlayHostSrc = readRepoFile(
+			"src/components/layout/SiteOverlayHost.svelte",
+		);
+		const overlayCompiled = compile(overlayHostSrc, {
+			filename: "SiteOverlayHost.svelte",
+			generate: "client",
+		});
+		assert.ok(overlayCompiled.js.code.length > 0);
+		assert.equal(
+			overlayHostSrc.includes("siteOverlayState.searchOpen"),
+			true,
+			"SiteOverlayHost Escape must yield when siteOverlayState.searchOpen is active",
+		);
+		assert.equal(
+			overlayHostSrc.includes("isElementVisible(trigger)"),
+			true,
+			"SiteOverlayHost must guard focus return with visibility check",
+		);
+		assert.equal(
+			overlayHostSrc.includes('window.addEventListener("resize", onResize'),
+			true,
+			"SiteOverlayHost must close color-mode overlay when trigger hides on resize",
+		);
+
+		assert.equal(
+			overlayHostSrc.includes(
+				"if (!colorModeOpen || !colorModeTrigger) return;",
+			),
+			true,
+			"SiteOverlayHost onResize must not close when opened without a triggerEl (R-C03-B4A P2-1)",
+		);
+		assert.equal(
+			overlayHostSrc.includes(
+				"!colorModeOpen ||\n\t\t\t\thasActiveBlockingModal(document) ||\n\t\t\t\tsiteOverlayState.searchOpen",
+			),
+			true,
+			"SiteOverlayHost tick() focus must re-verify open/modal/search state (R-C03-B4A P2-1)",
+		);
+		assert.equal(
+			overlayHostSrc.includes("data-floating-panel-no-expanded"),
+			true,
+			"SiteOverlayHost must respect data-floating-panel-no-expanded on composite triggers (R-C03-B4A-R2 P2-2)",
+		);
+
+		const switcherSrc = readRepoFile(
+			"src/components/home-themes/SiteStyleSwitcher.svelte",
+		);
+		const switcherCompiled = compile(switcherSrc, {
+			filename: "SiteStyleSwitcher.svelte",
+			generate: "client",
+		});
+		assert.ok(switcherCompiled.js.code.length > 0);
+		const selectBlock = switcherSrc.slice(
+			switcherSrc.indexOf("async function selectTheme"),
+			switcherSrc.indexOf("function toggleMenu()"),
+		);
+		assert.equal(
+			selectBlock.includes("if (id === activeTheme)") &&
+				selectBlock.includes("void siteActions.selectTheme(id);"),
+			true,
+			"SiteStyleSwitcher same-theme click must still call siteActions.selectTheme(id) so F08 unchanged local re-selection is reachable from UI (R-C03-B3A #1)",
+		);
+		const toggleBlock = switcherSrc.slice(
+			switcherSrc.indexOf("function toggleMenu()"),
+			switcherSrc.indexOf("onMount(() =>"),
+		);
+		assert.ok(
+			toggleBlock.indexOf(
+				'siteActions.closeAllOverlays("site-style-switcher")',
+			) > -1 &&
+				toggleBlock.indexOf(
+					'siteActions.closeAllOverlays("site-style-switcher")',
+				) < toggleBlock.indexOf("isOpen = next"),
+			"SiteStyleSwitcher.toggleMenu must closeAllOverlays before opening (C-8b)",
+		);
+		assert.equal(
+			toggleBlock.includes("mj:style-switcher-open"),
+			true,
+			"SiteStyleSwitcher must retain mj:style-switcher-open for ChatWindowHeader mutual exclusion (C-8b)",
+		);
+
+		const adapterSrc = stripComments(
+			readRepoFile("src/layouts/siteHostAdapter.ts"),
+		);
+		assert.equal(
+			adapterSrc.includes('if (exceptPanelId !== "site-style-switcher")'),
+			true,
+			"siteHostAdapter.closeAllHostOverlays must honor exceptPanelId for site-style-switcher",
+		);
+		assert.equal(
+			adapterSrc.includes("closeFloatingPanel(el, { immediateUnlock: true })"),
+			true,
+			"siteHostAdapter.closeAllHostOverlays must call closeFloatingPanel with immediateUnlock: true (R-C03-B4A-R2 P1-A)",
+		);
+
+		// 2. Real DOM-harness behavioral execution of src/utils/floating-panel-utils.ts
+		class FakeClassList {
+			private set: Set<string>;
+			private onChange?: () => void;
+			constructor(initial: string[] = [], onChange?: () => void) {
+				this.set = new Set(initial);
+				this.onChange = onChange;
+			}
+			add(...names: string[]) {
+				let changed = false;
+				for (const n of names) {
+					if (!this.set.has(n)) {
+						this.set.add(n);
+						changed = true;
+					}
+				}
+				if (changed) this.onChange?.();
+			}
+			remove(...names: string[]) {
+				let changed = false;
+				for (const n of names) {
+					if (this.set.delete(n)) changed = true;
+				}
+				if (changed) this.onChange?.();
+			}
+			toggle(name: string, force?: boolean): boolean {
+				const next = force ?? !this.set.has(name);
+				if (next) this.add(name);
+				else this.remove(name);
+				return next;
+			}
+			contains(name: string): boolean {
+				return this.set.has(name);
+			}
+		}
+
+		let currentActiveElement: FakeElement | null = null;
+		const observerRegistry = new Map<FakeElement, Array<() => void>>();
+
+		class FakeElement {
+			tagName: string;
+			id = "";
+			parentElement: FakeElement | null = null;
+			children: FakeElement[] = [];
+			isConnected = true;
+			inert = false;
+			tabIndex = 0;
+			visible = true;
+			dataset: Record<string, string> = {};
+			attrs = new Map<string, string>();
+			classList: FakeClassList;
+			styleProps = new Map<string, string>();
+			style = {
+				setProperty: (k: string, v: string) => this.styleProps.set(k, v),
+				removeProperty: (k: string) => {
+					this.styleProps.delete(k);
+				},
+			};
+			listeners = new Map<string, Set<(ev: unknown) => void>>();
+			dispatched: string[] = [];
+			focusCalls = 0;
+			blurCalls = 0;
+			hadFocusReturnAttrOnFocus = false;
+
+			constructor(tagName: string, classes: string[] = []) {
+				this.tagName = tagName.toUpperCase();
+				this.classList = new FakeClassList(classes, () => {
+					const cbs = observerRegistry.get(this);
+					if (cbs) {
+						for (const cb of cbs) cb();
+					}
+				});
+			}
+
+			appendChild(child: FakeElement): FakeElement {
+				child.parentElement = this;
+				this.children.push(child);
+				return child;
+			}
+
+			setAttribute(name: string, value: string): void {
+				this.attrs.set(name, value);
+				if (name === "id") this.id = value;
+				if (name === "tabindex") this.tabIndex = Number(value);
+				if (name === "inert") this.inert = true;
+				if (name.startsWith("data-")) {
+					const key = name
+						.slice(5)
+						.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+					this.dataset[key] = value;
+				}
+			}
+
+			getAttribute(name: string): string | null {
+				return this.attrs.get(name) ?? null;
+			}
+
+			hasAttribute(name: string): boolean {
+				return this.attrs.has(name);
+			}
+
+			removeAttribute(name: string): void {
+				this.attrs.delete(name);
+				if (name === "inert") this.inert = false;
+			}
+
+			contains(node: unknown): boolean {
+				let cur = node as FakeElement | null;
+				while (cur) {
+					if (cur === this) return true;
+					cur = cur.parentElement;
+				}
+				return false;
+			}
+
+			closest(selector: string): FakeElement | null {
+				let cur: FakeElement | null = this;
+				while (cur) {
+					if (
+						selector === "[inert]" &&
+						(cur.inert || cur.hasAttribute("inert"))
+					) {
+						return cur;
+					}
+					if (
+						selector === '[aria-hidden="true"]' &&
+						cur.getAttribute("aria-hidden") === "true"
+					) {
+						return cur;
+					}
+					cur = cur.parentElement;
+				}
+				return null;
+			}
+
+			matches(selector: string): boolean {
+				if (selector === "[data-floating-panel]") {
+					return this.hasAttribute("data-floating-panel");
+				}
+				if (
+					selector ===
+					"[data-floating-panel-scroll-lock]:not(.float-panel-closed)"
+				) {
+					return (
+						this.hasAttribute("data-floating-panel-scroll-lock") &&
+						!this.classList.contains("float-panel-closed")
+					);
+				}
+				if (selector === ".mj-search-overlay") {
+					return this.classList.contains("mj-search-overlay");
+				}
+				if (selector === '[role="dialog"][tabindex="-1"]') {
+					return (
+						this.getAttribute("role") === "dialog" &&
+						this.getAttribute("tabindex") === "-1"
+					);
+				}
+				return false;
+			}
+
+			private walk(out: FakeElement[]): void {
+				for (const child of this.children) {
+					if (!child.isConnected) continue;
+					out.push(child);
+					child.walk(out);
+				}
+			}
+
+			querySelectorAll(selector: string): FakeElement[] {
+				const all: FakeElement[] = [];
+				this.walk(all);
+				if (selector === "[data-floating-panel]") {
+					return all.filter((el) => el.hasAttribute("data-floating-panel"));
+				}
+				if (selector.includes("a[href]") && selector.includes("button")) {
+					if (selector.startsWith('[data-region="topbar"]')) {
+						return all.filter((el) => {
+							if (el.tagName !== "A" && el.tagName !== "BUTTON") {
+								return false;
+							}
+							if (el.tagName === "A" && !el.hasAttribute("href")) return false;
+							if (el.hasAttribute("disabled")) return false;
+							let p = el.parentElement;
+							while (p) {
+								if (p.getAttribute("data-region") === "topbar") return true;
+								p = p.parentElement;
+							}
+							return false;
+						});
+					}
+					if (selector.startsWith("header ")) {
+						return all.filter((el) => {
+							if (el.tagName !== "A" && el.tagName !== "BUTTON") {
+								return false;
+							}
+							if (el.tagName === "A" && !el.hasAttribute("href")) return false;
+							if (el.hasAttribute("disabled")) return false;
+							let p = el.parentElement;
+							while (p) {
+								if (p.tagName === "HEADER" || p.tagName === "NAV") return true;
+								p = p.parentElement;
+							}
+							return false;
+						});
+					}
+					return all.filter((el) => {
+						if (el.hasAttribute("disabled")) return false;
+						if (el.tagName === "BUTTON") return true;
+						if (el.tagName === "A" && el.hasAttribute("href")) return true;
+						if (el.hasAttribute("tabindex") && el.tabIndex >= 0) return true;
+						return false;
+					});
+				}
+				return all.filter((el) => el.matches(selector));
+			}
+
+			querySelector(selector: string): FakeElement | null {
+				return this.querySelectorAll(selector)[0] ?? null;
+			}
+
+			getClientRects(): Array<{ width: number; height: number }> {
+				return this.visible ? [{ width: 40, height: 40 }] : [];
+			}
+
+			focus(): void {
+				this.focusCalls += 1;
+				this.hadFocusReturnAttrOnFocus = this.hasAttribute(
+					"data-floating-panel-focus-return",
+				);
+				currentActiveElement = this;
+			}
+
+			blur(): void {
+				this.blurCalls += 1;
+				if (currentActiveElement === this) {
+					currentActiveElement = null;
+				}
+			}
+
+			addEventListener(type: string, fn: (ev: unknown) => void): void {
+				let set = this.listeners.get(type);
+				if (!set) {
+					set = new Set();
+					this.listeners.set(type, set);
+				}
+				set.add(fn);
+			}
+
+			removeEventListener(type: string, fn: (ev: unknown) => void): void {
+				this.listeners.get(type)?.delete(fn);
+			}
+
+			dispatchEvent(ev: { type: string }): boolean {
+				this.dispatched.push(ev.type);
+				return true;
+			}
+		}
+
+		const rootBody = new FakeElement("body");
+		const fireflyTopbar = rootBody.appendChild(new FakeElement("div"));
+		fireflyTopbar.id = "top-row";
+		fireflyTopbar.setAttribute("data-region", "topbar");
+		const hiddenAriaTopbarBtn = fireflyTopbar.appendChild(
+			new FakeElement("button"),
+		);
+		hiddenAriaTopbarBtn.setAttribute("aria-hidden", "true");
+		const fireflyTopbarHome = fireflyTopbar.appendChild(new FakeElement("a"));
+		fireflyTopbarHome.setAttribute("href", "/");
+		fireflyTopbarHome.id = "firefly-topbar-home";
+
+		const headerEl = rootBody.appendChild(new FakeElement("header"));
+		const headerHomeLink = headerEl.appendChild(new FakeElement("a"));
+		headerHomeLink.setAttribute("href", "/");
+		headerHomeLink.id = "family-neutral-home-link";
+
+		const navTrigger = fireflyTopbar.appendChild(new FakeElement("button"));
+		navTrigger.id = "nav-menu-switch";
+
+		const externalBtn = rootBody.appendChild(new FakeElement("button"));
+		externalBtn.id = "external-btn";
+
+		const searchOverlay = rootBody.appendChild(
+			new FakeElement("div", ["mj-search-overlay"]),
+		);
+		searchOverlay.visible = false;
+
+		const drawerPanel = rootBody.appendChild(
+			new FakeElement("div", ["float-panel-closed"]),
+		);
+		drawerPanel.id = "nav-menu-panel";
+		drawerPanel.setAttribute("data-floating-panel", "");
+		drawerPanel.setAttribute("data-floating-panel-trigger", "nav-menu-switch");
+		drawerPanel.setAttribute("data-floating-panel-scroll-lock", "");
+		drawerPanel.setAttribute("data-floating-panel-modal-drawer", "");
+		drawerPanel.setAttribute("data-floating-panel-close-delay", "300");
+
+		const drawerAside = drawerPanel.appendChild(new FakeElement("aside"));
+		drawerAside.setAttribute("role", "dialog");
+		drawerAside.setAttribute("tabindex", "-1");
+
+		const closeBtn = drawerAside.appendChild(new FakeElement("button"));
+		closeBtn.id = "drawer-close-btn";
+		const visibleLink = drawerAside.appendChild(new FakeElement("a"));
+		visibleLink.id = "drawer-link-1";
+		visibleLink.setAttribute("href", "/archive/");
+
+		const collapsedSubmenu = drawerAside.appendChild(new FakeElement("div"));
+		collapsedSubmenu.inert = true;
+		collapsedSubmenu.setAttribute("aria-hidden", "true");
+		const hiddenSubLink = collapsedSubmenu.appendChild(new FakeElement("a"));
+		hiddenSubLink.id = "drawer-hidden-sublink";
+		hiddenSubLink.setAttribute("href", "/hidden/");
+
+		const docListeners = new Map<string, Set<(ev: unknown) => void>>();
+		const winListeners = new Map<string, Set<(ev: unknown) => void>>();
+		let blockingModalActive = false;
+
+		const fakeDocument = {
+			body: rootBody,
+			documentElement: new FakeElement("html"),
+			get activeElement() {
+				return currentActiveElement;
+			},
+			getElementById: (id: string) => {
+				const all: FakeElement[] = [];
+				const collect = (el: FakeElement) => {
+					if (!el.isConnected) return;
+					all.push(el);
+					for (const c of el.children) collect(c);
+				};
+				collect(rootBody);
+				return all.find((el) => el.id === id) ?? null;
+			},
+			querySelectorAll: (sel: string) => rootBody.querySelectorAll(sel),
+			querySelector: (sel: string) => rootBody.querySelector(sel),
+			addEventListener: (type: string, fn: (ev: unknown) => void) => {
+				let set = docListeners.get(type);
+				if (!set) {
+					set = new Set();
+					docListeners.set(type, set);
+				}
+				set.add(fn);
+			},
+			removeEventListener: (type: string, fn: (ev: unknown) => void) => {
+				docListeners.get(type)?.delete(fn);
+			},
+		};
+
+		const fakeWindow = {
+			innerWidth: 390,
+			innerHeight: 844,
+			scrollY: 0,
+			screen: { width: 390, height: 844 },
+			visualViewport: {
+				height: 844,
+				offsetTop: 0,
+				scale: 1,
+				addEventListener: () => {},
+			},
+			matchMedia: () => ({
+				matches: false,
+			}),
+			getComputedStyle: (el: FakeElement) => ({
+				display: el.visible ? "block" : "none",
+				visibility: el.visible ? "visible" : "hidden",
+			}),
+			setTimeout,
+			clearTimeout,
+			addEventListener: (type: string, fn: (ev: unknown) => void) => {
+				let set = winListeners.get(type);
+				if (!set) {
+					set = new Set();
+					winListeners.set(type, set);
+				}
+				set.add(fn);
+			},
+			removeEventListener: (type: string, fn: (ev: unknown) => void) => {
+				winListeners.get(type)?.delete(fn);
+			},
+		};
+
+		class FakeMutationObserver {
+			private cb: () => void;
+			private target: FakeElement | null = null;
+			constructor(cb: () => void) {
+				this.cb = cb;
+			}
+			observe(target: FakeElement): void {
+				this.target = target;
+				let arr = observerRegistry.get(target);
+				if (!arr) {
+					arr = [];
+					observerRegistry.set(target, arr);
+				}
+				arr.push(this.cb);
+			}
+			disconnect(): void {
+				if (!this.target) return;
+				const arr = observerRegistry.get(this.target);
+				if (arr) {
+					const idx = arr.indexOf(this.cb);
+					if (idx >= 0) arr.splice(idx, 1);
+				}
+				this.target = null;
+			}
+		}
+
+		const floatSrc = readRepoFile("src/utils/floating-panel-utils.ts");
+		const transpiled = ts.transpileModule(floatSrc, {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+			},
+		}).outputText;
+
+		const g = globalThis as Record<string, unknown>;
+		const origWindow = g.window;
+		const origDocument = g.document;
+		const origHTMLElement = g.HTMLElement;
+		const origNode = g.Node;
+		const origMutationObserver = g.MutationObserver;
+		const origRAF = g.requestAnimationFrame;
+		const origCAF = g.cancelAnimationFrame;
+
+		try {
+			g.window = fakeWindow;
+			g.document = fakeDocument;
+			g.HTMLElement = FakeElement;
+			g.Node = FakeElement;
+			g.MutationObserver = FakeMutationObserver;
+			g.requestAnimationFrame = (cb: () => void) => {
+				const id = setTimeout(cb, 0);
+				return id as unknown as number;
+			};
+			g.cancelAnimationFrame = (id: number) => {
+				clearTimeout(id as unknown as ReturnType<typeof setTimeout>);
+			};
+
+			const modExports: Record<string, unknown> = {};
+			const modObj = { exports: modExports };
+			const fn = vm.runInThisContext(
+				`(function(exports, require, module) { ${transpiled}\n})`,
+			);
+			fn(
+				modExports,
+				(spec: string) => {
+					if (spec === "@/core/overlayCoordinator") {
+						return { hasActiveBlockingModal: () => blockingModalActive };
+					}
+					throw new Error(`Unexpected require in floating-panel test: ${spec}`);
+				},
+				modObj,
+			);
+
+			const fp = modObj.exports as {
+				initializeFloatingPanels: (root?: unknown) => void;
+				closeFloatingPanel: (
+					panel: unknown,
+					opts?: { immediateUnlock?: boolean },
+				) => void;
+			};
+
+			const fireDocKey = (
+				key: string,
+				opts?: { shiftKey?: boolean; target?: unknown },
+			) => {
+				let prevented = false;
+				const ev = {
+					key,
+					shiftKey: Boolean(opts?.shiftKey),
+					defaultPrevented: false,
+					isComposing: false,
+					target: opts?.target ?? currentActiveElement ?? rootBody,
+					preventDefault() {
+						prevented = true;
+						this.defaultPrevented = true;
+					},
+				};
+				for (const listener of docListeners.get("keydown") ?? []) {
+					listener(ev);
+				}
+				return prevented;
+			};
+
+			const fireWinResize = () => {
+				for (const listener of winListeners.get("resize") ?? []) {
+					listener({});
+				}
+			};
+			const fireSwupReplace = () => {
+				for (const listener of docListeners.get("swup:content:replace") ?? []) {
+					listener({});
+				}
+			};
+			const fireThemeChange = () => {
+				for (const listener of winListeners.get("lengxi:home-theme-change") ??
+					[]) {
+					listener({});
+				}
+			};
+
+			fp.initializeFloatingPanels(fakeDocument);
+			assert.equal(drawerPanel.inert, true);
+			assert.equal(rootBody.classList.contains("menu-open"), false);
+
+			// (a) Open modal drawer -> inert=false, body.menu-open set, microtask focuses first visible focusable
+			drawerPanel.classList.remove("float-panel-closed");
+			assert.equal(drawerPanel.inert, false);
+			assert.equal(rootBody.classList.contains("menu-open"), true);
+			await Promise.resolve();
+			assert.equal(
+				currentActiveElement,
+				closeBtn,
+				"modal drawer open must focus first visible focusable element (skipping inert submenu)",
+			);
+
+			// (b) Tab wrap on last visible item skips inert submenu and wraps to closeBtn;
+			//     forward Tab when focus sits on dialog container (tabindex=-1, not in focusables) pulls to closeBtn (P2-2)
+			currentActiveElement = visibleLink;
+			assert.equal(fireDocKey("Tab"), true);
+			assert.equal(currentActiveElement, closeBtn);
+
+			currentActiveElement = drawerAside;
+			assert.equal(fireDocKey("Tab"), true);
+			assert.equal(currentActiveElement, closeBtn);
+
+			// (c) Shift+Tab on first visible item wraps to last visible item (skipping inert submenu)
+			assert.equal(fireDocKey("Tab", { shiftKey: true }), true);
+			assert.equal(currentActiveElement, visibleLink);
+
+			// (d) Focus drifted outside drawer -> Tab pulls back to first, Shift+Tab pulls back to last
+			currentActiveElement = externalBtn;
+			assert.equal(fireDocKey("Tab"), true);
+			assert.equal(currentActiveElement, closeBtn);
+
+			currentActiveElement = externalBtn;
+			assert.equal(fireDocKey("Tab", { shiftKey: true }), true);
+			assert.equal(currentActiveElement, visibleLink);
+
+			// (e) Blocking modal or search overlay yields Tab and Escape
+			blockingModalActive = true;
+			currentActiveElement = externalBtn;
+			assert.equal(fireDocKey("Tab"), false);
+			assert.equal(fireDocKey("Escape", { target: externalBtn }), false);
+			assert.equal(drawerPanel.classList.contains("float-panel-closed"), false);
+			blockingModalActive = false;
+
+			searchOverlay.visible = true;
+			assert.equal(fireDocKey("Escape", { target: closeBtn }), false);
+			assert.equal(drawerPanel.classList.contains("float-panel-closed"), false);
+			searchOverlay.visible = false;
+
+			// (f) Escape with focus outside on #external-btn still closes top modal drawer & returns focus to visible trigger
+			currentActiveElement = externalBtn;
+			assert.equal(fireDocKey("Escape", { target: externalBtn }), true);
+			assert.equal(drawerPanel.classList.contains("float-panel-closed"), true);
+			assert.equal(currentActiveElement, navTrigger);
+			assert.equal(navTrigger.hadFocusReturnAttrOnFocus, true);
+			assert.equal(
+				navTrigger.hasAttribute("data-floating-panel-focus-return"),
+				false,
+			);
+
+			// (g1) Firefly real DOM: resize auto-dismiss with hidden trigger focuses visible [data-region="topbar"] control (skipping aria-hidden) before <header> (P1-1)
+			drawerPanel.classList.remove("float-panel-closed");
+			await Promise.resolve();
+			assert.equal(currentActiveElement, closeBtn);
+			assert.equal(rootBody.classList.contains("menu-open"), true);
+
+			navTrigger.visible = false;
+			fireWinResize();
+			assert.equal(drawerPanel.classList.contains("float-panel-closed"), true);
+			assert.equal(drawerPanel.inert, true);
+			assert.equal(
+				rootBody.classList.contains("menu-open"),
+				false,
+				"resize auto-dismiss must release body.menu-open immediately",
+			);
+			assert.equal(
+				currentActiveElement,
+				fireflyTopbarHome,
+				"Firefly resize auto-dismiss must prioritize visible [data-region='topbar'] control and skip aria-hidden (P1-1)",
+			);
+
+			// (g2) Macaron real DOM: when [data-region="topbar"] is hidden, falls back cleanly to visible <header> control
+			fireflyTopbarHome.visible = false;
+			navTrigger.visible = true;
+			drawerPanel.classList.remove("float-panel-closed");
+			await Promise.resolve();
+			navTrigger.visible = false;
+			fireWinResize();
+			assert.equal(currentActiveElement, headerHomeLink);
+			fireflyTopbarHome.visible = true;
+
+			// (g3) P1-2 & P1-A: swup:content:replace closes open modal drawer AND flushes pending 300ms scrollUnlockCleanup
+			//      even when float-panel-closed was already added earlier (Swup closeAllSiteOverlays / NavMenuPanel link click)
+			navTrigger.visible = true;
+			drawerPanel.classList.remove("float-panel-closed");
+			await Promise.resolve();
+			assert.equal(rootBody.classList.contains("menu-open"), true);
+			// Simulate NavMenuPanel link click adding float-panel-closed -> 300ms delayed unlock still pending!
+			drawerPanel.classList.add("float-panel-closed");
+			assert.equal(
+				rootBody.classList.contains("menu-open"),
+				true,
+				"delayed 300ms unlock leaves body.menu-open active before transition completes",
+			);
+			fireSwupReplace();
+			assert.equal(drawerPanel.classList.contains("float-panel-closed"), true);
+			assert.equal(drawerPanel.inert, true);
+			assert.equal(
+				rootBody.classList.contains("menu-open"),
+				false,
+				"swup:content:replace must flush pending scrollUnlockCleanup and release body.menu-open immediately (P1-A)",
+			);
+			assert.equal(
+				drawerPanel.styleProps.has("--mobile-menu-document-top"),
+				false,
+			);
+
+			// Also verify closeFloatingPanel(panel, { immediateUnlock: true }) directly flushes pending unlock
+			drawerPanel.classList.remove("float-panel-closed");
+			drawerPanel.classList.add("float-panel-closed");
+			assert.equal(rootBody.classList.contains("menu-open"), true);
+			fp.closeFloatingPanel(drawerPanel, { immediateUnlock: true });
+			assert.equal(rootBody.classList.contains("menu-open"), false);
+
+			// (g3b) P1-B: switching theme (Firefly -> Macaron) hides #nav-menu-panel via CSS (display: none) ->
+			//       hidden drawer MUST NOT hijack Tab, and lengxi:home-theme-change immediately closes & unlocks body.menu-open!
+			navTrigger.visible = true;
+			drawerPanel.visible = true;
+			drawerPanel.classList.remove("float-panel-closed");
+			await Promise.resolve();
+			assert.equal(rootBody.classList.contains("menu-open"), true);
+			// CSS isolation hides drawer panel -> Tab must NOT be prevented
+			drawerPanel.visible = false;
+			currentActiveElement = externalBtn;
+			assert.equal(
+				fireDocKey("Tab"),
+				false,
+				"hidden modal drawer must never intercept global Tab key (P1-B)",
+			);
+			fireThemeChange();
+			assert.equal(drawerPanel.classList.contains("float-panel-closed"), true);
+			assert.equal(drawerPanel.inert, true);
+			assert.equal(
+				rootBody.classList.contains("menu-open"),
+				false,
+				"lengxi:home-theme-change must close hidden modal drawer and release body.menu-open immediately (P1-B)",
+			);
+			drawerPanel.visible = true;
+
+			// (g4) P2-4: empty visible focusables falls back cleanly to <aside role="dialog" tabindex="-1">
+			closeBtn.visible = false;
+			visibleLink.visible = false;
+			currentActiveElement = navTrigger;
+			drawerPanel.classList.remove("float-panel-closed");
+			await Promise.resolve();
+			assert.equal(
+				currentActiveElement,
+				drawerAside,
+				"empty-focusable modal drawer must focus fallback [role='dialog'][tabindex='-1'] (C-8b / P2-4)",
+			);
+			fireSwupReplace();
+			closeBtn.visible = true;
+			visibleLink.visible = true;
+
+			// (h) Unmounting an open scroll-lock panel cleans observer, unlock timer and body.menu-open
+			navTrigger.visible = true;
+			drawerPanel.classList.remove("float-panel-closed");
+			assert.equal(rootBody.classList.contains("menu-open"), true);
+			drawerPanel.isConnected = false;
+			fp.initializeFloatingPanels(fakeDocument);
+			assert.equal(
+				rootBody.classList.contains("menu-open"),
+				false,
+				"removing an open scroll-lock panel must clear body.menu-open on observer cleanup",
+			);
+
+			// (i) P2-4: real browser async microtask MutationObserver timing with pendingImmediateUnlockPanels
+			drawerPanel.isConnected = true;
+			drawerPanel.classList.add("float-panel-closed");
+			const asyncModExports: Record<string, unknown> = {};
+			const asyncModObj = { exports: asyncModExports };
+			const asyncWinListeners = new Map<string, Set<(ev: unknown) => void>>();
+			const asyncDocListeners = new Map<string, Set<(ev: unknown) => void>>();
+			const asyncFakeWin = {
+				...fakeWindow,
+				addEventListener: (type: string, cb: (ev: unknown) => void) => {
+					const s = asyncWinListeners.get(type) ?? new Set();
+					s.add(cb);
+					asyncWinListeners.set(type, s);
+				},
+				removeEventListener: () => {},
+			};
+			const asyncFakeDoc = {
+				...fakeDocument,
+				addEventListener: (type: string, cb: (ev: unknown) => void) => {
+					const s = asyncDocListeners.get(type) ?? new Set();
+					s.add(cb);
+					asyncDocListeners.set(type, s);
+				},
+				removeEventListener: () => {},
+			};
+			class AsyncMutationObserver {
+				private cb: () => void;
+				private target: FakeElement | null = null;
+				private scheduled = false;
+				private wrapped = () => {
+					if (this.scheduled) return;
+					this.scheduled = true;
+					queueMicrotask(() => {
+						this.scheduled = false;
+						if (this.target) this.cb();
+					});
+				};
+				constructor(cb: () => void) {
+					this.cb = cb;
+				}
+				observe(target: FakeElement): void {
+					this.target = target;
+					const arr = observerRegistry.get(target) ?? [];
+					arr.push(this.wrapped);
+					observerRegistry.set(target, arr);
+				}
+				disconnect(): void {
+					if (!this.target) return;
+					const arr = observerRegistry.get(this.target);
+					if (arr) {
+						const idx = arr.indexOf(this.wrapped);
+						if (idx >= 0) arr.splice(idx, 1);
+					}
+					this.target = null;
+				}
+			}
+			g.window = asyncFakeWin;
+			g.document = asyncFakeDoc;
+			g.MutationObserver = AsyncMutationObserver;
+			fn(
+				asyncModExports,
+				(spec: string) => {
+					if (spec === "@/core/overlayCoordinator") {
+						return { hasActiveBlockingModal: () => false };
+					}
+					throw new Error(`Unexpected require in async MO test: ${spec}`);
+				},
+				asyncModObj,
+			);
+			(
+				asyncModObj.exports as {
+					initializeFloatingPanels: (r: unknown) => void;
+				}
+			).initializeFloatingPanels(asyncFakeDoc);
+			navTrigger.visible = true;
+			drawerPanel.classList.remove("float-panel-closed");
+			// Wait for async microtask MO to open drawer & lock scroll
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(rootBody.classList.contains("menu-open"), true);
+			navTrigger.visible = false;
+			for (const cb of asyncWinListeners.get("resize") ?? []) cb({});
+			await Promise.resolve();
+			assert.equal(
+				rootBody.classList.contains("menu-open"),
+				false,
+				"async microtask MO must immediately release body.menu-open on resize auto-dismiss (P2-4)",
+			);
+		} finally {
+			if (origWindow === undefined) delete g.window;
+			else g.window = origWindow;
+			if (origDocument === undefined) delete g.document;
+			else g.document = origDocument;
+			if (origHTMLElement === undefined) delete g.HTMLElement;
+			else g.HTMLElement = origHTMLElement;
+			if (origNode === undefined) delete g.Node;
+			else g.Node = origNode;
+			if (origMutationObserver === undefined) delete g.MutationObserver;
+			else g.MutationObserver = origMutationObserver;
+			if (origRAF === undefined) delete g.requestAnimationFrame;
+			else g.requestAnimationFrame = origRAF;
+			if (origCAF === undefined) delete g.cancelAnimationFrame;
+			else g.cancelAnimationFrame = origCAF;
+		}
 	});
 });
