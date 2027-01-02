@@ -4,11 +4,13 @@ import { siteActions } from "@/core/siteActions";
 import { siteAudioService } from "@/services/audioService";
 import type {
 	FamilyChromeSlotProps,
+	PageHeroMeta,
 	SiteActivityEntry,
 	SiteAlbumPreview,
 	SiteAnnouncementData,
 	SiteDynamicItem,
 	SiteFriendItem,
+	SiteInfoData,
 	SiteNavItem,
 	SiteProfileData,
 	SiteProfileLink,
@@ -56,6 +58,9 @@ export interface HeroSlotData {
 	avatar: string;
 	ownerName: string;
 	socialLinks: SiteProfileLink[];
+	initialPath?: string;
+	initialIsCompact?: boolean;
+	initialPageMeta?: PageHeroMeta | null;
 }
 
 export interface TopSlotData {
@@ -80,6 +85,7 @@ export interface RightSlotData {
 	friends: SiteFriendItem[];
 	albums: SiteAlbumPreview[];
 	stats: SiteStatsData;
+	siteInfo?: SiteInfoData;
 	commentConfig: CommentConfig;
 	authorName: string;
 }
@@ -166,6 +172,9 @@ const resolvedHero = $derived<HeroSlotData | null>(
 					avatar: storeData.profile.avatar,
 					ownerName: storeData.profile.name,
 					socialLinks: storeData.profile.links,
+					initialPath: themeRuntime.currentPath,
+					initialIsCompact: !themeRuntime.isHome,
+					initialPageMeta: themeRuntime.pageHeroMeta,
 				}
 			: null),
 );
@@ -205,6 +214,7 @@ const resolvedRight = $derived<RightSlotData | null>(
 					friends: storeData.friends,
 					albums: storeData.albums,
 					stats: storeData.stats,
+					siteInfo: storeData.siteInfo,
 					commentConfig: storeData.commentConfig,
 					authorName: storeData.profile.name,
 				}
@@ -235,6 +245,20 @@ const hasCurrentSlotData = $derived(
 
 const activeNavPath = $derived(
 	hydrated ? themeRuntime.currentPath : (topData?.initialPath ?? "/"),
+);
+
+const activeHeroPath = $derived(
+	hydrated ? themeRuntime.currentPath : (resolvedHero?.initialPath ?? "/"),
+);
+
+const activeHeroCompact = $derived(
+	hydrated ? !themeRuntime.isHome : Boolean(resolvedHero?.initialIsCompact),
+);
+
+const activeHeroPageMeta = $derived<PageHeroMeta | null>(
+	hydrated
+		? themeRuntime.pageHeroMeta
+		: (resolvedHero?.initialPageMeta ?? null),
 );
 
 const activeHasHero = $derived(
@@ -415,12 +439,16 @@ $effect(() => {
 	syncScroll();
 	window.addEventListener("scroll", onScroll, { passive: true });
 	window.addEventListener("resize", onResize, { passive: true });
+	window.addEventListener("mj:hero-flip-settled", onResize);
+	document.addEventListener("swup:content:replace", onResize);
 
 	return () => {
 		ro?.disconnect();
 		if (scrollRaf) cancelAnimationFrame(scrollRaf);
 		window.removeEventListener("scroll", onScroll);
 		window.removeEventListener("resize", onResize);
+		window.removeEventListener("mj:hero-flip-settled", onResize);
+		document.removeEventListener("swup:content:replace", onResize);
 	};
 });
 
@@ -495,6 +523,9 @@ onMount(() => {
 			avatar={resolvedHero.avatar}
 			ownerName={resolvedHero.ownerName}
 			socialLinks={resolvedHero.socialLinks}
+			initialPath={activeHeroPath}
+			initialIsCompact={activeHeroCompact}
+			initialPageMeta={activeHeroPageMeta}
 			onCopyToast={siteActions.showToast}
 			onScrollToDesk={scrollToThemeDesk}
 		/>
@@ -541,6 +572,7 @@ onMount(() => {
 			friends={resolvedRight.friends}
 			albums={resolvedRight.albums}
 			stats={resolvedRight.stats}
+			siteInfo={resolvedRight.siteInfo}
 			commentConfig={resolvedRight.commentConfig}
 			authorName={resolvedRight.authorName}
 			playlist={music.state.playlist}
@@ -647,14 +679,12 @@ onMount(() => {
 		cursor: pointer;
 		transition:
 			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.2s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
+			color 0.18s ease;
 	}
 
 	.mj-pbm-btn:hover {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.05);
 	}
 
 	.mj-pbm-btn.is-tea:hover {

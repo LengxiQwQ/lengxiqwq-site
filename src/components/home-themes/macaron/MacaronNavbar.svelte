@@ -589,6 +589,7 @@ onMount(() => {
 	syncPinAndPlacement();
 	window.addEventListener("scroll", schedulePlacementSync, { passive: true });
 	window.addEventListener("resize", onResize, { passive: true });
+	window.addEventListener("mj:hero-flip-settled", schedulePlacementSync);
 	window.addEventListener(HOME_THEME_CHANGE_EVENT, onThemeChange);
 	window.addEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
 	window.addEventListener("mj:close-nav-menus", onCloseNavMenus);
@@ -598,6 +599,7 @@ onMount(() => {
 
 	return () => {
 		unregisterDrawerHandler();
+		window.removeEventListener("mj:hero-flip-settled", schedulePlacementSync);
 		releaseDrawerHandles();
 		clearHoverCloseTimer();
 		clearNavCloseTimer();
@@ -1121,8 +1123,7 @@ onMount(() => {
 		cursor: pointer;
 		transition:
 			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.2s var(--v01-ease);
+			color 0.18s ease;
 	}
 
 	.mj-brand-lockup:hover,
@@ -1131,10 +1132,6 @@ onMount(() => {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 56%, transparent);
 		color: var(--mj-accent-ink);
 		box-shadow: none;
-	}
-
-	.mj-brand-lockup:active {
-		transform: translateY(1px) scale(0.97);
 	}
 
 	.mj-brand-lockup-img {
@@ -1148,12 +1145,6 @@ onMount(() => {
 		filter: drop-shadow(0 2px 4px rgba(64, 42, 32, 0.14));
 		user-select: none;
 		-webkit-user-drag: none;
-		transition: transform 0.24s cubic-bezier(0.22, 1.35, 0.36, 1);
-	}
-
-	.mj-brand-lockup:hover .mj-brand-lockup-img,
-	.mj-brand-lockup.is-open .mj-brand-lockup-img {
-		transform: translateY(var(--brand-y)) scale(1.035);
 	}
 
 	.mj-brand-caret {
@@ -1231,12 +1222,7 @@ onMount(() => {
 	.mj-nav-link.is-open {
 		background-color: color-mix(in srgb, var(--btn-soft) 78%, var(--mj-paper));
 		color: var(--btn-ink);
-		transform: scale(1.025);
 		box-shadow: none;
-	}
-
-	.mj-nav-link:active {
-		transform: scale(0.97);
 	}
 
 	.mj-nav-ico {
@@ -1664,7 +1650,6 @@ onMount(() => {
 		border-color: var(--btn-accent);
 		background-color: color-mix(in srgb, var(--btn-soft) 66%, var(--mj-paper));
 		color: var(--btn-ink);
-		transform: scale(1.05);
 	}
 
 	.mj-tool-btn.is-playing,
@@ -1672,12 +1657,6 @@ onMount(() => {
 		border-color: var(--btn-accent);
 		background-color: color-mix(in srgb, var(--btn-soft) 56%, var(--mj-paper));
 		color: var(--btn-ink);
-	}
-
-	/* 点击瞬间利落的按压下沉手感 */
-	.mj-tool-btn:active {
-		transform: translateY(1.5px) scale(0.92);
-		transition-duration: 0.08s;
 	}
 
 	/* 5 枚按钮各自的悬停微动画（单次灵动触发，音乐播放态绝不无限晃动） */

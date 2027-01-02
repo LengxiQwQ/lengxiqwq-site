@@ -9,9 +9,9 @@ export interface MacaronMotionPrefs {
 }
 
 export const DEFAULT_MOTION_PREFS: MacaronMotionPrefs = {
-	cardScale: "on",
+	cardScale: "off",
 	cardShadow: "deep",
-	miniScale: "on",
+	miniScale: "off",
 };
 
 export const MOTION_PREFS_STORAGE_KEY = "lengxi-macaron-motion-prefs-v2";

@@ -560,20 +560,14 @@ $effect(() => {
 		cursor: pointer;
 		transition:
 			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.2s var(--ui-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+			color 0.18s ease;
 	}
 
 	.mj-clear-btn:hover,
 	.mj-clear-btn:focus-visible {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.04);
 		box-shadow: none;
-	}
-
-	.mj-clear-btn:active {
-		transform: scale(0.96);
 	}
 
 	.mj-esc-btn {

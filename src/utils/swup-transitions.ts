@@ -85,6 +85,7 @@ import {
 } from "@/utils/setting-utils";
 import {
 	cancelCenterContentLeaveAnimation,
+	cancelHeroFlipTransition,
 	cancelSwupNavScroll,
 	captureSwupPreSwapSnapshot,
 	playCenterContentEnterAnimation,
@@ -1229,13 +1230,20 @@ export function setupSwupTransitions(): void {
 					themeId?: string;
 					family?: string;
 					chromeHost?: FamilyChromeHost;
+					sameFamily?: boolean;
 					scrollOwner?: PageScrollOwner;
 					fromCrossPageCommit?: boolean;
 				}>
 			).detail;
-			// 跨页延迟提交的换肤不掐断新页正在进行的 Swup 滚顶；且严禁裸清 overflow 或剥夺在途导航的 is-page-transitioning
+			// 跨页延迟提交的换肤不掐断新页正在进行的 Swup 滚顶；但若已切离常驻 Hero 家族或目标无 Hero，立即中止在途 Hero FLIP
 			if (!detail?.fromCrossPageCommit) {
 				cancelSwupNavScroll();
+			} else if (
+				detail.chromeHost !== "persistent-slots" ||
+				!detail.sameFamily ||
+				document.documentElement.getAttribute("data-region-hero") !== "on"
+			) {
+				cancelHeroFlipTransition();
 			}
 			// 按中立 chromeHost === "astro-static" 判定静态宿主刷新，不再硬编码具体家族名
 			if (detail?.chromeHost !== "astro-static") return;

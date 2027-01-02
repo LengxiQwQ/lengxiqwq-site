@@ -127,23 +127,44 @@ export function identifyHostingPlatformFromHeaders(
 	return null;
 }
 
-let cachedHostingPlatform: string | null = null;
-let inFlightPromise: Promise<string | null> | null = null;
+interface HostingDetectSingleton {
+	attempted: boolean;
+	value: string | null;
+	inFlight: Promise<string | null> | null;
+}
+
+const HOSTING_DETECT_KEY = Symbol.for("lengxi.hostingPlatformDetect.v1");
+
+function getHostingDetectState(): HostingDetectSingleton {
+	const g = globalThis as unknown as Record<
+		symbol,
+		HostingDetectSingleton | undefined
+	>;
+	if (!g[HOSTING_DETECT_KEY]) {
+		g[HOSTING_DETECT_KEY] = {
+			attempted: false,
+			value: null,
+			inFlight: null,
+		};
+	}
+	return g[HOSTING_DETECT_KEY];
+}
 
 /**
- * 客户端运行时通过当前页面 HEAD 请求嗅探所在平台与 CDN
+ * 客户端运行时通过当前页面 HEAD 请求嗅探所在平台与 CDN（跨岛共享单例并缓存负结果，避免重复探测）
  */
 export async function detectHostingPlatformClient(): Promise<string | null> {
 	if (typeof window === "undefined") {
 		return null;
 	}
 
-	if (cachedHostingPlatform) {
-		return cachedHostingPlatform;
+	const state = getHostingDetectState();
+	if (state.attempted) {
+		return state.value;
 	}
 
-	if (inFlightPromise) {
-		return inFlightPromise;
+	if (state.inFlight) {
+		return state.inFlight;
 	}
 
 	const hostname = window.location.hostname;
@@ -153,11 +174,12 @@ export async function detectHostingPlatformClient(): Promise<string | null> {
 		hostname === "0.0.0.0" ||
 		hostname.endsWith(".local")
 	) {
-		cachedHostingPlatform = "Local Dev";
-		return cachedHostingPlatform;
+		state.attempted = true;
+		state.value = "Local Dev";
+		return state.value;
 	}
 
-	inFlightPromise = (async () => {
+	state.inFlight = (async () => {
 		try {
 			// 同源发起 HEAD 请求，仅读取响应头，不耗费页面内容流量
 			const response = await fetch(window.location.pathname, {
@@ -168,16 +190,17 @@ export async function detectHostingPlatformClient(): Promise<string | null> {
 				response.headers,
 				hostname,
 			);
-			if (detected) {
-				cachedHostingPlatform = detected;
-			}
+			state.attempted = true;
+			state.value = detected;
 			return detected;
 		} catch {
+			state.attempted = true;
+			state.value = null;
 			return null;
 		} finally {
-			inFlightPromise = null;
+			state.inFlight = null;
 		}
 	})();
 
-	return inFlightPromise;
+	return state.inFlight;
 }

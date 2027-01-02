@@ -83,6 +83,9 @@ function mergeShellSlices(target: SiteShellData, source: SiteShellData): void {
 	if (!target.albums?.length && source.albums?.length) {
 		target.albums = source.albums;
 	}
+	if (!target.siteInfo && source.siteInfo) {
+		target.siteInfo = source.siteInfo;
+	}
 	if (
 		Object.keys(target.activityMap ?? {}).length === 0 &&
 		Object.keys(source.activityMap ?? {}).length > 0

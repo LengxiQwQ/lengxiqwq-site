@@ -23,8 +23,13 @@ import {
 } from "@/config";
 import { resolvePageDescriptor } from "@/core/pageDescriptor";
 import { buildSiteSubpageShellData } from "@/services/siteData";
-import type { PageKind, SiteLayoutMode } from "@/themes/contracts";
+import type {
+	PageHeroMeta,
+	PageKind,
+	SiteLayoutMode,
+} from "@/themes/contracts";
 import { getBannerVisibilityState } from "@/utils/banner-visibility-utils";
+import { formatDateToYYYYMMDD } from "@/utils/date-utils";
 import { getBackgroundImages, isHomePage } from "@/utils/layout-utils";
 import { resolveNavMenuLinks } from "@/utils/nav-menu-utils";
 import { getEffectiveSidebarState } from "@/utils/sidebar-effective-utils";
@@ -120,8 +125,38 @@ const needsLeftRailSlice =
 	initialThemeLayout === "three-col" || initialThemeLayout === "two-col-left";
 const needsRightRailSlice =
 	initialThemeLayout === "three-col" || initialThemeLayout === "two-col-right";
-const needsHeroSlice = initialIsHomeTheme && initialHasHero;
+const needsHeroSlice = initialHasHero;
 const needsBottomSlice = initialThemeLayout !== "workspace";
+
+const resolvedHeroTitle = (
+	bannerPostMeta?.title ||
+	title ||
+	heading ||
+	""
+).trim();
+const rawHeroDesc = (bannerPostMeta?.description || description || "").trim();
+const resolvedHeroDesc =
+	rawHeroDesc && rawHeroDesc !== resolvedHeroTitle ? rawHeroDesc : "";
+const initialPageHeroMeta: PageHeroMeta | undefined =
+	!initialIsHomeTheme && resolvedHeroTitle
+		? {
+				title: resolvedHeroTitle,
+				description: resolvedHeroDesc || undefined,
+				category: postCategory || undefined,
+				published: bannerPostMeta?.published
+					? formatDateToYYYYMMDD(bannerPostMeta.published)
+					: undefined,
+				words:
+					typeof bannerPostMeta?.words === "number"
+						? bannerPostMeta.words
+						: undefined,
+				minutes:
+					typeof bannerPostMeta?.minutes === "number"
+						? bannerPostMeta.minutes
+						: undefined,
+				isPost: isPostPage || undefined,
+			}
+		: undefined;
 
 const themeShell = isExemptTheme
 	? null
@@ -139,6 +174,9 @@ const heroSlotData =
 				avatar: themeShell.profile.avatar,
 				ownerName: themeShell.profile.name,
 				socialLinks: themeShell.profile.links,
+				initialPath: initialThemePath,
+				initialIsCompact: !initialIsHomeTheme,
+				initialPageMeta: initialPageHeroMeta,
 			}
 		: undefined;
 
@@ -149,8 +187,8 @@ const topSlotData = themeShell
 			navLinks: themeShell.navLinks,
 			siteSwitcher: themeShell.siteSwitcher,
 			initialPath: initialThemePath,
-			initialPinned: !initialIsHomeTheme || !initialHasHero,
-			hasHero: initialIsHomeTheme && initialHasHero,
+			initialPinned: !initialHasHero,
+			hasHero: initialHasHero,
 		}
 	: undefined;
 
@@ -171,6 +209,7 @@ const rightSlotData =
 				friends: themeShell.friends,
 				albums: themeShell.albums,
 				stats: themeShell.stats,
+				siteInfo: themeShell.siteInfo,
 				commentConfig: themeShell.commentConfig,
 				authorName: themeShell.profile.name,
 			}
@@ -242,6 +281,12 @@ const bottomSlotData =
                     data-current-post-category={postCategory || ""}
                     data-page-kind-declared={pageKind}
                     data-page-layout-declared={pageLayout}
+                    data-hero-title={resolvedHeroTitle || undefined}
+                    data-hero-desc={resolvedHeroDesc || undefined}
+                    data-hero-published={initialPageHeroMeta?.published || undefined}
+                    data-hero-words={typeof initialPageHeroMeta?.words === "number" ? String(initialPageHeroMeta.words) : undefined}
+                    data-hero-minutes={typeof initialPageHeroMeta?.minutes === "number" ? String(initialPageHeroMeta.minutes) : undefined}
+                    data-hero-is-post={isPostPage ? "true" : undefined}
                 >
                 {/* 为每个页面提供一个隐藏的h1标题，用于SEO和可访问性 */}
                 <h1 class="sr-only">{heading || title}</h1>

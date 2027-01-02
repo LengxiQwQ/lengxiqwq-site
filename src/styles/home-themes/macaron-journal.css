@@ -13,14 +13,14 @@
 @import "../../themes/styles/public-skins.css";
 
 /* ==========================================================================
-   全站统一零位移非线性中心微缩放系统（单一事实源）
+   全站统一零位移零缩放清晰悬停反馈系统（单一事实源）
    - 统一覆盖所有马卡龙家族主题（手账 / 草莓 / 汽水 / 霓虹）
-   - 所有卡片、面板与控件严禁悬停上移（零 translateY），统一采用非线性中心微缩放
-   - 缓动曲线：--mj-ease-card: cubic-bezier(0.22, 1, 0.36, 1)（快启柔收非线性缓出）
-   由 html[data-mj-card-scale] / [data-mj-card-shadow] / [data-mj-mini-scale] 实时驱动
+   - 严禁悬停 transform: scale() / translateY() 触发浏览器临时 GPU 位图双线性缩放导致文字与图片发糊
+   - 统一采用清晰稳定的阴影展开、边框强调与底色层次反馈
+   由 html[data-mj-card-shadow] 实时驱动
    ========================================================================== */
 
-/* 0. 全站卡片与面板统一非线性缓动节拍 */
+/* 0. 全站卡片与面板统一清晰缓动节拍（不介入 transform，保持原生次像素清晰文字渲染） */
 :is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
 		.mj-project-card,
@@ -33,59 +33,16 @@
 		.mj-omikuji-box,
 		.mj-memopad,
 		.mj-badges-ribbon,
+		.mj-site-info-card,
 		.mj-footer-card
 	) {
-	transform-origin: center center;
 	transition:
-		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		box-shadow var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		filter var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		border-color 0.18s ease !important;
 }
 
-/* 1. 全站卡片与侧栏面板悬停统一非线性轻微放大（零上移；页脚封底卡与展开社交浮层的名片保持静止防错位） */
-html:not([data-mj-card-scale="off"])
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	:is(
-		.mj-project-card,
-		.mj-post-card,
-		.mj-postit-note,
-		.mj-music-card,
-		.mj-desk-calendar,
-		.mj-thermal-receipt,
-		.mj-omikuji-box,
-		.mj-memopad,
-		.mj-badges-ribbon
-	):hover {
-	transform: scale(var(--mj-scale-card, 1.012)) !important;
-}
-
-html:not([data-mj-card-scale="off"])
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	.mj-shop-badge:not(.has-secret):hover {
-	transform: scale(var(--mj-scale-card, 1.012)) !important;
-}
-
-:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	.mj-footer-card:hover,
-html[data-mj-card-scale="off"]
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	:is(
-		.mj-project-card,
-		.mj-post-card,
-		.mj-shop-badge,
-		.mj-postit-note,
-		.mj-music-card,
-		.mj-desk-calendar,
-		.mj-thermal-receipt,
-		.mj-omikuji-box,
-		.mj-memopad,
-		.mj-badges-ribbon
-	):hover {
-	transform: none !important;
-}
-
-/* 2. 全站卡片悬停阴影统一平滑展开（消费当前皮肤墨色混合，杜绝冷色主题渗出暖棕投影） */
+/* 1. 全站卡片悬停阴影统一平滑展开（消费当前皮肤墨色混合，杜绝冷色主题渗出暖棕投影） */
 html:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
 	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
 	:is(
@@ -95,7 +52,8 @@ html:not([data-mj-card-shadow="subtle"]):not([data-mj-card-shadow="off"])
 		.mj-music-card,
 		.mj-desk-calendar,
 		.mj-omikuji-box,
-		.mj-badges-ribbon
+		.mj-badges-ribbon,
+		.mj-site-info-card
 	):hover {
 	box-shadow: var(--mj-shadow-hover) !important;
 }
@@ -121,7 +79,8 @@ html[data-mj-card-shadow="subtle"]
 		.mj-music-card,
 		.mj-desk-calendar,
 		.mj-omikuji-box,
-		.mj-badges-ribbon
+		.mj-badges-ribbon,
+		.mj-site-info-card
 	):hover {
 	box-shadow: var(--mj-shadow-card) !important;
 }
@@ -141,7 +100,8 @@ html[data-mj-card-shadow="off"]
 		.mj-music-card,
 		.mj-desk-calendar,
 		.mj-omikuji-box,
-		.mj-badges-ribbon
+		.mj-badges-ribbon,
+		.mj-site-info-card
 	):hover {
 	box-shadow: var(--mj-shadow-paper) !important;
 }
@@ -152,77 +112,11 @@ html[data-mj-card-shadow="off"]
 	filter: drop-shadow(0 3px 8px color-mix(in srgb, var(--mj-ink, #382e2b) 8%, transparent)) !important;
 }
 
-/* 3. 小卡片与小物件统一非线性中心微缩放（零 translateY 防边沿抖动） */
-html:not([data-mj-mini-scale="off"])
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	:is(.mj-polaroid-print, .mj-tin-badge, .mj-note-slip, .mj-friend-card) {
-	transform-origin: center center;
+/* 2. 小卡片统一清晰过渡节拍（具体配色边框与悬停阴影由各组件原生声明负责，零缩放防文字与图片糊边） */
+:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
+	:is(.mj-polaroid-print, .mj-note-slip, .mj-friend-card) {
 	transition:
-		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		box-shadow var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		background-color 0.2s ease,
 		border-color 0.18s ease !important;
-}
-
-html:not([data-mj-mini-scale="off"])
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	.mj-polaroid-print:hover {
-	transform: scale(1.028);
-}
-
-html:not([data-mj-mini-scale="off"])
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	.mj-tin-badge:hover {
-	transform: scale(var(--mj-scale-icon, 1.05));
-}
-
-html:not([data-mj-mini-scale="off"])
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	:is(.mj-note-slip, .mj-friend-card):hover {
-	transform: scale(var(--mj-scale-subcard, 1.018)) !important;
-}
-
-html[data-mj-mini-scale="off"]
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-	:is(
-		.mj-polaroid-print,
-		.mj-tin-badge,
-		.mj-note-slip,
-		.mj-friend-card,
-		.mj-washi-tag,
-		.ui-btn,
-		.ui-icon-btn,
-		.mj-btn-dashed,
-		.v01-lace-btn,
-		.av01-lace-btn,
-		.mj-soft-btn,
-		.av01-soft-btn,
-		.mj-page-btn,
-		.mj-filter-pill,
-		.mj-mini-action,
-		.mj-social-btn
-	):hover {
-	transform: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	:is(#macaron-journal-root, [data-theme-family="macaron"][data-home-theme-active="true"])
-		:is(
-			.mj-project-card,
-			.mj-post-card,
-			.mj-shop-badge,
-			.mj-postit-note,
-			.mj-music-card,
-			.mj-desk-calendar,
-			.mj-thermal-receipt,
-			.mj-omikuji-box,
-			.mj-memopad,
-			.mj-badges-ribbon,
-			.mj-polaroid-print,
-			.mj-tin-badge,
-			.mj-note-slip,
-			.mj-friend-card
-		):hover {
-		transform: none !important;
-	}
 }

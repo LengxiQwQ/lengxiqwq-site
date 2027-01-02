@@ -224,11 +224,10 @@ function triggerAvatarSwing() {
 		overflow: hidden;
 		cursor: pointer;
 		background: var(--av01-paper-inset);
-		transition: transform 0.2s var(--av01-spring);
+		transition: border-color 0.18s ease;
 	}
 
-	.av01-photo-btn:hover img { transform: scale(1.06); }
-	.av01-photo-btn:active { transform: scale(0.95); }
+	.av01-photo-btn:hover { border-color: var(--mj-accent); }
 	.av01-photo-btn.is-bouncing { animation: mjOmikujiShake 0.48s ease; }
 
 	.av01-photo-btn img {
@@ -236,7 +235,6 @@ function triggerAvatarSwing() {
 		height: 100%;
 		object-fit: cover;
 		display: block;
-		transition: transform 0.32s var(--av01-ease);
 	}
 
 	.av01-polaroid-caption {

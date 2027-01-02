@@ -12,6 +12,7 @@ export type {
 	SiteFullShellData as MacaronShellData,
 	SiteHomeData as MacaronHomeData,
 	SiteIconName as MacaronIconName,
+	SiteInfoData as MacaronSiteInfoData,
 	SiteLayoutMode as MacaronShellLayout,
 	SiteNavItem as MacaronNavItem,
 	SitePostSummary as MacaronPost,

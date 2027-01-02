@@ -691,10 +691,6 @@ onMount(() => {
 		color: var(--mj-accent-ink);
 	}
 
-	.mj-lrc-toggle:active {
-		transform: scale(0.95);
-	}
-
 	.mj-music-inner {
 		padding: 0.72rem 0.84rem 0.76rem;
 	}
@@ -1000,8 +996,6 @@ onMount(() => {
 		color: var(--mj-accent-ink);
 	}
 
-	.mj-ctrl-btn:active { transform: scale(0.92); }
-
 	/* 标准圆形播放键：常态细虚线、悬停切换为清晰点线(dotted) */
 	.mj-play-fab {
 		display: inline-flex;
@@ -1016,8 +1010,7 @@ onMount(() => {
 		cursor: pointer;
 		transition:
 			background-color 0.18s ease,
-			border-color 0.18s ease,
-			transform 0.18s var(--v01-ease);
+			border-color 0.18s ease;
 	}
 
 	.mj-play-fab:hover:not(:disabled),
@@ -1026,11 +1019,6 @@ onMount(() => {
 		border-width: 2px;
 		border-color: var(--mj-accent);
 		background-color: var(--mj-accent-soft);
-		transform: scale(1.04);
-	}
-
-	.mj-play-fab:active {
-		transform: scale(0.94);
 	}
 
 	/* 手风琴抽屉 */

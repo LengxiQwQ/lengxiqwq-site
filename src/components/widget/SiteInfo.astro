@@ -1,16 +1,10 @@
 ---
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { Icon } from "astro-icon/components";
-import ci from "ci-info";
 import WidgetLayout from "@/components/common/WidgetLayout.astro";
-import { licenseConfig, siteConfig } from "@/config";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import type { WidgetComponentConfig } from "@/types/config";
-import { detectBuildPlatform } from "@/utils/build-platform";
-import { formatDateI18nWithTime } from "@/utils/date-utils";
-import { getInitialHostingPlatform } from "@/utils/hosting-platform";
+import { collectSiteInfoData } from "@/utils/site-info-utils";
 
 interface Props {
 	class?: string;
@@ -22,83 +16,21 @@ const { class: className, style, widgetConfig } = Astro.props;
 
 const showTitle = widgetConfig?.showTitle !== false;
 
-// ---- 构建时收集版本和环境信息 ----
-
-// 博客版本（从 package.json 读取）
-let blogVersion = "unknown";
-try {
-	const pkg = JSON.parse(
-		readFileSync(new URL("../../../package.json", import.meta.url), "utf-8"),
-	);
-	blogVersion = pkg.version || "Firefly unknown";
-} catch {}
-
-// Astro 版本（从已安装的 astro 包读取）
-let astroVersion = "unknown";
-try {
-	const require = createRequire(import.meta.url);
-	const astroPkg = require("astro/package.json");
-	astroVersion = astroPkg.version || "unknown";
-} catch {}
-
-// Node 版本
-const nodeVersion = process.version;
-
-// pnpm 版本（从 npm_config_user_agent 解析）
-let pnpmVersion = "unknown";
-const userAgent = process.env.npm_config_user_agent || "";
-const pnpmMatch = userAgent.match(/pnpm\/([\d.]+)/);
-if (pnpmMatch) {
-	pnpmVersion = `v${pnpmMatch[1]}`;
-}
-
-// 构建时间
-const buildTime = formatDateI18nWithTime(new Date());
-
-// 构建平台检测（使用 ci-info 自动识别 CI 环境）
-const unknownBuildPlatform =
-	widgetConfig?.specificConfig?.siteInfo?.unknownBuildPlatform || "Unknown CI";
-const buildPlatform = detectBuildPlatform({
-	env: process.env,
-	isCI: ci.isCI,
-	ciName: ci.name,
-	isDev: import.meta.env.DEV,
-	unknownBuildPlatform,
-});
-
-// 托管平台（构建时初始值，客户端支持根据 CDN 响应头自动更新）
-const autoDetectHosting =
-	widgetConfig?.specificConfig?.siteInfo?.autoDetectHosting !== false;
-const hostingPlatform = getInitialHostingPlatform({
-	env: process.env,
-	configuredHostingPlatform:
-		widgetConfig?.specificConfig?.siteInfo?.hostingPlatform,
-});
-
-// 系统信息（平台 + 架构）
-const platformMap: Record<string, string> = {
-	win32: "Windows",
-	darwin: "macOS",
-	linux: "Linux",
-	freebsd: "FreeBSD",
-};
-const archMap: Record<string, string> = {
-	x64: "x86_64",
-	arm64: "ARM64",
-	arm: "ARM",
-	ia32: "x86",
-};
-const osName = platformMap[process.platform] || process.platform;
-const archName = archMap[process.arch] || process.arch;
-const systemInfo = `${osName} / ${archName}`;
-
-// 站点域名（去掉协议前缀）
-const siteDomain = siteConfig.site_url
-	? siteConfig.site_url.replace(/^https?:\/\//, "").replace(/\/$/, "")
-	: "unknown";
-
-// 文章许可
-const licenseName = licenseConfig.enable ? licenseConfig.name : "None";
+// ---- 构建时统一采集版本与部署环境信息（与手账右侧栏共用 site-info-utils.ts 单一真源） ----
+const {
+	blogVersion,
+	astroVersion,
+	nodeVersion,
+	pnpmVersion,
+	buildTime,
+	buildPlatform,
+	autoDetectHosting,
+	hostingPlatform,
+	systemInfo,
+	siteDomain,
+	licenseName,
+	blogRepoUrl,
+} = collectSiteInfoData(widgetConfig);
 
 // ---- 组装展示数据 ----
 // 始终显示的项目（列表）
@@ -126,7 +58,7 @@ const mainItems: {
 		icon: "mdi:clover",
 		label: i18n(I18nKey.siteInfoBlogVersion),
 		value: `Firefly v${blogVersion}`,
-		href: "https://github.com/CuteLeaf/Firefly",
+		href: blogRepoUrl,
 	},
 	{
 		key: "license",

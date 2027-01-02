@@ -12,13 +12,18 @@ export const MACARON_FAMILY: ThemeFamilyDefinition = {
 	chromeHost: "persistent-slots",
 	hasCustomHomeFeed: true,
 	resolvePresentation(page: PageDescriptor): FamilyPresentation {
+		const showHero =
+			!page.isExempt && page.layout !== "workspace" && page.layout !== "single";
 		return {
 			family: "macaron",
 			chromeHost: "persistent-slots",
 			hasCustomHomeFeed: true,
 			effectiveLayout: page.layout,
 			scrollOwner: page.scrollOwner,
-			regions: { ...page.regions },
+			regions: {
+				...page.regions,
+				hero: showHero,
+			},
 		};
 	},
 };

@@ -60,9 +60,14 @@ html[data-home-theme][data-home-theme-active="true"] #content-column {
 	padding: 0 !important;
 	gap: 0 !important;
 	overflow: visible !important;
-	transform: none !important;
 	animation: none !important;
 	filter: none !important;
+}
+
+/* 静止态维持 transform: none !important 隔离，Hero FLIP 期间放行 #content-panel-inner 走纯 GPU WAAPI 位移 */
+html[data-home-theme][data-home-theme-active="true"] #content-column,
+html[data-home-theme][data-home-theme-active="true"]:not(.is-hero-flipping) #content-panel-inner {
+	transform: none !important;
 }
 
 /* 仅手账家族或非 persistent 壳层将 #main-grid 重置为全宽块容器，避免抢占未知常驻家族的中立宿主网格（host-persistent-grid.css） */
@@ -105,9 +110,9 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"] #content-wra
 	transform: none !important;
 }
 
-/* 切页滚顶期间临时暂停高开销 SVG 毛边滤镜重栅格化，保证 60/120fps 顺滑滚顶零卡顿 */
-html.is-nav-scrolling .mj-journal-sheet::before,
-html.is-nav-scrolling .mj-frosted-sheet::before {
+/* 切页滚顶与 Hero FLIP 期间临时暂停高开销 SVG 毛边滤镜重栅格化，保证 60/120fps 顺滑零卡顿 */
+html:is(.is-nav-scrolling, .is-hero-flipping) .mj-journal-sheet::before,
+html:is(.is-nav-scrolling, .is-hero-flipping) .mj-frosted-sheet::before {
 	filter: none !important;
 }
 
@@ -115,10 +120,6 @@ html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-hero-
 	position: relative;
 	z-index: 20;
 	width: 100%;
-}
-
-html[data-home-theme-active="true"]:not([data-mj-is-home="true"]) #theme-hero-top {
-	display: none !important;
 }
 
 html[data-home-theme-active="true"][data-theme-chrome="persistent"] #theme-hero-top:empty,
@@ -338,6 +339,37 @@ html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chro
 		.mj-right-rail {
 		position: static;
 		top: auto;
+	}
+
+	/* 平板长内容自适应模式（由 tabletAdaptiveRail 按版心实高与双侧栏合并高度自动切换）：
+	   左右两栏合并堆叠于左侧，前段左栏自然滚走，末段右栏在剩余轨道内智能吸底，正文独享右侧宽列 */
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"][data-mj-tablet-rail="stack-left"] #main-grid {
+		grid-template-columns: 270px minmax(0, 1fr) !important;
+		grid-template-rows: max-content 1fr !important;
+		grid-template-areas:
+			"rail-start main"
+			"rail-end main" !important;
+	}
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"][data-mj-tablet-rail="stack-left"] #main-grid > #theme-rail-left {
+		align-self: start !important;
+	}
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"][data-mj-tablet-rail="stack-left"] #theme-rail-left .mj-left-rail {
+		position: static;
+		top: auto;
+		height: auto;
+	}
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"][data-mj-tablet-rail="stack-left"] #theme-rail-right .mj-right-rail {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		column-count: auto;
+		position: sticky;
+		top: var(--mj-rail-sticky-top, calc(var(--mj-nav-h, 66px) + 1.1rem));
+		height: fit-content;
+	}
+	html[data-theme-family="macaron"][data-home-theme-active="true"][data-theme-chrome="persistent"][data-theme-layout="three-col"][data-mj-tablet-rail="stack-left"] #theme-rail-right .mj-right-rail > section {
+		break-inside: auto;
+		margin-bottom: 0;
 	}
 }
 

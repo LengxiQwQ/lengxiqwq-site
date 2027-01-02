@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount, untrack } from "svelte";
+import { flushSync, onMount, untrack } from "svelte";
 import { getCommittedWallpaperId } from "@/core/selectionStore";
 import {
 	readThemeWallpaperPreferenceMap,
@@ -11,6 +11,7 @@ import {
 	resolveEffectiveSiteWallpaper,
 } from "@/core/wallpaperSelector";
 import type {
+	PageHeroMeta,
 	SiteWallpaperAsset,
 	ThemeId,
 	WallpaperDevice,
@@ -65,6 +66,9 @@ interface Props {
 	avatar: string;
 	ownerName: string;
 	socialLinks: MacaronProfileLink[];
+	initialPath?: string;
+	initialIsCompact?: boolean;
+	initialPageMeta?: PageHeroMeta | null;
 	onCopyToast: (msg: string) => void;
 	onScrollToDesk: () => void;
 }
@@ -75,6 +79,9 @@ let {
 	avatar,
 	ownerName,
 	socialLinks,
+	initialPath = "/",
+	initialIsCompact = false,
+	initialPageMeta = null,
 	onCopyToast,
 	onScrollToDesk,
 }: Props = $props();
@@ -416,9 +423,44 @@ const activeFallbackBg = $derived(
 		: resolvedWallpaper.fallbackColor,
 );
 
+const isCompact = $derived(
+	hydrated ? !themeRuntime.isHome : Boolean(initialIsCompact),
+);
+
+const activePageMeta = $derived<PageHeroMeta | null>(
+	hydrated
+		? (themeRuntime.pageHeroMeta ??
+				(themeRuntime.currentPath === initialPath
+					? (initialPageMeta ?? null)
+					: null))
+		: (initialPageMeta ?? null),
+);
+
+const compactTitleKey = $derived(
+	`${activePageMeta?.title ?? ""}:${hydrated ? themeRuntime.currentPath : initialPath}`,
+);
+
+let syncTypingState: ((compact: boolean) => void) | null = null;
+
+$effect(() => {
+	const compact = isCompact;
+	const visible = heroVisible;
+	if (!hydrated) return;
+	untrack(() => {
+		if (compact) {
+			clearActiveDragVisuals();
+			trayOpen = false;
+			activeBubble = null;
+		}
+		if (syncTypingState) {
+			syncTypingState(compact || !visible);
+		}
+	});
+});
+
 const isHeroSlotVisible = $derived(
 	themeRuntime.active &&
-		themeRuntime.isHome &&
+		themeRuntime.regions.hero &&
 		themeRuntime.layout !== "workspace" &&
 		themeRuntime.layout !== "single",
 );
@@ -547,9 +589,39 @@ let draggingId = $state<string | null>(null);
 let dragPointerId: number | null = null;
 let dragStartClientX = 0;
 let dragStartClientY = 0;
-let dragStartPctX = 0;
-let dragStartPctY = 0;
 let dragMoved = false;
+let dragItemEl: HTMLElement | null = null;
+let dragRaf = 0;
+let dragPendingDx = 0;
+let dragPendingDy = 0;
+let dragBaseRot = 0;
+let dragBounds: {
+	stageW: number;
+	stageH: number;
+	minDx: number;
+	maxDx: number;
+	minDy: number;
+	maxDy: number;
+	startPctX: number;
+	startPctY: number;
+} | null = null;
+
+function clearActiveDragVisuals() {
+	if (dragRaf) {
+		cancelAnimationFrame(dragRaf);
+		dragRaf = 0;
+	}
+	if (dragItemEl) {
+		dragItemEl.style.transform = "";
+		dragItemEl = null;
+	}
+	dragBounds = null;
+	dragPendingDx = 0;
+	dragPendingDy = 0;
+	draggingId = null;
+	dragPointerId = null;
+	dragMoved = false;
+}
 
 const FALLBACK_HERO_SUBTITLES = [
 	"Hi，很高兴遇见你！",
@@ -671,6 +743,7 @@ function applyParallaxVars(x: number, y: number) {
 }
 
 function handleStagePointerMove(e: PointerEvent) {
+	if (e.pointerType !== "mouse") return;
 	if (!stageEl || draggingId || !heroVisible) return;
 	if (window.innerWidth < 1024) return;
 	pendingClientX = e.clientX;
@@ -702,20 +775,49 @@ function handleStickerPointerDown(e: PointerEvent, sticker: HeroSticker) {
 	if (!stageEl) return;
 
 	e.preventDefault();
+	clearActiveDragVisuals();
 	const target = e.currentTarget as HTMLElement;
 	try {
 		target.setPointerCapture(e.pointerId);
 	} catch {}
 
+	// 仅在按下瞬间测量一次边界并缓存，拖拽全程零 getBoundingClientRect()、零 left/top 重排、零 Svelte 响应式重算
+	const stageRect = stageEl.getBoundingClientRect();
+	const itemRect = target.getBoundingClientRect();
 	const startPos = getStickerDisplayCoords(sticker);
+	const stageW = stageRect.width;
+	const stageH = stageRect.height;
+	const halfWPct =
+		stageW > 0 ? Math.min(28, ((itemRect.width / 2 + 16) / stageW) * 100) : 10;
+	const topPadPx = Math.max(
+		itemRect.height / 2 + 16,
+		62 + itemRect.height * 0.35,
+	);
+	const botPadPx = Math.max(itemRect.height / 2 + 14, 62);
+	const minYPct = stageH > 0 ? Math.min(35, (topPadPx / stageH) * 100) : 14;
+	const maxYPct =
+		stageH > 0 ? Math.max(65, 100 - (botPadPx / stageH) * 100) : 86;
+
 	topZ += 1;
 	sticker.z = topZ;
 	draggingId = sticker.id;
 	dragPointerId = e.pointerId;
+	dragItemEl = target;
+	dragBaseRot = sticker.rot;
 	dragStartClientX = e.clientX;
 	dragStartClientY = e.clientY;
-	dragStartPctX = startPos.x;
-	dragStartPctY = startPos.y;
+	dragPendingDx = 0;
+	dragPendingDy = 0;
+	dragBounds = {
+		stageW,
+		stageH,
+		minDx: ((halfWPct - startPos.x) / 100) * stageW,
+		maxDx: ((100 - halfWPct - startPos.x) / 100) * stageW,
+		minDy: ((minYPct - startPos.y) / 100) * stageH,
+		maxDy: ((maxYPct - startPos.y) / 100) * stageH,
+		startPctX: startPos.x,
+		startPctY: startPos.y,
+	};
 	dragMoved = false;
 	isShuffling = false;
 }
@@ -724,41 +826,24 @@ function handleStickerPointerMove(e: PointerEvent, sticker: HeroSticker) {
 	if (draggingId !== sticker.id || dragPointerId !== e.pointerId || !stageEl) {
 		return;
 	}
-	const dx = e.clientX - dragStartClientX;
-	const dy = e.clientY - dragStartClientY;
-	if (!dragMoved && Math.hypot(dx, dy) >= 5) {
+	const rawDx = e.clientX - dragStartClientX;
+	const rawDy = e.clientY - dragStartClientY;
+	if (!dragMoved && Math.hypot(rawDx, rawDy) >= 5) {
 		dragMoved = true;
-		sticker.userMoved = true;
 		if (activeBubble?.stickerId === sticker.id) activeBubble = null;
 	}
-	if (!dragMoved) return;
+	if (!dragMoved || !dragBounds || !dragItemEl) return;
 
-	const rect = stageEl.getBoundingClientRect();
-	if (rect.width <= 0 || rect.height <= 0) return;
-	const itemEl = e.currentTarget as HTMLElement;
-	const itemRect = itemEl.getBoundingClientRect();
-	const halfWPct = Math.min(28, ((itemRect.width / 2 + 16) / rect.width) * 100);
-	const topPadPx = Math.max(
-		itemRect.height / 2 + 16,
-		62 + itemRect.height * 0.35,
-	);
-	const botPadPx = Math.max(itemRect.height / 2 + 14, 62);
-	const minYPct = Math.min(35, (topPadPx / rect.height) * 100);
-	const maxYPct = Math.max(65, 100 - (botPadPx / rect.height) * 100);
-	sticker.x = Math.max(
-		halfWPct,
-		Math.min(
-			100 - halfWPct,
-			Number((dragStartPctX + (dx / rect.width) * 100).toFixed(2)),
-		),
-	);
-	sticker.y = Math.max(
-		minYPct,
-		Math.min(
-			maxYPct,
-			Number((dragStartPctY + (dy / rect.height) * 100).toFixed(2)),
-		),
-	);
+	dragPendingDx = Math.max(dragBounds.minDx, Math.min(dragBounds.maxDx, rawDx));
+	dragPendingDy = Math.max(dragBounds.minDy, Math.min(dragBounds.maxDy, rawDy));
+
+	if (!dragRaf) {
+		dragRaf = requestAnimationFrame(() => {
+			dragRaf = 0;
+			if (!dragItemEl) return;
+			dragItemEl.style.transform = `translate3d(calc(-50% + ${dragPendingDx.toFixed(1)}px), calc(-50% + ${dragPendingDy.toFixed(1)}px), 0) rotate(${dragBaseRot}deg)`;
+		});
+	}
 }
 
 function handleStickerPointerCancel(e: PointerEvent, sticker: HeroSticker) {
@@ -769,30 +854,66 @@ function handleStickerPointerCancel(e: PointerEvent, sticker: HeroSticker) {
 			target.releasePointerCapture(e.pointerId);
 		}
 	} catch {}
-	draggingId = null;
-	dragPointerId = null;
-	dragMoved = false;
+	clearActiveDragVisuals();
 }
 
 function handleStickerPointerUp(e: PointerEvent, sticker: HeroSticker) {
 	if (draggingId !== sticker.id || dragPointerId !== e.pointerId) return;
 	const target = e.currentTarget as HTMLElement;
-	try {
-		if (target.hasPointerCapture(e.pointerId)) {
-			target.releasePointerCapture(e.pointerId);
-		}
-	} catch {}
-
+	const pointerId = e.pointerId;
 	const wasClick = !dragMoved;
-	draggingId = null;
-	dragPointerId = null;
+	const bounds = dragBounds;
+	const finalDx = bounds
+		? Math.max(
+				bounds.minDx,
+				Math.min(bounds.maxDx, e.clientX - dragStartClientX),
+			)
+		: dragPendingDx;
+	const finalDy = bounds
+		? Math.max(
+				bounds.minDy,
+				Math.min(bounds.maxDy, e.clientY - dragStartClientY),
+			)
+		: dragPendingDy;
 
 	if (wasClick) {
+		clearActiveDragVisuals();
+		try {
+			if (target.hasPointerCapture(pointerId)) {
+				target.releasePointerCapture(pointerId);
+			}
+		} catch {}
 		showBubble(sticker);
 	} else {
-		sticker.userMoved = true;
+		if (bounds && bounds.stageW > 0 && bounds.stageH > 0) {
+			flushSync(() => {
+				sticker.x = Number(
+					(bounds.startPctX + (finalDx / bounds.stageW) * 100).toFixed(2),
+				);
+				sticker.y = Number(
+					(bounds.startPctY + (finalDy / bounds.stageH) * 100).toFixed(2),
+				);
+				sticker.userMoved = true;
+				draggingId = null;
+			});
+		}
+		clearActiveDragVisuals();
+		try {
+			if (target.hasPointerCapture(pointerId)) {
+				target.releasePointerCapture(pointerId);
+			}
+		} catch {}
 		playZakkaSfx("sticker");
 		saveStickersToStorage();
+	}
+}
+
+function handleStickerLostPointerCapture(
+	e: PointerEvent,
+	sticker: HeroSticker,
+) {
+	if (draggingId === sticker.id && dragPointerId === e.pointerId) {
+		clearActiveDragVisuals();
 	}
 }
 
@@ -807,6 +928,7 @@ function getCurrentCharacterKeys(): string[] {
 }
 
 function swapRandomStickerBatch() {
+	clearActiveDragVisuals();
 	activeBubble = null;
 	isShuffling = true;
 	swapBatchSpin = true;
@@ -868,6 +990,7 @@ function swapRandomStickerBatch() {
 }
 
 function shuffleStickers() {
+	clearActiveDragVisuals();
 	activeBubble = null;
 	isShuffling = true;
 	playZakkaSfx("shake");
@@ -926,6 +1049,7 @@ function shuffleStickers() {
 }
 
 function resetStickers() {
+	clearActiveDragVisuals();
 	activeBubble = null;
 	isShuffling = true;
 	playZakkaSfx("paper");
@@ -1076,6 +1200,7 @@ function addRandomStickerFromPool() {
 }
 
 function removeUserSticker(id: string) {
+	if (draggingId === id) clearActiveDragVisuals();
 	if (activeBubble?.stickerId === id) activeBubble = null;
 	stickers = stickers.filter((s) => s.id !== id);
 	playZakkaSfx("paper");
@@ -1183,7 +1308,7 @@ onMount(() => {
 
 	const step = () => {
 		timer = null;
-		if (!heroVisible || document.hidden) return;
+		if (!heroVisible || document.hidden || isCompact) return;
 		const target = pool[idx];
 		if (!deleting) {
 			charIdx += 1;
@@ -1209,8 +1334,16 @@ onMount(() => {
 
 	const scheduleTyping = (delay: number) => {
 		clearTypeTimer();
-		if (heroVisible && !document.hidden) {
+		if (heroVisible && !document.hidden && !isCompact) {
 			timer = setTimeout(step, delay);
+		}
+	};
+
+	syncTypingState = (paused: boolean) => {
+		if (paused || document.hidden) {
+			clearTypeTimer();
+		} else if (timer === null) {
+			scheduleTyping(1200);
 		}
 	};
 
@@ -1221,7 +1354,7 @@ onMount(() => {
 				const nextVisible = Boolean(entries[0]?.isIntersecting);
 				if (nextVisible === heroVisible) return;
 				heroVisible = nextVisible;
-				if (nextVisible) {
+				if (nextVisible && !isCompact) {
 					scheduleTyping(900);
 				} else {
 					clearTypeTimer();
@@ -1234,6 +1367,9 @@ onMount(() => {
 
 	const onVisChange = () => {
 		if (document.hidden) {
+			clearActiveDragVisuals();
+			clearTypeTimer();
+		} else if (isCompact) {
 			clearTypeTimer();
 		} else if (heroVisible) {
 			scheduleTyping(900);
@@ -1242,6 +1378,7 @@ onMount(() => {
 
 	const onSwupReplace = () => {
 		trayOpen = false;
+		clearActiveDragVisuals();
 		if (bubbleTimeout) {
 			clearTimeout(bubbleTimeout);
 			bubbleTimeout = null;
@@ -1288,6 +1425,8 @@ onMount(() => {
 	document.addEventListener("swup:content:replace", onSwupReplace);
 
 	return () => {
+		syncTypingState = null;
+		clearActiveDragVisuals();
 		clearTypeTimer();
 		if (bubbleTimeout) clearTimeout(bubbleTimeout);
 		if (burstTimer) clearTimeout(burstTimer);
@@ -1310,8 +1449,9 @@ onMount(() => {
 
 <section
 	class="mj-grand-hero"
+	class:is-compact={isCompact}
 	class:is-shuffling={isShuffling}
-	aria-label="冷汐的杂货铺全景大壁纸手账扉页"
+	aria-label={isCompact ? `${activePageMeta?.title || siteTitle} 页首壁纸横幅` : "冷汐的杂货铺全景大壁纸手账扉页"}
 	bind:this={stageEl}
 	onpointermove={handleStagePointerMove}
 	onpointerleave={handleStagePointerLeave}
@@ -1354,8 +1494,8 @@ onMount(() => {
 
 	<div class="mj-hero-atmosphere" aria-hidden="true"></div>
 
-	<!-- 飘落奶油花瓣粒子 -->
-	<div class="mj-petals-layer" class:is-paused={!heroVisible} aria-hidden="true">
+	<!-- 飘落奶油花瓣粒子（拖拽贴纸期间暂停，释放移动端合成线程） -->
+	<div class="mj-petals-layer" class:is-paused={!heroVisible || Boolean(draggingId)} aria-hidden="true">
 		{#each PETALS as p (p.id)}
 			<span
 				class="mj-petal"
@@ -1364,8 +1504,93 @@ onMount(() => {
 		{/each}
 	</div>
 
-	<!-- 2. 中央柔毛手账扉页（统一柔毛纸边 + 手缝虚线内框 + 5 枚圆角虚线入口 + 悬垂 5 枚虚线社交吊牌） -->
-	<div class="mj-hero-center-wrap">
+	<!-- 2. 首页全景扉页 vs 非首页半屏微缩标题牌 -->
+	{#if isCompact}
+		{@const hasPostMeta = Boolean(
+			activePageMeta?.isPost &&
+				(activePageMeta.published ||
+					typeof activePageMeta.words === "number" ||
+					typeof activePageMeta.minutes === "number"),
+		)}
+		<div class="mj-compact-center-wrap">
+			{#key compactTitleKey}
+				<div class="mj-compact-sheet" class:has-post-meta={hasPostMeta}>
+					<span class="mj-tape mj-tape-pink mj-compact-top-tape" aria-hidden="true"></span>
+					<div class="mj-compact-inner-seam" aria-hidden="true"></div>
+
+					{#if activePageMeta?.category}
+						<div class="mj-compact-eyebrow">
+							<span class="mj-compact-cat-pill">
+								<MacaronIcon name="folder" size={12} />
+								<span>{activePageMeta.category}</span>
+							</span>
+						</div>
+					{:else}
+						<div class="mj-compact-ornament" aria-hidden="true">
+							<span class="mj-owner-stitch">
+								<svg viewBox="0 0 18 10" width="15" height="9">
+									<path
+										d="M1 5 Q4.5 1.2 9 5 T17 5"
+										fill="none"
+										stroke="var(--mj-pink)"
+										stroke-width="1.65"
+										stroke-linecap="round"
+										stroke-dasharray="3 2"
+									/>
+								</svg>
+							</span>
+							<span class="mj-compact-site-tag">{siteTitle}</span>
+							<span class="mj-owner-stitch">
+								<svg viewBox="0 0 18 10" width="15" height="9">
+									<path
+										d="M1 5 Q4.5 1.2 9 5 T17 5"
+										fill="none"
+										stroke="var(--mj-mint)"
+										stroke-width="1.65"
+										stroke-linecap="round"
+										stroke-dasharray="3 2"
+									/>
+								</svg>
+							</span>
+						</div>
+					{/if}
+
+					<p class="mj-compact-title">
+						{activePageMeta?.title || siteTitle}
+					</p>
+
+					{#if activePageMeta?.description}
+						<div class="mj-compact-divider" aria-hidden="true"></div>
+						<p class="mj-compact-desc">{activePageMeta.description}</p>
+					{/if}
+
+					{#if hasPostMeta && activePageMeta}
+						<div class="mj-compact-meta">
+							{#if activePageMeta.published}
+								<span class="mj-compact-meta-item">
+									<MacaronIcon name="calendar" size={13} />
+									<span>{activePageMeta.published}</span>
+								</span>
+							{/if}
+							{#if typeof activePageMeta.words === "number"}
+								<span class="mj-compact-meta-item">
+									<MacaronIcon name="feather" size={13} />
+									<span>{activePageMeta.words} 字</span>
+								</span>
+							{/if}
+							{#if typeof activePageMeta.minutes === "number"}
+								<span class="mj-compact-meta-item">
+									<MacaronIcon name="clock" size={13} />
+									<span>约 {activePageMeta.minutes} 分钟</span>
+								</span>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{/key}
+		</div>
+	{:else}
+		<div class="mj-hero-center-wrap">
 		<div class="mj-frosted-stage">
 			<div class="mj-frosted-sheet">
 				<!-- 顶部单条居中淡粉和纸胶带 -->
@@ -1509,6 +1734,7 @@ onMount(() => {
 				onpointermove={(e) => handleStickerPointerMove(e, item)}
 				onpointerup={(e) => handleStickerPointerUp(e, item)}
 				onpointercancel={(e) => handleStickerPointerCancel(e, item)}
+				onlostpointercapture={(e) => handleStickerLostPointerCapture(e, item)}
 				onkeydown={(e) => {
 					if (e.key === "Enter" || e.key === " ") {
 						e.preventDefault();
@@ -1726,13 +1952,14 @@ onMount(() => {
 			</div>
 		</div>
 	{/if}
+	{/if}
 </section>
 
 <style>
 	.mj-grand-hero {
 		position: relative;
 		width: 100%;
-		height: calc(100dvh - var(--mj-nav-h));
+		height: var(--mj-hero-full-h, calc(100dvh - var(--mj-nav-h)));
 		min-height: 550px;
 		max-height: 920px;
 		overflow: hidden;
@@ -1744,11 +1971,21 @@ onMount(() => {
 		user-select: none;
 	}
 
+	.mj-grand-hero.is-compact {
+		height: var(--mj-hero-compact-h, clamp(250px, 40dvh, 390px));
+		min-height: 0;
+		max-height: none;
+	}
+
+	/* 始终按全屏 Hero 高度居中铺排壁纸层，首页 ⇄ 非首页半屏过渡时壁纸零缩放、零重排、零跳变 */
 	.mj-hero-bg-layer {
 		position: absolute;
-		inset: 0;
+		left: 0;
+		right: 0;
+		top: 50%;
+		height: var(--mj-hero-full-h, calc(100dvh - var(--mj-nav-h, 66px)));
 		z-index: 0;
-		transform: translate3d(var(--hero-bg-x, 0px), var(--hero-bg-y, 0px), 0) scale(1.03);
+		transform: translate3d(var(--hero-bg-x, 0px), calc(-50% + var(--hero-bg-y, 0px)), 0) scale(1.03);
 		transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
@@ -1842,6 +2079,196 @@ onMount(() => {
 		max-width: 508px;
 		padding: 0 1.25rem;
 		margin-top: -1.45rem;
+		animation: mjCompactTitleIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+	}
+
+	/* 2B. 非首页半屏微缩 Hero 标题牌（绝对锚定在 --mj-hero-compact-h 区域居中，FLIP 收缩全程 0 像素跳变） */
+	.mj-compact-center-wrap {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: var(--mj-hero-compact-h, clamp(272px, 40dvh, 400px));
+		margin: 0 auto;
+		z-index: 12;
+		width: 100%;
+		max-width: min(680px, calc(100% - 2rem));
+		padding: 0.75rem 0 0.5rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.mj-compact-sheet {
+		position: relative;
+		width: 100%;
+		padding: 1.15rem 2rem 1.05rem;
+		border-radius: var(--ui-panel-radius, var(--mj-radius, 14px));
+		background-color: color-mix(in srgb, var(--mj-paper) 84%, transparent);
+		background-image: var(--ui-paper-grain, var(--v01-paper-grain));
+		background-size: 180px 180px;
+		border: 1px solid color-mix(in srgb, var(--mj-border-strong) 76%, rgba(255, 255, 255, 0.45));
+		box-shadow: var(--mj-shadow-float);
+		backdrop-filter: blur(12px) saturate(1.14);
+		-webkit-backdrop-filter: blur(12px) saturate(1.14);
+		text-align: center;
+		color: var(--mj-ink);
+		user-select: text;
+		animation: mjCompactTitleIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+	}
+
+	:global(html.dark) .mj-compact-sheet {
+		background-color: color-mix(in srgb, var(--mj-paper) 82%, transparent);
+		border-color: color-mix(in srgb, var(--mj-border-strong) 78%, rgba(255, 245, 240, 0.12));
+	}
+
+	:global(html.is-hero-flipping) .mj-compact-sheet {
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		background-color: color-mix(in srgb, var(--mj-paper) 94%, transparent);
+	}
+
+	.mj-compact-top-tape {
+		top: -7px;
+		left: 50%;
+		transform: translateX(-50%) rotate(-1.1deg);
+		width: 64px;
+		height: 16px;
+	}
+
+	.mj-compact-inner-seam {
+		position: absolute;
+		inset: 7px;
+		border-radius: max(4px, calc(var(--ui-panel-radius, var(--mj-radius, 14px)) - 5px));
+		border: 1px dashed color-mix(in srgb, var(--mj-accent) 32%, var(--mj-border-strong));
+		pointer-events: none;
+	}
+
+	.mj-compact-eyebrow {
+		position: relative;
+		z-index: 1;
+		margin-bottom: 0.42rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.mj-compact-cat-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.16rem 0.66rem;
+		border-radius: 999px;
+		background-color: color-mix(in srgb, var(--mj-accent-soft) 84%, var(--mj-paper));
+		border: 1px solid color-mix(in srgb, var(--mj-accent) 30%, var(--mj-border));
+		color: var(--mj-accent-ink);
+		font-size: 0.74rem;
+		font-weight: 700;
+		line-height: 1.3;
+	}
+
+	.mj-compact-ornament {
+		position: relative;
+		z-index: 1;
+		margin-bottom: 0.32rem;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.42rem;
+		font-size: 0.74rem;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		color: var(--mj-ink-3);
+	}
+
+	.mj-compact-site-tag {
+		font-family: var(--mj-font-display);
+	}
+
+	.mj-compact-title {
+		position: relative;
+		z-index: 1;
+		margin: 0;
+		font-family: var(--mj-font-display);
+		font-size: clamp(1.38rem, 2.55vw, 2.02rem);
+		font-weight: 700;
+		letter-spacing: 0.03em;
+		line-height: 1.28;
+		color: var(--mj-ink);
+		text-wrap: balance;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+
+	.mj-compact-divider {
+		position: relative;
+		z-index: 1;
+		width: 2.5rem;
+		height: 1.5px;
+		margin: 0.56rem auto 0.48rem;
+		border-radius: 999px;
+		background: linear-gradient(
+			90deg,
+			transparent,
+			color-mix(in srgb, var(--mj-accent) 68%, var(--mj-border-strong)),
+			transparent
+		);
+	}
+
+	.mj-compact-desc {
+		position: relative;
+		z-index: 1;
+		margin: 0 auto;
+		max-width: 44rem;
+		font-size: 0.88rem;
+		font-weight: 500;
+		line-height: 1.55;
+		color: var(--mj-ink-2);
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+
+	.mj-compact-meta {
+		position: relative;
+		z-index: 1;
+		margin-top: 0.62rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 0.35rem 0.9rem;
+		font-family: var(--mj-font-mono);
+		font-size: 0.74rem;
+		font-weight: 600;
+		color: var(--mj-ink-3);
+	}
+
+	.mj-compact-meta-item {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.28rem;
+	}
+
+	@keyframes mjCompactTitleIn {
+		from {
+			opacity: 0;
+			transform: translate3d(0, 10px, 0);
+		}
+		to {
+			opacity: 1;
+			transform: translate3d(0, 0, 0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mj-hero-center-wrap,
+		.mj-compact-sheet {
+			animation: none;
+		}
 	}
 
 	.mj-frosted-stage {
@@ -2142,10 +2569,6 @@ onMount(() => {
 		transform: scaleX(1);
 	}
 
-	.mj-vellum-tab:active {
-		transform: scale(0.97);
-	}
-
 	@media (max-width: 480px) {
 		.mj-vein-divider {
 			display: none;
@@ -2299,12 +2722,7 @@ onMount(() => {
 	.mj-doily-tag:focus-visible .mj-doily-medallion {
 		border-style: dotted;
 		background-color: color-mix(in srgb, var(--tag-soft) 68%, var(--mj-paper));
-		transform: scale(1.07);
 		box-shadow: none;
-	}
-
-	.mj-doily-tag:active .mj-doily-medallion {
-		transform: scale(0.96);
 	}
 
 	.mj-doily-tag:hover .mj-doily-medallion::before,
@@ -2347,7 +2765,7 @@ onMount(() => {
 		position: absolute;
 		left: var(--dx);
 		top: var(--dy);
-		transform: translate(-50%, -50%) rotate(var(--rot, 0deg));
+		transform: translate3d(-50%, -50%, 0) rotate(var(--rot, 0deg));
 		pointer-events: auto;
 		cursor: grab;
 		touch-action: none;
@@ -2356,7 +2774,7 @@ onMount(() => {
 	.mj-sticker-visual {
 		pointer-events: none;
 		transform-origin: center center;
-		transition: transform 0.24s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
+		transition: transform 0.22s var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
 	}
 
 	.mj-grand-hero.is-shuffling .mj-sticker-item {
@@ -2367,17 +2785,18 @@ onMount(() => {
 	}
 
 	.mj-sticker-item:hover .mj-sticker-visual {
-		transform: rotate(calc(var(--rot, 0deg) * -0.45)) scale(1.06);
+		transform: rotate(calc(var(--rot, 0deg) * -0.35));
 	}
 
 	.mj-sticker-item.is-dragging {
 		cursor: grabbing;
+		will-change: transform;
 		transition: none !important;
 	}
 
 	.mj-sticker-item.is-dragging .mj-sticker-visual {
 		transition: none !important;
-		transform: rotate(calc(var(--rot, 0deg) * -0.65)) scale(1.1);
+		transform: rotate(calc(var(--rot, 0deg) * -0.5));
 	}
 
 	.mj-char-img {
@@ -2388,8 +2807,10 @@ onMount(() => {
 		pointer-events: none;
 	}
 
-	.mj-sticker-item.is-dragging .mj-char-img {
-		filter: var(--mj-sticker-shadow-lift);
+	@media (hover: hover) and (pointer: fine) {
+		.mj-sticker-item.is-dragging .mj-char-img {
+			filter: var(--mj-sticker-shadow-lift);
+		}
 	}
 
 	.mj-sticker-remove {
@@ -2486,12 +2907,7 @@ onMount(() => {
 	}
 
 	.mj-scroll-cue:hover {
-		transform: translateX(-50%) scale(1.025) !important;
 		box-shadow: none;
-	}
-
-	.mj-scroll-cue:active {
-		transform: translateX(-50%) scale(0.97) !important;
 	}
 
 	.mj-scroll-arrow {
@@ -2583,20 +2999,14 @@ onMount(() => {
 		cursor: pointer;
 		transition:
 			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.22s var(--v01-ease);
+			color 0.18s ease;
 	}
 
 	.mj-dock-btn:hover,
 	.mj-dock-btn:focus-visible {
 		background-color: color-mix(in srgb, var(--btn-soft) 84%, var(--mj-paper));
 		color: var(--btn-ink);
-		transform: scale(1.025);
 		box-shadow: none;
-	}
-
-	.mj-dock-btn:active {
-		transform: scale(0.97);
 	}
 
 	.mj-dock-btn.is-swap {
@@ -2677,15 +3087,13 @@ onMount(() => {
 		cursor: pointer;
 		transition:
 			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.22s var(--v01-ease);
+			color 0.18s ease;
 	}
 
 	.mj-tray-tab:hover,
 	.mj-tray-tab:focus-visible {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.025);
 		box-shadow: none;
 	}
 
@@ -2693,10 +3101,6 @@ onMount(() => {
 		background-color: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 		box-shadow: none;
-	}
-
-	.mj-tray-tab:active {
-		transform: scale(0.97);
 	}
 
 	.mj-tray-actions {
@@ -2744,13 +3148,12 @@ onMount(() => {
 		gap: 0.26rem;
 		cursor: pointer;
 		transition:
-			transform 0.22s var(--v01-ease),
+			background-color 0.16s ease,
 			border-color 0.16s ease,
 			color 0.16s ease;
 	}
 
 	.mj-tray-item:hover {
-		transform: scale(1.03);
 		border-color: color-mix(in srgb, var(--mj-accent) 45%, var(--mj-border));
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 56%, var(--mj-paper));
 		color: var(--mj-accent-ink);
@@ -2797,9 +3200,43 @@ onMount(() => {
 
 	@media (max-width: 720px) {
 		.mj-grand-hero {
-			height: calc(100dvh - var(--mj-nav-h));
+			height: var(--mj-hero-full-h, calc(100dvh - var(--mj-nav-h)));
 			min-height: 500px;
 			max-height: 760px;
+		}
+		.mj-grand-hero.is-compact {
+			height: var(--mj-hero-compact-h, clamp(220px, 34dvh, 286px));
+			min-height: 0;
+			max-height: none;
+		}
+		.mj-compact-center-wrap {
+			max-width: calc(100% - 1.4rem);
+			padding: 0.65rem 0 0.4rem;
+		}
+		.mj-compact-sheet {
+			padding: 0.8rem 1.05rem 0.76rem;
+		}
+		.mj-compact-inner-seam {
+			inset: 5px;
+		}
+		.mj-compact-eyebrow,
+		.mj-compact-ornament {
+			margin-bottom: 0.24rem;
+		}
+		.mj-compact-title {
+			font-size: clamp(1.14rem, 4.8vw, 1.44rem);
+		}
+		.mj-compact-divider {
+			margin: 0.38rem auto 0.32rem;
+		}
+		.mj-compact-desc {
+			font-size: 0.79rem;
+			-webkit-line-clamp: 1;
+		}
+		.mj-compact-meta {
+			margin-top: 0.38rem;
+			gap: 0.2rem 0.6rem;
+			font-size: 0.68rem;
 		}
 		.mj-frosted-sheet {
 			padding: 1.55rem 1.25rem 1.45rem;
@@ -2880,6 +3317,10 @@ onMount(() => {
 	}
 
 	@media (max-width: 720px) and (max-height: 680px) {
+		.mj-compact-sheet.has-post-meta .mj-compact-divider,
+		.mj-compact-sheet.has-post-meta .mj-compact-desc {
+			display: none;
+		}
 		.mj-sticker-item.kind-character {
 			width: 56px !important;
 		}

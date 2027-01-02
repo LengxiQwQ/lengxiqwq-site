@@ -2,11 +2,16 @@
    常驻壳层首帧零 FOUC 关键几何契约（SSR 第 0 字节同步生效）
    - 区域显隐直接由家族呈现裁决输出的 data-region-{hero,topbar,left,right,footer} 驱动；
    - 首页是否隐藏原生文章流由 data-theme-home-feed="custom|native" 独立决定；
-   - 仅当 data-region-hero="on" 时预锁定 Hero 容器首帧几何高度与裁剪，避免无 Hero 家族闪烁占位。
+   - data-region-hero="on" 时按首页全屏（--mj-hero-full-h）与非首页半屏微缩（--mj-hero-compact-h）
+     精确预锁定 Hero 几何高度，消除冷启动闪烁与跳动。
    ========================================================================== */
 
-html[data-region-hero="off"] #theme-hero-top,
-html[data-home-theme-active="true"]:not([data-mj-is-home="true"]) #theme-hero-top {
+:root {
+	--mj-hero-full-h: clamp(550px, calc(100dvh - var(--mj-nav-h, 66px)), 920px);
+	--mj-hero-compact-h: clamp(272px, 40dvh, 400px);
+}
+
+html[data-region-hero="off"] #theme-hero-top {
 	display: none !important;
 }
 
@@ -20,27 +25,47 @@ html[data-theme-chrome="persistent"][data-region-footer="off"] #theme-chrome-bot
 html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top {
 	display: block;
 	width: 100%;
-	min-height: 540px;
-	max-height: 920px;
 	overflow: hidden;
 }
 
-html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top .mj-grand-hero {
-	position: relative;
-	width: 100%;
-	height: calc(100dvh - var(--mj-nav-h, 66px));
+html[data-theme-chrome="persistent"][data-region-hero="on"][data-mj-is-home="true"] #theme-hero-top {
 	min-height: 550px;
 	max-height: 920px;
+}
+
+html[data-theme-chrome="persistent"][data-region-hero="on"][data-mj-is-home="true"] #theme-hero-top .mj-grand-hero {
+	position: relative;
+	width: 100%;
+	height: var(--mj-hero-full-h);
 	overflow: hidden;
+}
+
+html[data-theme-chrome="persistent"][data-region-hero="on"]:not([data-mj-is-home="true"]) #theme-hero-top {
+	height: var(--mj-hero-compact-h);
+}
+
+html[data-theme-chrome="persistent"][data-region-hero="on"]:not([data-mj-is-home="true"]) #theme-hero-top .mj-grand-hero {
+	position: relative;
+	width: 100%;
+	height: var(--mj-hero-compact-h);
+	min-height: 0;
+	max-height: none;
+	overflow: hidden;
+}
+
+@media (max-width: 1024px) {
+	:root {
+		--mj-hero-compact-h: clamp(244px, 36dvh, 340px);
+	}
 }
 
 @media (max-width: 720px) {
-	html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top {
-		min-height: 500px;
-		max-height: 760px;
+	:root {
+		--mj-hero-full-h: clamp(500px, calc(100dvh - var(--mj-nav-h, 58px)), 760px);
+		--mj-hero-compact-h: clamp(220px, 34dvh, 286px);
 	}
 
-	html[data-theme-chrome="persistent"][data-region-hero="on"] #theme-hero-top .mj-grand-hero {
+	html[data-theme-chrome="persistent"][data-region-hero="on"][data-mj-is-home="true"] #theme-hero-top {
 		min-height: 500px;
 		max-height: 760px;
 	}

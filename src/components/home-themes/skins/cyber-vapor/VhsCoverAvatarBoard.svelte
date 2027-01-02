@@ -320,14 +320,6 @@ const CONFETTI_PARTICLES = [
 		border-color: var(--cv-cyan);
 	}
 
-	.cv-avatar-btn:hover img {
-		transform: scale(1.05);
-	}
-
-	.cv-avatar-btn:active {
-		transform: scale(0.96);
-	}
-
 	.cv-avatar-btn.is-bouncing {
 		animation: cvRewindPulse 0.46s cubic-bezier(0.22, 1, 0.36, 1);
 	}

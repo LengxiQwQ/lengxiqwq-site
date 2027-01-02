@@ -28,7 +28,6 @@
 	text-decoration: none;
 	cursor: pointer;
 	transition:
-		transform var(--ui-btn-dur, 0.2s) var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
 		border-color 0.16s ease,
 		background-color 0.16s ease,
 		color 0.16s ease,
@@ -158,23 +157,17 @@
 	color: var(--mj-seal-ink, #b63f51);
 }
 
-/* 统一非线性微缩按压手感（零位移防抖动） */
-:where(.ui-btn:hover:not(:disabled)),
-:where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):hover:not(:disabled) {
-	transform: scale(var(--ui-btn-hover-scale, var(--mj-scale-control, 1.028)));
-}
-
-:where(.ui-btn:active:not(:disabled)),
-:where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):active:not(:disabled) {
-	transform: scale(0.965);
-	box-shadow: none;
+/* 统一清晰按压反馈（零缩放防文字与图标运动发糊；保持常规权重避免被组件 :hover 吞掉） */
+.ui-btn:active:not(:disabled),
+[data-theme-family="macaron"] :is(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):active:not(:disabled) {
+	background-color: color-mix(in srgb, var(--btn-soft) 92%, var(--btn-accent));
+	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 :where(.ui-btn:disabled),
 :where([data-theme-family="macaron"]) :where(.v01-lace-btn, .av01-lace-btn, .mj-btn-dashed, .mj-soft-btn, .av01-soft-btn):disabled {
 	opacity: 0.36;
 	cursor: not-allowed;
-	transform: none;
 }
 
 /* 2. 全站统一正圆图标按钮原语 (.ui-icon-btn) */
@@ -196,7 +189,6 @@
 	text-decoration: none;
 	cursor: pointer;
 	transition:
-		transform var(--ui-btn-dur, 0.2s) var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1)),
 		border-color 0.16s ease,
 		background-color 0.16s ease,
 		color 0.16s ease,
@@ -232,18 +224,14 @@
 	border-style: dotted;
 }
 
-:where(.ui-icon-btn:hover:not(:disabled)) {
-	transform: scale(var(--mj-scale-icon, 1.05));
-}
-
-:where(.ui-icon-btn:active:not(:disabled)) {
-	transform: scale(0.95);
+.ui-icon-btn:active:not(:disabled) {
+	background-color: color-mix(in srgb, var(--btn-soft) 92%, var(--btn-accent));
+	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 :where(.ui-icon-btn:disabled) {
 	opacity: 0.36;
 	cursor: not-allowed;
-	transform: none;
 }
 
 /* 3. 统一手账浮层下拉纸面 (.ui-dropdown-surface) */
@@ -266,9 +254,4 @@
 	border: 1px dashed var(--ui-panel-stitch, color-mix(in srgb, var(--mj-accent, #df7b97) 26%, var(--mj-border-strong, #d5c3ae)));
 	pointer-events: none;
 	z-index: 0;
-}
-
-/* 减弱小物件微缩放偏好联动 */
-html[data-mj-mini-scale="off"] :is(.ui-btn, .ui-icon-btn):hover {
-	transform: none !important;
 }

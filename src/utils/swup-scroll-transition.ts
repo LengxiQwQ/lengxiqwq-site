@@ -6,12 +6,20 @@ import {
 export interface SwupPreSwapScrollSnapshot {
 	oldY: number;
 	oldGridTop: number;
+	oldHeroHeight: number;
+	oldHeroBottom: number;
+	oldBgTop: number;
 	wasCustomActive: boolean;
 	wasChatPage: boolean;
 	wasLayout: string;
+	wasHeroOn: boolean;
+	wasHome: boolean;
 }
 
 const MIN_ANIMATED_SCROLL_PX = 48;
+const MIN_HERO_FLIP_DELTA_PX = 16;
+const HERO_FLIP_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+export const HERO_FLIP_SETTLED_EVENT = "mj:hero-flip-settled";
 const SCROLL_KEYS = new Set([
 	"ArrowUp",
 	"ArrowDown",
@@ -26,6 +34,8 @@ let navScrollToken = 0;
 let navScrollRaf = 0;
 let navScrollCleanup: (() => void) | null = null;
 let savedInlineScrollBehavior: string | null = null;
+let heroFlipToken = 0;
+let heroFlipCleanup: (() => void) | null = null;
 
 function prefersReducedMotion(): boolean {
 	return (
@@ -55,8 +65,19 @@ function computeScrollDuration(distancePx: number): number {
 	);
 }
 
-/** 立即中止任何正在进行的 Swup 切页滚顶动画，归还滚动控制权给用户 */
+/** 立即中止正在进行的 Hero 高度 FLIP 过渡并恢复全部临时样式 */
+export function cancelHeroFlipTransition(): void {
+	heroFlipToken += 1;
+	if (heroFlipCleanup) {
+		const cleanup = heroFlipCleanup;
+		heroFlipCleanup = null;
+		cleanup();
+	}
+}
+
+/** 立即中止任何正在进行的 Swup 切页滚顶或 Hero FLIP 动画，归还滚动控制权给用户 */
 export function cancelSwupNavScroll(): void {
+	cancelHeroFlipTransition();
 	navScrollToken += 1;
 	if (navScrollRaf) {
 		cancelAnimationFrame(navScrollRaf);
@@ -126,17 +147,239 @@ export function cancelCenterContentLeaveAnimation(): void {
 	}
 }
 
-/** 在 Swup 替换 #swup-container 之前采样旧页滚动位置与三栏网格文档纵坐标 */
+/** 在 Swup 替换 #swup-container 之前采样旧页滚动位置、Hero 几何与三栏网格文档纵坐标 */
 export function captureSwupPreSwapSnapshot(): SwupPreSwapScrollSnapshot {
 	cancelSwupNavScroll();
 	const root = document.documentElement;
+	const heroTop = document.getElementById("theme-hero-top");
+	const heroSection =
+		heroTop?.querySelector<HTMLElement>(".mj-grand-hero") ?? null;
+	const heroBg =
+		heroSection?.querySelector<HTMLElement>(".mj-hero-bg-layer") ?? null;
+	const heroRect =
+		heroSection?.getBoundingClientRect() ??
+		heroTop?.getBoundingClientRect() ??
+		null;
+	const bgRect = heroBg?.getBoundingClientRect() ?? null;
 	return {
 		oldY: window.scrollY,
 		oldGridTop: getMainGridDocTop(),
+		oldHeroHeight: heroRect ? Math.round(heroRect.height) : 0,
+		oldHeroBottom: heroRect ? Math.round(heroRect.bottom) : 0,
+		oldBgTop: bgRect ? bgRect.top : Number.NaN,
 		wasCustomActive: root.hasAttribute("data-home-theme-active"),
 		wasChatPage: root.hasAttribute("data-chat-page"),
 		wasLayout: root.getAttribute("data-theme-layout") || "",
+		wasHeroOn: root.getAttribute("data-region-hero") === "on",
+		wasHome: root.getAttribute("data-mj-is-home") === "true",
 	};
+}
+
+function computeHeroFlipDuration(absDeltaPx: number): number {
+	return Math.min(
+		480,
+		Math.max(320, Math.round(280 + Math.sqrt(absDeltaPx) * 8)),
+	);
+}
+
+/**
+ * 纯 GPU 合成层 Hero 高度 FLIP 过渡（首页全屏 ⇄ 非首页半屏微缩 Hero）：
+ * - 通过 clip-path + translate3d 同步驱动 Hero 裁剪边、壁纸视差位、顶栏与主体工作区，
+ *   0 逐帧重排、0 壁纸缩放跳变、0 缝隙；
+ * - 任一用户滚动意图、新切页或换肤均立即安全中止并归位。
+ */
+function playHeroHeightFlipTransition(opts: {
+	oldHeroBottom: number;
+	oldBgTop: number;
+}): boolean {
+	if (typeof document === "undefined" || typeof window === "undefined") {
+		return false;
+	}
+	const heroTop = document.getElementById("theme-hero-top");
+	const heroSection =
+		heroTop?.querySelector<HTMLElement>(".mj-grand-hero") ?? null;
+	const heroBg =
+		heroSection?.querySelector<HTMLElement>(".mj-hero-bg-layer") ?? null;
+	const navTop = document.getElementById("theme-chrome-top");
+	const panelInner = document.getElementById("content-panel-inner");
+
+	if (
+		!heroTop ||
+		!heroSection ||
+		!navTop ||
+		!panelInner ||
+		typeof heroSection.animate !== "function"
+	) {
+		return false;
+	}
+
+	const finalHeroH = Math.round(heroSection.getBoundingClientRect().height);
+	if (finalHeroH <= 0) return false;
+
+	const startVisibleH = Math.max(0, Math.round(opts.oldHeroBottom));
+	const delta = startVisibleH - finalHeroH;
+	if (Math.abs(delta) <= MIN_HERO_FLIP_DELTA_PX) {
+		return false;
+	}
+
+	const finalBgTop = heroBg ? heroBg.getBoundingClientRect().top : Number.NaN;
+	const token = ++heroFlipToken;
+	const duration = computeHeroFlipDuration(Math.abs(delta));
+	const isShrinking = delta > 0;
+
+	const prevHeroTopHeight = heroTop.style.height;
+	const prevHeroTopOverflow = heroTop.style.overflow;
+	const prevHeroHeight = heroSection.style.height;
+	const prevHeroMinHeight = heroSection.style.minHeight;
+	const prevHeroMaxHeight = heroSection.style.maxHeight;
+
+	if (isShrinking) {
+		heroTop.style.height = `${finalHeroH}px`;
+		heroTop.style.overflow = "visible";
+		heroSection.style.height = `${startVisibleH}px`;
+		heroSection.style.minHeight = "0";
+		heroSection.style.maxHeight = "none";
+	}
+
+	const tempBgTop = heroBg ? heroBg.getBoundingClientRect().top : Number.NaN;
+	const clipFrom = isShrinking
+		? "inset(0 0 0px 0)"
+		: `inset(0 0 ${-delta}px 0)`;
+	const clipTo = isShrinking ? `inset(0 0 ${delta}px 0)` : "inset(0 0 0px 0)";
+
+	const rootEl = document.documentElement;
+	rootEl.classList.add("is-hero-flipping");
+
+	const animations: Animation[] = [];
+	const timing: KeyframeAnimationOptions = {
+		duration,
+		easing: HERO_FLIP_EASING,
+		fill: "both",
+	};
+
+	animations.push(
+		heroSection.animate([{ clipPath: clipFrom }, { clipPath: clipTo }], timing),
+	);
+
+	if (
+		heroBg &&
+		Number.isFinite(opts.oldBgTop) &&
+		Number.isFinite(finalBgTop) &&
+		Number.isFinite(tempBgTop)
+	) {
+		const fromBgDelta = Math.round(opts.oldBgTop - tempBgTop);
+		const toBgDelta = Math.round(finalBgTop - tempBgTop);
+		animations.push(
+			heroBg.animate(
+				[
+					{
+						transform: `translate3d(0, calc(-50% + ${fromBgDelta}px), 0) scale(1.03)`,
+					},
+					{
+						transform: `translate3d(0, calc(-50% + ${toBgDelta}px), 0) scale(1.03)`,
+					},
+				],
+				timing,
+			),
+		);
+	}
+
+	animations.push(
+		navTop.animate(
+			[
+				{ transform: `translate3d(0, ${delta}px, 0)` },
+				{ transform: "translate3d(0, 0px, 0)" },
+			],
+			timing,
+		),
+	);
+	animations.push(
+		panelInner.animate(
+			[
+				{ transform: `translate3d(0, ${delta}px, 0)` },
+				{ transform: "translate3d(0, 0px, 0)" },
+			],
+			timing,
+		),
+	);
+
+	let settled = false;
+	let finishTimer: number | null = null;
+	const onInterrupt = () => {
+		if (token !== heroFlipToken) return;
+		cancelHeroFlipTransition();
+	};
+	const onScrollInterrupt = () => {
+		if (window.scrollY > 2) {
+			onInterrupt();
+		}
+	};
+	const onKeyInterrupt = (e: KeyboardEvent) => {
+		if (SCROLL_KEYS.has(e.key)) {
+			onInterrupt();
+		}
+	};
+
+	const cleanup = () => {
+		if (settled) return;
+		settled = true;
+		if (finishTimer !== null) {
+			window.clearTimeout(finishTimer);
+			finishTimer = null;
+		}
+		window.removeEventListener("wheel", onInterrupt);
+		window.removeEventListener("touchmove", onInterrupt);
+		window.removeEventListener("scroll", onScrollInterrupt);
+		window.removeEventListener("keydown", onKeyInterrupt);
+		window.removeEventListener("mj:cancel-hero-flip", onInterrupt);
+		for (const anim of animations) {
+			try {
+				anim.cancel();
+			} catch {
+				// ignore already-finished animation
+			}
+		}
+		if (isShrinking) {
+			heroTop.style.height = prevHeroTopHeight;
+			heroTop.style.overflow = prevHeroTopOverflow;
+			heroSection.style.height = prevHeroHeight;
+			heroSection.style.minHeight = prevHeroMinHeight;
+			heroSection.style.maxHeight = prevHeroMaxHeight;
+		}
+		rootEl.classList.remove("is-hero-flipping");
+		window.dispatchEvent(new CustomEvent(HERO_FLIP_SETTLED_EVENT));
+	};
+
+	heroFlipCleanup = cleanup;
+	window.addEventListener("wheel", onInterrupt, { passive: true });
+	window.addEventListener("touchmove", onInterrupt, { passive: true });
+	window.addEventListener("scroll", onScrollInterrupt, { passive: true });
+	window.addEventListener("keydown", onKeyInterrupt, { passive: true });
+	window.addEventListener("mj:cancel-hero-flip", onInterrupt);
+
+	const primaryAnim = animations[0];
+	finishTimer = window.setTimeout(() => {
+		finishTimer = null;
+		if (token !== heroFlipToken) return;
+		if (heroFlipCleanup === cleanup) {
+			heroFlipCleanup = null;
+		}
+		cleanup();
+	}, duration + 40);
+
+	primaryAnim?.finished
+		.then(() => {
+			if (token !== heroFlipToken) return;
+			if (heroFlipCleanup === cleanup) {
+				heroFlipCleanup = null;
+			}
+			cleanup();
+		})
+		.catch(() => {
+			// cancelled via cleanup()
+		});
+
+	return true;
 }
 
 /**
@@ -336,14 +579,38 @@ export function runSwupPostSwapScroll(
 
 	const nowLayout =
 		document.documentElement.getAttribute("data-theme-layout") || "";
+	const nowHeroOn =
+		document.documentElement.getAttribute("data-region-hero") === "on";
 	if (
 		!snapshot?.wasCustomActive ||
 		snapshot.wasChatPage ||
 		nowChatPage ||
 		nowLayout === "workspace" ||
-		snapshot.oldY <= MIN_ANIMATED_SCROLL_PX ||
 		prefersReducedMotion()
 	) {
+		cancelSwupNavScroll();
+		window.scrollTo({ top: 0, behavior: "instant" });
+		return;
+	}
+
+	// 旧页 Hero 仍停留在首屏视口内且新页也启用 Hero（如首页全屏 ⇄ 非首页半屏）：
+	// 归零滚位后以纯 GPU FLIP 让 Hero 高度、壁纸裁切、顶栏与工作区同步平滑升降，彻底消除硬切
+	if (
+		snapshot.wasHeroOn &&
+		nowHeroOn &&
+		snapshot.oldHeroHeight > 0 &&
+		snapshot.oldHeroBottom > 24
+	) {
+		cancelSwupNavScroll();
+		window.scrollTo({ top: 0, behavior: "instant" });
+		playHeroHeightFlipTransition({
+			oldHeroBottom: snapshot.oldHeroBottom,
+			oldBgTop: snapshot.oldBgTop,
+		});
+		return;
+	}
+
+	if (snapshot.oldY <= MIN_ANIMATED_SCROLL_PX) {
 		cancelSwupNavScroll();
 		window.scrollTo({ top: 0, behavior: "instant" });
 		return;

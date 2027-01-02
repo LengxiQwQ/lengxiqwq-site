@@ -214,11 +214,7 @@ let {
 	}
 
 	.av01-wind-key:hover svg {
-		transform: rotate(22deg) scale(1.06);
-	}
-
-	.av01-wind-key:active svg {
-		transform: scale(0.94);
+		transform: rotate(22deg);
 	}
 
 	.av01-wind-key.is-winding svg {

@@ -402,11 +402,6 @@ let {
 		border-color: var(--os-ramune);
 		background-color: color-mix(in srgb, var(--os-ramune-soft) 80%, var(--mj-paper));
 		box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--os-ramune) 22%, transparent);
-		transform: scale(1.03);
-	}
-
-	.os-soda-lever:active {
-		transform: scale(0.95);
 	}
 
 	.os-soda-lever.is-engaged {

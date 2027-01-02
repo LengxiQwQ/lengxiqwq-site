@@ -20,6 +20,7 @@ import {
 import { resolveFamilyPresentation } from "@/core/themeResolver";
 import type {
 	FamilyChromeHost,
+	PageHeroMeta,
 	PageRegionVisibility,
 	PageScrollOwner,
 	SiteTrack,
@@ -74,6 +75,7 @@ export interface ThemeRuntimeState {
 	regions: PageRegionVisibility;
 	currentPath: string;
 	isHome: boolean;
+	pageHeroMeta: PageHeroMeta | null;
 	isDark: boolean;
 	sfxEnabled: boolean;
 	activeAccent: MacaronAccentKey;
@@ -90,6 +92,80 @@ const DEFAULT_HOME_REGIONS: PageRegionVisibility = {
 	floatingControls: true,
 };
 
+function parsePositiveIntAttr(raw: string | null): number | undefined {
+	if (!raw) return undefined;
+	const parsed = Number.parseInt(raw, 10);
+	return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+/** 从当前 #swup-container 读取非首页微缩 Hero 的标题与文章元信息（Swup 换页后同步更新） */
+export function readPageHeroMetaFromDom(isHome: boolean): PageHeroMeta | null {
+	if (
+		isHome ||
+		typeof document === "undefined" ||
+		typeof document.getElementById !== "function"
+	) {
+		return null;
+	}
+	const container = document.getElementById("swup-container");
+	// 流式 HTML 冷启动早水合时 #swup-container 尚未解析：暂返回 null，保留 SSR initialPageMeta 并待 DOMContentLoaded 补齐
+	if (!container && document.readyState === "loading") {
+		return null;
+	}
+	const rawTitle = (container?.getAttribute("data-hero-title") ?? "").trim();
+	const fallbackHeading = (
+		container?.querySelector<HTMLElement>("h1")?.textContent ?? ""
+	).trim();
+	const rawDocTitle = (document.title || "").trim();
+	const lastSepIdx = rawDocTitle.lastIndexOf(" - ");
+	const fallbackDocTitle =
+		lastSepIdx > 0 ? rawDocTitle.slice(0, lastSepIdx).trim() : rawDocTitle;
+	const title = rawTitle || fallbackHeading || fallbackDocTitle;
+	if (!title) return null;
+
+	const rawDesc = (container?.getAttribute("data-hero-desc") ?? "").trim();
+	const description = rawDesc && rawDesc !== title ? rawDesc : undefined;
+	const category =
+		(container?.getAttribute("data-current-post-category") ?? "").trim() ||
+		undefined;
+	const published =
+		(container?.getAttribute("data-hero-published") ?? "").trim() || undefined;
+	const words = parsePositiveIntAttr(
+		container?.getAttribute("data-hero-words") ?? null,
+	);
+	const minutes = parsePositiveIntAttr(
+		container?.getAttribute("data-hero-minutes") ?? null,
+	);
+	const isPost = container?.getAttribute("data-hero-is-post") === "true";
+
+	return {
+		title,
+		description,
+		category,
+		published,
+		words,
+		minutes,
+		isPost: isPost || undefined,
+	};
+}
+
+function isSamePageHeroMeta(
+	a: PageHeroMeta | null,
+	b: PageHeroMeta | null,
+): boolean {
+	if (a === b) return true;
+	if (!a || !b) return false;
+	return (
+		a.title === b.title &&
+		a.description === b.description &&
+		a.category === b.category &&
+		a.published === b.published &&
+		a.words === b.words &&
+		a.minutes === b.minutes &&
+		a.isPost === b.isPost
+	);
+}
+
 function readInitialRuntimeState(): ThemeRuntimeState {
 	if (!isRealBrowserRuntime()) {
 		return {
@@ -104,6 +180,7 @@ function readInitialRuntimeState(): ThemeRuntimeState {
 			regions: { ...DEFAULT_HOME_REGIONS },
 			currentPath: "/",
 			isHome: true,
+			pageHeroMeta: null,
 			isDark: false,
 			sfxEnabled: false,
 			activeAccent: "strawberry",
@@ -152,6 +229,7 @@ function readInitialRuntimeState(): ThemeRuntimeState {
 		regions: { ...presentation.regions },
 		currentPath: nextPath,
 		isHome: page.isHome,
+		pageHeroMeta: readPageHeroMetaFromDom(page.isHome),
 		isDark: document.documentElement.classList.contains("dark"),
 		sfxEnabled: loadZakkaSfxEnabled(),
 		activeAccent,
@@ -302,6 +380,9 @@ function prefersReducedMotion(): boolean {
 }
 
 export function scrollToThemeDesk(): void {
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(new CustomEvent("mj:cancel-hero-flip"));
+	}
 	playZakkaSfx("paper");
 	const desk =
 		document.getElementById("mj-zakka-desk") ??
@@ -331,6 +412,9 @@ export function scrollToThemeDesk(): void {
 }
 
 export function scrollToThemeTop(): void {
+	if (typeof window !== "undefined") {
+		window.dispatchEvent(new CustomEvent("mj:cancel-hero-flip"));
+	}
 	playZakkaSfx("chime");
 	window.scrollTo({
 		top: 0,
@@ -375,6 +459,10 @@ export function syncThemeRuntimeFromEnvironment(pathname?: string): void {
 		themeRuntime.currentPath = nextPath;
 	}
 	if (themeRuntime.isHome !== nextIsHome) themeRuntime.isHome = nextIsHome;
+	const nextPageHeroMeta = readPageHeroMetaFromDom(nextIsHome);
+	if (!isSamePageHeroMeta(themeRuntime.pageHeroMeta, nextPageHeroMeta)) {
+		themeRuntime.pageHeroMeta = nextPageHeroMeta;
+	}
 	if (themeRuntime.layout !== nextLayout) themeRuntime.layout = nextLayout;
 	if (themeRuntime.scrollOwner !== nextScrollOwner) {
 		themeRuntime.scrollOwner = nextScrollOwner;
@@ -485,12 +573,19 @@ export function retainThemeEnvSync(): () => void {
 			// Swup 换页滚锁清理由宿主 siteHostAdapter.ts 按断连/离页条件统一回收（闭合 D-2 / R-C04-B2A-CORE-R2 P1-1），此处严禁无差别重置
 			syncThemeRuntimeFromEnvironment();
 		};
+		const onDomReady = () => {
+			syncThemeRuntimeFromEnvironment();
+		};
+		if (document.readyState === "loading") {
+			document.addEventListener("DOMContentLoaded", onDomReady, { once: true });
+		}
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 		window.addEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
 		window.addEventListener("popstate", onPopState);
 		window.addEventListener("pageshow", onPageShow);
 		document.addEventListener("swup:content:replace", onSwupSync);
 		handles.envSyncCleanup = () => {
+			document.removeEventListener("DOMContentLoaded", onDomReady);
 			window.removeEventListener(HOME_THEME_CHANGE_EVENT, onSync);
 			window.removeEventListener(HOME_THEME_ROUTE_SYNC_EVENT, onRouteSync);
 			window.removeEventListener("popstate", onPopState);

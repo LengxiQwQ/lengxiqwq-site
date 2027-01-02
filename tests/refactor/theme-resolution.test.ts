@@ -587,4 +587,53 @@ describe("Flexible Many-to-Many Site Wallpaper Engine", () => {
 		);
 		assert.equal(firstFrameLookup["wp-shared-key"], "macaron-journal");
 	});
+
+	it("enables compact hero on non-home regular macaron pages while keeping workspace, single, exempt, and firefly untouched", () => {
+		const publicFamilies: readonly ThemeFamilyDefinition[] = [
+			FIREFLY_FAMILY,
+			MACARON_FAMILY,
+		];
+		const macaron = PUBLIC_THEME_DECLARATIONS[0];
+		const firefly = PUBLIC_THEME_DECLARATIONS[4];
+		const firstFrameTable = buildFamilyPresentationTable(publicFamilies);
+
+		for (const route of ["/archive/", "/friends/", "/posts/demo-article/"]) {
+			const page = resolvePageDescriptor(route);
+			const attrs = buildThemeDocumentAttributes(macaron, page, publicFamilies);
+			assert.equal(attrs.set["data-mj-is-home"], "false");
+			assert.equal(attrs.set["data-region-hero"], "on");
+			assert.equal(
+				firstFrameTable.macaron[`${page.kind}:${page.layout}`]?.regions.hero,
+				true,
+			);
+
+			const fireflyAttrs = buildThemeDocumentAttributes(
+				firefly,
+				page,
+				publicFamilies,
+			);
+			assert.equal(fireflyAttrs.set["data-region-hero"], "off");
+		}
+
+		const notFoundAttrs = buildThemeDocumentAttributes(
+			macaron,
+			resolvePageDescriptor("/404/"),
+			publicFamilies,
+		);
+		assert.equal(notFoundAttrs.set["data-region-hero"], "off");
+
+		const chatAttrs = buildThemeDocumentAttributes(
+			macaron,
+			resolvePageDescriptor("/chat/"),
+			publicFamilies,
+		);
+		assert.equal(chatAttrs.set["data-region-hero"], "off");
+
+		const exemptAttrs = buildThemeDocumentAttributes(
+			macaron,
+			resolvePageDescriptor("/console/"),
+			publicFamilies,
+		);
+		assert.equal(exemptAttrs.set["data-region-hero"], "off");
+	});
 });

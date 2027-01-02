@@ -132,6 +132,7 @@ export function stickyBottomRail(node: HTMLElement): { destroy: () => void } {
 			"data-theme-skin",
 			"data-home-theme-active",
 			"data-region-topbar",
+			"data-mj-tablet-rail",
 		],
 	});
 

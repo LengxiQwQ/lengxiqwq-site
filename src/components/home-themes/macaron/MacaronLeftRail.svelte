@@ -876,15 +876,11 @@ onMount(() => {
 		overflow: hidden;
 		cursor: pointer;
 		background: var(--mj-paper-inset);
-		transition: transform 0.2s var(--v01-spring);
+		transition: border-color 0.18s ease;
 	}
 
-	.mj-polaroid-photo-btn:hover img {
-		transform: scale(1.06);
-	}
-
-	.mj-polaroid-photo-btn:active {
-		transform: scale(0.95);
+	.mj-polaroid-photo-btn:hover {
+		border-color: var(--mj-accent);
 	}
 
 	.mj-polaroid-photo-btn.is-bouncing {
@@ -1112,7 +1108,6 @@ onMount(() => {
 	.mj-social-btn:hover,
 	.mj-social-btn:focus-visible,
 	.mj-social-item.is-open .mj-social-btn {
-		transform: scale(1.04);
 		border-style: dotted;
 		border-width: 2px;
 		border-color: var(--soc-color);
@@ -1125,10 +1120,6 @@ onMount(() => {
 	.mj-social-btn.has-simple-tip:focus-visible::after {
 		opacity: 1;
 		transform: translate(-50%, 0);
-	}
-
-	.mj-social-btn:active {
-		transform: scale(0.96);
 	}
 
 	/* Email / QQ 悬停弹出糖纸气泡卡片 */
@@ -1230,19 +1221,14 @@ onMount(() => {
 		box-shadow: none;
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: color 0.18s ease, background-color 0.18s ease, transform 0.2s var(--v01-ease);
+		transition: color 0.18s ease, background-color 0.18s ease;
 	}
 
 	.mj-sp-action:hover,
 	.mj-sp-action:focus-visible {
 		background-color: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
-		transform: scale(1.04);
 		box-shadow: none;
-	}
-
-	.mj-sp-action:active {
-		transform: scale(0.96);
 	}
 
 	.mj-sp-action.is-copied {
@@ -1479,15 +1465,13 @@ onMount(() => {
 		cursor: pointer;
 		transition:
 			color 0.18s ease,
-			background-color 0.18s ease,
-			transform 0.22s var(--v01-ease);
+			background-color 0.18s ease;
 	}
 
 	.mj-cal-tab:hover,
 	.mj-cal-tab:focus-visible {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.025);
 		box-shadow: none;
 	}
 
@@ -1495,10 +1479,6 @@ onMount(() => {
 		background-color: var(--mj-accent-soft);
 		color: var(--mj-accent-ink);
 		box-shadow: none;
-	}
-
-	.mj-cal-tab:active {
-		transform: scale(0.97);
 	}
 
 	.mj-cal-sheet {

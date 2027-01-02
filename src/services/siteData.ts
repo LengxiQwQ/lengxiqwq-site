@@ -43,6 +43,7 @@ import {
 	getProjectStatusMeta,
 	resolveProjectImage,
 } from "@/utils/projects-utils";
+import { collectSiteInfoData } from "@/utils/site-info-utils";
 import { ensureLocalThumbnail } from "@/utils/thumb-utils";
 import { getPostUrlBySlug, removeFileExtension, url } from "@/utils/url-utils";
 
@@ -502,6 +503,9 @@ async function computeSharedSiteBase(options: {
 					? formatDateToYYYYMMDD(latestDate)
 					: siteConfig.siteStartDate || "2026-09-19",
 			},
+			siteInfo: options.includeRightRailData
+				? collectSiteInfoData()
+				: undefined,
 			activityMap,
 			commentConfig,
 		},
@@ -654,6 +658,7 @@ export async function buildSiteSubpageShellData(
 		friends: includeRightRailData ? base.friends : [],
 		albums: includeRightRailData ? base.albums : [],
 		stats: base.stats,
+		siteInfo: includeRightRailData ? base.siteInfo : undefined,
 		activityMap: includeActivityMap ? base.activityMap : {},
 		commentConfig: base.commentConfig,
 	};

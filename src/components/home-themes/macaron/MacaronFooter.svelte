@@ -434,7 +434,7 @@ const currentYear = getSiteCurrentYear();
 
 	.mj-peek-btn:not(.is-popped):hover img,
 	.mj-peek-btn:not(.is-popped):focus-visible img {
-		transform: translateY(34%) scale(1.03);
+		transform: translateY(34%);
 	}
 
 	/* 呼出或单点后：从卡片后方跃出、越过顶边切换至前层(z-index:10)，让贴纸横线对齐卡片顶边、小手搭在前缘 */
@@ -492,13 +492,8 @@ const currentYear = getSiteCurrentYear();
 		transition: transform 0.24s cubic-bezier(0.22, 1.3, 0.36, 1);
 	}
 
-	.mj-peek-btn.is-popped:hover img,
-	.mj-peek-btn.is-popped:focus-visible img {
-		transform: scale(1.045);
-	}
-
 	.mj-peek-btn.is-speaking img {
-		transform: rotate(-1.5deg) scale(1.06);
+		transform: rotate(-1.5deg);
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -538,12 +533,7 @@ const currentYear = getSiteCurrentYear();
 		padding: 2px 2px 0;
 		color: var(--mj-accent);
 		cursor: pointer;
-		transform-origin: center bottom;
-		transition: transform 0.24s var(--mj-ease-pop, cubic-bezier(0.34, 1.38, 0.64, 1));
 	}
-
-	.mj-counter-bell:hover { transform: scale(1.08); }
-	.mj-counter-bell:active { transform: scale(0.95); }
 
 	.mj-counter-bell :global(.mj-bell-svg) {
 		display: block;
@@ -781,20 +771,14 @@ const currentYear = getSiteCurrentYear();
 		box-shadow: none;
 		transition:
 			color 0.18s ease,
-			background-color 0.18s ease,
-			transform 0.22s var(--v01-ease, cubic-bezier(0.22, 1, 0.36, 1));
+			background-color 0.18s ease;
 	}
 
 	.mj-footer-link:hover,
 	.mj-footer-link:focus-visible {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 74%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.025);
 		box-shadow: none;
-	}
-
-	.mj-footer-link:active {
-		transform: scale(0.97);
 	}
 
 	.mj-footer-bottom {

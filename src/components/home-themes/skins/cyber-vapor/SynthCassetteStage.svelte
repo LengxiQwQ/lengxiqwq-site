@@ -452,11 +452,6 @@ let {
 	.cv-neon-ring-btn:focus-visible {
 		background-color: var(--cv-magenta-soft);
 		color: var(--cv-magenta-ink);
-		transform: scale(1.06);
-	}
-
-	.cv-neon-ring-btn:active {
-		transform: scale(0.94);
 	}
 
 	.cv-neon-ring-btn.is-playing {

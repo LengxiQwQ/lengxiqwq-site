@@ -427,14 +427,6 @@ function handlePortholeTap() {
 		border-color: var(--os-seafoam);
 	}
 
-	.os-porthole-btn:hover img {
-		transform: scale(1.06);
-	}
-
-	.os-porthole-btn:active {
-		transform: scale(0.94);
-	}
-
 	.os-porthole-btn.is-bouncing {
 		animation: mjOmikujiShake 0.48s ease;
 	}

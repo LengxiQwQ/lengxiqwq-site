@@ -264,11 +264,10 @@ html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
 	.tag-item:hover {
-	transform: scale(var(--mj-scale-control, 1.028));
 	box-shadow: var(--mj-shadow-paper);
 }
 
-/* 6. 友链 (/friends/)、朋友圈 (/fcircle/)、项目 (/projects/)、时间线 (/timeline/)、相册 (/gallery/) 纸品卡片精修（统一走 subpage-skin.css 非线性缩放，严禁上移） */
+/* 6. 友链 (/friends/)、朋友圈 (/fcircle/)、项目 (/projects/)、时间线 (/timeline/)、相册 (/gallery/) 纸品卡片精修（清晰投影与边框反馈，零缩放） */
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
 	:is(.friend-card, .project-card, .album-card, .timeline-card > .card-base, .fcircle-item, .fcircle-card) {
@@ -280,7 +279,6 @@ html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme
 	);
 	border-color: var(--mj-border) !important;
 	transition:
-		transform var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1)),
 		border-color 0.2s ease,
 		box-shadow var(--mj-dur-card, 0.24s) var(--mj-ease-card, cubic-bezier(0.22, 1, 0.36, 1));
 }
@@ -288,7 +286,6 @@ html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme
 html[data-theme-family="macaron"][data-theme-skin="zakka-paper"][data-home-theme-active="true"]
 	#swup-container
 	:is(.friend-card, .project-card, .album-card, .timeline-card > .card-base, .fcircle-item, .fcircle-card):hover {
-	transform: scale(var(--mj-scale-subcard, 1.018));
 	border-color: color-mix(in srgb, var(--mj-accent) 48%, var(--mj-kraft-border)) !important;
 	box-shadow: var(--mj-shadow-hover);
 }

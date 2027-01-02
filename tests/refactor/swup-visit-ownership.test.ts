@@ -2439,6 +2439,7 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 						case "@/utils/swup-scroll-transition":
 							return {
 								cancelCenterContentLeaveAnimation: () => {},
+								cancelHeroFlipTransition: () => {},
 								cancelSwupNavScroll: () => {},
 								captureSwupPreSwapSnapshot: () => null,
 								playCenterContentEnterAnimation: () => {},

@@ -539,13 +539,13 @@ html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"] .mj-divider-lin
 
 /* 音乐卡片与侧栏卡片几何利落化 */
 html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"]
-	:is(.mj-shop-badge, .mj-music-card, .mj-desk-calendar, .mj-omikuji-box, .mj-badges-ribbon) {
+	:is(.mj-shop-badge, .mj-music-card, .mj-desk-calendar, .mj-omikuji-box, .mj-badges-ribbon, .mj-site-info-card) {
 	border-radius: 10px;
 	border-color: var(--mj-border);
 }
 
 html[data-theme-family="macaron"][data-theme-skin="cyber-vapor"]
-	:is(.mj-shop-badge, .mj-music-card, .mj-desk-calendar, .mj-omikuji-box, .mj-badges-ribbon):hover {
+	:is(.mj-shop-badge, .mj-music-card, .mj-desk-calendar, .mj-omikuji-box, .mj-badges-ribbon, .mj-site-info-card):hover {
 	border-color: color-mix(in srgb, var(--cv-cyan) 58%, var(--cv-magenta));
 }
 

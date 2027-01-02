@@ -821,7 +821,6 @@ html[data-theme-family="macaron"][data-theme-skin="strawberry-lace"][data-home-t
 	background-color: color-mix(in srgb, var(--av01-ribbon-fill) 92%, var(--av01-ribbon-stroke)) !important;
 	border-color: var(--av01-ribbon-deep) !important;
 	box-shadow: 0 0 0 3px color-mix(in srgb, var(--av01-ribbon-fill) 76%, transparent) !important;
-	transform: scale(1.02) !important;
 }
 
 /* 10. 文章详情页 (/posts/*)：糖纸引文、手绘波浪标题线、草莓许可卡与评论区协调 */

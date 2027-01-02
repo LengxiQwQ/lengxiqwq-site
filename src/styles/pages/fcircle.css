@@ -31,13 +31,7 @@
 }
 
 .fcircle-timeline-card {
-	transform-origin: center center;
 	transition:
 		border-color 0.24s ease,
-		box-shadow 0.24s var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1)),
-		transform var(--dur-hover-card, 240ms) var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
-.fcircle-timeline-card:hover {
-	transform: scale(var(--scale-hover-card, 1.012));
+		box-shadow 0.24s var(--ease-hover-card, cubic-bezier(0.22, 1, 0.36, 1));
 }

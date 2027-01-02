@@ -38,6 +38,17 @@ export interface PageDescriptorHint {
 	layout?: SiteLayoutMode;
 }
 
+/** 页面级微缩 Hero 标题与元信息（供常驻 Hero 在非首页展示标题与文章信息） */
+export interface PageHeroMeta {
+	title: string;
+	description?: string;
+	category?: string;
+	published?: string;
+	words?: number;
+	minutes?: number;
+	isPost?: boolean;
+}
+
 /** 统一页面描述契约：Astro SSR、首帧脚本与 Swup 运行时读取同一份派生结果 */
 export interface PageDescriptor {
 	pathname: string;
@@ -135,7 +146,9 @@ export type SiteIconName =
 	| "bookmark"
 	| "film"
 	| "gamepad"
-	| "chart";
+	| "chart"
+	| "cloud"
+	| "wrench";
 
 export interface SiteNavItem {
 	name: string;
@@ -292,6 +305,22 @@ export interface SiteStatsData {
 	lastUpdated: string;
 }
 
+/** 站点构建平台、托管平台与运行环境元信息（原版流萤与手账家族共用单一真源） */
+export interface SiteInfoData {
+	buildPlatform: string;
+	hostingPlatform: string;
+	autoDetectHosting: boolean;
+	blogVersion: string;
+	blogRepoUrl: string;
+	licenseName: string;
+	siteDomain: string;
+	astroVersion: string;
+	nodeVersion: string;
+	pnpmVersion: string;
+	buildTime: string;
+	systemInfo: string;
+}
+
 export interface SiteActivityEntry {
 	date: string;
 	count: number;
@@ -320,6 +349,7 @@ export interface SiteShellData {
 	friends: SiteFriendItem[];
 	albums: SiteAlbumPreview[];
 	stats: SiteStatsData;
+	siteInfo?: SiteInfoData;
 	activityMap: Record<string, SiteActivityEntry>;
 	commentConfig: CommentConfig;
 }

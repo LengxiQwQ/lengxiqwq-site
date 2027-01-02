@@ -1,6 +1,7 @@
 export type {
 	PageDescriptor,
 	PageDescriptorHint,
+	PageHeroMeta,
 	PageKind,
 	PageRegionVisibility,
 	PageScrollOwner,
@@ -14,6 +15,7 @@ export type {
 	SiteHomeComponent,
 	SiteHomeData,
 	SiteIconName,
+	SiteInfoData,
 	SiteLayoutMode,
 	SiteNavItem,
 	SitePostSummary,

@@ -28,14 +28,14 @@ const resolvedImage = image
 			<img
 				src={resolvedImage}
 				alt={name}
-				class="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+				class="w-full h-full object-cover"
 				loading="lazy"
 				decoding="async"
 			/>
 		) : (
 			<Icon
 				name={icon}
-				class="text-neutral-400 dark:text-neutral-500 text-2xl md:text-3xl transition-transform duration-300 group-hover:scale-110"
+				class="text-neutral-400 dark:text-neutral-500 text-2xl md:text-3xl transition-colors duration-300 group-hover:text-(--primary)"
 			/>
 		)}
 	</div>

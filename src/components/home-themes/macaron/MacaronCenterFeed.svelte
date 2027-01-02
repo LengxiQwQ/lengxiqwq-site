@@ -777,10 +777,6 @@ function goPage(p: number, shouldScroll = true) {
 		filter: brightness(0.98) contrast(1.01);
 	}
 
-	.mj-project-cover:hover img {
-		transform: scale(1.04);
-	}
-
 	/* 穿孔小吊牌状态标（圆角矩形纸签，非胶囊） */
 	.mj-hang-tag {
 		position: absolute;
@@ -946,20 +942,14 @@ function goPage(p: number, shouldScroll = true) {
 		box-shadow: none;
 		transition:
 			border-color 0.18s ease,
-			background-color 0.18s ease,
-			transform 0.22s var(--v01-ease);
+			background-color 0.18s ease;
 	}
 
 	.mj-gh-star-pill:hover,
 	.mj-gh-star-pill:focus-visible {
 		border-color: var(--mj-accent);
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
-		transform: scale(1.025);
 		box-shadow: none;
-	}
-
-	.mj-gh-star-pill:active {
-		transform: scale(0.97);
 	}
 
 	.mj-gh-star-main {
@@ -1009,12 +999,7 @@ function goPage(p: number, shouldScroll = true) {
 		border-color: var(--mj-accent);
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.025);
 		box-shadow: none;
-	}
-
-	.mj-proj-ext-pill:active {
-		transform: scale(0.97);
 	}
 
 	.mj-proj-detail-link {
@@ -1077,8 +1062,7 @@ function goPage(p: number, shouldScroll = true) {
 		transition:
 			background-color 0.18s ease,
 			border-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.2s var(--v01-ease);
+			color 0.18s ease;
 	}
 
 	.mj-filter-pill:hover,
@@ -1086,7 +1070,6 @@ function goPage(p: number, shouldScroll = true) {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 56%, var(--mj-paper));
 		border-color: color-mix(in srgb, var(--mj-accent) 32%, transparent);
 		color: var(--mj-accent-ink);
-		transform: scale(1.02);
 		box-shadow: none;
 	}
 
@@ -1096,10 +1079,6 @@ function goPage(p: number, shouldScroll = true) {
 		color: var(--mj-accent-ink);
 		font-weight: 700;
 		box-shadow: none;
-	}
-
-	.mj-filter-pill:active {
-		transform: scale(0.97);
 	}
 
 	.mj-pill-count {
@@ -1134,8 +1113,7 @@ function goPage(p: number, shouldScroll = true) {
 		transition:
 			border-color 0.18s ease,
 			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.18s var(--v01-ease);
+			color 0.18s ease;
 	}
 
 	.mj-mini-action:hover,
@@ -1143,11 +1121,6 @@ function goPage(p: number, shouldScroll = true) {
 		border-color: color-mix(in srgb, var(--mj-accent) 62%, var(--mj-border-strong));
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 68%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.03);
-	}
-
-	.mj-mini-action:active {
-		transform: translateY(1px) scale(0.95);
 	}
 
 	.mj-mini-action.is-icon {
@@ -1160,14 +1133,6 @@ function goPage(p: number, shouldScroll = true) {
 	.mj-mini-action.is-icon:focus-visible {
 		border-style: dotted;
 		border-width: 2px;
-	}
-
-	.mj-mini-action.is-icon :global(svg) {
-		transition: transform 0.22s cubic-bezier(0.22, 1.4, 0.36, 1);
-	}
-
-	.mj-mini-action.is-icon:hover :global(svg) {
-		transform: rotate(-12deg) scale(1.1);
 	}
 
 	.mj-view-switch {
@@ -1200,8 +1165,7 @@ function goPage(p: number, shouldScroll = true) {
 		cursor: pointer;
 		transition:
 			color 0.18s ease,
-			background-color 0.18s ease,
-			transform 0.18s var(--v01-ease);
+			background-color 0.18s ease;
 	}
 
 	.mj-view-btn:hover,
@@ -1215,10 +1179,6 @@ function goPage(p: number, shouldScroll = true) {
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 84%, var(--mj-paper));
 		color: var(--mj-accent-ink);
 		box-shadow: none;
-	}
-
-	.mj-view-btn:active {
-		transform: scale(0.94);
 	}
 
 	.mj-active-filter-bar {
@@ -1247,20 +1207,13 @@ function goPage(p: number, shouldScroll = true) {
 		font-weight: 700;
 		box-shadow: none;
 		cursor: pointer;
-		transition:
-			opacity 0.18s ease,
-			transform 0.22s var(--v01-ease);
+		transition: opacity 0.18s ease;
 	}
 
 	.mj-active-chip:hover,
 	.mj-active-chip:focus-visible {
 		opacity: 0.88;
-		transform: scale(1.025);
 		box-shadow: none;
-	}
-
-	.mj-active-chip:active {
-		transform: scale(0.97);
 	}
 
 	.mj-active-chip.is-tag {
@@ -1401,20 +1354,13 @@ function goPage(p: number, shouldScroll = true) {
 		font-weight: 700;
 		box-shadow: none;
 		cursor: pointer;
-		transition:
-			transform 0.22s var(--v01-ease),
-			background-color 0.18s ease;
+		transition: background-color 0.18s ease;
 	}
 
 	.mj-post-cat:hover,
 	.mj-post-cat:focus-visible {
 		background-color: color-mix(in srgb, var(--mj-sky) 26%, var(--mj-sky-soft));
-		transform: scale(1.025);
 		box-shadow: none;
-	}
-
-	.mj-post-cat:active {
-		transform: scale(0.97);
 	}
 
 	.mj-meta-sep {
@@ -1576,11 +1522,6 @@ function goPage(p: number, shouldScroll = true) {
 		border-radius: 6px;
 		object-fit: cover;
 		display: block;
-		transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.mj-post-cover:hover img {
-		transform: scale(1.045);
 	}
 
 	.mj-empty-posts {
@@ -1642,7 +1583,6 @@ function goPage(p: number, shouldScroll = true) {
 		box-shadow: none;
 		cursor: pointer;
 		transition:
-			transform 0.18s var(--v01-ease),
 			border-color 0.18s ease,
 			background-color 0.18s ease,
 			color 0.18s ease;
@@ -1654,12 +1594,7 @@ function goPage(p: number, shouldScroll = true) {
 		border-color: var(--mj-accent);
 		background-color: color-mix(in srgb, var(--mj-accent-soft) 72%, var(--mj-paper));
 		color: var(--mj-accent-ink);
-		transform: scale(1.05);
 		box-shadow: none;
-	}
-
-	.mj-page-btn:active:not(:disabled) {
-		transform: scale(0.94);
 	}
 
 	/* 当前页：马卡龙柔彩底 + 强调色虚线圆环（无厚重纯色填充） */

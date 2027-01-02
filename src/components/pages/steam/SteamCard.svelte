@@ -41,7 +41,7 @@ function handleImageError() {
 	href={game.store_url}
 	target="_blank"
 	rel="noopener"
-	class="group relative flex flex-col rounded-xl overflow-hidden bg-(--card-bg) border border-(--line-divider) hover:border-(--primary) transition-all duration-300 hover:scale-[1.018] hover:shadow-lg"
+	class="group relative flex flex-col rounded-xl overflow-hidden bg-(--card-bg) border border-(--line-divider) hover:border-(--primary) transition-[border-color,box-shadow] duration-300 hover:shadow-lg"
 	title={`${game.name} - ${game.playtime_hours} ${i18n(I18nKey.steamPlaytimeHours)}`}
 >
 	<!-- 封面区域 (16:9 横版纯净展示，不遮挡画面) -->
@@ -54,7 +54,7 @@ function handleImageError() {
 				decoding="async"
 				referrerpolicy="no-referrer"
 				onerror={handleImageError}
-				class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+				class="h-full w-full object-cover"
 			/>
 		{:else}
 			<div class="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-neutral-200 to-neutral-300 dark:from-neutral-800 dark:to-neutral-900 text-neutral-400">

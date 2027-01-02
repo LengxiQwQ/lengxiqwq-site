@@ -281,5 +281,9 @@ let { name, size = 18, class: className = "" }: Props = $props();
 		<rect x="6" y="12.5" width="3" height="7" rx="0.8" />
 		<rect x="10.5" y="7.5" width="3" height="12" rx="0.8" />
 		<rect x="15" y="10" width="3" height="9.5" rx="0.8" />
+	{:else if name === "cloud"}
+		<path d="M7 18.5h10a4 4 0 0 0 .8-7.92A5.5 5.5 0 0 0 7.2 8.7 3.8 3.8 0 0 0 7 18.5Z" />
+	{:else if name === "wrench"}
+		<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a5.4 5.4 0 0 1-7.2 7.2l-6.3 6.3a1.9 1.9 0 0 1-2.7-2.7l6.3-6.3a5.4 5.4 0 0 1 7.2-7.2l-3.4 2.8Z" />
 	{/if}
 </svg>

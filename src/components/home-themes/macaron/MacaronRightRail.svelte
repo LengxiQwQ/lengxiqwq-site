@@ -3,6 +3,7 @@ import { onMount } from "svelte";
 import type { CommentConfig } from "@/types/commentConfig";
 import { getDiceBearGlassAvatar } from "@/utils/avatar-utils";
 import { formatRelativeTime } from "@/utils/date-utils";
+import { detectHostingPlatformClient } from "@/utils/hosting-platform";
 import type { RecentCommentEntry } from "@/utils/recent-comments-adapter";
 import {
 	getSiteRunningDays,
@@ -26,10 +27,12 @@ import {
 } from "../skins/macaronSkinRegistry.svelte";
 import MacaronIcon from "./MacaronIcon.svelte";
 import { stickyBottomRail } from "./stickyBottomRail";
+import { mountTabletAdaptiveRail } from "./tabletAdaptiveRail";
 import type {
 	MacaronAlbumPreview,
 	MacaronDynamicItem,
 	MacaronFriendItem,
+	MacaronSiteInfoData,
 	MacaronStatsData,
 	MacaronTrack,
 } from "./types";
@@ -40,6 +43,7 @@ interface Props {
 	friends: MacaronFriendItem[];
 	albums: MacaronAlbumPreview[];
 	stats: MacaronStatsData;
+	siteInfo?: MacaronSiteInfoData;
 	commentConfig: CommentConfig;
 	authorName: string;
 	playlist: MacaronTrack[];
@@ -52,6 +56,7 @@ let {
 	friends,
 	albums,
 	stats,
+	siteInfo,
 	commentConfig,
 	authorName,
 	playlist,
@@ -62,6 +67,7 @@ let {
 // 1. 热敏小票互动盖章 & 随机杂货铺赠品彩蛋（数据与缓存由 L1 liveWidgetsStore + omikujiPool 统一提供）
 const skinCopyVariants = getMacaronSkinCopyVariants();
 let hydrated = $state(false);
+let rightRailEl: HTMLElement | null = $state(null);
 const isRightRailVisible = $derived(
 	themeRuntime.active &&
 		themeRuntime.layout !== "workspace" &&
@@ -212,10 +218,30 @@ function handleAvatarFallback(e: Event, seed: string) {
 
 const SLIP_TONES = ["pink", "mint", "lemon", "sky"] as const;
 
+// 5. 站点构建/托管环境信息面板（复刻原版流萤 SiteInfo，客户端按 CDN 响应头动态校准托管平台）
+let siteInfoExpanded = $state(false);
+let detectedHostingPlatform = $state<string | null>(null);
+let hostingProbeAttempted = false;
+const effectiveHostingPlatform = $derived(
+	detectedHostingPlatform || siteInfo?.hostingPlatform || "Cloudflare Pages",
+);
+
 $effect(() => {
 	if (!hydrated || !isRightRailVisible) return;
 	ensureVisitorStatsLoaded();
 	ensureRecentCommentsLoaded(commentConfig, authorName);
+	if (siteInfo?.autoDetectHosting && !hostingProbeAttempted) {
+		hostingProbeAttempted = true;
+		let cancelled = false;
+		void detectHostingPlatformClient().then((detected) => {
+			if (!cancelled && detected) {
+				detectedHostingPlatform = detected;
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}
 });
 
 onMount(() => {
@@ -226,7 +252,12 @@ onMount(() => {
 		shuffledFriends = pickRandomFriends(friends);
 	}
 
+	const cleanupTabletRail = rightRailEl
+		? mountTabletAdaptiveRail(rightRailEl)
+		: null;
+
 	return () => {
+		cleanupTabletRail?.();
 		if (omikujiTimer) clearTimeout(omikujiTimer);
 		if (stampTimer) clearTimeout(stampTimer);
 		if (stampRaf) cancelAnimationFrame(stampRaf);
@@ -234,7 +265,7 @@ onMount(() => {
 });
 </script>
 
-<aside class="mj-right-rail" use:stickyBottomRail aria-label="杂货铺收银台单据、动态、幸运签与评论墙">
+<aside class="mj-right-rail" bind:this={rightRailEl} use:stickyBottomRail aria-label="杂货铺收银台单据、动态、幸运签与评论墙">
 	<!-- 1. 热敏小发票（融合 V05 三色小糖球店头标志 + 微点棉纸纹理 + 朱红访客章） -->
 	<section class="mj-thermal-receipt" aria-label="杂货铺站点统计小票">
 		<div class="mj-receipt-top">
@@ -663,6 +694,126 @@ onMount(() => {
 			</div>
 		</section>
 	{/if}
+
+	<!-- 7. 站点部署与环境档案卡（与原版流萤 SiteInfo 同源：构建平台、托管平台、版本、许可 + 可展开环境详情） -->
+	{#if siteInfo}
+		<section class="mj-site-info-section" aria-label="站点构建与托管信息">
+			<div class="mj-rail-divider">
+				<h2 class="mj-divider-tag tone-sky">站点信息</h2>
+				<span class="mj-divider-line" aria-hidden="true"></span>
+				<span class="mj-site-info-badge mj-tabular">v{siteInfo.blogVersion}</span>
+			</div>
+
+			<div class="mj-site-info-card">
+				<dl class="mj-si-main-list">
+					<div class="mj-si-row">
+						<dt class="mj-si-label">
+							<span class="mj-si-ico tone-pink"><MacaronIcon name="wrench" size={14} /></span>
+							<span>构建平台</span>
+						</dt>
+						<dd class="mj-si-val mj-tabular" title={siteInfo.buildPlatform}>{siteInfo.buildPlatform}</dd>
+					</div>
+
+					<div class="mj-si-row">
+						<dt class="mj-si-label">
+							<span class="mj-si-ico tone-sky"><MacaronIcon name="cloud" size={14} /></span>
+							<span>托管平台</span>
+						</dt>
+						<dd class="mj-si-val mj-tabular" title={effectiveHostingPlatform}>{effectiveHostingPlatform}</dd>
+					</div>
+
+					<div class="mj-si-row">
+						<dt class="mj-si-label">
+							<span class="mj-si-ico tone-mint"><MacaronIcon name="rocket" size={14} /></span>
+							<span>博客版本</span>
+						</dt>
+						<dd class="mj-si-val mj-tabular">
+							<a
+								href={siteInfo.blogRepoUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="mj-si-link"
+								title={`Firefly v${siteInfo.blogVersion}`}
+							>
+								Firefly v{siteInfo.blogVersion}
+							</a>
+						</dd>
+					</div>
+
+					<div class="mj-si-row">
+						<dt class="mj-si-label">
+							<span class="mj-si-ico tone-lavender"><MacaronIcon name="info" size={14} /></span>
+							<span>文章许可</span>
+						</dt>
+						<dd class="mj-si-val mj-tabular" title={siteInfo.licenseName}>{siteInfo.licenseName}</dd>
+					</div>
+				</dl>
+
+				{#if siteInfoExpanded}
+					<div class="mj-si-details">
+						<div class="mj-si-detail-item is-full">
+							<span class="mj-si-detail-label">
+								<MacaronIcon name="link" size={12} />
+								<span>站点域名</span>
+							</span>
+							<strong class="mj-si-detail-val mj-tabular" title={siteInfo.siteDomain}>{siteInfo.siteDomain}</strong>
+						</div>
+
+						<div class="mj-si-detail-item">
+							<span class="mj-si-detail-label">Firefly</span>
+							<strong class="mj-si-detail-val mj-tabular">v{siteInfo.blogVersion}</strong>
+						</div>
+
+						<div class="mj-si-detail-item">
+							<span class="mj-si-detail-label">Astro</span>
+							<strong class="mj-si-detail-val mj-tabular">v{siteInfo.astroVersion}</strong>
+						</div>
+
+						<div class="mj-si-detail-item">
+							<span class="mj-si-detail-label">Node</span>
+							<strong class="mj-si-detail-val mj-tabular">{siteInfo.nodeVersion}</strong>
+						</div>
+
+						<div class="mj-si-detail-item">
+							<span class="mj-si-detail-label">pnpm</span>
+							<strong class="mj-si-detail-val mj-tabular">{siteInfo.pnpmVersion}</strong>
+						</div>
+
+						<div class="mj-si-detail-item is-full">
+							<span class="mj-si-detail-label">
+								<MacaronIcon name="clock" size={12} />
+								<span>构建时间</span>
+							</span>
+							<strong class="mj-si-detail-val mj-tabular" title={siteInfo.buildTime}>{siteInfo.buildTime}</strong>
+						</div>
+
+						<div class="mj-si-detail-item is-full">
+							<span class="mj-si-detail-label">
+								<MacaronIcon name="devices" size={12} />
+								<span>运行系统</span>
+							</span>
+							<strong class="mj-si-detail-val mj-tabular" title={siteInfo.systemInfo}>{siteInfo.systemInfo}</strong>
+						</div>
+					</div>
+				{/if}
+
+				<button
+					type="button"
+					class="v01-lace-btn mj-si-toggle"
+					aria-expanded={siteInfoExpanded}
+					onclick={() => {
+						siteInfoExpanded = !siteInfoExpanded;
+						playZakkaSfx("paper");
+					}}
+				>
+					<span class="mj-si-toggle-ico" class:is-open={siteInfoExpanded}>
+						<MacaronIcon name="chevron-down" size={13} />
+					</span>
+					<span>{siteInfoExpanded ? "收起环境详情" : "展开环境详情"}</span>
+				</button>
+			</div>
+		</section>
+	{/if}
 </aside>
 
 <style>
@@ -956,11 +1107,6 @@ onMount(() => {
 		border-style: dotted;
 		border-width: 2px;
 		background-color: color-mix(in srgb, var(--mj-pink-soft) 80%, var(--mj-paper));
-		transform: rotate(calc(var(--seal-rot, -9deg) + 3deg)) scale(1.03);
-	}
-
-	.mj-stamp-pad:active .mj-inked-seal {
-		transform: rotate(var(--seal-rot, -9deg)) scale(0.92);
 	}
 
 	.mj-inked-seal.is-pressing {
@@ -1087,7 +1233,7 @@ onMount(() => {
 	}
 
 	.mj-omi-cup:hover:not(.is-shaking) svg {
-		transform: rotate(-4deg) scale(1.04);
+		transform: rotate(-4deg);
 	}
 
 	.mj-omi-cup:hover:not(.is-shaking) :global(.mj-omi-hero-stick) {
@@ -1472,11 +1618,7 @@ onMount(() => {
 	}
 
 	.mj-note-slip:hover .mj-swatch-pin-btn {
-		transform: rotate(22deg) scale(1.1);
-	}
-
-	.mj-slip-top img:hover {
-		transform: scale(1.08);
+		transform: rotate(18deg);
 	}
 
 	.mj-slip-top {
@@ -1774,11 +1916,6 @@ onMount(() => {
 		height: 100%;
 		object-fit: cover;
 		display: block;
-		transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.mj-p-frame:hover img {
-		transform: scale(1.07);
 	}
 
 	.mj-p-caption {
@@ -1791,5 +1928,180 @@ onMount(() => {
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	/* 7. 站点构建与托管环境档案卡 */
+	.mj-site-info-badge {
+		font-family: var(--mj-font-mono);
+		font-size: 0.67rem;
+		font-weight: 700;
+		color: var(--mj-sky-ink);
+		background-color: color-mix(in srgb, var(--mj-sky-soft) 84%, var(--mj-paper));
+		border: 1px solid color-mix(in srgb, var(--mj-sky) 36%, var(--mj-border));
+		border-radius: 999px;
+		padding: 0.08rem 0.46rem;
+		margin-bottom: 0.12rem;
+	}
+
+	.mj-site-info-card {
+		position: relative;
+		padding: 0.85rem 0.88rem 0.82rem;
+		border-radius: var(--ui-panel-radius, var(--mj-radius, 14px));
+		border: 1px solid var(--mj-border);
+		background-color: var(--ui-panel-bg, var(--mj-paper));
+		background-image: var(--ui-paper-grain, var(--v01-paper-grain));
+		background-size: 180px 180px;
+		box-shadow: var(--mj-shadow-paper);
+		display: flex;
+		flex-direction: column;
+		gap: 0.62rem;
+	}
+
+	.mj-si-main-list {
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.36rem;
+	}
+
+	.mj-si-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.34rem 0.52rem;
+		border-radius: 8px;
+		background-color: color-mix(in srgb, var(--mj-paper-warm) 56%, transparent);
+		border: 1px solid color-mix(in srgb, var(--mj-border) 68%, transparent);
+	}
+
+	.mj-si-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.38rem;
+		font-size: 0.76rem;
+		font-weight: 600;
+		color: var(--mj-ink-2);
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+
+	.mj-si-ico {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.32rem;
+		height: 1.32rem;
+		border-radius: 6px;
+		background-color: var(--mj-accent-soft);
+		color: var(--mj-accent-ink);
+	}
+
+	.mj-si-ico.tone-pink {
+		background-color: var(--mj-pink-soft);
+		color: var(--mj-pink-ink);
+	}
+
+	.mj-si-ico.tone-sky {
+		background-color: var(--mj-sky-soft);
+		color: var(--mj-sky-ink);
+	}
+
+	.mj-si-ico.tone-mint {
+		background-color: var(--mj-mint-soft);
+		color: var(--mj-mint-ink);
+	}
+
+	.mj-si-ico.tone-lavender {
+		background-color: var(--mj-lavender-soft);
+		color: var(--mj-lavender-ink);
+	}
+
+	.mj-si-val {
+		margin: 0;
+		font-family: var(--mj-font-mono);
+		font-size: 0.73rem;
+		font-weight: 700;
+		color: var(--mj-ink);
+		text-align: right;
+		max-width: 58%;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.mj-si-link {
+		color: var(--mj-accent-ink);
+		text-decoration: none;
+		border-bottom: 1px dashed color-mix(in srgb, var(--mj-accent) 45%, transparent);
+		transition: color 0.16s ease, border-color 0.16s ease;
+	}
+
+	.mj-si-link:hover,
+	.mj-si-link:focus-visible {
+		color: var(--mj-accent);
+		border-bottom-color: var(--mj-accent);
+	}
+
+	.mj-si-details {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.42rem;
+		padding-top: 0.48rem;
+		border-top: 1px dashed var(--mj-border-strong);
+	}
+
+	.mj-si-detail-item {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.16rem;
+		padding: 0.42rem 0.45rem;
+		border-radius: 8px;
+		background-color: color-mix(in srgb, var(--mj-paper-inset) 72%, var(--mj-paper));
+		border: 1px solid color-mix(in srgb, var(--mj-border) 74%, transparent);
+		min-width: 0;
+	}
+
+	.mj-si-detail-item.is-full {
+		grid-column: span 2;
+	}
+
+	.mj-si-detail-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.24rem;
+		font-size: 0.67rem;
+		font-weight: 600;
+		color: var(--mj-ink-3);
+	}
+
+	.mj-si-detail-val {
+		font-family: var(--mj-font-mono);
+		font-size: 0.72rem;
+		font-weight: 700;
+		color: var(--mj-ink);
+		max-width: 100%;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		text-align: center;
+	}
+
+	.mj-si-toggle {
+		width: 100%;
+		height: 1.92rem;
+		font-size: 0.74rem;
+		font-weight: 700;
+		color: var(--mj-ink-2);
+	}
+
+	.mj-si-toggle-ico {
+		display: inline-flex;
+		transition: transform 0.2s ease;
+	}
+
+	.mj-si-toggle-ico.is-open {
+		transform: rotate(180deg);
 	}
 </style>
