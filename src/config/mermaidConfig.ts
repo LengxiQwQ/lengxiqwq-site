@@ -10,14 +10,14 @@ import type { MermaidConfig } from "../types/mermaidConfig";
  */
 export const mermaidConfig: MermaidConfig = {
 	/**
-	 * 亮色模式主题。
-	 * 可选：editor-light、gruvbox-light、ayu-light。
+	 * 亮色模式主题（Theme v2）。
+	 * 常用双外观预设：studio、prism、paper、monograph、swiss、gruvbox、tokyo。
 	 */
-	lightTheme: "editor-light",
+	lightTheme: { preset: "studio", appearance: "light" },
 
 	/**
-	 * 暗色模式主题。
-	 * 可选：editor-dark、one-dark、gruvbox-dark、ayu-dark。
+	 * 暗色模式主题（Theme v2）。
+	 * 常用双外观预设：studio、prism、paper、monograph、swiss、gruvbox、tokyo。
 	 */
-	darkTheme: "editor-dark",
+	darkTheme: { preset: "studio", appearance: "dark" },
 };

@@ -1,9 +1,9 @@
-import type { HostThemePresetName } from "@mermanjs/web";
+import type { DiagramThemeSelection } from "@mermanjs/node";
 
 /**
- * merman 内置宿主主题预设名
+ * merman Theme v2 主题选择（支持内置预设 ID、`{ preset, appearance }` 或完整 ThemeDocument）
  */
-export type MermaidThemeName = HostThemePresetName;
+export type MermaidThemeName = DiagramThemeSelection;
 
 /**
  * Mermaid 图表渲染配置
@@ -11,8 +11,8 @@ export type MermaidThemeName = HostThemePresetName;
  * 控制 markdown 文章中 ` ```mermaid ` 代码块在构建时的服务端 SVG 渲染行为。
  */
 export type MermaidConfig = {
-	/** 亮色模式下使用的 merman 宿主主题预设名 */
+	/** 亮色模式下使用的 merman 主题配置 */
 	lightTheme: MermaidThemeName;
-	/** 暗色模式下使用的 merman 宿主主题预设名 */
+	/** 暗色模式下使用的 merman 主题配置 */
 	darkTheme: MermaidThemeName;
 };
