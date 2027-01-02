@@ -298,8 +298,26 @@ html[data-chat-page] #site-overlay-layer #display-setting.float-panel-closed {
 	pointer-events: none !important;
 }
 
-/* 手机 / 触屏横屏工作区：隐藏外层顶栏保护软键盘视口 */
+/* 手机 / 触屏横屏工作区：隐藏外层顶栏保护软键盘视口，并统一将 #content-panel 顶边归零（避免生产构建中晚于 chat/responsive.css 加载时反向覆盖 top: 0） */
 @media (width < 768px), (height < 500px) and (width < 1024px) and (hover: none) and (pointer: coarse) {
+	html[data-chat-page] body #top-row {
+		visibility: hidden;
+		pointer-events: none;
+	}
+
+	html[data-chat-page] #top-row :is(#display-setting, #theme-mode-panel):not(.float-panel-closed) {
+		visibility: visible;
+		pointer-events: auto;
+	}
+
+	html[data-chat-page] body #content-panel {
+		top: 0 !important;
+		padding-top: env(safe-area-inset-top, 0px) !important;
+		padding-right: env(safe-area-inset-right, 0px) !important;
+		padding-left: env(safe-area-inset-left, 0px) !important;
+		background-color: transparent;
+	}
+
 	html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] #theme-chrome-top {
 		display: none !important;
 	}
