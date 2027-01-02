@@ -1,4 +1,4 @@
-import { type ChatDraft, mentionRanges } from "../chatMentions";
+import { type ChatDraft, mentionRanges, trimChatDraft } from "../chatMentions";
 import type { ChatMentionEntity } from "../chatTypes";
 
 export interface ChatDraftStorageLike {
@@ -372,8 +372,96 @@ function isValidMentionEntity(value: unknown): value is ChatMentionEntity {
 	);
 }
 
-export function parseStoredChatDraft(raw: string | null): ChatDraft | null {
-	if (!raw?.trim()) return null;
+export interface StoredRoomDraftRecord {
+	draft: ChatDraft | null;
+	preservedDraft: ChatDraft | null;
+}
+
+export interface ClearScopedRoomDraftOptions {
+	includePreserved?: boolean;
+}
+
+function parsePreservedDraftPayload(value: unknown): ChatDraft | null {
+	if (!value || typeof value !== "object") return null;
+	const obj = value as Record<string, unknown>;
+	if (typeof obj.content !== "string") return null;
+	const rawMentions = Array.isArray(obj.mentionEntities)
+		? obj.mentionEntities.filter(isValidMentionEntity)
+		: [];
+	const cleaned: ChatDraft = {
+		content: obj.content,
+		mentionEntities: sanitizeDraftMentionEntities(obj.content, rawMentions),
+	};
+	return hasEffectiveChatDraftText(cleaned) ? cleaned : null;
+}
+
+function normalizeDraftForStorage(
+	draft: ChatDraft | null | undefined,
+): ChatDraft | null {
+	if (!draft) return null;
+	const content = typeof draft.content === "string" ? draft.content : "";
+	const mentionEntities = Array.isArray(draft.mentionEntities)
+		? draft.mentionEntities.filter(isValidMentionEntity)
+		: [];
+	if (!content.trim() && mentionEntities.length === 0) return null;
+	return { content, mentionEntities };
+}
+
+function normalizePreservedDraftForStorage(
+	draft: ChatDraft | null | undefined,
+): ChatDraft | null {
+	if (!draft) return null;
+	const content = typeof draft.content === "string" ? draft.content : "";
+	const rawMentions = Array.isArray(draft.mentionEntities)
+		? draft.mentionEntities.filter(isValidMentionEntity)
+		: [];
+	const cleaned: ChatDraft = {
+		content,
+		mentionEntities: sanitizeDraftMentionEntities(content, rawMentions),
+	};
+	return hasEffectiveChatDraftText(cleaned) ? cleaned : null;
+}
+
+function writeRoomDraftRecordToStorage(
+	targetStorage: ChatDraftStorageLike,
+	key: string,
+	draft: ChatDraft | null | undefined,
+	preservedDraft: ChatDraft | null | undefined,
+): void {
+	const cleanMain = normalizeDraftForStorage(draft);
+	const cleanPreserved = normalizePreservedDraftForStorage(preservedDraft);
+	if (!cleanMain && !cleanPreserved) {
+		targetStorage.removeItem(key);
+		return;
+	}
+	if (!cleanPreserved && cleanMain) {
+		targetStorage.setItem(
+			key,
+			JSON.stringify({
+				version: 2,
+				content: cleanMain.content,
+				mentionEntities: cleanMain.mentionEntities,
+			}),
+		);
+		return;
+	}
+	targetStorage.setItem(
+		key,
+		JSON.stringify({
+			version: 2,
+			content: cleanMain?.content ?? "",
+			mentionEntities: cleanMain?.mentionEntities ?? [],
+			preservedDraft: cleanPreserved,
+		}),
+	);
+}
+
+export function parseStoredRoomDraftRecord(
+	raw: string | null,
+): StoredRoomDraftRecord {
+	if (!raw?.trim()) {
+		return { draft: null, preservedDraft: null };
+	}
 	try {
 		const parsed = JSON.parse(raw) as Record<string, unknown>;
 		if (
@@ -381,15 +469,47 @@ export function parseStoredChatDraft(raw: string | null): ChatDraft | null {
 			typeof parsed.content === "string" &&
 			Array.isArray(parsed.mentionEntities)
 		) {
+			const mentionEntities =
+				parsed.mentionEntities.filter(isValidMentionEntity);
+			const preservedDraft = parsePreservedDraftPayload(parsed.preservedDraft);
+			const hasMainContent =
+				parsed.content.trim().length > 0 || mentionEntities.length > 0;
 			return {
-				content: parsed.content,
-				mentionEntities: parsed.mentionEntities.filter(isValidMentionEntity),
+				draft: hasMainContent
+					? { content: parsed.content, mentionEntities }
+					: null,
+				preservedDraft,
 			};
 		}
 	} catch {
 		// Fall through to legacy plain-text value stored under scoped key.
 	}
-	return { content: raw, mentionEntities: [] };
+	return {
+		draft: { content: raw, mentionEntities: [] },
+		preservedDraft: null,
+	};
+}
+
+export function parseStoredChatDraft(raw: string | null): ChatDraft | null {
+	return parseStoredRoomDraftRecord(raw).draft;
+}
+
+export function readScopedRoomDraftRecord(
+	userKey: string,
+	roomId: string,
+	storage?: ChatDraftStorageLike | null,
+): StoredRoomDraftRecord {
+	if (!roomId) return { draft: null, preservedDraft: null };
+	const key = buildRoomDraftStorageKey(userKey, roomId);
+	if (!key) return { draft: null, preservedDraft: null };
+	const targetStorage =
+		storage === undefined ? resolveDefaultStorage() : storage;
+	if (!targetStorage) return { draft: null, preservedDraft: null };
+	try {
+		return parseStoredRoomDraftRecord(targetStorage.getItem(key));
+	} catch {
+		return { draft: null, preservedDraft: null };
+	}
 }
 
 export function readScopedRoomDraft(
@@ -397,17 +517,7 @@ export function readScopedRoomDraft(
 	roomId: string,
 	storage?: ChatDraftStorageLike | null,
 ): ChatDraft | null {
-	if (!roomId) return null;
-	const key = buildRoomDraftStorageKey(userKey, roomId);
-	if (!key) return null;
-	const targetStorage =
-		storage === undefined ? resolveDefaultStorage() : storage;
-	if (!targetStorage) return null;
-	try {
-		return parseStoredChatDraft(targetStorage.getItem(key));
-	} catch {
-		return null;
-	}
+	return readScopedRoomDraftRecord(userKey, roomId, storage).draft;
 }
 
 export function writeScopedRoomDraft(
@@ -423,18 +533,38 @@ export function writeScopedRoomDraft(
 		storage === undefined ? resolveDefaultStorage() : storage;
 	if (!targetStorage) return false;
 	try {
-		if (!draft.content.trim() && draft.mentionEntities.length === 0) {
-			targetStorage.removeItem(key);
-		} else {
-			targetStorage.setItem(key, JSON.stringify({ version: 2, ...draft }));
-		}
+		const existingPreserved = parseStoredRoomDraftRecord(
+			targetStorage.getItem(key),
+		).preservedDraft;
+		writeRoomDraftRecordToStorage(targetStorage, key, draft, existingPreserved);
 		return true;
 	} catch {
 		return false;
 	}
 }
 
-export function clearScopedRoomDraft(
+export function writeScopedRoomDraftWithPreserved(
+	userKey: string,
+	roomId: string,
+	draft: ChatDraft | null,
+	preservedDraft: ChatDraft | null,
+	storage?: ChatDraftStorageLike | null,
+): boolean {
+	if (!roomId) return false;
+	const key = buildRoomDraftStorageKey(userKey, roomId);
+	if (!key) return false;
+	const targetStorage =
+		storage === undefined ? resolveDefaultStorage() : storage;
+	if (!targetStorage) return false;
+	try {
+		writeRoomDraftRecordToStorage(targetStorage, key, draft, preservedDraft);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function clearScopedPreservedRoomDraft(
 	userKey: string,
 	roomId: string,
 	storage?: ChatDraftStorageLike | null,
@@ -446,7 +576,38 @@ export function clearScopedRoomDraft(
 		storage === undefined ? resolveDefaultStorage() : storage;
 	if (!targetStorage) return false;
 	try {
-		targetStorage.removeItem(key);
+		const raw = targetStorage.getItem(key);
+		if (raw === null) return true;
+		const existing = parseStoredRoomDraftRecord(raw);
+		if (!existing.preservedDraft) return true;
+		writeRoomDraftRecordToStorage(targetStorage, key, existing.draft, null);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function clearScopedRoomDraft(
+	userKey: string,
+	roomId: string,
+	storage?: ChatDraftStorageLike | null,
+	options?: ClearScopedRoomDraftOptions,
+): boolean {
+	if (!roomId) return false;
+	const key = buildRoomDraftStorageKey(userKey, roomId);
+	if (!key) return false;
+	const targetStorage =
+		storage === undefined ? resolveDefaultStorage() : storage;
+	if (!targetStorage) return false;
+	try {
+		if (options?.includePreserved) {
+			targetStorage.removeItem(key);
+			return true;
+		}
+		const existingPreserved = parseStoredRoomDraftRecord(
+			targetStorage.getItem(key),
+		).preservedDraft;
+		writeRoomDraftRecordToStorage(targetStorage, key, null, existingPreserved);
 		return true;
 	} catch {
 		return false;
@@ -696,21 +857,56 @@ export function resolveThreadReplyScopeTransition(
 	return { kind: "switch-clear-and-restore", prevOwnerKey };
 }
 
+export type ChatRecoveryDraftSource = "anonymous" | "saved-draft";
+
+export type SameRoomLoginDraftClaimResolution =
+	| { kind: "claim-live" }
+	| { kind: "load-saved-keep-attachments"; savedDraft: ChatDraft }
+	| { kind: "preserve-both"; savedDraft: ChatDraft };
+
+export type SameRoomLoginDraftRecordPlan =
+	| {
+			kind: "claim-live";
+			nextMainDraft: ChatDraft;
+			nextPreservedDraft: ChatDraft | null;
+			extraRecoveryDrafts: ChatDraft[];
+	  }
+	| {
+			kind: "load-saved-keep-attachments";
+			loadedDraft: ChatDraft;
+			nextPreservedDraft: ChatDraft | null;
+			shouldRewriteStorage: boolean;
+	  }
+	| {
+			kind: "preserve-both";
+			nextMainDraft: ChatDraft;
+			nextPreservedDraft: ChatDraft;
+			extraRecoveryDrafts: ChatDraft[];
+	  };
+
 export interface AnonymousCrossScopeRecoveryEntry {
+	entryId?: string;
 	content: string;
 	mentionEntities: ChatMentionEntity[];
 	originRoomId: string;
 	originThreadUid: string;
 	sessionOwnerKey: string;
 	stashedAt: number;
+	source?: ChatRecoveryDraftSource;
 }
 
 export type AnonymousCrossScopeRecoveryInput = Omit<
 	AnonymousCrossScopeRecoveryEntry,
-	"stashedAt"
+	"stashedAt" | "entryId"
 > & {
 	stashedAt?: number;
+	preserveExisting?: boolean;
 };
+
+export interface ClearAnonymousRecoveryOptions {
+	entryId?: string;
+	source?: ChatRecoveryDraftSource;
+}
 
 export interface AnonymousRecoveryStore {
 	stash(
@@ -721,9 +917,22 @@ export interface AnonymousRecoveryStore {
 		ownerKey: string,
 		roomId: string,
 		threadUid?: string,
+		source?: ChatRecoveryDraftSource,
 	): AnonymousCrossScopeRecoveryEntry | null;
+	hasContextSource(
+		ownerKey: string,
+		roomId: string,
+		threadUid: string,
+		source: ChatRecoveryDraftSource,
+	): boolean;
 	claimAnonymousEntriesForOwner(nextOwnerKey: string): number;
-	clearContext(ownerKey: string, roomId: string, threadUid?: string): boolean;
+	clearEntry(entryId: string): boolean;
+	clearContext(
+		ownerKey: string,
+		roomId: string,
+		threadUid?: string,
+		options?: ClearAnonymousRecoveryOptions,
+	): boolean;
 	clearForOwner(ownerKey: string): boolean;
 	clearAll(): boolean;
 	readonly size: number;
@@ -767,11 +976,237 @@ function sanitizeDraftMentionEntities(
 	}));
 }
 
+function normalizeRecoveryDraftSource(
+	source?: ChatRecoveryDraftSource,
+): ChatRecoveryDraftSource {
+	return source === "saved-draft" ? "saved-draft" : "anonymous";
+}
+
+export function hasEffectiveChatDraftText(
+	draft: ChatDraft | null | undefined,
+): boolean {
+	if (!draft) return false;
+	const content = typeof draft.content === "string" ? draft.content : "";
+	if (content.trim().length > 0) return true;
+	return (
+		sanitizeDraftMentionEntities(content, draft.mentionEntities).length > 0
+	);
+}
+
+export function areChatDraftsEquivalent(a: ChatDraft, b: ChatDraft): boolean {
+	const aContent = typeof a.content === "string" ? a.content : "";
+	const bContent = typeof b.content === "string" ? b.content : "";
+	if (aContent !== bContent) return false;
+	const aMentions = sanitizeDraftMentionEntities(aContent, a.mentionEntities);
+	const bMentions = sanitizeDraftMentionEntities(bContent, b.mentionEntities);
+	if (aMentions.length !== bMentions.length) return false;
+	for (let i = 0; i < aMentions.length; i += 1) {
+		const am = aMentions[i];
+		const bm = bMentions[i];
+		if (
+			am.offset !== bm.offset ||
+			am.length !== bm.length ||
+			am.userKey !== bm.userKey
+		) {
+			return false;
+		}
+	}
+	return true;
+}
+
+export function resolveSameRoomLoginDraftClaim(
+	liveDraft: ChatDraft,
+	savedDraft: ChatDraft | null,
+): SameRoomLoginDraftClaimResolution {
+	const savedContent =
+		savedDraft && typeof savedDraft.content === "string"
+			? savedDraft.content
+			: "";
+	const cleanSaved: ChatDraft | null = savedDraft
+		? {
+				content: savedContent,
+				mentionEntities: sanitizeDraftMentionEntities(
+					savedContent,
+					savedDraft.mentionEntities,
+				),
+			}
+		: null;
+	if (!hasEffectiveChatDraftText(cleanSaved) || !cleanSaved) {
+		return { kind: "claim-live" };
+	}
+
+	const liveContent =
+		typeof liveDraft.content === "string" ? liveDraft.content : "";
+	const cleanLive: ChatDraft = {
+		content: liveContent,
+		mentionEntities: sanitizeDraftMentionEntities(
+			liveContent,
+			liveDraft.mentionEntities,
+		),
+	};
+	if (!hasEffectiveChatDraftText(cleanLive)) {
+		return {
+			kind: "load-saved-keep-attachments",
+			savedDraft: cleanSaved,
+		};
+	}
+	if (areChatDraftsEquivalent(cleanLive, cleanSaved)) {
+		return { kind: "claim-live" };
+	}
+	return {
+		kind: "preserve-both",
+		savedDraft: cleanSaved,
+	};
+}
+
+export function resolveSameRoomLoginDraftRecordClaim(
+	liveDraft: ChatDraft,
+	savedRecord: StoredRoomDraftRecord,
+): SameRoomLoginDraftRecordPlan {
+	const cleanSavedMain = normalizePreservedDraftForStorage(savedRecord.draft);
+	const rawSavedPreserved = normalizePreservedDraftForStorage(
+		savedRecord.preservedDraft,
+	);
+	const cleanSavedPreserved =
+		cleanSavedMain &&
+		rawSavedPreserved &&
+		areChatDraftsEquivalent(cleanSavedMain, rawSavedPreserved)
+			? null
+			: rawSavedPreserved;
+
+	const liveContent =
+		typeof liveDraft.content === "string" ? liveDraft.content : "";
+	const cleanLive: ChatDraft = {
+		content: liveContent,
+		mentionEntities: sanitizeDraftMentionEntities(
+			liveContent,
+			liveDraft.mentionEntities,
+		),
+	};
+
+	if (!cleanSavedMain && !cleanSavedPreserved) {
+		return {
+			kind: "claim-live",
+			nextMainDraft: cleanLive,
+			nextPreservedDraft: null,
+			extraRecoveryDrafts: [],
+		};
+	}
+
+	if (!cleanSavedMain && cleanSavedPreserved) {
+		const singlePlan = resolveSameRoomLoginDraftClaim(
+			cleanLive,
+			cleanSavedPreserved,
+		);
+		if (singlePlan.kind === "load-saved-keep-attachments") {
+			return {
+				kind: "load-saved-keep-attachments",
+				loadedDraft: singlePlan.savedDraft,
+				nextPreservedDraft: null,
+				shouldRewriteStorage: true,
+			};
+		}
+		if (singlePlan.kind === "claim-live") {
+			return {
+				kind: "claim-live",
+				nextMainDraft: cleanLive,
+				nextPreservedDraft: null,
+				extraRecoveryDrafts: [],
+			};
+		}
+		return {
+			kind: "preserve-both",
+			nextMainDraft: cleanLive,
+			nextPreservedDraft: singlePlan.savedDraft,
+			extraRecoveryDrafts: [],
+		};
+	}
+
+	const mainDraft = cleanSavedMain as ChatDraft;
+	if (!cleanSavedPreserved) {
+		const singlePlan = resolveSameRoomLoginDraftClaim(cleanLive, mainDraft);
+		if (singlePlan.kind === "load-saved-keep-attachments") {
+			return {
+				kind: "load-saved-keep-attachments",
+				loadedDraft: singlePlan.savedDraft,
+				nextPreservedDraft: null,
+				shouldRewriteStorage: Boolean(savedRecord.preservedDraft),
+			};
+		}
+		if (singlePlan.kind === "claim-live") {
+			return {
+				kind: "claim-live",
+				nextMainDraft: cleanLive,
+				nextPreservedDraft: null,
+				extraRecoveryDrafts: [],
+			};
+		}
+		return {
+			kind: "preserve-both",
+			nextMainDraft: cleanLive,
+			nextPreservedDraft: singlePlan.savedDraft,
+			extraRecoveryDrafts: [],
+		};
+	}
+
+	if (!hasEffectiveChatDraftText(cleanLive)) {
+		return {
+			kind: "load-saved-keep-attachments",
+			loadedDraft: mainDraft,
+			nextPreservedDraft: cleanSavedPreserved,
+			shouldRewriteStorage: false,
+		};
+	}
+	if (areChatDraftsEquivalent(cleanLive, mainDraft)) {
+		return {
+			kind: "preserve-both",
+			nextMainDraft: cleanLive,
+			nextPreservedDraft: cleanSavedPreserved,
+			extraRecoveryDrafts: [],
+		};
+	}
+	if (areChatDraftsEquivalent(cleanLive, cleanSavedPreserved)) {
+		return {
+			kind: "preserve-both",
+			nextMainDraft: cleanLive,
+			nextPreservedDraft: mainDraft,
+			extraRecoveryDrafts: [],
+		};
+	}
+	return {
+		kind: "preserve-both",
+		nextMainDraft: cleanLive,
+		nextPreservedDraft: mainDraft,
+		extraRecoveryDrafts: [cleanSavedPreserved],
+	};
+}
+
+export function shouldClearPreservedDraftAfterSend(
+	rawSentDraft: ChatDraft,
+	trimmedSentDraft: ChatDraft,
+	preservedDraft: ChatDraft | null,
+): boolean {
+	if (!preservedDraft || !hasEffectiveChatDraftText(preservedDraft)) {
+		return false;
+	}
+	if (
+		areChatDraftsEquivalent(rawSentDraft, preservedDraft) ||
+		areChatDraftsEquivalent(trimmedSentDraft, preservedDraft)
+	) {
+		return true;
+	}
+	return areChatDraftsEquivalent(
+		trimmedSentDraft,
+		trimChatDraft(preservedDraft),
+	);
+}
+
 function cloneAnonymousRecoveryEntry(
 	entry: AnonymousCrossScopeRecoveryEntry,
 ): AnonymousCrossScopeRecoveryEntry {
 	return {
 		...entry,
+		source: normalizeRecoveryDraftSource(entry.source),
 		mentionEntities: sanitizeDraftMentionEntities(
 			entry.content,
 			entry.mentionEntities,
@@ -792,6 +1227,8 @@ function buildAnonymousRecoveryContextKey(
 }
 
 interface StoredAnonymousRecoveryRecord {
+	id: string;
+	contextKey: string;
 	entry: AnonymousCrossScopeRecoveryEntry;
 	seq: number;
 }
@@ -807,16 +1244,19 @@ function isStoredRecoveryRecordNewer(
 }
 
 /**
- * 纯内存短期匿名跨房/跨线程草稿恢复槽（严禁触碰 localStorage / sessionStorage）：
+ * 纯内存短期匿名跨房/跨线程与同房旧稿冲突恢复槽（严禁触碰 localStorage / sessionStorage）：
  * - 支持当前页面匿名会话槽位（sessionOwnerKey === ""）与已登录账号槽位，按
  *   (sessionOwnerKey, originRoomId, originThreadUid) 严格隔离，绝不跨账号、跨房或跨线程泄露；
+ * - 支持同上下文多来源共存（"anonymous" 与 "saved-draft" 互不静默覆盖，并可按 entryId 逐条释放），
+ *   内容与清洗后 @mention 完全等价时幂等去重、不制造重复条目；
  * - 仅保存未提交文字与经 mentionRanges 合法裁剪的 @mention 实体，绝不携带附件；
  * - 首登时通过 claimAnonymousEntriesForOwner 将 "" 槽认领迁移至首个登录账号；
  * - 随 ChatSessionStore 生灭，登出、切号时同时清空原账号与 "" 未认领槽，离页销毁时立即清零。
  */
 export function createAnonymousRecoveryStore(): AnonymousRecoveryStore {
-	const entries = new Map<string, StoredAnonymousRecoveryRecord>();
+	const records = new Map<string, StoredAnonymousRecoveryRecord>();
 	let mutationSeq = 0;
+	let entryIdSeq = 0;
 
 	return {
 		stash(
@@ -825,41 +1265,122 @@ export function createAnonymousRecoveryStore(): AnonymousRecoveryStore {
 			const normalizedOwner = normalizeChatDraftOwnerKey(input.sessionOwnerKey);
 			const normalizedRoom = (input.originRoomId || "").trim();
 			const normalizedThread = (input.originThreadUid || "").trim();
-			if (!normalizedRoom || !input.content.trim()) {
+			const source = normalizeRecoveryDraftSource(input.source);
+			const preserveExisting = Boolean(input.preserveExisting);
+			const sanitizedMentions = sanitizeDraftMentionEntities(
+				input.content,
+				input.mentionEntities,
+			);
+			if (
+				!normalizedRoom ||
+				!hasEffectiveChatDraftText({
+					content: input.content,
+					mentionEntities: sanitizedMentions,
+				})
+			) {
 				return null;
 			}
-			const key = buildAnonymousRecoveryContextKey(
+			const contextKey = buildAnonymousRecoveryContextKey(
 				normalizedOwner,
 				normalizedRoom,
 				normalizedThread,
 			);
-			if (!key) return null;
-			mutationSeq += 1;
-			const stored: AnonymousCrossScopeRecoveryEntry = {
+			if (!contextKey) return null;
+
+			const stashedAt =
+				typeof input.stashedAt === "number" && Number.isFinite(input.stashedAt)
+					? input.stashedAt
+					: Date.now();
+			const incomingDraft: ChatDraft = {
 				content: input.content,
-				mentionEntities: sanitizeDraftMentionEntities(
-					input.content,
-					input.mentionEntities,
-				),
+				mentionEntities: sanitizedMentions,
+			};
+			const existingInContext = Array.from(records.values()).filter(
+				(record) => record.contextKey === contextKey,
+			);
+
+			// 同上下文等价草稿幂等去重，绝不制造重复条目，且不降级已有 saved-draft 保护标记
+			const equivalentRecord = existingInContext.find((record) =>
+				areChatDraftsEquivalent(record.entry, incomingDraft),
+			);
+			if (equivalentRecord) {
+				const mergedSource: ChatRecoveryDraftSource =
+					equivalentRecord.entry.source === "saved-draft" ||
+					source === "saved-draft"
+						? "saved-draft"
+						: "anonymous";
+				if (mergedSource === "saved-draft") {
+					for (const other of existingInContext) {
+						if (
+							other.id !== equivalentRecord.id &&
+							normalizeRecoveryDraftSource(other.entry.source) === "saved-draft"
+						) {
+							records.delete(other.id);
+						}
+					}
+				}
+				mutationSeq += 1;
+				const updated: AnonymousCrossScopeRecoveryEntry = {
+					entryId: equivalentRecord.id,
+					content: input.content,
+					mentionEntities: sanitizedMentions,
+					originRoomId: normalizedRoom,
+					originThreadUid: normalizedThread,
+					sessionOwnerKey: normalizedOwner,
+					stashedAt: Math.max(equivalentRecord.entry.stashedAt, stashedAt),
+					source: mergedSource,
+				};
+				records.delete(equivalentRecord.id);
+				records.set(equivalentRecord.id, {
+					id: equivalentRecord.id,
+					contextKey,
+					entry: updated,
+					seq: mutationSeq,
+				});
+				return cloneAnonymousRecoveryEntry(updated);
+			}
+
+			if (source === "saved-draft") {
+				// 同上下文至多保留一份最新 saved-draft，绝不静默覆盖较早的 anonymous 待恢复项
+				for (const record of existingInContext) {
+					if (
+						normalizeRecoveryDraftSource(record.entry.source) === "saved-draft"
+					) {
+						records.delete(record.id);
+					}
+				}
+			} else if (!preserveExisting) {
+				// 默认按同来源更新最新匿名暂存，绝不覆盖同上下文的 saved-draft 冲突条目
+				for (const record of existingInContext) {
+					if (
+						normalizeRecoveryDraftSource(record.entry.source) === "anonymous"
+					) {
+						records.delete(record.id);
+					}
+				}
+			}
+
+			entryIdSeq += 1;
+			mutationSeq += 1;
+			const id = `rec_${entryIdSeq}`;
+			const stored: AnonymousCrossScopeRecoveryEntry = {
+				entryId: id,
+				content: input.content,
+				mentionEntities: sanitizedMentions,
 				originRoomId: normalizedRoom,
 				originThreadUid: normalizedThread,
 				sessionOwnerKey: normalizedOwner,
-				stashedAt:
-					typeof input.stashedAt === "number" &&
-					Number.isFinite(input.stashedAt)
-						? input.stashedAt
-						: Date.now(),
+				stashedAt,
+				source,
 			};
-			// 先删后写保持最新暂存位于 Map 尾部，并配合 (stashedAt, seq) 稳定按最近更新排序
-			entries.delete(key);
-			entries.set(key, { entry: stored, seq: mutationSeq });
+			records.set(id, { id, contextKey, entry: stored, seq: mutationSeq });
 			return cloneAnonymousRecoveryEntry(stored);
 		},
 
 		getForSession(ownerKey: string): AnonymousCrossScopeRecoveryEntry | null {
 			const normalizedOwner = normalizeChatDraftOwnerKey(ownerKey);
 			let latest: StoredAnonymousRecoveryRecord | null = null;
-			for (const record of entries.values()) {
+			for (const record of records.values()) {
 				if (record.entry.sessionOwnerKey !== normalizedOwner) continue;
 				if (!latest || isStoredRecoveryRecordNewer(record, latest)) {
 					latest = record;
@@ -872,71 +1393,204 @@ export function createAnonymousRecoveryStore(): AnonymousRecoveryStore {
 			ownerKey: string,
 			roomId: string,
 			threadUid = "",
+			source?: ChatRecoveryDraftSource,
 		): AnonymousCrossScopeRecoveryEntry | null {
 			const normalizedOwner = normalizeChatDraftOwnerKey(ownerKey);
 			const normalizedRoom = (roomId || "").trim();
 			const normalizedThread = (threadUid || "").trim();
-			const key = buildAnonymousRecoveryContextKey(
+			const contextKey = buildAnonymousRecoveryContextKey(
 				normalizedOwner,
 				normalizedRoom,
 				normalizedThread,
 			);
-			if (!key) return null;
-			const record = entries.get(key);
-			if (
-				!record ||
-				record.entry.sessionOwnerKey !== normalizedOwner ||
-				record.entry.originRoomId !== normalizedRoom ||
-				record.entry.originThreadUid !== normalizedThread
-			) {
-				return null;
+			if (!contextKey) return null;
+			let latest: StoredAnonymousRecoveryRecord | null = null;
+			for (const record of records.values()) {
+				if (
+					record.contextKey !== contextKey ||
+					record.entry.sessionOwnerKey !== normalizedOwner ||
+					record.entry.originRoomId !== normalizedRoom ||
+					record.entry.originThreadUid !== normalizedThread
+				) {
+					continue;
+				}
+				if (
+					source !== undefined &&
+					normalizeRecoveryDraftSource(record.entry.source) !== source
+				) {
+					continue;
+				}
+				if (!latest || isStoredRecoveryRecordNewer(record, latest)) {
+					latest = record;
+				}
 			}
-			return cloneAnonymousRecoveryEntry(record.entry);
+			return latest ? cloneAnonymousRecoveryEntry(latest.entry) : null;
+		},
+
+		hasContextSource(
+			ownerKey: string,
+			roomId: string,
+			threadUid: string,
+			source: ChatRecoveryDraftSource,
+		): boolean {
+			const contextKey = buildAnonymousRecoveryContextKey(
+				ownerKey,
+				roomId,
+				threadUid,
+			);
+			if (!contextKey) return false;
+			for (const record of records.values()) {
+				if (
+					record.contextKey === contextKey &&
+					normalizeRecoveryDraftSource(record.entry.source) === source
+				) {
+					return true;
+				}
+			}
+			return false;
 		},
 
 		claimAnonymousEntriesForOwner(nextOwnerKey: string): number {
 			const normalizedNextOwner = normalizeChatDraftOwnerKey(nextOwnerKey);
 			if (!normalizedNextOwner) return 0;
+			const preExistingOwnerIds = new Set<string>();
+			for (const record of records.values()) {
+				if (record.entry.sessionOwnerKey === normalizedNextOwner) {
+					preExistingOwnerIds.add(record.id);
+				}
+			}
 			let claimedCount = 0;
-			for (const [key, record] of Array.from(entries.entries())) {
+			for (const record of Array.from(records.values())) {
 				if (record.entry.sessionOwnerKey !== "") continue;
-				entries.delete(key);
-				const targetKey = buildAnonymousRecoveryContextKey(
+				records.delete(record.id);
+				const targetContextKey = buildAnonymousRecoveryContextKey(
 					normalizedNextOwner,
 					record.entry.originRoomId,
 					record.entry.originThreadUid,
 				);
-				if (!targetKey) continue;
-				const existing = entries.get(targetKey);
-				if (existing && isStoredRecoveryRecordNewer(existing, record)) {
+				if (!targetContextKey) continue;
+				const recordSource = normalizeRecoveryDraftSource(record.entry.source);
+				const existingInTarget = Array.from(records.values()).filter(
+					(item) => item.contextKey === targetContextKey,
+				);
+
+				// 目标上下文已有等价草稿时幂等去重，且绝不降级已有 saved-draft 标记
+				const equivalentExisting = existingInTarget.find((item) =>
+					areChatDraftsEquivalent(item.entry, record.entry),
+				);
+				if (equivalentExisting) {
+					if (isStoredRecoveryRecordNewer(record, equivalentExisting)) {
+						const mergedSource: ChatRecoveryDraftSource =
+							equivalentExisting.entry.source === "saved-draft" ||
+							recordSource === "saved-draft"
+								? "saved-draft"
+								: "anonymous";
+						const updatedEntry: AnonymousCrossScopeRecoveryEntry = {
+							...cloneAnonymousRecoveryEntry(equivalentExisting.entry),
+							entryId: equivalentExisting.id,
+							stashedAt: record.entry.stashedAt,
+							source: mergedSource,
+						};
+						records.delete(equivalentExisting.id);
+						records.set(equivalentExisting.id, {
+							id: equivalentExisting.id,
+							contextKey: targetContextKey,
+							entry: updatedEntry,
+							seq: Math.max(equivalentExisting.seq, record.seq),
+						});
+					}
 					continue;
 				}
+
+				// 仅与认领前已属于目标账号的同来源条目比较新旧，绝不误伤或覆盖不同来源（saved-draft）条目
+				const sameSourcePreExisting = existingInTarget.filter(
+					(item) =>
+						preExistingOwnerIds.has(item.id) &&
+						normalizeRecoveryDraftSource(item.entry.source) === recordSource,
+				);
+				if (
+					sameSourcePreExisting.some((item) =>
+						isStoredRecoveryRecordNewer(item, record),
+					)
+				) {
+					continue;
+				}
+				for (const older of sameSourcePreExisting) {
+					records.delete(older.id);
+				}
+
 				const migratedEntry: AnonymousCrossScopeRecoveryEntry = {
 					...cloneAnonymousRecoveryEntry(record.entry),
+					entryId: record.id,
 					sessionOwnerKey: normalizedNextOwner,
+					source: recordSource,
 				};
-				entries.delete(targetKey);
-				entries.set(targetKey, { entry: migratedEntry, seq: record.seq });
+				records.set(record.id, {
+					id: record.id,
+					contextKey: targetContextKey,
+					entry: migratedEntry,
+					seq: record.seq,
+				});
 				claimedCount += 1;
 			}
 			return claimedCount;
 		},
 
-		clearContext(ownerKey: string, roomId: string, threadUid = ""): boolean {
-			const key = buildAnonymousRecoveryContextKey(ownerKey, roomId, threadUid);
-			if (!key) return false;
-			return entries.delete(key);
+		clearEntry(entryId: string): boolean {
+			if (!entryId) return false;
+			return records.delete(entryId);
+		},
+
+		clearContext(
+			ownerKey: string,
+			roomId: string,
+			threadUid = "",
+			options?: ClearAnonymousRecoveryOptions,
+		): boolean {
+			const contextKey = buildAnonymousRecoveryContextKey(
+				ownerKey,
+				roomId,
+				threadUid,
+			);
+			if (!contextKey) return false;
+			let removed = 0;
+			if (options?.entryId) {
+				const target = records.get(options.entryId);
+				if (
+					target &&
+					target.contextKey === contextKey &&
+					(!options.source ||
+						normalizeRecoveryDraftSource(target.entry.source) ===
+							options.source)
+				) {
+					records.delete(target.id);
+					removed += 1;
+				}
+				return removed > 0;
+			}
+			for (const record of Array.from(records.values())) {
+				if (record.contextKey !== contextKey) continue;
+				if (
+					options?.source &&
+					normalizeRecoveryDraftSource(record.entry.source) !== options.source
+				) {
+					continue;
+				}
+				records.delete(record.id);
+				removed += 1;
+			}
+			return removed > 0;
 		},
 
 		clearForOwner(ownerKey: string): boolean {
 			const normalizedOwner = normalizeChatDraftOwnerKey(ownerKey);
 			let removed = 0;
-			for (const [key, record] of Array.from(entries.entries())) {
+			for (const record of Array.from(records.values())) {
 				if (
 					record.entry.sessionOwnerKey === normalizedOwner ||
 					record.entry.sessionOwnerKey === ""
 				) {
-					entries.delete(key);
+					records.delete(record.id);
 					removed += 1;
 				}
 			}
@@ -944,13 +1598,13 @@ export function createAnonymousRecoveryStore(): AnonymousRecoveryStore {
 		},
 
 		clearAll(): boolean {
-			if (entries.size === 0) return false;
-			entries.clear();
+			if (records.size === 0) return false;
+			records.clear();
 			return true;
 		},
 
 		get size(): number {
-			return entries.size;
+			return records.size;
 		},
 	};
 }
@@ -1004,10 +1658,13 @@ export function mergeRecoveryDraftWithExisting(
 }
 
 /**
- * 唯一裁决单个 ChatComposer 实例应否展示匿名跨房/跨线程恢复条（闭合 R-C04-B2B-B P1-1、R05-05 与 B2B-B-R2 P2-1）：
+ * 裁决单个 ChatComposer 实例应否展示跨房/跨线程匿名恢复条或同房已保存旧稿恢复条（闭合 R-C04-B2B-B P1-1、R05-05、B2B-B-R2 P2-1 与 R06 C）：
  * - 同步支持匿名会话槽位（activeUserKey === "" 仅匹配 sessionOwnerKey === ""）与已登录账号槽位；
  * - 保证任意布局象限（none / split / center / modal × chat / stats）在至少有一个输入框可见时，
- *   全屏严格仅渲染 1 条恢复提示条（零重复、零漏渲染、零隐藏 DOM 残留 role="status"）；
+ *   同一条恢复项严格只由唯一可见输入框承接（零重复、零漏渲染、零隐藏 DOM 残留 role="status"）；
+ * - 桌面 `split` 分栏下，若主频道与当前打开线程各自存在匹配本原上下文的独立恢复项（双原上下文共存），
+ *   则主输入框与线程输入框各自展示所属原上下文的恢复条；当仅存在单条恢复项或非原上下文兜底提示时，
+ *   由原上下文一侧独家展示（否则归可见主输入框，主框不可见时归可见线程框）；
  * - 分栏下仅当 !activeThreadComposerContext（首帧未挂载）时降级匹配 fallbackActiveThreadCandidates，
  *   彻底消除反向 Matrix `$eventId` 别名导致的 0 条提示条竞态。
  */

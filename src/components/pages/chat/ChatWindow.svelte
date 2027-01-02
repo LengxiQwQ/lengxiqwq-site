@@ -448,8 +448,15 @@ async function handleCenterWallpaperDrop(e: DragEvent) {
 		session.showNotice("请拖入图片文件以预览聊天区壁纸");
 		return;
 	}
-	await saveDevPanelWallpaperPreview("center", imageFile);
-	session.showNotice(`已更新中间聊天区壁纸预览：${imageFile.name}`);
+	try {
+		await saveDevPanelWallpaperPreview("center", imageFile);
+		session.showNotice(`已更新中间聊天区壁纸预览：${imageFile.name}`);
+	} catch (err) {
+		session.showNotice(
+			`保存中间聊天区壁纸预览失败：${err instanceof Error ? err.message : "本地存储不可用"}`,
+			"error",
+		);
+	}
 }
 
 onMount(() => {

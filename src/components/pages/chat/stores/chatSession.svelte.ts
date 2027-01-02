@@ -29,6 +29,8 @@ import { getOrCreateVisitorId } from "../services/format";
 import {
 	type AnonymousCrossScopeRecoveryEntry,
 	type AnonymousCrossScopeRecoveryInput,
+	type ChatRecoveryDraftSource,
+	type ClearAnonymousRecoveryOptions,
 	type ComposerThreadContextSnapshot,
 	createAnonymousRecoveryStore,
 	normalizeChatDraftOwnerKey,
@@ -423,24 +425,50 @@ export class ChatSessionStore {
 		ownerKey: string,
 		roomId: string,
 		threadUid = "",
+		source?: ChatRecoveryDraftSource,
 	): AnonymousCrossScopeRecoveryEntry | null {
 		void this.anonymousRecoveryRevision;
 		return this.anonymousRecoveryStore.findMatchingContext(
 			ownerKey,
 			roomId,
 			threadUid,
+			source,
 		);
+	}
+
+	hasUnresolvedSavedDraftRecovery(
+		ownerKey: string,
+		roomId: string,
+		threadUid = "",
+	): boolean {
+		void this.anonymousRecoveryRevision;
+		return this.anonymousRecoveryStore.hasContextSource(
+			ownerKey,
+			roomId,
+			threadUid,
+			"saved-draft",
+		);
+	}
+
+	clearAnonymousRecoveryEntry(entryId: string): boolean {
+		const cleared = this.anonymousRecoveryStore.clearEntry(entryId);
+		if (cleared) {
+			this.anonymousRecoveryRevision += 1;
+		}
+		return cleared;
 	}
 
 	clearAnonymousRecoveryContext(
 		ownerKey: string,
 		roomId: string,
 		threadUid = "",
+		options?: ClearAnonymousRecoveryOptions,
 	): boolean {
 		const cleared = this.anonymousRecoveryStore.clearContext(
 			ownerKey,
 			roomId,
 			threadUid,
+			options,
 		);
 		if (cleared) {
 			this.anonymousRecoveryRevision += 1;

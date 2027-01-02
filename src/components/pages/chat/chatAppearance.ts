@@ -611,9 +611,88 @@ export function setStoredMusicNoticesEnabled(enabled: boolean): void {
 	);
 }
 
-// ─── 本地开发模式：四栏壁纸拖拽预览存储（IndexedDB + ObjectURL） ────────────
+// ─── 本地开发模式：四栏壁纸拖拽预览存储（IndexedDB + 版本化预览身份 + ObjectURL） ───
 const DEV_BG_DB_NAME = "fireflyChatDevWallpaperPreview";
 const DEV_BG_STORE_NAME = "panels";
+
+export interface DevPanelWallpaperPreviewRecord {
+	version: 2;
+	previewId: string;
+	slot: ChatPanelSlot;
+	file: Blob;
+	name: string;
+	size: number;
+	type: string;
+	lastModified: number;
+	createdAt: number;
+}
+
+export interface DevPanelWallpaperPreviewMeta {
+	slot: ChatPanelSlot;
+	previewId: string | null;
+	name: string;
+}
+
+export interface DevPanelWallpaperPreviewEntry
+	extends DevPanelWallpaperPreviewMeta {
+	url: string;
+}
+
+export type ReadDevPanelWallpaperBlobResult =
+	| {
+			ok: true;
+			blob: Blob;
+			name: string;
+			previewId: string;
+	  }
+	| {
+			ok: false;
+			reason:
+				| "db-unavailable"
+				| "read-error"
+				| "missing"
+				| "legacy-unversioned"
+				| "preview-id-mismatch";
+			error: string;
+			actualPreviewId?: string | null;
+	  };
+
+export type ClearDevPanelWallpaperPreviewResult =
+	| {
+			ok: true;
+			deletedSlots: ChatPanelSlot[];
+			skippedMismatchSlots: ChatPanelSlot[];
+	  }
+	| {
+			ok: false;
+			reason: "db-unavailable" | "delete-error";
+			error: string;
+			deletedSlots: ChatPanelSlot[];
+			skippedMismatchSlots: ChatPanelSlot[];
+	  };
+
+export function isDevPanelWallpaperPreviewRecord(
+	val: unknown,
+): val is DevPanelWallpaperPreviewRecord {
+	if (!val || typeof val !== "object") return false;
+	const rec = val as Record<string, unknown>;
+	return (
+		rec.version === 2 &&
+		typeof rec.previewId === "string" &&
+		rec.previewId.trim().length > 0 &&
+		isChatPanelSlot(rec.slot) &&
+		rec.file instanceof Blob &&
+		typeof rec.name === "string"
+	);
+}
+
+function generateDevPreviewId(slot: ChatPanelSlot): string {
+	const randomPart =
+		typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+			? crypto.randomUUID()
+			: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+	return `${slot}-${randomPart}`;
+}
 
 function openDevBgDb(): Promise<IDBDatabase | null> {
 	if (typeof indexedDB === "undefined") return Promise.resolve(null);
@@ -634,26 +713,82 @@ function openDevBgDb(): Promise<IDBDatabase | null> {
 	});
 }
 
-export async function saveDevPanelWallpaperPreview(
+async function listDevPreviewSlotsInDb(
+	db: IDBDatabase,
+): Promise<Partial<Record<ChatPanelSlot, boolean>>> {
+	const flags: Partial<Record<ChatPanelSlot, boolean>> = {};
+	await new Promise<void>((resolve) => {
+		try {
+			const tx = db.transaction(DEV_BG_STORE_NAME, "readonly");
+			const store = tx.objectStore(DEV_BG_STORE_NAME);
+			let pending = CHAT_PANEL_SLOTS.length;
+			for (const slot of CHAT_PANEL_SLOTS) {
+				const req = store.get(slot);
+				req.onsuccess = () => {
+					const val = req.result;
+					if (val instanceof Blob || isDevPanelWallpaperPreviewRecord(val)) {
+						flags[slot] = true;
+					}
+					if (--pending === 0) resolve();
+				};
+				req.onerror = () => {
+					if (--pending === 0) resolve();
+				};
+			}
+		} catch {
+			resolve();
+		}
+	});
+	return flags;
+}
+
+export async function saveDevPanelWallpaperPreviewWithMeta(
 	slot: ChatPanelSlot,
 	file: File,
-): Promise<string> {
-	const objectUrl = URL.createObjectURL(file);
+): Promise<{ url: string; previewId: string; name: string }> {
+	const previewId = generateDevPreviewId(slot);
+	const fileName = file.name || `${slot}.png`;
+	const record: DevPanelWallpaperPreviewRecord = {
+		version: 2,
+		previewId,
+		slot,
+		file,
+		name: fileName,
+		size: file.size,
+		type: file.type,
+		lastModified:
+			typeof file.lastModified === "number" ? file.lastModified : Date.now(),
+		createdAt: Date.now(),
+	};
+
 	const db = await openDevBgDb();
-	if (db) {
-		await new Promise<void>((resolve) => {
+	if (!db) {
+		throw new Error("本地预览存储（IndexedDB）不可用，无法保存预览图片");
+	}
+	let previewFlags: Partial<Record<ChatPanelSlot, boolean>> = { [slot]: true };
+	try {
+		await new Promise<void>((resolve, reject) => {
 			try {
 				const tx = db.transaction(DEV_BG_STORE_NAME, "readwrite");
-				tx.objectStore(DEV_BG_STORE_NAME).put(file, slot);
+				tx.objectStore(DEV_BG_STORE_NAME).put(record, slot);
 				tx.oncomplete = () => resolve();
-				tx.onerror = () => resolve();
-			} catch {
-				resolve();
+				tx.onerror = () =>
+					reject(tx.error ?? new Error("写入本地预览存储失败"));
+				tx.onabort = () =>
+					reject(tx.error ?? new Error("写入本地预览存储被中止"));
+			} catch (err) {
+				reject(err);
 			}
 		});
+		previewFlags = {
+			...(await listDevPreviewSlotsInDb(db)),
+			[slot]: true,
+		};
+	} finally {
 		db.close();
 	}
 
+	const objectUrl = URL.createObjectURL(file);
 	const current = loadChatAppearanceSettings();
 	const previewKey = getDevPreviewTransformKey(slot);
 	const defaultForSlot: ChatPanelBgTransform =
@@ -668,32 +803,33 @@ export async function saveDevPanelWallpaperPreview(
 			[previewKey]: current.devItemTransforms[previewKey] ?? defaultForSlot,
 		},
 	};
-	const allPreviews = await loadDevPanelWallpaperPreviews();
-	for (const url of Object.values(allPreviews)) {
-		if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
-	}
-	const previewFlags: Partial<Record<ChatPanelSlot, boolean>> = {
-		...Object.fromEntries(Object.keys(allPreviews).map((k) => [k, true])),
-		[slot]: true,
-	};
 	applyChatAppearanceToDocument(next, true, previewFlags);
 	window.dispatchEvent(
 		new CustomEvent("chatAppearanceChange", { detail: next }),
 	);
 	window.dispatchEvent(
 		new CustomEvent("chat-bg-preview-change", {
-			detail: { slot, url: objectUrl, name: file.name },
+			detail: { slot, url: objectUrl, name: fileName, previewId },
 		}),
 	);
-	return objectUrl;
+	return { url: objectUrl, previewId, name: fileName };
 }
 
-export async function loadDevPanelWallpaperPreviews(): Promise<
-	Partial<Record<ChatPanelSlot, string>>
+export async function saveDevPanelWallpaperPreview(
+	slot: ChatPanelSlot,
+	file: File,
+): Promise<string> {
+	const saved = await saveDevPanelWallpaperPreviewWithMeta(slot, file);
+	return saved.url;
+}
+
+export async function loadDevPanelWallpaperPreviewMeta(): Promise<
+	Partial<Record<ChatPanelSlot, DevPanelWallpaperPreviewMeta>>
 > {
 	const db = await openDevBgDb();
 	if (!db) return {};
-	const result: Partial<Record<ChatPanelSlot, string>> = {};
+	const result: Partial<Record<ChatPanelSlot, DevPanelWallpaperPreviewMeta>> =
+		{};
 	const slots = CHAT_PANEL_SLOTS;
 	await new Promise<void>((resolve) => {
 		try {
@@ -704,8 +840,18 @@ export async function loadDevPanelWallpaperPreviews(): Promise<
 				const req = store.get(slot);
 				req.onsuccess = () => {
 					const val = req.result;
-					if (val instanceof Blob) {
-						result[slot] = URL.createObjectURL(val);
+					if (isDevPanelWallpaperPreviewRecord(val)) {
+						result[slot] = {
+							slot,
+							previewId: val.previewId,
+							name: val.name || `${slot}.png`,
+						};
+					} else if (val instanceof Blob) {
+						result[slot] = {
+							slot,
+							previewId: null,
+							name: val instanceof File && val.name ? val.name : `${slot}.png`,
+						};
 					}
 					if (--pending === 0) resolve();
 				};
@@ -721,61 +867,354 @@ export async function loadDevPanelWallpaperPreviews(): Promise<
 	return result;
 }
 
-export async function getDevPanelWallpaperBlob(
-	slot: ChatPanelSlot,
-): Promise<{ blob: Blob; name: string } | null> {
+export async function loadDevPanelWallpaperPreviewEntries(): Promise<
+	Partial<Record<ChatPanelSlot, DevPanelWallpaperPreviewEntry>>
+> {
 	const db = await openDevBgDb();
-	if (!db) return null;
-	const res = await new Promise<{ blob: Blob; name: string } | null>(
-		(resolve) => {
+	if (!db) return {};
+	const result: Partial<Record<ChatPanelSlot, DevPanelWallpaperPreviewEntry>> =
+		{};
+	const slots = CHAT_PANEL_SLOTS;
+	await new Promise<void>((resolve) => {
+		try {
+			const tx = db.transaction(DEV_BG_STORE_NAME, "readonly");
+			const store = tx.objectStore(DEV_BG_STORE_NAME);
+			let pending = slots.length;
+			for (const slot of slots) {
+				const req = store.get(slot);
+				req.onsuccess = () => {
+					const val = req.result;
+					if (isDevPanelWallpaperPreviewRecord(val)) {
+						result[slot] = {
+							slot,
+							url: URL.createObjectURL(val.file),
+							previewId: val.previewId,
+							name: val.name || `${slot}.png`,
+						};
+					} else if (val instanceof Blob) {
+						result[slot] = {
+							slot,
+							url: URL.createObjectURL(val),
+							previewId: null,
+							name: val instanceof File && val.name ? val.name : `${slot}.png`,
+						};
+					}
+					if (--pending === 0) resolve();
+				};
+				req.onerror = () => {
+					if (--pending === 0) resolve();
+				};
+			}
+		} catch {
+			resolve();
+		}
+	});
+	db.close();
+	return result;
+}
+
+export async function loadDevPanelWallpaperPreviews(): Promise<
+	Partial<Record<ChatPanelSlot, string>>
+> {
+	const entries = await loadDevPanelWallpaperPreviewEntries();
+	const result: Partial<Record<ChatPanelSlot, string>> = {};
+	for (const slot of CHAT_PANEL_SLOTS) {
+		const entry = entries[slot];
+		if (entry) result[slot] = entry.url;
+	}
+	return result;
+}
+
+export async function getDevPanelWallpaperBlobChecked(
+	slot: ChatPanelSlot,
+	expectedPreviewId?: string | null,
+): Promise<ReadDevPanelWallpaperBlobResult> {
+	const normalizedExpected =
+		typeof expectedPreviewId === "string" ? expectedPreviewId.trim() : "";
+	if (!normalizedExpected) {
+		return {
+			ok: false,
+			reason: "legacy-unversioned",
+			error: `槽位 ${slot} 的预览缺少有效文件身份（旧版缓存或状态过期），请重新选择图片后再保存。`,
+			actualPreviewId: null,
+		};
+	}
+
+	const db = await openDevBgDb();
+	if (!db) {
+		return {
+			ok: false,
+			reason: "db-unavailable",
+			error: `本地预览存储不可用，无法读取 ${slot} 槽位待上传图片。`,
+		};
+	}
+
+	try {
+		return await new Promise<ReadDevPanelWallpaperBlobResult>((resolve) => {
 			try {
 				const tx = db.transaction(DEV_BG_STORE_NAME, "readonly");
 				const req = tx.objectStore(DEV_BG_STORE_NAME).get(slot);
 				req.onsuccess = () => {
 					const val = req.result;
-					if (val instanceof Blob) {
-						const name =
-							val instanceof File && val.name ? val.name : `${slot}.png`;
-						resolve({ blob: val, name });
-					} else {
-						resolve(null);
+					if (val === undefined || val === null) {
+						resolve({
+							ok: false,
+							reason: "missing",
+							error: `槽位 ${slot} 的待上传预览文件已不存在（可能已被其他标签页清理），请重新选择图片后再保存。`,
+							actualPreviewId: null,
+						});
+						return;
 					}
+					if (isDevPanelWallpaperPreviewRecord(val)) {
+						if (val.previewId !== normalizedExpected) {
+							resolve({
+								ok: false,
+								reason: "preview-id-mismatch",
+								error: `槽位 ${slot} 的预览文件已被其他操作或标签页替换，已拒绝上传不匹配的文件，请重新选择或刷新预览。`,
+								actualPreviewId: val.previewId,
+							});
+							return;
+						}
+						resolve({
+							ok: true,
+							blob: val.file,
+							name: val.name || `${slot}.png`,
+							previewId: val.previewId,
+						});
+						return;
+					}
+					if (val instanceof Blob) {
+						resolve({
+							ok: false,
+							reason: "legacy-unversioned",
+							error: `槽位 ${slot} 的预览为旧版无版本记录，无法确认文件归属，请重新选择图片后再保存。`,
+							actualPreviewId: null,
+						});
+						return;
+					}
+					resolve({
+						ok: false,
+						reason: "read-error",
+						error: `槽位 ${slot} 的本地预览记录格式无效，请重新选择图片。`,
+					});
 				};
-				req.onerror = () => resolve(null);
-			} catch {
-				resolve(null);
+				req.onerror = () =>
+					resolve({
+						ok: false,
+						reason: "read-error",
+						error: `读取 ${slot} 槽位预览文件失败：${req.error?.message || "未知错误"}`,
+					});
+				tx.onerror = () =>
+					resolve({
+						ok: false,
+						reason: "read-error",
+						error: `读取 ${slot} 槽位预览事务失败：${tx.error?.message || "未知错误"}`,
+					});
+			} catch (err) {
+				resolve({
+					ok: false,
+					reason: "read-error",
+					error: `读取 ${slot} 槽位预览异常：${err instanceof Error ? err.message : String(err)}`,
+				});
 			}
-		},
-	);
+		});
+	} finally {
+		db.close();
+	}
+}
+
+export async function getDevPanelWallpaperBlob(
+	slot: ChatPanelSlot,
+): Promise<{ blob: Blob; name: string; previewId?: string | null } | null> {
+	const db = await openDevBgDb();
+	if (!db) return null;
+	const res = await new Promise<{
+		blob: Blob;
+		name: string;
+		previewId?: string | null;
+	} | null>((resolve) => {
+		try {
+			const tx = db.transaction(DEV_BG_STORE_NAME, "readonly");
+			const req = tx.objectStore(DEV_BG_STORE_NAME).get(slot);
+			req.onsuccess = () => {
+				const val = req.result;
+				if (isDevPanelWallpaperPreviewRecord(val)) {
+					resolve({
+						blob: val.file,
+						name: val.name || `${slot}.png`,
+						previewId: val.previewId,
+					});
+				} else if (val instanceof Blob) {
+					const name =
+						val instanceof File && val.name ? val.name : `${slot}.png`;
+					resolve({ blob: val, name, previewId: null });
+				} else {
+					resolve(null);
+				}
+			};
+			req.onerror = () => resolve(null);
+		} catch {
+			resolve(null);
+		}
+	});
 	db.close();
 	return res;
+}
+
+export async function clearDevPanelWallpaperPreviewChecked(
+	slot?: ChatPanelSlot,
+	options?: {
+		expectedPreviewIds?: Partial<Record<ChatPanelSlot, string | null>>;
+	},
+): Promise<ClearDevPanelWallpaperPreviewResult> {
+	const db = await openDevBgDb();
+	if (!db) {
+		return {
+			ok: false,
+			reason: "db-unavailable",
+			error: "本地预览存储（IndexedDB）不可用，未能清理预览记录。",
+			deletedSlots: [],
+			skippedMismatchSlots: [],
+		};
+	}
+
+	const expectedMap = options?.expectedPreviewIds;
+	const targetSlots: ChatPanelSlot[] = slot ? [slot] : [...CHAT_PANEL_SLOTS];
+	const deletedSlots: ChatPanelSlot[] = [];
+	const skippedMismatchSlots: ChatPanelSlot[] = [];
+
+	let txResult: ClearDevPanelWallpaperPreviewResult;
+	try {
+		txResult = await new Promise<ClearDevPanelWallpaperPreviewResult>(
+			(resolve) => {
+				try {
+					const tx = db.transaction(DEV_BG_STORE_NAME, "readwrite");
+					const store = tx.objectStore(DEV_BG_STORE_NAME);
+
+					if (!expectedMap) {
+						if (slot) {
+							store.delete(slot);
+							deletedSlots.push(slot);
+						} else {
+							store.clear();
+							deletedSlots.push(...CHAT_PANEL_SLOTS);
+						}
+					} else {
+						for (const s of targetSlots) {
+							if (!Object.hasOwn(expectedMap, s)) continue;
+							const expectedId = expectedMap[s];
+							const getReq = store.get(s);
+							getReq.onsuccess = () => {
+								const currentVal = getReq.result;
+								if (currentVal === undefined || currentVal === null) {
+									return;
+								}
+								if (typeof expectedId === "string" && expectedId.trim()) {
+									if (
+										isDevPanelWallpaperPreviewRecord(currentVal) &&
+										currentVal.previewId === expectedId.trim()
+									) {
+										store.delete(s);
+										deletedSlots.push(s);
+									} else {
+										skippedMismatchSlots.push(s);
+									}
+								} else if (expectedId === null) {
+									if (
+										currentVal instanceof Blob &&
+										!isDevPanelWallpaperPreviewRecord(currentVal)
+									) {
+										store.delete(s);
+										deletedSlots.push(s);
+									} else {
+										skippedMismatchSlots.push(s);
+									}
+								}
+							};
+						}
+					}
+
+					tx.oncomplete = () =>
+						resolve({
+							ok: true,
+							deletedSlots,
+							skippedMismatchSlots,
+						});
+					tx.onerror = () =>
+						resolve({
+							ok: false,
+							reason: "delete-error",
+							error: `清理本地预览事务失败：${tx.error?.message || "未知错误"}`,
+							deletedSlots: [],
+							skippedMismatchSlots,
+						});
+					tx.onabort = () =>
+						resolve({
+							ok: false,
+							reason: "delete-error",
+							error: `清理本地预览事务被中止：${tx.error?.message || "未知错误"}`,
+							deletedSlots: [],
+							skippedMismatchSlots,
+						});
+				} catch (err) {
+					resolve({
+						ok: false,
+						reason: "delete-error",
+						error: `清理本地预览异常：${err instanceof Error ? err.message : String(err)}`,
+						deletedSlots: [],
+						skippedMismatchSlots,
+					});
+				}
+			},
+		);
+	} finally {
+		db.close();
+	}
+
+	if (txResult.ok && typeof window !== "undefined") {
+		if (!expectedMap) {
+			window.dispatchEvent(
+				new CustomEvent("chat-bg-preview-change", {
+					detail: { slot: slot ?? "all", cleared: true },
+				}),
+			);
+		} else {
+			for (const deletedSlot of txResult.deletedSlots) {
+				window.dispatchEvent(
+					new CustomEvent("chat-bg-preview-change", {
+						detail: {
+							slot: deletedSlot,
+							cleared: true,
+							previewId: expectedMap[deletedSlot] ?? null,
+						},
+					}),
+				);
+			}
+		}
+	}
+
+	return txResult;
+}
+
+export function dispatchLocalDevPreviewDismissed(
+	slot: ChatPanelSlot | "all",
+	previewId?: string | null,
+): void {
+	if (typeof window === "undefined") return;
+	window.dispatchEvent(
+		new CustomEvent("chat-bg-preview-change", {
+			detail: {
+				slot,
+				cleared: true,
+				previewId: previewId ?? null,
+				localOnly: true,
+			},
+		}),
+	);
 }
 
 export async function clearDevPanelWallpaperPreview(
 	slot?: ChatPanelSlot,
 ): Promise<void> {
-	const db = await openDevBgDb();
-	if (db) {
-		await new Promise<void>((resolve) => {
-			try {
-				const tx = db.transaction(DEV_BG_STORE_NAME, "readwrite");
-				const store = tx.objectStore(DEV_BG_STORE_NAME);
-				if (slot) {
-					store.delete(slot);
-				} else {
-					store.clear();
-				}
-				tx.oncomplete = () => resolve();
-				tx.onerror = () => resolve();
-			} catch {
-				resolve();
-			}
-		});
-		db.close();
-	}
-	window.dispatchEvent(
-		new CustomEvent("chat-bg-preview-change", {
-			detail: { slot: slot ?? "all", cleared: true },
-		}),
-	);
+	await clearDevPanelWallpaperPreviewChecked(slot);
 }

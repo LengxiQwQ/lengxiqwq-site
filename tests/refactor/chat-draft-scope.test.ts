@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import vm from "node:vm";
-import { compileModule } from "svelte/compiler";
+import { compile, compileModule } from "svelte/compiler";
 import * as svelteClient from "svelte/internal/client";
 import ts from "typescript";
 import {
@@ -13,7 +13,10 @@ import {
 	saveChatAppearanceSettings,
 	setStoredMusicNoticesEnabled,
 } from "../../src/components/pages/chat/chatAppearance";
-import { mentionRanges } from "../../src/components/pages/chat/chatMentions";
+import {
+	mentionRanges,
+	trimChatDraft,
+} from "../../src/components/pages/chat/chatMentions";
 import {
 	DEFAULT_CHAT_LAYOUT_PRESET,
 	DEFAULT_CHAT_THEME_PRESET,
@@ -24,6 +27,7 @@ import {
 } from "../../src/components/pages/chat/chatPreferences";
 import {
 	advanceTextDraftRevision,
+	areChatDraftsEquivalent,
 	assertAttachmentsMatchScope,
 	buildActiveAttachmentScopeTag,
 	buildChatDraftTextSignature,
@@ -33,31 +37,43 @@ import {
 	type ChatComposerMutationSnapshot,
 	type ChatComposerScope,
 	type ChatDraftStorageLike,
+	type ChatRecoveryDraftSource,
+	type ClearAnonymousRecoveryOptions,
+	type ClearScopedRoomDraftOptions,
 	classifyAccountTransition,
+	clearScopedPreservedRoomDraft,
 	clearScopedRoomDraft,
 	createAnonymousRecoveryStore,
 	createPendingAttachmentLocalId,
 	createScopedAttachmentCache,
 	createTextDraftRevisionState,
 	hasComposerDraftContent,
+	hasEffectiveChatDraftText,
 	type InflightSendBatch,
 	isComposerMutationSnapshotCurrent,
 	mergeRecoveryDraftWithExisting,
 	normalizeChatDraftOwnerKey,
 	type PendingAttachmentEntry,
+	parseStoredChatDraft,
+	parseStoredRoomDraftRecord,
 	purgeAllOwnerScopedCaches,
 	purgeOwnedEntriesFromMap,
 	readScopedRoomDraft,
+	readScopedRoomDraftRecord,
 	reconcilePostSendComposerState,
 	registerOwnerScopedCleanup,
 	resolveComposerAnonymousRecoveryBanner,
 	resolveComposerScopeTransition,
+	resolveSameRoomLoginDraftClaim,
+	resolveSameRoomLoginDraftRecordClaim,
 	resolveThreadReplyScopeTransition,
 	shouldCancelInflightSendBatch,
 	shouldClearDraftAfterSend,
+	shouldClearPreservedDraftAfterSend,
 	syncTextDraftSignatureWithoutBump,
 	validateInflightSendBatch,
 	writeScopedRoomDraft,
+	writeScopedRoomDraftWithPreserved,
 } from "../../src/components/pages/chat/window/chatDraftScope";
 import { replaceCommittedPageUrl } from "../../src/core/selectionStore";
 import { resetSessionStorageFallback } from "../../src/utils/setting-utils";
@@ -4773,5 +4789,3454 @@ describe("Codex R05-05 & B2B-B-R2 P2-1: Anonymous Scope-Switch/Thread-Unmount Re
 			false,
 			"ChatSessionStore._anonymousRecoveryEntry must no longer hard-block empty ownerKey.",
 		);
+	});
+});
+
+describe("Codex R06 C · P1: Same-Room First Login Preserves Both Live Input & Account Saved Draft", () => {
+	interface R06RecoveryEntry {
+		entryId?: string;
+		content: string;
+		mentionEntities: Array<{
+			offset: number;
+			length: number;
+			userKey: string;
+		}>;
+		originRoomId: string;
+		originThreadUid: string;
+		sessionOwnerKey: string;
+		stashedAt: number;
+		source?: ChatRecoveryDraftSource;
+	}
+
+	interface R06CompiledSessionStore {
+		currentUser: { userKey: string; name: string } | null;
+		readonly isDisposed: boolean;
+		readonly anonymousRecoveryEntry: R06RecoveryEntry | null;
+		activeThreadComposerContext: {
+			roomId: string;
+			threadRootUid: string;
+		} | null;
+		registerActiveThreadComposerContext: (context: {
+			roomId: string;
+			threadRootUid: string;
+		}) => () => void;
+		stashAnonymousRecovery: (entry: {
+			content: string;
+			mentionEntities: Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>;
+			originRoomId: string;
+			originThreadUid: string;
+			sessionOwnerKey: string;
+			stashedAt?: number;
+			source?: ChatRecoveryDraftSource;
+			preserveExisting?: boolean;
+		}) => R06RecoveryEntry | null;
+		claimAnonymousRecoveryForOwner: (ownerKey: string) => number;
+		getAnonymousRecoveryForSession: (
+			ownerKey: string,
+		) => R06RecoveryEntry | null;
+		findMatchingAnonymousRecovery: (
+			ownerKey: string,
+			roomId: string,
+			threadUid?: string,
+			source?: ChatRecoveryDraftSource,
+		) => R06RecoveryEntry | null;
+		hasUnresolvedSavedDraftRecovery: (
+			ownerKey: string,
+			roomId: string,
+			threadUid?: string,
+		) => boolean;
+		clearAnonymousRecoveryEntry: (entryId: string) => boolean;
+		clearAnonymousRecoveryContext: (
+			ownerKey: string,
+			roomId: string,
+			threadUid?: string,
+			options?: ClearAnonymousRecoveryOptions,
+		) => boolean;
+		clearAnonymousRecoveryForOwner: (ownerKey: string) => boolean;
+		clearAllAnonymousRecovery: () => boolean;
+		dispose: () => void;
+	}
+
+	function loadR06CompiledChatSessionStore(): new () => R06CompiledSessionStore {
+		const relPath = "src/components/pages/chat/stores/chatSession.svelte.ts";
+		const raw = fs.readFileSync(path.join(ROOT_DIR, relPath), "utf8");
+		const esmJs = ts.transpileModule(raw, {
+			compilerOptions: {
+				target: ts.ScriptTarget.ES2022,
+				module: ts.ModuleKind.ESNext,
+			},
+		}).outputText;
+		const compiled = compileModule(esmJs, {
+			filename: path.basename(relPath),
+			generate: "client",
+		}).js.code;
+		const cjsJs = ts.transpileModule(compiled, {
+			compilerOptions: {
+				target: ts.ScriptTarget.ES2022,
+				module: ts.ModuleKind.CommonJS,
+			},
+		}).outputText;
+		const moduleExports: Record<string, unknown> = {};
+		const moduleObj = { exports: moduleExports };
+		const evaluator = new Function("require", "exports", "module", cjsJs) as (
+			req: (specifier: string) => unknown,
+			exp: Record<string, unknown>,
+			mod: { exports: Record<string, unknown> },
+		) => void;
+		evaluator(
+			(specifier: string) => {
+				switch (specifier) {
+					case "svelte/internal/client":
+						return svelteClient;
+					case "@/core/selectionStore":
+						return { replaceCommittedPageUrl };
+					case "../window/chatDraftScope":
+						// Keep exact 3 runtime exports matching c2b2-chat-consumers.test.ts!
+						return {
+							createAnonymousRecoveryStore,
+							normalizeChatDraftOwnerKey,
+							registerOwnerScopedCleanup,
+						};
+					case "../services/auth":
+						return {
+							readInitialCachedUser: () => null,
+							resolveInitialAuth: () => null,
+						};
+					case "../services/format":
+						return { getOrCreateVisitorId: () => "v-r06-c" };
+					case "../chatSwipeDismiss":
+						return { formatSwipeBackdropAlpha: () => "0.5" };
+					case "../chatPush":
+						return {
+							chatPushUnavailableReason: () => null,
+							disableChatPush: async () => {},
+							enableChatPush: async () => {},
+							isIOSDevice: () => false,
+							prepareChatPush: async () => ({ subscription: null }),
+							readChatPushSettings: () => null,
+							requestNotificationPermission: async () => "default",
+							supportsChatPush: () => false,
+							testChatPush: async () => ({ status: "sent", cooldownMs: 0 }),
+							updateChatPushMode: async () => "missing",
+						};
+					default:
+						throw new Error(
+							`Unexpected import in ChatSessionStore: ${specifier}`,
+						);
+				}
+			},
+			moduleExports,
+			moduleObj,
+		);
+		return moduleObj.exports
+			.ChatSessionStore as new () => R06CompiledSessionStore;
+	}
+
+	function createR06ComposerDriver(
+		session: R06CompiledSessionStore,
+		storage: ChatDraftStorageLike,
+		options?: { isThreadMode?: boolean },
+	) {
+		const isThreadMode = Boolean(options?.isThreadMode);
+		const roomAttachmentDrafts = createScopedAttachmentCache<
+			PendingAttachmentEntry<string>,
+			string
+		>();
+		const unregisterAttachments = registerOwnerScopedCleanup((ownerKey) => {
+			roomAttachmentDrafts.purgeOwner(ownerKey);
+		});
+
+		let lastComposerScope: ChatComposerScope | null = null;
+		let activeUserKey = "";
+		let roomId = "chat";
+		let threadRootUid = "";
+		let epoch = 0;
+		let inputDraft = {
+			content: "",
+			mentionEntities: [] as Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>,
+		};
+		let textDraftRevisionState = createTextDraftRevisionState();
+		let pendingImages: PendingAttachmentEntry<string>[] = [];
+		let pendingImageSources = new Map<string, string>();
+		let pendingAttachmentsScopeTag: string | null = null;
+		let editingMessage = false;
+		let hadEditingInScope = false;
+
+		const syncAttachmentsCache = (
+			ownerKey = activeUserKey,
+			scopeRoomId = roomId,
+			scopeThreadUid = threadRootUid,
+		) => {
+			pendingAttachmentsScopeTag =
+				pendingImages.length > 0
+					? buildActiveAttachmentScopeTag(ownerKey, scopeRoomId, scopeThreadUid)
+					: null;
+			if (scopeThreadUid) return;
+			const scopeKey = buildComposerScopeKey(ownerKey, scopeRoomId, "");
+			if (!scopeKey) return;
+			if (pendingImages.length > 0) {
+				roomAttachmentDrafts.save(scopeKey, pendingImages, pendingImageSources);
+			} else {
+				roomAttachmentDrafts.clear(scopeKey);
+			}
+		};
+
+		const syncSavedDraftRecoveryFromStorage = (
+			ownerKey: string,
+			rId: string,
+			preservedDraft: typeof inputDraft | null,
+		) => {
+			if (!ownerKey || !rId) return;
+			if (preservedDraft) {
+				session.stashAnonymousRecovery({
+					content: preservedDraft.content,
+					mentionEntities: preservedDraft.mentionEntities,
+					originRoomId: rId,
+					originThreadUid: "",
+					sessionOwnerKey: ownerKey,
+					source: "saved-draft",
+				});
+				return;
+			}
+			if (session.hasUnresolvedSavedDraftRecovery(ownerKey, rId, "")) {
+				session.clearAnonymousRecoveryContext(ownerKey, rId, "", {
+					source: "saved-draft",
+				});
+			}
+		};
+
+		const saveRoomDraft = (
+			ownerKey: string,
+			rId: string,
+			draft: typeof inputDraft,
+		) => {
+			if (!rId || editingMessage) return;
+			writeScopedRoomDraft(ownerKey, rId, draft, storage);
+		};
+
+		const clearRoomDraft = (
+			ownerKey: string,
+			rId: string,
+			clearOptions?: ClearScopedRoomDraftOptions,
+		) => {
+			if (!rId) return;
+			clearScopedRoomDraft(ownerKey, rId, storage, clearOptions);
+		};
+
+		const applyLoadedDraft = (draft: typeof inputDraft) => {
+			inputDraft = {
+				content: draft.content,
+				mentionEntities: [...draft.mentionEntities],
+			};
+			textDraftRevisionState = syncTextDraftSignatureWithoutBump(
+				textDraftRevisionState,
+				inputDraft,
+			);
+		};
+
+		const loadScope = (
+			ownerKey: string,
+			rId: string,
+			tUid: string,
+			ignoreEditingGuard = false,
+		) => {
+			if (!tUid) {
+				const cachedAtt = roomAttachmentDrafts.load(
+					buildComposerScopeKey(ownerKey, rId, ""),
+				);
+				if (cachedAtt && cachedAtt.pendingImages.length > 0) {
+					pendingImages = [...cachedAtt.pendingImages];
+					pendingImageSources = new Map(cachedAtt.pendingImageSources);
+					pendingAttachmentsScopeTag = buildActiveAttachmentScopeTag(
+						ownerKey,
+						rId,
+						"",
+					);
+				} else {
+					pendingImages = [];
+					pendingImageSources = new Map();
+					pendingAttachmentsScopeTag = null;
+				}
+			} else {
+				pendingImages = [];
+				pendingImageSources = new Map();
+				pendingAttachmentsScopeTag = null;
+			}
+			if (!ownerKey || tUid) {
+				if (ignoreEditingGuard || !editingMessage) {
+					applyLoadedDraft({ content: "", mentionEntities: [] });
+				}
+				return;
+			}
+			const savedRecord = readScopedRoomDraftRecord(ownerKey, rId, storage);
+			if (savedRecord.draft) {
+				applyLoadedDraft(savedRecord.draft);
+			} else if (ignoreEditingGuard || !editingMessage) {
+				applyLoadedDraft({ content: "", mentionEntities: [] });
+			}
+			syncSavedDraftRecoveryFromStorage(
+				ownerKey,
+				rId,
+				savedRecord.preservedDraft,
+			);
+		};
+
+		const applyScope = (nextScope: ChatComposerScope) => {
+			activeUserKey = normalizeChatDraftOwnerKey(nextScope.ownerKey);
+			roomId = nextScope.roomId;
+			threadRootUid = nextScope.threadUid;
+			session.currentUser = activeUserKey
+				? { userKey: activeUserKey, name: activeUserKey }
+				: null;
+
+			const prevScope = lastComposerScope;
+			const liveDraft = {
+				content: inputDraft.content,
+				mentionEntities: [...inputDraft.mentionEntities],
+			};
+			const action = resolveComposerScopeTransition(prevScope, nextScope, {
+				hasUnsavedComposerContent: hasComposerDraftContent(
+					liveDraft,
+					pendingImages.length,
+				),
+				isEditing: editingMessage,
+			});
+			lastComposerScope = {
+				ownerKey: activeUserKey,
+				roomId: nextScope.roomId,
+				threadUid: nextScope.threadUid,
+			};
+
+			if (action.kind === "initial-load") {
+				if (action.scope.ownerKey) {
+					session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
+				}
+				loadScope(
+					action.scope.ownerKey,
+					action.scope.roomId,
+					action.scope.threadUid,
+				);
+			} else if (action.kind === "login-preserve-and-claim") {
+				session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
+				if (!editingMessage) {
+					if (action.scope.threadUid) {
+						syncAttachmentsCache(
+							action.scope.ownerKey,
+							action.scope.roomId,
+							action.scope.threadUid,
+						);
+					} else {
+						syncAttachmentsCache(
+							action.scope.ownerKey,
+							action.scope.roomId,
+							"",
+						);
+						const savedRecord = readScopedRoomDraftRecord(
+							action.scope.ownerKey,
+							action.scope.roomId,
+							storage,
+						);
+						const claimPlan = resolveSameRoomLoginDraftRecordClaim(
+							liveDraft,
+							savedRecord,
+						);
+						if (claimPlan.kind === "claim-live") {
+							writeScopedRoomDraftWithPreserved(
+								action.scope.ownerKey,
+								action.scope.roomId,
+								claimPlan.nextMainDraft,
+								claimPlan.nextPreservedDraft,
+								storage,
+							);
+							syncSavedDraftRecoveryFromStorage(
+								action.scope.ownerKey,
+								action.scope.roomId,
+								claimPlan.nextPreservedDraft,
+							);
+						} else if (claimPlan.kind === "load-saved-keep-attachments") {
+							if (claimPlan.shouldRewriteStorage) {
+								writeScopedRoomDraftWithPreserved(
+									action.scope.ownerKey,
+									action.scope.roomId,
+									claimPlan.loadedDraft,
+									claimPlan.nextPreservedDraft,
+									storage,
+								);
+							}
+							applyLoadedDraft(claimPlan.loadedDraft);
+							syncSavedDraftRecoveryFromStorage(
+								action.scope.ownerKey,
+								action.scope.roomId,
+								claimPlan.nextPreservedDraft,
+							);
+						} else {
+							for (const extraDraft of claimPlan.extraRecoveryDrafts) {
+								session.stashAnonymousRecovery({
+									content: extraDraft.content,
+									mentionEntities: extraDraft.mentionEntities,
+									originRoomId: action.scope.roomId,
+									originThreadUid: "",
+									sessionOwnerKey: action.scope.ownerKey,
+									source: "anonymous",
+									preserveExisting: true,
+								});
+							}
+							writeScopedRoomDraftWithPreserved(
+								action.scope.ownerKey,
+								action.scope.roomId,
+								claimPlan.nextMainDraft,
+								claimPlan.nextPreservedDraft,
+								storage,
+							);
+							syncSavedDraftRecoveryFromStorage(
+								action.scope.ownerKey,
+								action.scope.roomId,
+								claimPlan.nextPreservedDraft,
+							);
+						}
+					}
+				}
+			} else if (action.kind === "login-load-saved") {
+				session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
+				loadScope(
+					action.scope.ownerKey,
+					action.scope.roomId,
+					action.scope.threadUid,
+				);
+			} else if (action.kind === "login-switch-scope") {
+				session.claimAnonymousRecoveryForOwner(action.nextScope.ownerKey);
+				if (
+					!editingMessage &&
+					!hadEditingInScope &&
+					liveDraft.content.trim().length > 0
+				) {
+					session.stashAnonymousRecovery({
+						content: liveDraft.content,
+						mentionEntities: liveDraft.mentionEntities,
+						originRoomId: action.prevScope.roomId,
+						originThreadUid: action.prevScope.threadUid,
+						sessionOwnerKey: action.nextScope.ownerKey,
+						preserveExisting: true,
+					});
+				}
+				epoch += 1;
+				applyLoadedDraft({ content: "", mentionEntities: [] });
+				pendingImages = [];
+				pendingImageSources = new Map();
+				pendingAttachmentsScopeTag = null;
+				loadScope(
+					action.nextScope.ownerKey,
+					action.nextScope.roomId,
+					action.nextScope.threadUid,
+					true,
+				);
+			} else if (action.kind === "account-clear") {
+				epoch += 1;
+				applyLoadedDraft({ content: "", mentionEntities: [] });
+				pendingImages = [];
+				pendingImageSources = new Map();
+				pendingAttachmentsScopeTag = null;
+				purgeAllOwnerScopedCaches(action.prevOwnerKey);
+				if (action.shouldLoadNext) {
+					loadScope(
+						action.nextScope.ownerKey,
+						action.nextScope.roomId,
+						action.nextScope.threadUid,
+						true,
+					);
+				}
+			} else if (action.kind === "scope-switch") {
+				epoch += 1;
+				const prevTag = buildActiveAttachmentScopeTag(
+					action.prevScope.ownerKey,
+					action.prevScope.roomId,
+					action.prevScope.threadUid,
+				);
+				const belongsToPrev = assertAttachmentsMatchScope(
+					pendingAttachmentsScopeTag,
+					prevTag,
+					pendingImages.length,
+				);
+				if (action.prevScope.ownerKey) {
+					if (!action.prevScope.threadUid) {
+						if (belongsToPrev) {
+							const prevAttachKey = buildComposerScopeKey(
+								action.prevScope.ownerKey,
+								action.prevScope.roomId,
+								"",
+							);
+							if (prevAttachKey) {
+								if (pendingImages.length > 0) {
+									roomAttachmentDrafts.save(
+										prevAttachKey,
+										pendingImages,
+										pendingImageSources,
+									);
+								} else {
+									roomAttachmentDrafts.clear(prevAttachKey);
+								}
+							}
+						}
+						if (!editingMessage && !hadEditingInScope) {
+							saveRoomDraft(
+								action.prevScope.ownerKey,
+								action.prevScope.roomId,
+								liveDraft,
+							);
+						}
+					}
+				} else if (
+					!editingMessage &&
+					!hadEditingInScope &&
+					liveDraft.content.trim().length > 0
+				) {
+					session.stashAnonymousRecovery({
+						content: liveDraft.content,
+						mentionEntities: liveDraft.mentionEntities,
+						originRoomId: action.prevScope.roomId,
+						originThreadUid: action.prevScope.threadUid,
+						sessionOwnerKey: "",
+					});
+				}
+				if (!editingMessage) {
+					loadScope(
+						action.nextScope.ownerKey,
+						action.nextScope.roomId,
+						action.nextScope.threadUid,
+					);
+				}
+			}
+			hadEditingInScope = editingMessage;
+			return action;
+		};
+
+		const type = (
+			content: string,
+			mentionEntities: Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}> = [],
+		) => {
+			inputDraft = { content, mentionEntities };
+			const step = advanceTextDraftRevision(
+				textDraftRevisionState,
+				inputDraft,
+				{ isEditing: editingMessage },
+			);
+			textDraftRevisionState = step.state;
+			if (step.shouldPersistDraft && !isThreadMode) {
+				saveRoomDraft(activeUserKey, roomId, inputDraft);
+			}
+		};
+
+		type BannerLayoutOptions = {
+			centerViewMode?: "chat" | "stats";
+			inspectorPlacement?: "none" | "split" | "center" | "modal";
+			activeThreadComposerContext?: {
+				roomId: string;
+				threadRootUid: string;
+			} | null;
+		};
+
+		const resolveBanner = (layout?: BannerLayoutOptions) =>
+			resolveComposerAnonymousRecoveryBanner({
+				activeUserKey,
+				isThreadMode,
+				centerViewMode: layout?.centerViewMode ?? "chat",
+				inspectorPlacement: layout?.inspectorPlacement ?? "none",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					activeUserKey,
+					roomId,
+					threadRootUid,
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: layout?.activeThreadComposerContext,
+			});
+
+		return {
+			get state() {
+				return {
+					activeUserKey,
+					roomId,
+					threadRootUid,
+					inputDraft,
+					hasExistingInputDraft:
+						inputDraft.content.trim().length > 0 ||
+						inputDraft.mentionEntities.length > 0,
+					pendingImages,
+					pendingAttachmentsScopeTag,
+					editingMessage,
+					roomAttachmentCacheSize: roomAttachmentDrafts.size,
+				};
+			},
+			applyScope,
+			type,
+			addAttachment(name: string) {
+				const localId = createPendingAttachmentLocalId();
+				pendingImages = [...pendingImages, { localId, attachment: name }];
+				pendingImageSources.set(localId, `src:${name}`);
+				syncAttachmentsCache();
+			},
+			setEditing(next: boolean, syncHadEditing = true) {
+				editingMessage = next;
+				if (syncHadEditing) hadEditingInScope = next;
+			},
+			startEdit(
+				content: string,
+				mentionEntities: Array<{
+					offset: number;
+					length: number;
+					userKey: string;
+				}> = [],
+			) {
+				editingMessage = true;
+				hadEditingInScope = true;
+				inputDraft = { content, mentionEntities };
+				const step = advanceTextDraftRevision(
+					textDraftRevisionState,
+					inputDraft,
+					{ isEditing: true, isEditingSeed: true },
+				);
+				textDraftRevisionState = step.state;
+			},
+			cancelEdit() {
+				editingMessage = false;
+				hadEditingInScope = false;
+				applyLoadedDraft({ content: "", mentionEntities: [] });
+				loadScope(activeUserKey, roomId, threadRootUid, true);
+			},
+			submitEdit() {
+				if (!editingMessage) return false;
+				editingMessage = false;
+				hadEditingInScope = false;
+				applyLoadedDraft({ content: "", mentionEntities: [] });
+				pendingImages = [];
+				pendingImageSources = new Map();
+				pendingAttachmentsScopeTag = null;
+				loadScope(activeUserKey, roomId, threadRootUid, true);
+				return true;
+			},
+			getActiveBanner(layout?: BannerLayoutOptions) {
+				return resolveBanner(layout);
+			},
+			restoreMatching(): "none" | "restore" | "append" {
+				const entry = session.findMatchingAnonymousRecovery(
+					activeUserKey,
+					roomId,
+					threadRootUid,
+				);
+				if (
+					!entry ||
+					normalizeChatDraftOwnerKey(entry.sessionOwnerKey) !== activeUserKey ||
+					editingMessage
+				) {
+					return "none";
+				}
+				const merged = mergeRecoveryDraftWithExisting(inputDraft, {
+					content: entry.content,
+					mentionEntities: entry.mentionEntities,
+				});
+				session.clearAnonymousRecoveryContext(
+					activeUserKey,
+					entry.originRoomId,
+					entry.originThreadUid,
+					entry.entryId
+						? { entryId: entry.entryId, source: entry.source }
+						: { source: entry.source },
+				);
+				if (
+					entry.source === "saved-draft" &&
+					!entry.originThreadUid &&
+					activeUserKey
+				) {
+					clearScopedPreservedRoomDraft(
+						activeUserKey,
+						entry.originRoomId,
+						storage,
+					);
+				}
+				type(merged.draft.content, merged.draft.mentionEntities);
+				return merged.mode;
+			},
+			dismissActive(layout?: BannerLayoutOptions): boolean {
+				const banner = resolveBanner(layout);
+				const entry = banner?.entry;
+				if (
+					!entry ||
+					normalizeChatDraftOwnerKey(entry.sessionOwnerKey) !== activeUserKey
+				) {
+					return false;
+				}
+				const isSavedDraft = entry.source === "saved-draft";
+				const cleared = session.clearAnonymousRecoveryContext(
+					activeUserKey,
+					entry.originRoomId,
+					entry.originThreadUid,
+					entry.entryId
+						? { entryId: entry.entryId, source: entry.source }
+						: { source: entry.source },
+				);
+				if (isSavedDraft && !entry.originThreadUid && activeUserKey) {
+					clearScopedPreservedRoomDraft(
+						activeUserKey,
+						entry.originRoomId,
+						storage,
+					);
+					if (
+						!isThreadMode &&
+						!editingMessage &&
+						entry.originRoomId === roomId
+					) {
+						saveRoomDraft(activeUserKey, roomId, inputDraft);
+					}
+				}
+				return cleared;
+			},
+			send(sendAccepted: boolean): boolean {
+				const rawSentDraft = {
+					content: inputDraft.content,
+					mentionEntities: [...inputDraft.mentionEntities],
+				};
+				const trimmedSent = trimChatDraft(rawSentDraft);
+				if (!trimmedSent.content && pendingImages.length === 0) return false;
+				if (editingMessage) {
+					return this.submitEdit();
+				}
+				const snapshot: ChatComposerMutationSnapshot = {
+					epoch,
+					ownerKey: activeUserKey,
+					roomId,
+					threadUid: threadRootUid,
+				};
+				const sentLocalIds = new Set(pendingImages.map((e) => e.localId));
+				const sentRev = textDraftRevisionState.revision;
+				const postSend = reconcilePostSendComposerState({
+					sendAccepted,
+					snapshot,
+					currentSnapshot: snapshot,
+					sentLocalIds,
+					currentPendingAttachments: pendingImages,
+					currentPendingSources: pendingImageSources,
+					sentTextDraftRevision: sentRev,
+					currentTextDraftRevision: textDraftRevisionState.revision,
+					isEditingNow: editingMessage,
+					sentReplyToUid: "",
+					currentReplyToUid: "",
+				});
+				if (!postSend.applied) return false;
+				if (postSend.shouldClearInput) {
+					applyLoadedDraft({ content: "", mentionEntities: [] });
+				}
+				pendingImages = postSend.remainingAttachments;
+				pendingImageSources = postSend.remainingSources;
+				if (!threadRootUid && postSend.shouldClearPersistedTextDraft) {
+					const storedPreserved = readScopedRoomDraftRecord(
+						activeUserKey,
+						roomId,
+						storage,
+					).preservedDraft;
+					const pendingSaved = session.findMatchingAnonymousRecovery(
+						activeUserKey,
+						roomId,
+						"",
+						"saved-draft",
+					);
+					const targetSaved =
+						storedPreserved ??
+						(pendingSaved
+							? {
+									content: pendingSaved.content,
+									mentionEntities: pendingSaved.mentionEntities,
+								}
+							: null);
+					const clearPreserved = shouldClearPreservedDraftAfterSend(
+						rawSentDraft,
+						trimmedSent,
+						targetSaved,
+					);
+					if (clearPreserved) {
+						session.clearAnonymousRecoveryContext(
+							activeUserKey,
+							roomId,
+							"",
+							pendingSaved?.entryId
+								? { entryId: pendingSaved.entryId, source: "saved-draft" }
+								: { source: "saved-draft" },
+						);
+						clearRoomDraft(activeUserKey, roomId, { includePreserved: true });
+					} else {
+						clearRoomDraft(activeUserKey, roomId);
+					}
+				}
+				syncAttachmentsCache();
+				return true;
+			},
+			destroy() {
+				unregisterAttachments();
+			},
+		};
+	}
+
+	it("R06 C core counterexample: same-room login preserves BOTH live input & saved draft, blocks auto-save overwrite until resolved, supports UTF-16 @mention append, dismiss-to-persist, send-clear, and unresolved room-switch round-trip", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 1. Append path: live UTF-16 input + typing guard + append shifts @mentions accurately & persists merged draft
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			const savedText = "🌟 账号旧稿 @Bob 待发";
+			const bobOffset = savedText.indexOf("@Bob");
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{
+					content: savedText,
+					mentionEntities: [
+						{ offset: bobOffset, length: 4, userKey: "waline:bob" },
+					],
+				},
+				storage,
+			);
+			// Pre-populate unrelated room & account & legacy key to verify strict exact-scope reads
+			writeScopedRoomDraft(
+				"waline:userU",
+				"interconnect",
+				{ content: "他房旧稿绝不读取", mentionEntities: [] },
+				storage,
+			);
+			writeScopedRoomDraft(
+				"waline:userOther",
+				"chat",
+				{ content: "他号旧稿绝不读取", mentionEntities: [] },
+				storage,
+			);
+			storage.data.set("chat_input_draft:chat", "legacy unscoped draft");
+
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				const liveText = "🔥 匿名新输入 @Alice";
+				const aliceOffset = liveText.indexOf("@Alice");
+				composer.type(liveText, [
+					{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+				]);
+				composer.addAttachment("anon-photo.png");
+
+				const loginAction = composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(loginAction.kind, "login-preserve-and-claim");
+
+				// Live input & attachment stay intact in composer (attachment rebound to userU|chat)
+				assert.equal(composer.state.inputDraft.content, liveText);
+				assert.equal(composer.state.pendingImages.length, 1);
+				assert.equal(
+					composer.state.pendingAttachmentsScopeTag,
+					"u:waline:userU|chat|__room__",
+				);
+				// Plan A: localStorage atomically stores BOTH live draft (main) AND saved draft (preservedDraft)!
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: {
+							content: liveText,
+							mentionEntities: [
+								{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+							],
+						},
+						preservedDraft: {
+							content: savedText,
+							mentionEntities: [
+								{ offset: bobOffset, length: 4, userKey: "waline:bob" },
+							],
+						},
+					},
+				);
+				// Recovery banner exposes saved-draft entry in origin context
+				const banner = composer.getActiveBanner();
+				assert.ok(banner);
+				assert.equal(banner.isOriginContext, true);
+				assert.equal(banner.entry.source, "saved-draft");
+				assert.equal(banner.entry.content, savedText);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					true,
+				);
+
+				// Continued typing BEFORE resolving persists A -> A' to main field while keeping preservedDraft S intact!
+				const typedMore = `${liveText} 补充一句`;
+				composer.type(typedMore, [
+					{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+				]);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: {
+							content: typedMore,
+							mentionEntities: [
+								{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+							],
+						},
+						preservedDraft: {
+							content: savedText,
+							mentionEntities: [
+								{ offset: bobOffset, length: 4, userKey: "waline:bob" },
+							],
+						},
+					},
+				);
+				// Even clearing input box temporarily while unresolved keeps preservedDraft S in storage!
+				composer.type("", []);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: null,
+						preservedDraft: {
+							content: savedText,
+							mentionEntities: [
+								{ offset: bobOffset, length: 4, userKey: "waline:bob" },
+							],
+						},
+					},
+				);
+				composer.type(typedMore, [
+					{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+				]);
+
+				// Click "追加到末尾": merges with exact UTF-16 @mention shift, clears saved-draft & preservedDraft, persists clean v2 draft!
+				assert.equal(composer.restoreMatching(), "append");
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					false,
+				);
+				assert.equal(composer.getActiveBanner(), null);
+				const expectedMerged = `${typedMore}\n${savedText}`;
+				const expectedShift = typedMore.length + 1;
+				assert.equal(composer.state.inputDraft.content, expectedMerged);
+				assert.deepEqual(composer.state.inputDraft.mentionEntities, [
+					{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+					{
+						offset: bobOffset + expectedShift,
+						length: 4,
+						userKey: "waline:bob",
+					},
+				]);
+				assert.deepEqual(
+					mentionRanges(
+						composer.state.inputDraft.content,
+						composer.state.inputDraft.mentionEntities,
+					).map((m) =>
+						composer.state.inputDraft.content.slice(
+							m.offset,
+							m.offset + m.length,
+						),
+					),
+					["@Alice", "@Bob"],
+				);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: composer.state.inputDraft,
+						preservedDraft: null,
+					},
+				);
+				// Clean single-draft JSON must not contain a stray preservedDraft key
+				const mergedKey = buildRoomDraftStorageKey("waline:userU", "chat");
+				assert.ok(mergedKey);
+				assert.equal(
+					"preservedDraft" in JSON.parse(storage.data.get(mergedKey) ?? "{}"),
+					false,
+				);
+
+				// Normal auto-save resumes after resolution
+				composer.type(`${expectedMerged}!`, [
+					...composer.state.inputDraft.mentionEntities,
+				]);
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+					`${expectedMerged}!`,
+				);
+				// Unrelated rooms/accounts/legacy keys untouched
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "interconnect", storage)?.content,
+					"他房旧稿绝不读取",
+				);
+				assert.equal(
+					readScopedRoomDraft("waline:userOther", "chat", storage)?.content,
+					"他号旧稿绝不读取",
+				);
+				assert.equal(
+					storage.data.get("chat_input_draft:chat"),
+					"legacy unscoped draft",
+				);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 2. Dismiss path: clicking "忽略" clears saved-draft conflict AND immediately persists current composer draft
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "账号历史旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("匿名刚打的新稿 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "匿名刚打的新稿 A", mentionEntities: [] },
+						preservedDraft: { content: "账号历史旧稿 S", mentionEntities: [] },
+					},
+				);
+				composer.type("匿名刚打的新稿 A（已微调）");
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: {
+							content: "匿名刚打的新稿 A（已微调）",
+							mentionEntities: [],
+						},
+						preservedDraft: { content: "账号历史旧稿 S", mentionEntities: [] },
+					},
+				);
+
+				assert.equal(composer.dismissActive(), true);
+				assert.equal(composer.getActiveBanner(), null);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					false,
+				);
+				// Immediately removes preservedDraft while keeping A' persisted cleanly
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: {
+							content: "匿名刚打的新稿 A（已微调）",
+							mentionEntities: [],
+						},
+						preservedDraft: null,
+					},
+				);
+				composer.type("继续自动保存 B");
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+					"继续自动保存 B",
+				);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 3. Send path (P1-2): failed send keeps both; sending A clears ONLY A while preserving S for immediate restore/dismiss!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("要直接发出的新输入 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				// Rejected send (offline) preserves both A and S
+				assert.equal(composer.send(false), false);
+				assert.equal(composer.state.inputDraft.content, "要直接发出的新输入 A");
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "要直接发出的新输入 A", mentionEntities: [] },
+						preservedDraft: { content: "旧稿 S", mentionEntities: [] },
+					},
+				);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					true,
+				);
+				// Accepted send of A clears ONLY A, NEVER kills unsent S! Banner stays visible with "恢复到输入框" state.
+				assert.equal(composer.send(true), true);
+				assert.equal(composer.state.inputDraft.content, "");
+				assert.equal(composer.state.hasExistingInputDraft, false);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: null,
+						preservedDraft: { content: "旧稿 S", mentionEntities: [] },
+					},
+				);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					true,
+				);
+				assert.equal(composer.getActiveBanner()?.entry.source, "saved-draft");
+				assert.equal(composer.getActiveBanner()?.entry.content, "旧稿 S");
+				// Restoring S into empty composer promotes S cleanly and removes preservedDraft
+				assert.equal(composer.restoreMatching(), "restore");
+				assert.equal(composer.state.inputDraft.content, "旧稿 S");
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "旧稿 S", mentionEntities: [] },
+						preservedDraft: null,
+					},
+				);
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 4. Unresolved scope-switch round-trip (R -> R2 -> R): keeps BOTH A and S persisted in R without polluting R2, returning to R keeps A in composer and S in banner!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			const sText = "R 房旧稿 @Carol";
+			const carolOffset = sText.indexOf("@Carol");
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{
+					content: sText,
+					mentionEntities: [
+						{ offset: carolOffset, length: 6, userKey: "waline:carol" },
+					],
+				},
+				storage,
+			);
+			writeScopedRoomDraft(
+				"waline:userU",
+				"assistant",
+				{ content: "R2 房自己的草稿", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				const aText = "🚀 R 房未解决新稿 @Alice";
+				const aliceOffset = aText.indexOf("@Alice");
+				composer.type(aText, [
+					{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+				]);
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+
+				// Switch R -> R2 BEFORE resolving S!
+				const swOut = composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				assert.equal(swOut.kind, "scope-switch");
+				// R's localStorage retains BOTH A (main) AND S (preservedDraft) untouched!
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: {
+							content: aText,
+							mentionEntities: [
+								{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+							],
+						},
+						preservedDraft: {
+							content: sText,
+							mentionEntities: [
+								{ offset: carolOffset, length: 6, userKey: "waline:carol" },
+							],
+						},
+					},
+				);
+				// R2 loads only R2's own draft (zero auto-fill of A or S)
+				assert.equal(composer.state.inputDraft.content, "R2 房自己的草稿");
+				// Non-origin banner in R2 exposes R's saved-draft S for copy/dismiss
+				const bannerInR2 = composer.getActiveBanner();
+				assert.ok(bannerInR2);
+				assert.equal(bannerInR2.isOriginContext, false);
+				assert.equal(bannerInR2.entry.source, "saved-draft");
+				assert.equal(bannerInR2.entry.content, sText);
+
+				// Switch back R2 -> R: input keeps A from main field, banner exposes S in origin context!
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(composer.state.inputDraft.content, aText);
+				const bannerBackInR = composer.getActiveBanner();
+				assert.ok(bannerBackInR);
+				assert.equal(bannerBackInR.isOriginContext, true);
+				assert.equal(bannerBackInR.entry.source, "saved-draft");
+				assert.equal(bannerBackInR.entry.content, sText);
+				// Appending merges A + \n + S with exact UTF-16 @mention shifts and persists cleanly
+				assert.equal(composer.restoreMatching(), "append");
+				assert.equal(composer.state.inputDraft.content, `${aText}\n${sText}`);
+				assert.deepEqual(
+					mentionRanges(
+						composer.state.inputDraft.content,
+						composer.state.inputDraft.mentionEntities,
+					).map((m) =>
+						composer.state.inputDraft.content.slice(
+							m.offset,
+							m.offset + m.length,
+						),
+					),
+					["@Alice", "@Carol"],
+				);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: composer.state.inputDraft,
+						preservedDraft: null,
+					},
+				);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C idempotency & repeat login: never duplicates entries or double-appends on repeated stash, equivalent re-login, or same-account refresh", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 1. Store-level idempotency: repeated saved-draft stashes & claiming equivalent anonymous entry never duplicate
+		{
+			const store = createAnonymousRecoveryStore();
+			const first = store.stash({
+				content: "旧稿 @Bob",
+				mentionEntities: [{ offset: 3, length: 4, userKey: "waline:bob" }],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:userU",
+				source: "saved-draft",
+				stashedAt: 1000,
+			});
+			const second = store.stash({
+				content: "旧稿 @Bob",
+				mentionEntities: [
+					{ offset: 3, length: 4, userKey: "waline:bob" },
+					{ offset: -2, length: 5, userKey: "waline:corrupt" },
+				],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:userU",
+				source: "saved-draft",
+				stashedAt: 2000,
+			});
+			assert.ok(first && second);
+			assert.equal(store.size, 1);
+			assert.equal(second.entryId, first.entryId);
+			assert.equal(second.source, "saved-draft");
+
+			// Claiming an equivalent anonymous entry must deduplicate and NEVER downgrade "saved-draft" to "anonymous"
+			store.stash({
+				content: "旧稿 @Bob",
+				mentionEntities: [{ offset: 3, length: 4, userKey: "waline:bob" }],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+				source: "anonymous",
+				stashedAt: 3000,
+			});
+			assert.equal(store.claimAnonymousEntriesForOwner("waline:userU"), 0);
+			assert.equal(store.size, 1);
+			assert.equal(store.getForSession(""), null);
+			assert.equal(
+				store.hasContextSource("waline:userU", "chat", "", "saved-draft"),
+				true,
+			);
+		}
+
+		// 2. End-to-end repeat login: login -> merge -> logout -> re-login (empty OR identical text) -> 0 duplicates, 0 re-append
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("新稿 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				// Same-account re-evaluation returns noop and never duplicates
+				assert.equal(
+					composer.applyScope({
+						ownerKey: "waline:userU",
+						roomId: "chat",
+						threadUid: "",
+					}).kind,
+					"noop",
+				);
+				assert.equal(composer.restoreMatching(), "append");
+				assert.equal(composer.state.inputDraft.content, "新稿 A\n旧稿 S");
+
+				// Logout -> re-login empty -> login-load-saved loads merged draft once, no banner
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				const reLoginEmpty = composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(reLoginEmpty.kind, "login-load-saved");
+				assert.equal(composer.state.inputDraft.content, "新稿 A\n旧稿 S");
+				assert.equal(composer.getActiveBanner(), null);
+
+				// Logout -> re-type identical text while anon -> re-login -> equivalent claim-live, no banner, no double-append
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("新稿 A\n旧稿 S");
+				const reLoginSame = composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(reLoginSame.kind, "login-preserve-and-claim");
+				assert.equal(composer.state.inputDraft.content, "新稿 A\n旧稿 S");
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C earlier pending recovery is NEVER silently overwritten: anon R(D0) -> R2 -> R(A) -> login U(saved S) preserves all 3 (A, S, D0) across both direct resolution and unresolved room-switch", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 1. Direct resolution: handling S (append OR dismiss) immediately reveals earlier D0
+		for (const handleSMode of ["append", "dismiss"] as const) {
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "账号旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				// Anon in R types D0, switches R -> R2 (stashes D0)
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("较早匿名草稿 D0 @Bob", [
+					{ offset: 10, length: 4, userKey: "waline:bob" },
+				]);
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				assert.equal(
+					session.findMatchingAnonymousRecovery("", "chat", "")?.content,
+					"较早匿名草稿 D0 @Bob",
+				);
+
+				// Anon switches back R2 -> R, types A, logs in as U (which has S in localStorage)
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("同房新输入 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+
+				// Composer keeps A, localStorage keeps BOTH A (main) and S (preservedDraft), banner shows S first, AND D0 is still stored!
+				assert.equal(composer.state.inputDraft.content, "同房新输入 A");
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "同房新输入 A", mentionEntities: [] },
+						preservedDraft: { content: "账号旧稿 S", mentionEntities: [] },
+					},
+				);
+				assert.equal(composer.getActiveBanner()?.entry.source, "saved-draft");
+				assert.equal(composer.getActiveBanner()?.entry.content, "账号旧稿 S");
+				assert.equal(
+					session.findMatchingAnonymousRecovery(
+						"waline:userU",
+						"chat",
+						"",
+						"anonymous",
+					)?.content,
+					"较早匿名草稿 D0 @Bob",
+				);
+
+				// Handle S first -> D0 MUST immediately surface!
+				if (handleSMode === "append") {
+					assert.equal(composer.restoreMatching(), "append");
+					assert.equal(
+						composer.state.inputDraft.content,
+						"同房新输入 A\n账号旧稿 S",
+					);
+				} else {
+					assert.equal(composer.dismissActive(), true);
+					assert.equal(composer.state.inputDraft.content, "同房新输入 A");
+					assert.equal(
+						readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+						"同房新输入 A",
+					);
+				}
+
+				const revealedD0 = composer.getActiveBanner();
+				assert.ok(
+					revealedD0,
+					`Earlier D0 must surface immediately after ${handleSMode} of S`,
+				);
+				assert.equal(revealedD0.isOriginContext, true);
+				assert.equal(revealedD0.entry.source, "anonymous");
+				assert.equal(revealedD0.entry.content, "较早匿名草稿 D0 @Bob");
+
+				// Now append D0 as well -> all 3 (or A + D0) cleanly merged & persisted!
+				assert.equal(composer.restoreMatching(), "append");
+				const expectedFinal =
+					handleSMode === "append"
+						? "同房新输入 A\n账号旧稿 S\n较早匿名草稿 D0 @Bob"
+						: "同房新输入 A\n较早匿名草稿 D0 @Bob";
+				assert.equal(composer.state.inputDraft.content, expectedFinal);
+				assert.deepEqual(
+					mentionRanges(
+						composer.state.inputDraft.content,
+						composer.state.inputDraft.mentionEntities,
+					).map((m) =>
+						composer.state.inputDraft.content.slice(
+							m.offset,
+							m.offset + m.length,
+						),
+					),
+					["@Bob"],
+				);
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+					expectedFinal,
+				);
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 2. Unresolved switch-away with BOTH S and D0: switching R -> R2 -> R preserves ALL THREE (A, S, D0) with A staying in composer!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "账号旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("较早匿名草稿 D0");
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("同房新输入 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+
+				// Switch R -> R2 before resolving S or D0
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "同房新输入 A", mentionEntities: [] },
+						preservedDraft: { content: "账号旧稿 S", mentionEntities: [] },
+					},
+				);
+
+				// Switch back R2 -> R: input keeps A, banner shows S, resolving S immediately reveals D0!
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(composer.state.inputDraft.content, "同房新输入 A");
+				assert.equal(composer.getActiveBanner()?.entry.source, "saved-draft");
+				assert.equal(composer.getActiveBanner()?.entry.content, "账号旧稿 S");
+				assert.equal(composer.restoreMatching(), "append");
+				assert.equal(
+					composer.state.inputDraft.content,
+					"同房新输入 A\n账号旧稿 S",
+				);
+				assert.equal(composer.getActiveBanner()?.entry.source, "anonymous");
+				assert.equal(
+					composer.getActiveBanner()?.entry.content,
+					"较早匿名草稿 D0",
+				);
+				assert.equal(composer.restoreMatching(), "append");
+				assert.equal(
+					composer.state.inputDraft.content,
+					"同房新输入 A\n账号旧稿 S\n较早匿名草稿 D0",
+				);
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 3. Direct send of A (P1-2) preserves BOTH unsent saved-draft S AND earlier anonymous D0!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "账号旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("较早匿名草稿 D0");
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("直接发送的 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(composer.send(true), true);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: null,
+						preservedDraft: { content: "账号旧稿 S", mentionEntities: [] },
+					},
+				);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					true,
+				);
+				// S surfaces first (with empty composer -> "恢复到输入框"), dismissing S reveals D0!
+				assert.equal(composer.getActiveBanner()?.entry.content, "账号旧稿 S");
+				assert.equal(composer.dismissActive(), true);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{ draft: null, preservedDraft: null },
+				);
+				assert.equal(
+					composer.getActiveBanner()?.entry.content,
+					"较早匿名草稿 D0",
+				);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C adjacent boundaries: no-saved-draft claim, empty login-load-saved, attachment-only loads saved draft & keeps attachment, same-text different-@mention preserves both vs equivalent skips banner, and editing-mode noop", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 1. Direct unit checks for resolveSameRoomLoginDraftClaim & areChatDraftsEquivalent
+		assert.deepEqual(
+			resolveSameRoomLoginDraftClaim(
+				{ content: "新内容", mentionEntities: [] },
+				null,
+			),
+			{ kind: "claim-live" },
+		);
+		assert.deepEqual(
+			resolveSameRoomLoginDraftClaim(
+				{ content: "新内容", mentionEntities: [] },
+				{
+					content: "   ",
+					mentionEntities: [{ offset: -1, length: 4, userKey: "bad" }],
+				},
+			),
+			{ kind: "claim-live" },
+		);
+		assert.deepEqual(
+			resolveSameRoomLoginDraftClaim(
+				{
+					content: "   ",
+					mentionEntities: [{ offset: 99, length: 3, userKey: "oob" }],
+				},
+				{ content: "账号旧稿", mentionEntities: [] },
+			),
+			{
+				kind: "load-saved-keep-attachments",
+				savedDraft: { content: "账号旧稿", mentionEntities: [] },
+			},
+		);
+		// Same text, SAME sanitized mentions (even with corrupt extra entity) -> equivalent -> claim-live
+		assert.deepEqual(
+			resolveSameRoomLoginDraftClaim(
+				{
+					content: "问一下 @Alice",
+					mentionEntities: [{ offset: 4, length: 6, userKey: "waline:alice1" }],
+				},
+				{
+					content: "问一下 @Alice",
+					mentionEntities: [
+						{ offset: -5, length: 2, userKey: "waline:corrupt" },
+						{ offset: 4, length: 6, userKey: "waline:alice1" },
+					],
+				},
+			),
+			{ kind: "claim-live" },
+		);
+		// Same text, DIFFERENT valid @mention userKey -> NOT equivalent -> preserve-both
+		assert.deepEqual(
+			resolveSameRoomLoginDraftClaim(
+				{
+					content: "问一下 @Alice",
+					mentionEntities: [{ offset: 4, length: 6, userKey: "waline:alice1" }],
+				},
+				{
+					content: "问一下 @Alice",
+					mentionEntities: [{ offset: 4, length: 6, userKey: "waline:alice2" }],
+				},
+			),
+			{
+				kind: "preserve-both",
+				savedDraft: {
+					content: "问一下 @Alice",
+					mentionEntities: [{ offset: 4, length: 6, userKey: "waline:alice2" }],
+				},
+			},
+		);
+		// Same text, plain text vs real @mention pill -> NOT equivalent -> preserve-both
+		assert.equal(
+			areChatDraftsEquivalent(
+				{ content: "问一下 @Alice", mentionEntities: [] },
+				{
+					content: "问一下 @Alice",
+					mentionEntities: [{ offset: 4, length: 6, userKey: "waline:alice1" }],
+				},
+			),
+			false,
+		);
+
+		// 2. No saved draft -> immediate claim, 0 banner
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("首次输入即时认领");
+				composer.addAttachment("pic.png");
+				const act = composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(act.kind, "login-preserve-and-claim");
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+					"首次输入即时认领",
+				);
+				assert.equal(composer.state.pendingImages.length, 1);
+				assert.equal(
+					composer.state.pendingAttachmentsScopeTag,
+					"u:waline:userU|chat|__room__",
+				);
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 3. Empty text + pending attachment ONLY while account has saved text draft -> loads saved text draft WITHOUT deleting storage AND preserves attachment!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{
+					content: "账号原有文字草稿 @Carol",
+					mentionEntities: [{ offset: 9, length: 6, userKey: "waline:carol" }],
+				},
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.addAttachment("only-attachment.webp");
+				assert.equal(composer.state.inputDraft.content, "");
+				const act = composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(act.kind, "login-preserve-and-claim");
+				// Saved draft MUST NOT be deleted from localStorage and IS loaded into composer
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+					"账号原有文字草稿 @Carol",
+				);
+				assert.equal(
+					composer.state.inputDraft.content,
+					"账号原有文字草稿 @Carol",
+				);
+				assert.deepEqual(composer.state.inputDraft.mentionEntities, [
+					{ offset: 9, length: 6, userKey: "waline:carol" },
+				]);
+				// Pending attachment stays intact and scoped to userU|chat
+				assert.equal(composer.state.pendingImages.length, 1);
+				assert.equal(
+					composer.state.pendingImages[0].attachment,
+					"only-attachment.webp",
+				);
+				assert.equal(
+					composer.state.pendingAttachmentsScopeTag,
+					"u:waline:userU|chat|__room__",
+				);
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 4. Same text + different @mention in full driver -> preserves both!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{
+					content: "请看 @Alice",
+					mentionEntities: [{ offset: 3, length: 6, userKey: "waline:alice2" }],
+				},
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("请看 @Alice", [
+					{ offset: 3, length: 6, userKey: "waline:alice1" },
+				]);
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(composer.getActiveBanner()?.entry.source, "saved-draft");
+				assert.deepEqual(composer.getActiveBanner()?.entry.mentionEntities, [
+					{ offset: 3, length: 6, userKey: "waline:alice2" },
+				]);
+				assert.deepEqual(composer.state.inputDraft.mentionEntities, [
+					{ offset: 3, length: 6, userKey: "waline:alice1" },
+				]);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 5. Editing-mode control: same-room login while editingMessage is active returns noop and never overwrites saved draft or stashes edit text
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "编辑态下不可覆盖的旧稿", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.setEditing(true);
+				composer.type("正在编辑的历史消息正文");
+				const act = composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(act.kind, "noop");
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+					"编辑态下不可覆盖的旧稿",
+				);
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C cross-account zero leakage, logout/switch purge, dispose() cleanup, and production ChatComposer.svelte wiring", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 1. Logout & switch account with unresolved saved-draft + attachment: zero cross-account leak while preserving U1's localStorage draft
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:user1",
+				"chat",
+				{ content: "user1 私有旧稿", mentionEntities: [] },
+				storage,
+			);
+			writeScopedRoomDraft(
+				"waline:user2",
+				"chat",
+				{ content: "user2 自己的草稿", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("匿名在 chat 写的待认领草稿");
+				composer.addAttachment("private-pic.png");
+				composer.applyScope({
+					ownerKey: "waline:user1",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:user1", "chat", ""),
+					true,
+				);
+
+				// Switch user1 -> user2: user1 memory recovery & attachments purged, user2 sees ONLY user2's draft!
+				const switchAction = composer.applyScope({
+					ownerKey: "waline:user2",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(switchAction.kind, "account-clear");
+				assert.equal(composer.state.inputDraft.content, "user2 自己的草稿");
+				assert.equal(composer.state.pendingImages.length, 0);
+				assert.equal(composer.state.roomAttachmentCacheSize, 0);
+				assert.equal(composer.getActiveBanner(), null);
+				assert.equal(
+					session.getAnonymousRecoveryForSession("waline:user1"),
+					null,
+				);
+				assert.equal(session.getAnonymousRecoveryForSession(""), null);
+				// user1's persisted draft AND preservedDraft stay intact in localStorage for user1 without leaking
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:user1", "chat", storage),
+					{
+						draft: {
+							content: "匿名在 chat 写的待认领草稿",
+							mentionEntities: [],
+						},
+						preservedDraft: { content: "user1 私有旧稿", mentionEntities: [] },
+					},
+				);
+
+				// Logout user2 -> "" and dispose(): everything cleared, post-dispose saved-draft stash rejected
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				assert.equal(composer.state.inputDraft.content, "");
+				assert.equal(composer.getActiveBanner(), null);
+				session.dispose();
+				assert.equal(session.isDisposed, true);
+				assert.equal(
+					session.stashAnonymousRecovery({
+						content: "销毁后不应写入",
+						mentionEntities: [],
+						originRoomId: "chat",
+						originThreadUid: "",
+						sessionOwnerKey: "waline:user1",
+						source: "saved-draft",
+					}),
+					null,
+				);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 2. Production static wiring checks on ChatComposer.svelte & chatSession.svelte.ts
+		const composerSrc = fs.readFileSync(
+			path.join(
+				ROOT_DIR,
+				"src/components/pages/chat/window/ChatComposer.svelte",
+			),
+			"utf8",
+		);
+		assert.ok(
+			composerSrc.includes("resolveSameRoomLoginDraftRecordClaim(") &&
+				composerSrc.includes("readScopedRoomDraftRecord(") &&
+				composerSrc.includes("writeScopedRoomDraftWithPreserved(") &&
+				composerSrc.includes("clearScopedPreservedRoomDraft(") &&
+				composerSrc.includes("shouldClearPreservedDraftAfterSend(") &&
+				composerSrc.includes("syncSavedDraftRecoveryFromStorage(") &&
+				composerSrc.includes("hasEffectiveChatDraftText(") &&
+				composerSrc.includes('source: "saved-draft"') &&
+				composerSrc.includes("preserveExisting: true") &&
+				composerSrc.includes("当前账号在该频道留有已保存草稿") &&
+				composerSrc.includes(
+					'saveDevPanelWallpaperPreview("input", imageFile)',
+				),
+			"ChatComposer.svelte must wire Plan A dual-record persistence, exact entryId/source clearing, preservedDraft cleanup, send-equivalence check, distinct banner copy, and keep saveDevPanelWallpaperPreview intact.",
+		);
+		assert.equal(
+			hasEffectiveChatDraftText({ content: "  ", mentionEntities: [] }),
+			false,
+		);
+		assert.equal(
+			hasEffectiveChatDraftText({ content: "ok", mentionEntities: [] }),
+			true,
+		);
+
+		// 3. Direct svelte/compiler verification of ChatComposer.svelte (0 compile errors)
+		const compiledComposer = compile(composerSrc, {
+			filename: "ChatComposer.svelte",
+			generate: "client",
+		});
+		assert.ok(
+			compiledComposer.js.code.length > 0,
+			"ChatComposer.svelte must compile cleanly with svelte/compiler",
+		);
+
+		// 4. Execute the ACTUAL extracted login-preserve-and-claim branch from ChatComposer.svelte
+		// against real compiled ChatSessionStore + real chatDraftScope helpers + memory storage
+		const loginBranchStart = composerSrc.indexOf(
+			'if (action.kind === "login-preserve-and-claim") {',
+		);
+		const loginLoadStart = composerSrc.indexOf(
+			'if (action.kind === "login-load-saved") {',
+		);
+		assert.ok(
+			loginBranchStart > 0 && loginLoadStart > loginBranchStart,
+			"Must locate exact login-preserve-and-claim branch in ChatComposer.svelte",
+		);
+		const extractedBranchTs = composerSrc
+			.slice(loginBranchStart, loginLoadStart)
+			.trim();
+		const extractedBranchJs = ts.transpileModule(
+			`function runExtractedBranch(ctx) {
+				const {
+					action,
+					untrack,
+					session,
+					isEditingNow,
+					liveDraft,
+					syncCurrentRoomAttachmentsCache,
+					saveThreadDraft,
+					readScopedRoomDraftRecord,
+					resolveSameRoomLoginDraftRecordClaim,
+					writeScopedRoomDraftWithPreserved,
+					syncSavedDraftRecoveryFromStorage,
+					applyLoadedDraft,
+				} = ctx;
+				${extractedBranchTs}
+			}`,
+			{
+				compilerOptions: {
+					target: ts.ScriptTarget.ES2022,
+					module: ts.ModuleKind.None,
+				},
+			},
+		).outputText;
+		const runExtractedBranch = new Function(
+			`${extractedBranchJs}\nreturn runExtractedBranch;`,
+		)() as (ctx: Record<string, unknown>) => void;
+
+		// 4a. Conflict + earlier D0: production branch persists BOTH A (main) and S (preservedDraft), stashes saved-draft, AND preserves D0
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "真实分支账号旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			session.stashAnonymousRecovery({
+				content: "真实分支较早匿名稿 D0",
+				mentionEntities: [],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+			});
+			let loadedIntoDom: {
+				content: string;
+				mentionEntities: unknown[];
+			} | null = null;
+			let attachmentSyncedTo: unknown[] | null = null;
+			try {
+				runExtractedBranch({
+					action: {
+						kind: "login-preserve-and-claim",
+						scope: { ownerKey: "waline:userU", roomId: "chat", threadUid: "" },
+					},
+					untrack: (fn: () => void) => fn(),
+					session,
+					isEditingNow: false,
+					liveDraft: { content: "真实分支新输入 A", mentionEntities: [] },
+					syncCurrentRoomAttachmentsCache: (...args: unknown[]) => {
+						attachmentSyncedTo = args;
+					},
+					saveThreadDraft: () => {},
+					readScopedRoomDraftRecord: (u: string, r: string) =>
+						readScopedRoomDraftRecord(u, r, storage),
+					resolveSameRoomLoginDraftRecordClaim,
+					writeScopedRoomDraftWithPreserved: (
+						u: string,
+						r: string,
+						d: { content: string; mentionEntities: [] } | null,
+						p: { content: string; mentionEntities: [] } | null,
+					) => writeScopedRoomDraftWithPreserved(u, r, d, p, storage),
+					syncSavedDraftRecoveryFromStorage: (
+						ownerKey: string,
+						rId: string,
+						preservedDraft: { content: string; mentionEntities: [] } | null,
+					) => {
+						if (preservedDraft) {
+							session.stashAnonymousRecovery({
+								content: preservedDraft.content,
+								mentionEntities: preservedDraft.mentionEntities,
+								originRoomId: rId,
+								originThreadUid: "",
+								sessionOwnerKey: ownerKey,
+								source: "saved-draft",
+							});
+						} else if (
+							session.hasUnresolvedSavedDraftRecovery(ownerKey, rId, "")
+						) {
+							session.clearAnonymousRecoveryContext(ownerKey, rId, "", {
+								source: "saved-draft",
+							});
+						}
+					},
+					applyLoadedDraft: (d: {
+						content: string;
+						mentionEntities: unknown[];
+					}) => {
+						loadedIntoDom = d;
+					},
+				});
+
+				assert.deepEqual(attachmentSyncedTo, ["waline:userU", "chat", ""]);
+				assert.equal(loadedIntoDom, null);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "真实分支新输入 A", mentionEntities: [] },
+						preservedDraft: {
+							content: "真实分支账号旧稿 S",
+							mentionEntities: [],
+						},
+					},
+				);
+				assert.equal(
+					session.findMatchingAnonymousRecovery(
+						"waline:userU",
+						"chat",
+						"",
+						"saved-draft",
+					)?.content,
+					"真实分支账号旧稿 S",
+				);
+				assert.equal(
+					session.findMatchingAnonymousRecovery(
+						"waline:userU",
+						"chat",
+						"",
+						"anonymous",
+					)?.content,
+					"真实分支较早匿名稿 D0",
+				);
+			} finally {
+				session.dispose();
+			}
+		}
+
+		// 4b. Attachment-only empty text: production branch loads savedDraft into DOM WITHOUT deleting storage
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "仅附件场景保留的旧稿", mentionEntities: [] },
+				storage,
+			);
+			let loadedIntoDom: {
+				content: string;
+				mentionEntities: unknown[];
+			} | null = null;
+			try {
+				runExtractedBranch({
+					action: {
+						kind: "login-preserve-and-claim",
+						scope: { ownerKey: "waline:userU", roomId: "chat", threadUid: "" },
+					},
+					untrack: (fn: () => void) => fn(),
+					session,
+					isEditingNow: false,
+					liveDraft: { content: "   ", mentionEntities: [] },
+					syncCurrentRoomAttachmentsCache: () => {},
+					saveThreadDraft: () => {},
+					readScopedRoomDraftRecord: (u: string, r: string) =>
+						readScopedRoomDraftRecord(u, r, storage),
+					resolveSameRoomLoginDraftRecordClaim,
+					writeScopedRoomDraftWithPreserved: (
+						u: string,
+						r: string,
+						d: { content: string; mentionEntities: [] } | null,
+						p: { content: string; mentionEntities: [] } | null,
+					) => writeScopedRoomDraftWithPreserved(u, r, d, p, storage),
+					syncSavedDraftRecoveryFromStorage: (
+						ownerKey: string,
+						rId: string,
+						preservedDraft: { content: string; mentionEntities: [] } | null,
+					) => {
+						if (preservedDraft) {
+							session.stashAnonymousRecovery({
+								content: preservedDraft.content,
+								mentionEntities: preservedDraft.mentionEntities,
+								originRoomId: rId,
+								originThreadUid: "",
+								sessionOwnerKey: ownerKey,
+								source: "saved-draft",
+							});
+						} else if (
+							session.hasUnresolvedSavedDraftRecovery(ownerKey, rId, "")
+						) {
+							session.clearAnonymousRecoveryContext(ownerKey, rId, "", {
+								source: "saved-draft",
+							});
+						}
+					},
+					applyLoadedDraft: (d: {
+						content: string;
+						mentionEntities: unknown[];
+					}) => {
+						loadedIntoDom = d;
+					},
+				});
+
+				assert.deepEqual(loadedIntoDom, {
+					content: "仅附件场景保留的旧稿",
+					mentionEntities: [],
+				});
+				assert.equal(
+					readScopedRoomDraft("waline:userU", "chat", storage)?.content,
+					"仅附件场景保留的旧稿",
+				);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					false,
+				);
+			} finally {
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C-R2 pure storage & record helpers: backward-compatible v2 format, preservedDraft preservation on write/clear, nested 3-draft login claim, and send-equivalence detection", () => {
+		const storage = createMemoryStorage();
+		const key = buildRoomDraftStorageKey("waline:userU", "chat");
+		assert.ok(key);
+
+		// 1. Normal write emits exact legacy-compatible v2 JSON without extraneous preservedDraft field
+		assert.equal(
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "普通草稿", mentionEntities: [] },
+				storage,
+			),
+			true,
+		);
+		const rawNormal = storage.data.get(key) ?? "";
+		assert.deepEqual(JSON.parse(rawNormal), {
+			version: 2,
+			content: "普通草稿",
+			mentionEntities: [],
+		});
+		assert.equal("preservedDraft" in JSON.parse(rawNormal), false);
+		assert.deepEqual(parseStoredChatDraft(rawNormal), {
+			content: "普通草稿",
+			mentionEntities: [],
+		});
+		assert.deepEqual(parseStoredRoomDraftRecord(rawNormal), {
+			draft: { content: "普通草稿", mentionEntities: [] },
+			preservedDraft: null,
+		});
+
+		// 2. Dual-record atomic write + subsequent writeScopedRoomDraft preserves preservedDraft even when main becomes empty
+		assert.equal(
+			writeScopedRoomDraftWithPreserved(
+				"waline:userU",
+				"chat",
+				{ content: "新稿 A", mentionEntities: [] },
+				{ content: "旧稿 S", mentionEntities: [] },
+				storage,
+			),
+			true,
+		);
+		assert.deepEqual(
+			readScopedRoomDraftRecord("waline:userU", "chat", storage),
+			{
+				draft: { content: "新稿 A", mentionEntities: [] },
+				preservedDraft: { content: "旧稿 S", mentionEntities: [] },
+			},
+		);
+		assert.equal(
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "新稿 A'", mentionEntities: [] },
+				storage,
+			),
+			true,
+		);
+		assert.deepEqual(
+			readScopedRoomDraftRecord("waline:userU", "chat", storage),
+			{
+				draft: { content: "新稿 A'", mentionEntities: [] },
+				preservedDraft: { content: "旧稿 S", mentionEntities: [] },
+			},
+		);
+
+		// Writing blank main text or default clearScopedRoomDraft MUST preserve preservedDraft S!
+		assert.equal(
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "   ", mentionEntities: [] },
+				storage,
+			),
+			true,
+		);
+		assert.equal(readScopedRoomDraft("waline:userU", "chat", storage), null);
+		assert.deepEqual(
+			readScopedRoomDraftRecord("waline:userU", "chat", storage),
+			{
+				draft: null,
+				preservedDraft: { content: "旧稿 S", mentionEntities: [] },
+			},
+		);
+
+		writeScopedRoomDraft(
+			"waline:userU",
+			"chat",
+			{ content: "恢复的新稿 A2", mentionEntities: [] },
+			storage,
+		);
+		assert.equal(clearScopedRoomDraft("waline:userU", "chat", storage), true);
+		assert.deepEqual(
+			readScopedRoomDraftRecord("waline:userU", "chat", storage),
+			{
+				draft: null,
+				preservedDraft: { content: "旧稿 S", mentionEntities: [] },
+			},
+		);
+		// Clearing preservedDraft when main is empty removes the key completely
+		assert.equal(
+			clearScopedPreservedRoomDraft("waline:userU", "chat", storage),
+			true,
+		);
+		assert.equal(storage.data.has(key), false);
+
+		// Clearing preservedDraft when main is non-empty keeps main cleanly without preservedDraft field
+		writeScopedRoomDraftWithPreserved(
+			"waline:userU",
+			"chat",
+			{ content: "保住的主草稿 A'", mentionEntities: [] },
+			{ content: "要忽略的旧稿 S", mentionEntities: [] },
+			storage,
+		);
+		assert.equal(
+			clearScopedPreservedRoomDraft("waline:userU", "chat", storage),
+			true,
+		);
+		assert.deepEqual(
+			readScopedRoomDraftRecord("waline:userU", "chat", storage),
+			{
+				draft: { content: "保住的主草稿 A'", mentionEntities: [] },
+				preservedDraft: null,
+			},
+		);
+		assert.equal(
+			"preservedDraft" in JSON.parse(storage.data.get(key) ?? "{}"),
+			false,
+		);
+
+		// includePreserved: true removes both main & preservedDraft in one shot
+		writeScopedRoomDraftWithPreserved(
+			"waline:userU",
+			"chat",
+			{ content: "旧稿 S", mentionEntities: [] },
+			{ content: "旧稿 S", mentionEntities: [] },
+			storage,
+		);
+		assert.equal(
+			clearScopedRoomDraft("waline:userU", "chat", storage, {
+				includePreserved: true,
+			}),
+			true,
+		);
+		assert.equal(storage.data.has(key), false);
+
+		// 3. Nested 3-draft login claim resolution (savedRecord has BOTH draft=A1 and preservedDraft=S0)
+		assert.deepEqual(
+			resolveSameRoomLoginDraftRecordClaim(
+				{ content: "新稿 A2", mentionEntities: [] },
+				{
+					draft: { content: "上次新稿 A1", mentionEntities: [] },
+					preservedDraft: { content: "更早旧稿 S0", mentionEntities: [] },
+				},
+			),
+			{
+				kind: "preserve-both",
+				nextMainDraft: { content: "新稿 A2", mentionEntities: [] },
+				nextPreservedDraft: { content: "上次新稿 A1", mentionEntities: [] },
+				extraRecoveryDrafts: [{ content: "更早旧稿 S0", mentionEntities: [] }],
+			},
+		);
+		// Only preservedDraft exists + attachment-only empty text -> promotes preservedDraft to main!
+		assert.deepEqual(
+			resolveSameRoomLoginDraftRecordClaim(
+				{ content: "  ", mentionEntities: [] },
+				{
+					draft: null,
+					preservedDraft: { content: "遗留旧稿 S", mentionEntities: [] },
+				},
+			),
+			{
+				kind: "load-saved-keep-attachments",
+				loadedDraft: { content: "遗留旧稿 S", mentionEntities: [] },
+				nextPreservedDraft: null,
+				shouldRewriteStorage: true,
+			},
+		);
+		// liveDraft matches preservedDraft S0 while A1 differs -> puts S0 in main, preserves A1!
+		assert.deepEqual(
+			resolveSameRoomLoginDraftRecordClaim(
+				{ content: "更早旧稿 S0", mentionEntities: [] },
+				{
+					draft: { content: "上次新稿 A1", mentionEntities: [] },
+					preservedDraft: { content: "更早旧稿 S0", mentionEntities: [] },
+				},
+			),
+			{
+				kind: "preserve-both",
+				nextMainDraft: { content: "更早旧稿 S0", mentionEntities: [] },
+				nextPreservedDraft: { content: "上次新稿 A1", mentionEntities: [] },
+				extraRecoveryDrafts: [],
+			},
+		);
+
+		// 4. Send-equivalence check
+		assert.equal(
+			shouldClearPreservedDraftAfterSend(
+				{ content: "新稿 A", mentionEntities: [] },
+				{ content: "新稿 A", mentionEntities: [] },
+				{ content: "旧稿 S", mentionEntities: [] },
+			),
+			false,
+		);
+		assert.equal(
+			shouldClearPreservedDraftAfterSend(
+				{ content: "  旧稿 S  ", mentionEntities: [] },
+				{ content: "旧稿 S", mentionEntities: [] },
+				{ content: "旧稿 S", mentionEntities: [] },
+			),
+			true,
+		);
+		assert.equal(
+			shouldClearPreservedDraftAfterSend(
+				{ content: "旧稿 S", mentionEntities: [] },
+				{ content: "旧稿 S", mentionEntities: [] },
+				{ content: "  旧稿 S\n", mentionEntities: [] },
+			),
+			true,
+		);
+	});
+
+	it("R06 C-R2 P1-1 counterexample: entering edit-history during unresolved conflict (cancel edit, submit edit, AND dismiss S while editing) NEVER loses A' or resurrects dismissed S", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 1a. Cancel edit & submit edit both restore A' cleanly while keeping S and earlier D0 intact
+		for (const finishMode of ["cancel", "submit"] as const) {
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "账号旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				// Seed earlier anonymous D0 too
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("较早匿名 D0");
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				const liveText = "🔥 新稿 A @Alice";
+				const aliceOff = liveText.indexOf("@Alice");
+				composer.type(liveText, [
+					{ offset: aliceOff, length: 6, userKey: "waline:alice" },
+				]);
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				// Continue editing A -> A' before entering message edit mode
+				const editedLive = `${liveText} 继续编辑 A'`;
+				composer.type(editedLive, [
+					{ offset: aliceOff, length: 6, userKey: "waline:alice" },
+				]);
+
+				// Enter history message editing (handleStartEdit overwrites composer input with history message)
+				composer.startEdit("历史消息原文");
+				composer.type("历史消息修改版");
+				assert.equal(composer.state.inputDraft.content, "历史消息修改版");
+				// Storage MUST remain untouched with A' + preservedDraft S (never overwritten by edited history text!)
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: {
+							content: editedLive,
+							mentionEntities: [
+								{ offset: aliceOff, length: 6, userKey: "waline:alice" },
+							],
+						},
+						preservedDraft: { content: "账号旧稿 S", mentionEntities: [] },
+					},
+				);
+
+				if (finishMode === "cancel") {
+					composer.cancelEdit();
+				} else {
+					assert.equal(composer.submitEdit(), true);
+				}
+
+				// A' MUST be restored intact to composer, S MUST still be in recovery banner, AND D0 intact!
+				assert.equal(composer.state.inputDraft.content, editedLive);
+				assert.deepEqual(composer.state.inputDraft.mentionEntities, [
+					{ offset: aliceOff, length: 6, userKey: "waline:alice" },
+				]);
+				assert.equal(composer.getActiveBanner()?.entry.source, "saved-draft");
+				assert.equal(composer.getActiveBanner()?.entry.content, "账号旧稿 S");
+				assert.equal(
+					session.findMatchingAnonymousRecovery(
+						"waline:userU",
+						"chat",
+						"",
+						"anonymous",
+					)?.content,
+					"较早匿名 D0",
+				);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 1b. Dismissing S WHILE editing history message, then canceling/submitting edit -> restores A' AND NEVER resurrects dismissed S!
+		for (const finishMode of ["cancel", "submit"] as const) {
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "要被忽略的旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("新稿 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				composer.type("新稿 A'");
+				composer.startEdit("历史消息原文");
+				composer.type("历史消息修改版（绝不能写入草稿）");
+
+				// Click "忽略" while editing history message
+				assert.equal(composer.dismissActive(), true);
+				assert.equal(composer.getActiveBanner(), null);
+				// preservedDraft S is removed, main field STILL holds A' (NOT the edited history message!)
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "新稿 A'", mentionEntities: [] },
+						preservedDraft: null,
+					},
+				);
+
+				if (finishMode === "cancel") {
+					composer.cancelEdit();
+				} else {
+					assert.equal(composer.submitEdit(), true);
+				}
+
+				assert.equal(composer.state.inputDraft.content, "新稿 A'");
+				assert.equal(composer.getActiveBanner(), null);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					false,
+				);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C-R2 P1-2 counterexample: sending A (or attachment-only) NEVER kills unsent S, flips banner to restore mode, survives refresh, and sending equivalent S cleans up cleanly", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 2a. Send A -> S survives in storage & banner with empty composer -> refresh still shows S -> restore works
+		{
+			const session1 = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{
+					content: "未发送的旧稿 @Bob",
+					mentionEntities: [{ offset: 7, length: 4, userKey: "waline:bob" }],
+				},
+				storage,
+			);
+			const composer1 = createR06ComposerDriver(session1, storage);
+			try {
+				composer1.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer1.type("先发出去的新消息 A");
+				composer1.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+
+				// Send A successfully
+				assert.equal(composer1.send(true), true);
+				assert.equal(composer1.state.inputDraft.content, "");
+				assert.equal(composer1.state.hasExistingInputDraft, false);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: null,
+						preservedDraft: {
+							content: "未发送的旧稿 @Bob",
+							mentionEntities: [
+								{ offset: 7, length: 4, userKey: "waline:bob" },
+							],
+						},
+					},
+				);
+				const bannerAfterSend = composer1.getActiveBanner();
+				assert.ok(bannerAfterSend);
+				assert.equal(bannerAfterSend.isOriginContext, true);
+				assert.equal(bannerAfterSend.entry.source, "saved-draft");
+				assert.equal(bannerAfterSend.entry.content, "未发送的旧稿 @Bob");
+			} finally {
+				composer1.destroy();
+				session1.dispose();
+			}
+
+			// Simulate page reload after sending A while S is still unresolved
+			const session2 = new ChatSessionStoreCtor();
+			const composer2 = createR06ComposerDriver(session2, storage);
+			try {
+				composer2.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(composer2.state.inputDraft.content, "");
+				assert.equal(composer2.state.hasExistingInputDraft, false);
+				assert.equal(composer2.getActiveBanner()?.entry.source, "saved-draft");
+				assert.equal(
+					composer2.getActiveBanner()?.entry.content,
+					"未发送的旧稿 @Bob",
+				);
+				// Restoring S restores both text & mention and cleans preservedDraft
+				assert.equal(composer2.restoreMatching(), "restore");
+				assert.equal(composer2.state.inputDraft.content, "未发送的旧稿 @Bob");
+				assert.deepEqual(composer2.state.inputDraft.mentionEntities, [
+					{ offset: 7, length: 4, userKey: "waline:bob" },
+				]);
+				assert.equal(composer2.getActiveBanner(), null);
+			} finally {
+				composer2.destroy();
+				session2.dispose();
+			}
+		}
+
+		// 2b. Sending text equivalent to S (with surrounding whitespace) DOES clear preservedDraft & saved-draft while keeping earlier D0!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "账号旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("较早匿名 D0");
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("临时新稿 A");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+
+				// User sends exact equivalent of S (with extra whitespace)
+				composer.type("  账号旧稿 S  ");
+				assert.equal(composer.send(true), true);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{ draft: null, preservedDraft: null },
+				);
+				assert.equal(
+					session.hasUnresolvedSavedDraftRecovery("waline:userU", "chat", ""),
+					false,
+				);
+				// Earlier D0 MUST still surface!
+				assert.equal(composer.getActiveBanner()?.entry.source, "anonymous");
+				assert.equal(composer.getActiveBanner()?.entry.content, "较早匿名 D0");
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+
+		// 2c. Sending attachment-only after clearing text keeps preservedDraft S intact!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("新稿 A");
+				composer.addAttachment("shot.png");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				composer.type("");
+				assert.equal(composer.send(true), true);
+				assert.equal(composer.state.pendingImages.length, 0);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: null,
+						preservedDraft: { content: "旧稿 S", mentionEntities: [] },
+					},
+				);
+				assert.equal(composer.getActiveBanner()?.entry.content, "旧稿 S");
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C-R2 P1-3 counterexample: dismissing main saved-draft S from mobile modal or tablet center thread composer (or another room) clears preservedDraft, keeps A' across close/reload/edit-cancel, and NEVER resurrects S", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		for (const placement of ["modal", "center"] as const) {
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "主频道旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const mainComposer = createR06ComposerDriver(session, storage, {
+				isThreadMode: false,
+			});
+			const threadComposer = createR06ComposerDriver(session, storage, {
+				isThreadMode: true,
+			});
+			try {
+				mainComposer.applyScope({
+					ownerKey: "",
+					roomId: "chat",
+					threadUid: "",
+				});
+				mainComposer.type("主频道新稿 A");
+				mainComposer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				mainComposer.type("主频道新稿 A'（持续编辑）");
+
+				// Open thread composer in mobile modal / tablet center placement
+				threadComposer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "t_root_1",
+				});
+				const layout = {
+					centerViewMode: "chat" as const,
+					inspectorPlacement: placement,
+					activeThreadComposerContext: {
+						roomId: "chat",
+						threadRootUid: "t_root_1",
+					},
+				};
+				// Main composer is hidden -> banner belongs exclusively to thread composer
+				assert.equal(mainComposer.getActiveBanner(layout), null);
+				const threadBanner = threadComposer.getActiveBanner(layout);
+				assert.ok(threadBanner);
+				assert.equal(threadBanner.isOriginContext, false);
+				assert.equal(threadBanner.entry.source, "saved-draft");
+				assert.equal(threadBanner.entry.content, "主频道旧稿 S");
+
+				// User clicks "忽略" inside the thread composer!
+				assert.equal(threadComposer.dismissActive(layout), true);
+				assert.equal(threadComposer.getActiveBanner(layout), null);
+				// Storage MUST have preservedDraft cleared while main field STILL keeps A'!
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: {
+							content: "主频道新稿 A'（持续编辑）",
+							mentionEntities: [],
+						},
+						preservedDraft: null,
+					},
+				);
+
+				// Close thread -> main composer enters edit-history then cancels edit -> A' restored, S NEVER resurrects!
+				mainComposer.startEdit("历史消息");
+				mainComposer.cancelEdit();
+				assert.equal(
+					mainComposer.state.inputDraft.content,
+					"主频道新稿 A'（持续编辑）",
+				);
+				assert.equal(mainComposer.getActiveBanner(), null);
+			} finally {
+				threadComposer.destroy();
+				mainComposer.destroy();
+				session.dispose();
+			}
+
+			// Full page reload after thread-dismiss MUST still load A' with ZERO resurrected S!
+			const reloadSession = new ChatSessionStoreCtor();
+			const reloadMain = createR06ComposerDriver(reloadSession, storage);
+			try {
+				reloadMain.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(
+					reloadMain.state.inputDraft.content,
+					"主频道新稿 A'（持续编辑）",
+				);
+				assert.equal(reloadMain.getActiveBanner(), null);
+			} finally {
+				reloadMain.destroy();
+				reloadSession.dispose();
+			}
+		}
+
+		// Cross-room dismiss: dismiss R1's saved-draft S while viewing R2 -> R1 keeps A' and never resurrects S!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "R1 旧稿 S", mentionEntities: [] },
+				storage,
+			);
+			const composer = createR06ComposerDriver(session, storage);
+			try {
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("R1 新稿 A'");
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				assert.equal(composer.getActiveBanner()?.isOriginContext, false);
+				assert.equal(composer.dismissActive(), true);
+				assert.deepEqual(
+					readScopedRoomDraftRecord("waline:userU", "chat", storage),
+					{
+						draft: { content: "R1 新稿 A'", mentionEntities: [] },
+						preservedDraft: null,
+					},
+				);
+				// Return to R1 -> A' loaded, S gone forever
+				composer.applyScope({
+					ownerKey: "waline:userU",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(composer.state.inputDraft.content, "R1 新稿 A'");
+				assert.equal(composer.getActiveBanner(), null);
+			} finally {
+				composer.destroy();
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C-R2 P1-4 + P2-1 counterexample: continuing A -> A' then refreshing or leaving /chat/ (session.dispose()) restores BOTH A' and S; desktop split allows dual-origin banners to coexist", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+
+		// 4a. Edit A -> A' with UTF-16 @mention -> session.dispose() + fresh mount -> BOTH A' and S restored!
+		const storage = createMemoryStorage();
+		const sText = "旧稿 S @Carol";
+		const carolOff = sText.indexOf("@Carol");
+		writeScopedRoomDraft(
+			"waline:userU",
+			"chat",
+			{
+				content: sText,
+				mentionEntities: [
+					{ offset: carolOff, length: 6, userKey: "waline:carol" },
+				],
+			},
+			storage,
+		);
+
+		const aPrimeText = "🌟 登录后继续编辑的 A' @Alice";
+		const aliceOff = aPrimeText.indexOf("@Alice");
+
+		const session1 = new ChatSessionStoreCtor();
+		const composer1 = createR06ComposerDriver(session1, storage);
+		try {
+			composer1.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+			composer1.type("初始匿名稿 A");
+			composer1.applyScope({
+				ownerKey: "waline:userU",
+				roomId: "chat",
+				threadUid: "",
+			});
+			// Continue editing A -> A' while conflict is still unresolved
+			composer1.type(aPrimeText, [
+				{ offset: aliceOff, length: 6, userKey: "waline:alice" },
+			]);
+			assert.deepEqual(
+				readScopedRoomDraftRecord("waline:userU", "chat", storage),
+				{
+					draft: {
+						content: aPrimeText,
+						mentionEntities: [
+							{ offset: aliceOff, length: 6, userKey: "waline:alice" },
+						],
+					},
+					preservedDraft: {
+						content: sText,
+						mentionEntities: [
+							{ offset: carolOff, length: 6, userKey: "waline:carol" },
+						],
+					},
+				},
+			);
+		} finally {
+			// Leave /chat/ (dispose session completely wipes in-memory recovery store)
+			composer1.destroy();
+			session1.dispose();
+		}
+
+		// Re-enter /chat/ with fresh ChatSessionStore + fresh ChatComposer
+		const session2 = new ChatSessionStoreCtor();
+		const composer2 = createR06ComposerDriver(session2, storage);
+		try {
+			const initAction = composer2.applyScope({
+				ownerKey: "waline:userU",
+				roomId: "chat",
+				threadUid: "",
+			});
+			assert.equal(initAction.kind, "initial-load");
+			// Composer restores A' with exact UTF-16 @mention, AND banner restores S!
+			assert.equal(composer2.state.inputDraft.content, aPrimeText);
+			assert.deepEqual(composer2.state.inputDraft.mentionEntities, [
+				{ offset: aliceOff, length: 6, userKey: "waline:alice" },
+			]);
+			const restoredBanner = composer2.getActiveBanner();
+			assert.ok(restoredBanner);
+			assert.equal(restoredBanner.isOriginContext, true);
+			assert.equal(restoredBanner.entry.source, "saved-draft");
+			assert.equal(restoredBanner.entry.content, sText);
+			assert.deepEqual(restoredBanner.entry.mentionEntities, [
+				{ offset: carolOff, length: 6, userKey: "waline:carol" },
+			]);
+
+			// Appending after reload merges A' + S cleanly
+			assert.equal(composer2.restoreMatching(), "append");
+			assert.equal(
+				composer2.state.inputDraft.content,
+				`${aPrimeText}\n${sText}`,
+			);
+			assert.equal(composer2.getActiveBanner(), null);
+			assert.deepEqual(
+				readScopedRoomDraftRecord("waline:userU", "chat", storage),
+				{
+					draft: composer2.state.inputDraft,
+					preservedDraft: null,
+				},
+			);
+		} finally {
+			composer2.destroy();
+			session2.dispose();
+		}
+
+		// 4b. P2-1: Desktop split with independent origin entries in BOTH main room and open thread
+		{
+			const session = new ChatSessionStoreCtor();
+			session.currentUser = { userKey: "waline:userU", name: "U" };
+			try {
+				session.stashAnonymousRecovery({
+					content: "主频道已保存旧稿 S",
+					mentionEntities: [],
+					originRoomId: "chat",
+					originThreadUid: "",
+					sessionOwnerKey: "waline:userU",
+					source: "saved-draft",
+					stashedAt: 1000,
+				});
+				session.stashAnonymousRecovery({
+					content: "线程内未发送匿名草稿 T0",
+					mentionEntities: [],
+					originRoomId: "chat",
+					originThreadUid: "t_root_split",
+					sessionOwnerKey: "waline:userU",
+					source: "anonymous",
+					stashedAt: 2000,
+				});
+
+				const mainBanner = resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "waline:userU",
+					isThreadMode: false,
+					centerViewMode: "chat",
+					inspectorPlacement: "split",
+					matchingEntry: session.findMatchingAnonymousRecovery(
+						"waline:userU",
+						"chat",
+						"",
+					),
+					sessionEntry: session.anonymousRecoveryEntry,
+					activeThreadComposerContext: {
+						roomId: "chat",
+						threadRootUid: "t_root_split",
+					},
+				});
+				const threadBanner = resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "waline:userU",
+					isThreadMode: true,
+					centerViewMode: "chat",
+					inspectorPlacement: "split",
+					matchingEntry: session.findMatchingAnonymousRecovery(
+						"waline:userU",
+						"chat",
+						"t_root_split",
+					),
+					sessionEntry: session.anonymousRecoveryEntry,
+					activeThreadComposerContext: {
+						roomId: "chat",
+						threadRootUid: "t_root_split",
+					},
+				});
+				assert.ok(mainBanner && threadBanner);
+				assert.equal(mainBanner.isOriginContext, true);
+				assert.equal(mainBanner.entry.content, "主频道已保存旧稿 S");
+				assert.equal(threadBanner.isOriginContext, true);
+				assert.equal(threadBanner.entry.content, "线程内未发送匿名草稿 T0");
+			} finally {
+				session.dispose();
+			}
+		}
+	});
+
+	it("R06 C-R2 P2-2 zero-drift extraction: executes REAL ChatComposer.svelte production functions (saveRoomDraft, loadRoomDraft, clearRoomDraft, handleDismissAnonymousRecovery, handleRestoreAnonymousRecovery, handleSend cleanup) across all 4 P1 paths", () => {
+		const ChatSessionStoreCtor = loadR06CompiledChatSessionStore();
+		const composerSrc = fs.readFileSync(
+			path.join(
+				ROOT_DIR,
+				"src/components/pages/chat/window/ChatComposer.svelte",
+			),
+			"utf8",
+		);
+
+		const extractSlice = (startMarker: string, endMarker: string): string => {
+			const start = composerSrc.indexOf(startMarker);
+			const end = composerSrc.indexOf(endMarker, start);
+			assert.ok(
+				start >= 0 && end > start,
+				`Failed to extract slice from "${startMarker}" to "${endMarker}"`,
+			);
+			return composerSrc.slice(start, end).trim();
+		};
+
+		const storageHelpersTs = extractSlice(
+			"function syncSavedDraftRecoveryFromStorage(",
+			"export function focusInput(",
+		);
+		const dismissRestoreTs = extractSlice(
+			"function handleDismissAnonymousRecovery(): void {",
+			"async function handleCopyAnonymousRecovery(): Promise<void> {",
+		);
+		const postSendMainRoomTs = extractSlice(
+			"if (postSend.shouldClearPersistedTextDraft) {\n\t\t\tconst storedPreserved = readScopedRoomDraftRecord(",
+			"\t\tconst roomAttachKey = buildComposerScopeKey(",
+		);
+		const loginBranchTs = extractSlice(
+			'if (action.kind === "login-preserve-and-claim") {',
+			'if (action.kind === "login-load-saved") {',
+		);
+
+		const harnessTs = `
+			function createProductionHarness(env) {
+				const {
+					session,
+					storage,
+					readScopedRoomDraftRecord,
+					writeScopedRoomDraft,
+					writeScopedRoomDraftWithPreserved,
+					clearScopedPreservedRoomDraft,
+					clearScopedRoomDraft,
+					resolveSameRoomLoginDraftRecordClaim,
+					shouldClearPreservedDraftAfterSend,
+					mergeRecoveryDraftWithExisting,
+					normalizeChatDraftOwnerKey,
+					trimChatDraft,
+				} = env;
+
+				let activeUserKey = env.initialUserKey || "";
+				let effectiveRoomId = env.initialRoomId || "chat";
+				let threadRootUid = env.initialThreadRootUid || "";
+				let isThreadMode = Boolean(threadRootUid);
+				let editingMessage = null;
+				let isPreviewingMarkdown = false;
+				let domDraft = { content: "", mentionEntities: [] };
+				const inputEl = {};
+
+				const readChatComposer = () => ({
+					content: domDraft.content,
+					mentionEntities: [...domDraft.mentionEntities],
+				});
+				const applyLoadedDraft = (d) => {
+					domDraft = { content: d.content, mentionEntities: [...d.mentionEntities] };
+				};
+				const clearInput = () => {
+					domDraft = { content: "", mentionEntities: [] };
+				};
+				const setInputDraft = (d) => {
+					domDraft = { content: d.content, mentionEntities: [...d.mentionEntities] };
+					if (!editingMessage && !isThreadMode) {
+						saveRoomDraft(activeUserKey, effectiveRoomId, domDraft);
+					}
+				};
+				const usesSoftKeyboard = () => false;
+				const focusInput = () => {};
+				const tick = () => Promise.resolve();
+				const untrack = (fn) => fn();
+				const syncCurrentRoomAttachmentsCache = () => {};
+				const saveThreadDraft = () => {};
+
+				// Bind storage into the exact production helper signatures
+				const _readRec = (u, r) => readScopedRoomDraftRecord(u, r, storage);
+				const _write = (u, r, d) => writeScopedRoomDraft(u, r, d, storage);
+				const _writeWithPreserved = (u, r, d, p) =>
+					writeScopedRoomDraftWithPreserved(u, r, d, p, storage);
+				const _clearPreserved = (u, r) =>
+					clearScopedPreservedRoomDraft(u, r, storage);
+				const _clear = (u, r, _st, opts) =>
+					clearScopedRoomDraft(u, r, storage, opts);
+
+				const window = {};
+				const getActiveAnonymousRecovery = () => env.getBanner().entry ?? null;
+				const getMatchingAnonymousRecovery = () =>
+					session.findMatchingAnonymousRecovery(
+						activeUserKey,
+						effectiveRoomId,
+						threadRootUid,
+					);
+
+				// Injected production functions from ChatComposer.svelte
+				${storageHelpersTs
+					.replaceAll("readScopedRoomDraftRecord(", "_readRec(")
+					.replaceAll("writeScopedRoomDraft(", "_write(")
+					.replaceAll("clearScopedRoomDraft(", "_clear(")}
+
+				${dismissRestoreTs
+					.replaceAll("clearScopedPreservedRoomDraft(", "_clearPreserved(")
+					.replaceAll("activeAnonymousRecovery", "getActiveAnonymousRecovery()")
+					.replaceAll(
+						"matchingAnonymousRecovery",
+						"getMatchingAnonymousRecovery()",
+					)}
+
+				function runLoginPreserveAndClaim(ownerKey, roomId, liveDraft) {
+					activeUserKey = ownerKey;
+					effectiveRoomId = roomId;
+					session.currentUser = ownerKey ? { userKey: ownerKey, name: ownerKey } : null;
+					const action = {
+						kind: "login-preserve-and-claim",
+						scope: { ownerKey, roomId, threadUid: "" },
+					};
+					const isEditingNow = Boolean(editingMessage);
+					domDraft = { content: liveDraft.content, mentionEntities: [...liveDraft.mentionEntities] };
+					${loginBranchTs
+						.replaceAll("readScopedRoomDraftRecord(", "_readRec(")
+						.replaceAll(
+							"writeScopedRoomDraftWithPreserved(",
+							"_writeWithPreserved(",
+						)}
+				}
+
+				function runPostSendMainRoom(rawSentDraft) {
+					const { content: trimmed, mentionEntities } = trimChatDraft(rawSentDraft);
+					const sendSnapshot = {
+						ownerKey: activeUserKey,
+						roomId: effectiveRoomId,
+						threadUid: "",
+					};
+					const postSend = { shouldClearPersistedTextDraft: true };
+					clearInput();
+					${postSendMainRoomTs.replaceAll(
+						"readScopedRoomDraftRecord(",
+						"_readRec(",
+					)}
+				}
+
+				return {
+					getDraft: () => readChatComposer(),
+					setContext: (next) => {
+						if ("activeUserKey" in next) activeUserKey = next.activeUserKey;
+						if ("effectiveRoomId" in next) effectiveRoomId = next.effectiveRoomId;
+						if ("threadRootUid" in next) {
+							threadRootUid = next.threadRootUid;
+							isThreadMode = Boolean(threadRootUid);
+						}
+						if ("editingMessage" in next) editingMessage = next.editingMessage;
+					},
+					type: (draft) => {
+						domDraft = { content: draft.content, mentionEntities: [...draft.mentionEntities] };
+						if (!isThreadMode) saveRoomDraft(activeUserKey, effectiveRoomId, domDraft);
+					},
+					runLoginPreserveAndClaim,
+					loadRoomDraft,
+					saveRoomDraft,
+					runPostSendMainRoom,
+					handleDismissAnonymousRecovery,
+					handleRestoreAnonymousRecovery,
+				};
+			}
+		`;
+
+		const transpiled = ts.transpileModule(harnessTs, {
+			compilerOptions: {
+				target: ts.ScriptTarget.ES2022,
+				module: ts.ModuleKind.None,
+			},
+		}).outputText;
+		const createProductionHarness = new Function(
+			`${transpiled}\nreturn createProductionHarness;`,
+		)() as (env: Record<string, unknown>) => {
+			getDraft: () => { content: string; mentionEntities: unknown[] };
+			setContext: (next: Record<string, unknown>) => void;
+			type: (draft: { content: string; mentionEntities: unknown[] }) => void;
+			runLoginPreserveAndClaim: (
+				ownerKey: string,
+				roomId: string,
+				liveDraft: { content: string; mentionEntities: unknown[] },
+			) => void;
+			loadRoomDraft: (
+				ownerKey: string,
+				rId: string,
+				ignoreEditingGuard?: boolean,
+			) => void;
+			runPostSendMainRoom: (rawSentDraft: {
+				content: string;
+				mentionEntities: unknown[];
+			}) => void;
+			handleDismissAnonymousRecovery: () => void;
+			handleRestoreAnonymousRecovery: () => void;
+		};
+
+		const session = new ChatSessionStoreCtor();
+		const storage = createMemoryStorage();
+		writeScopedRoomDraft(
+			"waline:userU",
+			"chat",
+			{ content: "生产提取旧稿 S", mentionEntities: [] },
+			storage,
+		);
+
+		let bannerLayout: {
+			isThreadMode: boolean;
+			inspectorPlacement: "none" | "split" | "center" | "modal";
+			roomId: string;
+			threadUid: string;
+		} = {
+			isThreadMode: false,
+			inspectorPlacement: "none",
+			roomId: "chat",
+			threadUid: "",
+		};
+
+		const getBanner = () =>
+			resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:userU",
+				isThreadMode: bannerLayout.isThreadMode,
+				centerViewMode: "chat",
+				inspectorPlacement: bannerLayout.inspectorPlacement,
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:userU",
+					bannerLayout.roomId,
+					bannerLayout.threadUid,
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+			}) ?? { entry: null, isOriginContext: false };
+
+		const h = createProductionHarness({
+			session,
+			storage,
+			initialUserKey: "waline:userU",
+			initialRoomId: "chat",
+			initialThreadRootUid: "",
+			getBanner,
+			readScopedRoomDraftRecord,
+			writeScopedRoomDraft,
+			writeScopedRoomDraftWithPreserved,
+			clearScopedPreservedRoomDraft,
+			clearScopedRoomDraft,
+			resolveSameRoomLoginDraftRecordClaim,
+			shouldClearPreservedDraftAfterSend,
+			mergeRecoveryDraftWithExisting,
+			normalizeChatDraftOwnerKey,
+			trimChatDraft,
+		});
+
+		const g = globalThis as Record<string, unknown>;
+		const hadWindow = "window" in globalThis;
+		const origWindow = g.window;
+		g.window = {
+			setTimeout: () => 1,
+			clearTimeout: () => {},
+		};
+
+		try {
+			// Step 1: Real login-preserve-and-claim + continue typing A -> A' (P1-4)
+			h.runLoginPreserveAndClaim("waline:userU", "chat", {
+				content: "生产新稿 A",
+				mentionEntities: [],
+			});
+			h.type({ content: "生产新稿 A'", mentionEntities: [] });
+			assert.deepEqual(
+				readScopedRoomDraftRecord("waline:userU", "chat", storage),
+				{
+					draft: { content: "生产新稿 A'", mentionEntities: [] },
+					preservedDraft: { content: "生产提取旧稿 S", mentionEntities: [] },
+				},
+			);
+
+			// Step 2: Real P1-1 edit history -> cancel edit -> A' and S BOTH restored!
+			h.setContext({ editingMessage: { msgUid: "m1" } });
+			h.type({ content: "历史消息编辑中", mentionEntities: [] });
+			h.setContext({ editingMessage: null });
+			h.loadRoomDraft("waline:userU", "chat", true);
+			assert.equal(h.getDraft().content, "生产新稿 A'");
+			assert.equal(getBanner().entry?.content, "生产提取旧稿 S");
+
+			// Step 3: Real P1-2 send A' -> clears ONLY main, preserves S in both storage & session!
+			h.runPostSendMainRoom({ content: "生产新稿 A'", mentionEntities: [] });
+			assert.equal(h.getDraft().content, "");
+			assert.deepEqual(
+				readScopedRoomDraftRecord("waline:userU", "chat", storage),
+				{
+					draft: null,
+					preservedDraft: { content: "生产提取旧稿 S", mentionEntities: [] },
+				},
+			);
+			assert.equal(getBanner().entry?.content, "生产提取旧稿 S");
+
+			// Step 3b: Real handleRestoreAnonymousRecovery into empty composer restores S cleanly!
+			h.handleRestoreAnonymousRecovery();
+			assert.equal(h.getDraft().content, "生产提取旧稿 S");
+			assert.deepEqual(
+				readScopedRoomDraftRecord("waline:userU", "chat", storage),
+				{
+					draft: { content: "生产提取旧稿 S", mentionEntities: [] },
+					preservedDraft: null,
+				},
+			);
+			assert.equal(getBanner().entry, null);
+
+			// Step 4: Re-seed conflict + earlier D0, test real P1-2 equivalent-S send clears S & reveals D0!
+			session.stashAnonymousRecovery({
+				content: "生产较早匿名 D0",
+				mentionEntities: [],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:userU",
+				source: "anonymous",
+				stashedAt: 500,
+			});
+			h.runLoginPreserveAndClaim("waline:userU", "chat", {
+				content: "新输入 X",
+				mentionEntities: [],
+			});
+			assert.equal(getBanner().entry?.source, "saved-draft");
+			h.runPostSendMainRoom({
+				content: "  生产提取旧稿 S  ",
+				mentionEntities: [],
+			});
+			assert.deepEqual(
+				readScopedRoomDraftRecord("waline:userU", "chat", storage),
+				{ draft: null, preservedDraft: null },
+			);
+			assert.equal(getBanner().entry?.source, "anonymous");
+			assert.equal(getBanner().entry?.content, "生产较早匿名 D0");
+			h.handleDismissAnonymousRecovery();
+			assert.equal(getBanner().entry, null);
+
+			// Step 5: Real P1-1 edit-mode dismiss + P1-3 dismiss from mobile modal thread!
+			writeScopedRoomDraft(
+				"waline:userU",
+				"chat",
+				{ content: "编辑态待忽略旧稿 S2", mentionEntities: [] },
+				storage,
+			);
+			h.runLoginPreserveAndClaim("waline:userU", "chat", {
+				content: "编辑态保住的 A2",
+				mentionEntities: [],
+			});
+			h.setContext({ editingMessage: { msgUid: "m2" } });
+			h.type({ content: "编辑中的历史消息文本", mentionEntities: [] });
+			h.handleDismissAnonymousRecovery();
+			h.setContext({ editingMessage: null });
+			h.loadRoomDraft("waline:userU", "chat", true);
+			assert.equal(h.getDraft().content, "编辑态保住的 A2");
+			assert.equal(getBanner().entry, null);
+
+			// Re-seed conflict for P1-3 dismiss inside mobile modal thread composer!
+			h.runLoginPreserveAndClaim("waline:userU", "chat", {
+				content: "主框持续编辑 B",
+				mentionEntities: [],
+			});
+			bannerLayout = {
+				isThreadMode: true,
+				inspectorPlacement: "modal",
+				roomId: "chat",
+				threadUid: "t_modal_1",
+			};
+			h.setContext({ threadRootUid: "t_modal_1" });
+			h.handleDismissAnonymousRecovery();
+			assert.deepEqual(
+				readScopedRoomDraftRecord("waline:userU", "chat", storage),
+				{
+					draft: { content: "主框持续编辑 B", mentionEntities: [] },
+					preservedDraft: null,
+				},
+			);
+
+			// Close thread, reload via real loadRoomDraft -> B intact, dismissed S NEVER resurrects!
+			bannerLayout = {
+				isThreadMode: false,
+				inspectorPlacement: "none",
+				roomId: "chat",
+				threadUid: "",
+			};
+			h.setContext({ threadRootUid: "" });
+			h.loadRoomDraft("waline:userU", "chat", true);
+			assert.equal(h.getDraft().content, "主框持续编辑 B");
+			assert.equal(getBanner().entry, null);
+		} finally {
+			session.dispose();
+			if (hadWindow) {
+				g.window = origWindow;
+			} else {
+				delete g.window;
+			}
+		}
 	});
 });

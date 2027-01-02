@@ -74,19 +74,20 @@ import {
 	type ChatWallpaperConfig,
 	type ChatWallpaperDisplayMode,
 	type ChatWallpaperItem,
-	clearDevPanelWallpaperPreview,
+	clearDevPanelWallpaperPreviewChecked,
 	DEFAULT_CHAT_HUE,
 	DEFAULT_CHAT_PANEL_TRANSFORM,
+	dispatchLocalDevPreviewDismissed,
 	getChatWallpaperConfig,
 	getChatWallpaperItemById,
 	getChatWallpaperItems,
 	getDefaultChatAppearance,
-	getDevPanelWallpaperBlob,
+	getDevPanelWallpaperBlobChecked,
 	getDevPreviewTransformKey,
 	isChatPanelSlot,
 	itemToPanelTransform,
 	loadChatAppearanceSettings,
-	loadDevPanelWallpaperPreviews,
+	loadDevPanelWallpaperPreviewMeta,
 	resolveSlotEffectiveTransform,
 	saveDevPanelWallpaperPreview,
 	setRuntimeChatWallpaperCatalog,
@@ -125,7 +126,15 @@ import {
 } from "@/utils/color-extract-utils";
 import { FLOATING_PANEL_CLOSE_EVENT } from "@/utils/floating-panel-utils";
 import {
+	acknowledgeCommittedChatSlotSelections,
+	acknowledgeCommittedChatTransformEdits,
+	type ChatSlotSelectionLedger,
+	type ChatTransformEditLedger,
+	clearChatItemTransformEdit,
+	clearChatSlotSelectionEdit,
 	clearPendingChatUploadSlot,
+	createChatSlotSelectionLedger,
+	createChatTransformEditLedger,
 	createPendingChatUploadState,
 	type DevChatWallpapersBaseline,
 	type DevHuePresetsBaseline,
@@ -135,7 +144,13 @@ import {
 	fetchDevHuePresetsBaseline,
 	type PendingChatUploadState,
 	reconcileChatRefreshWithLocalEdits,
+	reconcileChatSlotSelectionLedgerOnRefresh,
+	reconcileChatTransformLedgerOnRefresh,
 	reconcileSelectedWallpapersOnRefresh,
+	recordChatItemTransformEdit,
+	recordChatSlotSelectionEdit,
+	snapshotChatSlotSelectionRevisions,
+	snapshotChatTransformEditRevisions,
 } from "./displaySettingsSave";
 import PlaybackDiagnostics from "./PlaybackDiagnostics.svelte";
 
@@ -187,6 +202,7 @@ let chatThemePreset = $state<string>(DEFAULT_CHAT_THEME_PRESET);
 let chatLayoutPreset = $state<string>(DEFAULT_CHAT_LAYOUT_PRESET);
 let activeChatBgSlot = $state<ChatPanelSlot>("center");
 let devPreviewPanels = $state<Partial<Record<ChatPanelSlot, string>>>({});
+let devPreviewIds = $state<Partial<Record<ChatPanelSlot, string | null>>>({});
 let isSavingChatWallpapers = $state(false);
 let chatWallpaperSaveStatus = $state("");
 let chatBaseline = $state<DevChatWallpapersBaseline | null>(null);
@@ -195,10 +211,23 @@ let isRefreshingChatBaseline = $state(false);
 let pendingChatUploads = $state<PendingChatUploadState>(
 	createPendingChatUploadState(),
 );
-let dirtyChatSelectedSlots = new Set<ChatPanelSlot>();
+let chatTransformLedger = $state<ChatTransformEditLedger>(
+	createChatTransformEditLedger(),
+);
+let chatSlotSelectionLedger = $state<ChatSlotSelectionLedger>(
+	createChatSlotSelectionLedger(),
+);
+const previewTransformRevisions: Record<ChatPanelSlot, number> = {
+	left: 0,
+	center: 0,
+	right: 0,
+	input: 0,
+};
 let chatPendingEpoch = 0;
-let isClearingOwnCommittedPreview = false;
+let devPreviewInitAborted = false;
+const ownClearingPreviewIds: Partial<Record<ChatPanelSlot, string>> = {};
 let chatSaveStatusTimer: ReturnType<typeof setTimeout> | null = null;
+let keepChatSaveStatusSticky = false;
 let hueBaseline = $state<DevHuePresetsBaseline | null>(null);
 let hueNeedsRefresh = $state(false);
 let isRefreshingHueBaseline = $state(false);
@@ -218,6 +247,19 @@ const hasAnyDevPreview = $derived(
 
 const activeSlotHasDevPreview = $derived(
 	Boolean(isDev && devPreviewPanels[activeChatBgSlot]),
+);
+
+const isExistingItemEditLocked = $derived(
+	Boolean(isDev && !activeSlotHasDevPreview && !chatBaseline),
+);
+
+const hasDeletedItemLedgerEdits = $derived(
+	chatTransformLedger.deletedItemIds.length > 0,
+);
+
+const hasUnresolvedLocalConflicts = $derived(
+	Object.keys(chatTransformLedger.conflicts).length > 0 ||
+		Object.keys(chatSlotSelectionLedger.conflicts).length > 0,
 );
 
 const activeSelectedId = $derived(
@@ -325,15 +367,214 @@ function resolveChatWallpaperThumbSrc(wp: ChatWallpaperItem): string {
 	return wp.src;
 }
 
+function setLocalPreviewSlot(
+	slot: ChatPanelSlot,
+	marker: string,
+	previewId: string | null,
+) {
+	devPreviewPanels = {
+		...devPreviewPanels,
+		[slot]: marker,
+	};
+	devPreviewIds = {
+		...devPreviewIds,
+		[slot]: previewId,
+	};
+}
+
+function removeLocalPreviewSlot(
+	slot: ChatPanelSlot,
+	expectedPreviewId?: string | null,
+): boolean {
+	if (!devPreviewPanels[slot]) return false;
+	if (
+		expectedPreviewId !== undefined &&
+		(devPreviewIds[slot] ?? null) !== expectedPreviewId
+	) {
+		return false;
+	}
+	const nextPanels = { ...devPreviewPanels };
+	const nextIds = { ...devPreviewIds };
+	delete nextPanels[slot];
+	delete nextIds[slot];
+	devPreviewPanels = nextPanels;
+	devPreviewIds = nextIds;
+	return true;
+}
+
+function dismissLocalPreviewSlot(
+	slot: ChatPanelSlot,
+	expectedPreviewId: string | null,
+	notifyCanvas: boolean,
+) {
+	const removed = removeLocalPreviewSlot(slot, expectedPreviewId);
+	if (removed) {
+		if (notifyCanvas) {
+			dispatchLocalDevPreviewDismissed(slot, expectedPreviewId);
+		}
+		if (isChatPage) {
+			applyChatAppearanceToDocument(chatAppearance, false, devPreviewPanels);
+		}
+		requestAnimationFrame(refreshAllRangeProgress);
+	}
+}
+
+function getDirtySelectedSlotsSet(): Set<ChatPanelSlot> {
+	const set = new Set<ChatPanelSlot>();
+	for (const slot of CHAT_PANEL_SLOTS) {
+		if (chatSlotSelectionLedger.entries[slot]) {
+			set.add(slot);
+		}
+	}
+	return set;
+}
+
+function discardDeletedItemEdits() {
+	if (!isDev || chatTransformLedger.deletedItemIds.length === 0) return;
+	const toDiscard = [...chatTransformLedger.deletedItemIds];
+	let nextLedger = chatTransformLedger;
+	const nextOverrides = { ...chatAppearance.devItemTransforms };
+	let overridesChanged = false;
+	for (const itemId of toDiscard) {
+		nextLedger = clearChatItemTransformEdit(nextLedger, itemId);
+		if (Object.hasOwn(nextOverrides, itemId)) {
+			delete nextOverrides[itemId];
+			overridesChanged = true;
+		}
+	}
+	chatTransformLedger = nextLedger;
+	if (overridesChanged) {
+		updateChatSetting("devItemTransforms", nextOverrides);
+	}
+	keepChatSaveStatusSticky = false;
+	chatWallpaperSaveStatus = `已放弃远端已删除项草稿（${toDiscard.join("、")}），其余未提交编辑已保留`;
+}
+
+function acceptRemoteConflictValues() {
+	if (!isDev || !chatBaseline) return;
+	let nextTransformLedger = chatTransformLedger;
+	const nextOverrides = { ...chatAppearance.devItemTransforms };
+	let overridesChanged = false;
+	const baselineById = new Map(
+		chatBaseline.wallpapers.items.map((it) => [
+			it.id,
+			itemToPanelTransform(it),
+		]),
+	);
+
+	for (const [itemId, conflictList] of Object.entries(
+		chatTransformLedger.conflicts,
+	)) {
+		const baselineItem = chatBaseline.wallpapers.items.find(
+			(it) => it.id === itemId,
+		);
+		const remoteT = baselineById.get(itemId);
+		if (!baselineItem || !remoteT) continue;
+		const patch: Partial<ChatPanelBgTransform> = {};
+		for (const c of conflictList) {
+			(patch as Record<string, unknown>)[c.field] = remoteT[c.field];
+		}
+		nextTransformLedger = recordChatItemTransformEdit(
+			nextTransformLedger,
+			itemId,
+			baselineItem,
+			patch,
+		);
+		const remaining = nextTransformLedger.entries[itemId];
+		if (!remaining) {
+			if (Object.hasOwn(nextOverrides, itemId)) {
+				delete nextOverrides[itemId];
+				overridesChanged = true;
+			}
+		} else {
+			nextOverrides[itemId] = {
+				...remoteT,
+				...remaining.editedFields,
+			};
+			overridesChanged = true;
+		}
+	}
+	chatTransformLedger = nextTransformLedger;
+
+	let nextSlotLedger = chatSlotSelectionLedger;
+	const nextSelected = { ...chatAppearance.selectedWallpapers };
+	let selectedChanged = false;
+	for (const slot of CHAT_PANEL_SLOTS) {
+		const conflict = chatSlotSelectionLedger.conflicts[slot];
+		if (!conflict) continue;
+		nextSlotLedger = clearChatSlotSelectionEdit(nextSlotLedger, slot);
+		const remoteDefault = chatBaseline.wallpapers.defaults?.[slot] ?? "";
+		if (nextSelected[slot] !== remoteDefault) {
+			nextSelected[slot] = remoteDefault;
+			selectedChanged = true;
+		}
+	}
+	chatSlotSelectionLedger = nextSlotLedger;
+
+	if (overridesChanged || selectedChanged) {
+		chatAppearance = updateChatAppearancePreferences(
+			{
+				...(selectedChanged ? { selectedWallpapers: nextSelected } : {}),
+				...(overridesChanged ? { devItemTransforms: nextOverrides } : {}),
+			},
+			true,
+			{ current: chatAppearance, devPreviewSlots: devPreviewPanels },
+		);
+		requestAnimationFrame(refreshAllRangeProgress);
+	}
+	keepChatSaveStatusSticky = false;
+	chatWallpaperSaveStatus = "已对冲突项采用远端最新值，其余无冲突编辑已保留";
+}
+
 async function selectSlotWallpaper(itemId: string) {
 	const slot = activeChatBgSlot;
 	if (itemId && !getChatWallpaperItemById(itemId, slot)) return;
 	if (isDev) {
+		if (!devPreviewPanels[slot] && !chatBaseline) {
+			keepChatSaveStatusSticky = true;
+			chatWallpaperSaveStatus =
+				"⚠️ 配置基线尚未就绪，请等待加载完成或先点击刷新最新配置后再更改槽位";
+			return;
+		}
 		chatPendingEpoch += 1;
 		pendingChatUploads = clearPendingChatUploadSlot(pendingChatUploads, slot);
-		dirtyChatSelectedSlots.add(slot);
+		const prevSelectedId = chatAppearance.selectedWallpapers[slot] ?? "";
+		if (
+			prevSelectedId &&
+			prevSelectedId !== itemId &&
+			chatTransformLedger.deletedItemIds.includes(prevSelectedId)
+		) {
+			chatTransformLedger = clearChatItemTransformEdit(
+				chatTransformLedger,
+				prevSelectedId,
+			);
+			if (Object.hasOwn(chatAppearance.devItemTransforms, prevSelectedId)) {
+				const cleanedOverrides = { ...chatAppearance.devItemTransforms };
+				delete cleanedOverrides[prevSelectedId];
+				chatAppearance = updateChatAppearancePreferences(
+					{ devItemTransforms: cleanedOverrides },
+					true,
+					{ current: chatAppearance, devPreviewSlots: devPreviewPanels },
+				);
+			}
+		}
+		if (chatBaseline) {
+			chatSlotSelectionLedger = recordChatSlotSelectionEdit(
+				chatSlotSelectionLedger,
+				slot,
+				chatBaseline.wallpapers.defaults,
+				itemId,
+				{ keepEntryEvenIfEqualToBase: isSavingChatWallpapers },
+			);
+		}
 		if (devPreviewPanels[slot]) {
-			await clearDevPanelWallpaperPreview(slot);
+			const expectedId = devPreviewIds[slot] ?? null;
+			const clearRes = await clearDevPanelWallpaperPreviewChecked(slot, {
+				expectedPreviewIds: { [slot]: expectedId },
+			});
+			const wasSkippedOrMissingInIdb =
+				!clearRes.ok || !clearRes.deletedSlots.includes(slot);
+			dismissLocalPreviewSlot(slot, expectedId, wasSkippedOrMissingInIdb);
 		}
 	}
 	const nextSelected = {
@@ -345,10 +586,50 @@ async function selectSlotWallpaper(itemId: string) {
 
 function updateActivePanelTransform(patch: Partial<ChatPanelBgTransform>) {
 	if (!isDev) return;
-	const targetKey = activeSlotHasDevPreview
-		? getDevPreviewTransformKey(activeChatBgSlot)
+	const slot = activeChatBgSlot;
+	const isPreview = activeSlotHasDevPreview;
+	const targetKey = isPreview
+		? getDevPreviewTransformKey(slot)
 		: activeSelectedId;
 	if (!targetKey) return;
+	if (isPreview) {
+		previewTransformRevisions[slot] += 1;
+	} else {
+		if (!chatBaseline) {
+			keepChatSaveStatusSticky = true;
+			chatWallpaperSaveStatus =
+				"⚠️ 配置基线尚未就绪，请等待加载完成或先点击刷新最新配置后再调整参数";
+			return;
+		}
+		const baselineItem = chatBaseline.wallpapers.items.find(
+			(it) => it.id === targetKey,
+		);
+		if (!baselineItem) {
+			keepChatSaveStatusSticky = true;
+			chatWallpaperSaveStatus =
+				"⚠️ 当前条目不在最新配置目录中，请先刷新最新配置或重选图片";
+			return;
+		}
+		chatTransformLedger = recordChatItemTransformEdit(
+			chatTransformLedger,
+			targetKey,
+			baselineItem,
+			patch,
+			{ keepEntryEvenIfEqualToBase: isSavingChatWallpapers },
+		);
+		const updatedEntry = chatTransformLedger.entries[targetKey];
+		const nextTransforms = { ...chatAppearance.devItemTransforms };
+		if (updatedEntry) {
+			nextTransforms[targetKey] = {
+				...itemToPanelTransform(baselineItem),
+				...updatedEntry.editedFields,
+			};
+		} else {
+			delete nextTransforms[targetKey];
+		}
+		updateChatSetting("devItemTransforms", nextTransforms);
+		return;
+	}
 	const nextTransforms = {
 		...chatAppearance.devItemTransforms,
 		[targetKey]: {
@@ -367,23 +648,52 @@ function setActivePanelMode(mode: ChatWallpaperDisplayMode) {
 }
 
 function toggleActivePanelBlur() {
+	if (activeSlotHasDevPreview) {
+		const cur = activePanelTransform;
+		if (cur.blurEnabled) {
+			updateActivePanelTransform({ blurEnabled: false });
+		} else {
+			updateActivePanelTransform({
+				blurEnabled: true,
+				blur: cur.blur > 0 ? cur.blur : DEFAULT_CHAT_PANEL_TRANSFORM.blur,
+			});
+		}
+		return;
+	}
+
 	const cur = activePanelTransform;
 	if (cur.blurEnabled) {
 		updateActivePanelTransform({ blurEnabled: false });
+		return;
+	}
+	// R06 A-3：开启模糊时只参考账本或远端权威基线的 blur，绝不从无基线旧 localStorage 抄出陈旧 blur 覆写远端
+	const baselineItem = chatBaseline?.wallpapers.items.find(
+		(it) => it.id === activeSelectedId,
+	);
+	const authoritativeBlur =
+		chatTransformLedger.entries[activeSelectedId]?.editedFields.blur ??
+		(baselineItem ? itemToPanelTransform(baselineItem).blur : 0);
+	if (authoritativeBlur > 0) {
+		updateActivePanelTransform({ blurEnabled: true });
 	} else {
 		updateActivePanelTransform({
 			blurEnabled: true,
-			blur: cur.blur > 0 ? cur.blur : DEFAULT_CHAT_PANEL_TRANSFORM.blur,
+			blur: DEFAULT_CHAT_PANEL_TRANSFORM.blur,
 		});
 	}
 }
 
 function resetActivePanelTransform() {
 	if (!isDev) return;
-	const key = activeSlotHasDevPreview
-		? getDevPreviewTransformKey(activeChatBgSlot)
-		: activeSelectedId;
+	const slot = activeChatBgSlot;
+	const isPreview = activeSlotHasDevPreview;
+	const key = isPreview ? getDevPreviewTransformKey(slot) : activeSelectedId;
 	if (!key) return;
+	if (isPreview) {
+		previewTransformRevisions[slot] += 1;
+	} else {
+		chatTransformLedger = clearChatItemTransformEdit(chatTransformLedger, key);
+	}
 	const nextOverrides = { ...chatAppearance.devItemTransforms };
 	delete nextOverrides[key];
 	updateChatSetting("devItemTransforms", nextOverrides);
@@ -394,12 +704,32 @@ function resetChatHue() {
 }
 
 async function resetChatBackground() {
+	if (isDev && isSavingChatWallpapers) return;
 	if (isDev) {
 		chatPendingEpoch += 1;
+		for (const slot of CHAT_PANEL_SLOTS) {
+			previewTransformRevisions[slot] += 1;
+		}
 		pendingChatUploads = createPendingChatUploadState();
-		dirtyChatSelectedSlots.clear();
+		chatTransformLedger = createChatTransformEditLedger();
+		chatSlotSelectionLedger = createChatSlotSelectionLedger();
 		if (hasAnyDevPreview) {
-			await clearDevPanelWallpaperPreview();
+			const expectedMap: Partial<Record<ChatPanelSlot, string | null>> = {};
+			for (const slot of CHAT_PANEL_SLOTS) {
+				if (devPreviewPanels[slot]) {
+					expectedMap[slot] = devPreviewIds[slot] ?? null;
+				}
+			}
+			const clearRes = await clearDevPanelWallpaperPreviewChecked(undefined, {
+				expectedPreviewIds: expectedMap,
+			});
+			for (const slot of CHAT_PANEL_SLOTS) {
+				if (!Object.hasOwn(expectedMap, slot)) continue;
+				const expectedId = expectedMap[slot] ?? null;
+				const wasSkippedOrMissing =
+					!clearRes.ok || !clearRes.deletedSlots.includes(slot);
+				dismissLocalPreviewSlot(slot, expectedId, wasSkippedOrMissing);
+			}
 		}
 	}
 	const defaults = getDefaultChatAppearance();
@@ -461,17 +791,48 @@ async function refreshDevChatBaseline(userInitiated = false) {
 				detail: res.baseline.wallpapers,
 			}),
 		);
+		const ledgerReconciled = reconcileChatTransformLedgerOnRefresh(
+			chatTransformLedger,
+			res.baseline.wallpapers,
+		);
+		chatTransformLedger = ledgerReconciled.ledger;
+		const slotReconciled = reconcileChatSlotSelectionLedgerOnRefresh(
+			chatSlotSelectionLedger,
+			res.baseline.wallpapers,
+		);
+		chatSlotSelectionLedger = slotReconciled.ledger;
+
+		const nextOverrides = { ...chatAppearance.devItemTransforms };
+		let overridesChanged = false;
+		for (const itemId of ledgerReconciled.convergedItemIds) {
+			if (Object.hasOwn(nextOverrides, itemId)) {
+				delete nextOverrides[itemId];
+				overridesChanged = true;
+			}
+		}
+		for (const [itemId, mergedPreview] of Object.entries(
+			ledgerReconciled.previewTransformsByItemId,
+		)) {
+			nextOverrides[itemId] = mergedPreview;
+			overridesChanged = true;
+		}
+		const dirtySlotsNow = getDirtySelectedSlotsSet();
 		const reconciled = reconcileSelectedWallpapersOnRefresh({
 			prevBaseline,
 			nextBaseline: res.baseline,
 			currentSelected: chatAppearance.selectedWallpapers,
-			dirtySelectedSlots: dirtyChatSelectedSlots,
+			dirtySelectedSlots: dirtySlotsNow,
 			pendingState: pendingChatUploads,
 			userInitiated,
 		});
-		if (reconciled.changed) {
+		if (reconciled.changed || overridesChanged) {
 			chatAppearance = updateChatAppearancePreferences(
-				{ selectedWallpapers: reconciled.selectedWallpapers },
+				{
+					...(reconciled.changed
+						? { selectedWallpapers: reconciled.selectedWallpapers }
+						: {}),
+					...(overridesChanged ? { devItemTransforms: nextOverrides } : {}),
+				},
 				true,
 				{ current: chatAppearance, devPreviewSlots: devPreviewPanels },
 			);
@@ -480,15 +841,29 @@ async function refreshDevChatBaseline(userInitiated = false) {
 			const diff = reconcileChatRefreshWithLocalEdits({
 				latestWallpapers: res.baseline.wallpapers,
 				selectedWallpapers: chatAppearance.selectedWallpapers,
-				devItemTransforms: chatAppearance.devItemTransforms,
+				transformEditLedger: chatTransformLedger,
+				slotSelectionLedger: chatSlotSelectionLedger,
 				pendingState: pendingChatUploads,
 			});
-			if (
-				diff.deletedSelectedSlots.length > 0 ||
-				diff.deletedEditedItemIds.length > 0
-			) {
-				chatWallpaperSaveStatus = `⚠️ 已刷新最新配置；远端已删除项（${[...diff.deletedSelectedSlots, ...diff.deletedEditedItemIds].join("、")}），请重选或清空后再保存`;
+			const conflictLabels = [
+				...diff.fieldConflicts.map((c) => `${c.itemId}.${c.field}`),
+				...diff.slotConflicts.map((c) => `defaults.${c.slot}`),
+			];
+			const deletedLabels = [
+				...diff.deletedSelectedSlots,
+				...diff.deletedEditedItemIds,
+			];
+			if (conflictLabels.length > 0 && deletedLabels.length > 0) {
+				keepChatSaveStatusSticky = true;
+				chatWallpaperSaveStatus = `⚠️ 已刷新最新配置；存在并发冲突（${conflictLabels.join("、")}）及远端已删除项（${deletedLabels.join("、")}），请调整、采纳远端或放弃已删除草稿后再保存`;
+			} else if (conflictLabels.length > 0) {
+				keepChatSaveStatusSticky = true;
+				chatWallpaperSaveStatus = `⚠️ 已刷新最新配置；远端也修改了相同配置（${conflictLabels.join("、")}），本地草稿已保留，请重新调整/点选覆盖或点击采用远端最新值`;
+			} else if (deletedLabels.length > 0) {
+				keepChatSaveStatusSticky = true;
+				chatWallpaperSaveStatus = `⚠️ 已刷新最新配置；远端已删除项（${deletedLabels.join("、")}），请重选或点击放弃已删除项草稿后再保存`;
 			} else {
+				keepChatSaveStatusSticky = false;
 				chatWallpaperSaveStatus = "🔄 已刷新最新配置，未提交编辑已保留";
 			}
 		}
@@ -524,60 +899,151 @@ async function handleClearAllDevPreviews() {
 	if (isSavingChatWallpapers) return;
 	chatPendingEpoch += 1;
 	pendingChatUploads = createPendingChatUploadState();
-	await clearDevPanelWallpaperPreview();
+	const expectedMap: Partial<Record<ChatPanelSlot, string | null>> = {};
+	for (const slot of CHAT_PANEL_SLOTS) {
+		if (devPreviewPanels[slot]) {
+			expectedMap[slot] = devPreviewIds[slot] ?? null;
+			previewTransformRevisions[slot] += 1;
+		}
+	}
+	if (Object.keys(expectedMap).length === 0) {
+		return;
+	}
+	const clearRes = await clearDevPanelWallpaperPreviewChecked(undefined, {
+		expectedPreviewIds: expectedMap,
+	});
+	for (const slot of CHAT_PANEL_SLOTS) {
+		if (!Object.hasOwn(expectedMap, slot)) continue;
+		const expectedId = expectedMap[slot] ?? null;
+		const wasSkippedOrMissing =
+			!clearRes.ok || !clearRes.deletedSlots.includes(slot);
+		dismissLocalPreviewSlot(slot, expectedId, wasSkippedOrMissing);
+	}
 }
 
 async function saveChatWallpapersToRepo() {
 	if (!isDev || isSavingChatWallpapers || isRefreshingChatBaseline) return;
 	isSavingChatWallpapers = true;
+	keepChatSaveStatusSticky = false;
 	clearChatSaveStatusTimer();
 	chatWallpaperSaveStatus = "保存中...";
-	const saveEpoch = chatPendingEpoch;
-	const dirtySnapshot = new Set(dirtyChatSelectedSlots);
+	const submittedFieldRevisions =
+		snapshotChatTransformEditRevisions(chatTransformLedger);
+	const submittedSlotSelectionRevisions = snapshotChatSlotSelectionRevisions(
+		chatSlotSelectionLedger,
+	);
+	const submittedPreviewPanels = { ...devPreviewPanels };
+	const submittedPreviewIds = { ...devPreviewIds };
+	const submittedPreviewTransformRevisions = { ...previewTransformRevisions };
+	const ledgerSnapshot = chatTransformLedger;
+	const slotLedgerSnapshot = chatSlotSelectionLedger;
 	try {
 		const outcome = await executeSaveChatWallpapers({
 			baseline: chatBaseline,
-			devPreviewPanels,
+			devPreviewPanels: submittedPreviewPanels,
+			devPreviewIds: submittedPreviewIds,
 			selectedWallpapers: chatAppearance.selectedWallpapers,
-			dirtySelectedSlots: dirtySnapshot,
-			devItemTransforms: chatAppearance.devItemTransforms,
+			slotSelectionLedger: slotLedgerSnapshot,
+			transformEditLedger: ledgerSnapshot,
 			pendingState: pendingChatUploads,
-			getPreviewBlob: getDevPanelWallpaperBlob,
+			getPreviewBlob: getDevPanelWallpaperBlobChecked,
 			blobToDataUrl,
 			resolvePreviewTransform: (slot) =>
 				resolveSlotEffectiveTransform(slot, chatAppearance, true),
-			clearPreviewSlot: async (slot) => {
-				if (chatPendingEpoch === saveEpoch) {
-					isClearingOwnCommittedPreview = true;
-					try {
-						await clearDevPanelWallpaperPreview(slot);
-					} finally {
-						isClearingOwnCommittedPreview = false;
+			clearPreviewSlot: async (slot, expectedPreviewId) => {
+				ownClearingPreviewIds[slot] = expectedPreviewId;
+				try {
+					return await clearDevPanelWallpaperPreviewChecked(slot, {
+						expectedPreviewIds: { [slot]: expectedPreviewId },
+					});
+				} finally {
+					if (ownClearingPreviewIds[slot] === expectedPreviewId) {
+						delete ownClearingPreviewIds[slot];
 					}
 				}
 			},
 		});
-		if (chatPendingEpoch === saveEpoch) {
-			pendingChatUploads = outcome.pendingState;
-		}
 
 		if (!outcome.ok) {
+			const nextPending = createPendingChatUploadState();
+			for (const slot of CHAT_PANEL_SLOTS) {
+				if (devPreviewIds[slot] === submittedPreviewIds[slot]) {
+					const item = outcome.pendingState.uploadedItems[slot];
+					const upPid = outcome.pendingState.uploadedPreviewIds[slot];
+					if (item && upPid) {
+						nextPending.uploadedItems[slot] = { ...item };
+						nextPending.uploadedPreviewIds[slot] = upPid;
+					}
+					const retryId = outcome.pendingState.retryUploadIds[slot];
+					const retryPid = outcome.pendingState.retryPreviewIds[slot];
+					if (retryId && retryPid) {
+						nextPending.retryUploadIds[slot] = retryId;
+						nextPending.retryPreviewIds[slot] = retryPid;
+					}
+				}
+			}
+			pendingChatUploads = nextPending;
 			chatNeedsRefresh =
 				outcome.kind === "conflict" ||
 				outcome.kind === "missing-baseline" ||
 				outcome.kind === "network-or-timeout";
+			keepChatSaveStatusSticky = true;
 			chatWallpaperSaveStatus = `⚠️ ${outcome.error}`;
 			return;
 		}
+
+		// 成功落盘：保留本页在途期间已替换的新预览暂留项，清除已提交槽位的旧暂留项
+		const remainingPending = createPendingChatUploadState();
+		for (const slot of CHAT_PANEL_SLOTS) {
+			const curPid = devPreviewIds[slot];
+			if (curPid !== undefined && curPid !== submittedPreviewIds[slot]) {
+				const item = pendingChatUploads.uploadedItems[slot];
+				const upPid = pendingChatUploads.uploadedPreviewIds[slot];
+				if (item && upPid) {
+					remainingPending.uploadedItems[slot] = { ...item };
+					remainingPending.uploadedPreviewIds[slot] = upPid;
+				}
+				const retryId = pendingChatUploads.retryUploadIds[slot];
+				const retryPid = pendingChatUploads.retryPreviewIds[slot];
+				if (retryId && retryPid) {
+					remainingPending.retryUploadIds[slot] = retryId;
+					remainingPending.retryPreviewIds[slot] = retryPid;
+				}
+			}
+		}
+		pendingChatUploads = remainingPending;
 
 		chatBaseline = {
 			version: outcome.version,
 			wallpapers: outcome.wallpapers,
 		};
 		chatNeedsRefresh = false;
-		if (chatPendingEpoch === saveEpoch) {
-			dirtyChatSelectedSlots.clear();
-		}
+
+		// 1. 先按版本号清理本次已确认提交的字段编辑与槽位选择
+		const ackedTransformLedger = acknowledgeCommittedChatTransformEdits(
+			chatTransformLedger,
+			submittedFieldRevisions,
+			outcome.wallpapers,
+		);
+		const ackedSlotLedger = acknowledgeCommittedChatSlotSelections(
+			chatSlotSelectionLedger,
+			submittedSlotSelectionRevisions,
+			outcome.wallpapers,
+		);
+
+		// 2. R06 A-1 (P0)：保存成功推进基线（含 merged:true）后，立即对所有剩余未提交编辑与槽位选择执行统一三路对账，
+		// 彻底杜绝在途新增编辑在下一次保存时静默覆盖他方已合并的修改
+		const postSaveTransformReconciled = reconcileChatTransformLedgerOnRefresh(
+			ackedTransformLedger,
+			outcome.wallpapers,
+		);
+		chatTransformLedger = postSaveTransformReconciled.ledger;
+		const postSaveSlotReconciled = reconcileChatSlotSelectionLedgerOnRefresh(
+			ackedSlotLedger,
+			outcome.wallpapers,
+		);
+		chatSlotSelectionLedger = postSaveSlotReconciled.ledger;
+
 		setRuntimeChatWallpaperCatalog(outcome.wallpapers);
 		chatCatalog = outcome.wallpapers;
 		window.dispatchEvent(
@@ -585,27 +1051,82 @@ async function saveChatWallpapersToRepo() {
 				detail: outcome.wallpapers,
 			}),
 		);
+
+		const committedById = new Map(
+			outcome.wallpapers.items.map((it) => [it.id, itemToPanelTransform(it)]),
+		);
 		const nextOverrides = { ...chatAppearance.devItemTransforms };
-		for (const key of outcome.clearedTransformKeys) {
-			if (chatPendingEpoch !== saveEpoch && key.startsWith("__dev__:")) {
+		for (const itemId of Object.keys(submittedFieldRevisions)) {
+			const remainingEntry = chatTransformLedger.entries[itemId];
+			if (!remainingEntry) {
+				delete nextOverrides[itemId];
+			} else {
+				const baseT = committedById.get(itemId);
+				if (baseT) {
+					nextOverrides[itemId] = {
+						...baseT,
+						...remainingEntry.editedFields,
+					};
+				}
+			}
+		}
+		for (const itemId of postSaveTransformReconciled.convergedItemIds) {
+			delete nextOverrides[itemId];
+		}
+		for (const [itemId, mergedPreview] of Object.entries(
+			postSaveTransformReconciled.previewTransformsByItemId,
+		)) {
+			nextOverrides[itemId] = mergedPreview;
+		}
+
+		// 3. R06 B-1c：绝不回扫共享 IDB 吸纳他页预览！逐槽仅清理本页已提交的旧 previewId；
+		// 若被本页自己在途替换为新图则保留新图；若因他页替换 IDB 被 CAS 跳过，仅退出本页旧图 A 展示而不碰他页 IDB
+		const warningSlots = new Set(outcome.cleanupWarnings.map((w) => w.slot));
+		const skippedSlotsSet = new Set(outcome.skippedCleanupSlots);
+		const preservedOwnNewPreviewSlots: ChatPanelSlot[] = [];
+
+		for (const binding of outcome.committedPreviewBindings) {
+			const { slot, previewId } = binding;
+			const previewKey = getDevPreviewTransformKey(slot);
+			if (warningSlots.has(slot)) {
 				continue;
 			}
-			delete nextOverrides[key];
+			const curPid = devPreviewIds[slot];
+			const stillHoldingSubmittedInThisTab = curPid === previewId;
+			const alreadyClearedInThisTab = curPid === undefined;
+			if (stillHoldingSubmittedInThisTab) {
+				dismissLocalPreviewSlot(slot, previewId, skippedSlotsSet.has(slot));
+				if (
+					previewTransformRevisions[slot] ===
+					submittedPreviewTransformRevisions[slot]
+				) {
+					delete nextOverrides[previewKey];
+				}
+			} else if (alreadyClearedInThisTab) {
+				if (
+					previewTransformRevisions[slot] ===
+					submittedPreviewTransformRevisions[slot]
+				) {
+					delete nextOverrides[previewKey];
+				}
+			} else {
+				// 本页自己在途换成了新图（curPid !== previewId && curPid !== undefined）
+				preservedOwnNewPreviewSlots.push(slot);
+			}
 		}
-		const nextSelectedToApply =
-			chatPendingEpoch === saveEpoch
-				? outcome.nextSelected
-				: reconcileSelectedWallpapersOnRefresh({
-						prevBaseline: null,
-						nextBaseline: {
-							version: outcome.version,
-							wallpapers: outcome.wallpapers,
-						},
-						currentSelected: chatAppearance.selectedWallpapers,
-						dirtySelectedSlots: dirtyChatSelectedSlots,
-						pendingState: pendingChatUploads,
-						userInitiated: false,
-					}).selectedWallpapers;
+
+		// 4. R06 A-6：逐槽回刷权威 defaults，未在途重新改选的槽位（含本次刚保存成功的新图槽与他页合并槽）
+		// 直接回刷服务端 outcome.nextSelected[slot]，仅保留本页在途新改选槽位的选择
+		const nextSelectedToApply: Record<ChatPanelSlot, string> = {
+			...outcome.nextSelected,
+		};
+		for (const slot of CHAT_PANEL_SLOTS) {
+			const pendingSlotEdit = chatSlotSelectionLedger.entries[slot];
+			if (pendingSlotEdit) {
+				nextSelectedToApply[slot] = pendingSlotEdit.selectedItemId;
+			}
+		}
+
 		chatAppearance = updateChatAppearancePreferences(
 			{
 				selectedWallpapers: nextSelectedToApply,
@@ -614,24 +1135,65 @@ async function saveChatWallpapersToRepo() {
 			true,
 			{
 				current: chatAppearance,
-				devPreviewSlots: chatPendingEpoch === saveEpoch ? {} : devPreviewPanels,
+				devPreviewSlots: devPreviewPanels,
 			},
 		);
-		chatWallpaperSaveStatus = outcome.merged
-			? "✅ 已无冲突合并并保存到仓库配置"
-			: "✅ 已保存到仓库配置";
+
+		const postSaveConflictLabels = [
+			...postSaveTransformReconciled.fieldConflicts.map(
+				(c) => `${c.itemId}.${c.field}`,
+			),
+			...postSaveSlotReconciled.slotConflicts.map((c) => `defaults.${c.slot}`),
+		];
+		const postSaveDeletedLabels =
+			postSaveTransformReconciled.deletedEditedItemIds;
+
+		if (outcome.cleanupWarnings.length > 0) {
+			const warnSummary = outcome.cleanupWarnings
+				.map((w) => `${w.slot}(${w.error})`)
+				.join("；");
+			keepChatSaveStatusSticky = true;
+			chatWallpaperSaveStatus = `⚠️ 配置已保存到仓库，但本地预览清理失败：${warnSummary}，请稍后手动清除预览`;
+		} else if (
+			postSaveConflictLabels.length > 0 ||
+			postSaveDeletedLabels.length > 0
+		) {
+			keepChatSaveStatusSticky = true;
+			const parts: string[] = [];
+			if (postSaveConflictLabels.length > 0) {
+				parts.push(
+					`在途编辑与合并结果存在冲突（${postSaveConflictLabels.join("、")}）`,
+				);
+			}
+			if (postSaveDeletedLabels.length > 0) {
+				parts.push(`远端已删除项（${postSaveDeletedLabels.join("、")}）`);
+			}
+			chatWallpaperSaveStatus = `⚠️ 本次提交已保存，但${parts.join("且")}，请确认冲突后再继续保存`;
+		} else if (preservedOwnNewPreviewSlots.length > 0) {
+			keepChatSaveStatusSticky = false;
+			chatWallpaperSaveStatus =
+				"✅ 配置已保存到仓库（保存期间替换的新预览已保留）";
+		} else {
+			keepChatSaveStatusSticky = false;
+			chatWallpaperSaveStatus = outcome.merged
+				? "✅ 已无冲突合并并保存到仓库配置"
+				: "✅ 已保存到仓库配置";
+		}
 	} catch (err) {
 		console.error("saveChatWallpapersToRepo error:", err);
 		chatNeedsRefresh = true;
+		keepChatSaveStatusSticky = true;
 		chatWallpaperSaveStatus =
 			"⚠️ 保存失败或状态未确认，未提交修改已保留，请先刷新最新配置核对";
 	} finally {
 		isSavingChatWallpapers = false;
-		if (!chatNeedsRefresh) {
+		if (!chatNeedsRefresh && !keepChatSaveStatusSticky) {
 			clearChatSaveStatusTimer();
 			chatSaveStatusTimer = setTimeout(() => {
 				chatSaveStatusTimer = null;
-				if (!chatNeedsRefresh) chatWallpaperSaveStatus = "";
+				if (!chatNeedsRefresh && !keepChatSaveStatusSticky) {
+					chatWallpaperSaveStatus = "";
+				}
 			}, 3500);
 		}
 	}
@@ -664,8 +1226,15 @@ async function handlePickDevPanelWallpaper(slot: ChatPanelSlot, e: Event) {
 	input.value = "";
 	if (isSavingChatWallpapers || !file?.type.startsWith("image/")) return;
 	chatPendingEpoch += 1;
+	previewTransformRevisions[slot] += 1;
 	pendingChatUploads = clearPendingChatUploadSlot(pendingChatUploads, slot);
-	await saveDevPanelWallpaperPreview(slot, file);
+	try {
+		await saveDevPanelWallpaperPreview(slot, file);
+	} catch (err) {
+		clearChatSaveStatusTimer();
+		keepChatSaveStatusSticky = true;
+		chatWallpaperSaveStatus = `⚠️ ${err instanceof Error ? err.message : "保存本地预览失败"}`;
+	}
 }
 
 function parseWallpaperOptions(): {
@@ -1573,39 +2142,93 @@ onMount(() => {
 		if (!isDev) return;
 		const ce = event as CustomEvent<{
 			slot?: ChatPanelSlot | "all";
+			url?: string;
 			cleared?: boolean;
+			previewId?: string | null;
+			localOnly?: boolean;
 		}>;
-		if (!isClearingOwnCommittedPreview) {
-			if (ce.detail?.slot === "all") {
-				chatPendingEpoch += 1;
-				pendingChatUploads = createPendingChatUploadState();
-			} else if (isChatPanelSlot(ce.detail?.slot)) {
-				chatPendingEpoch += 1;
-				pendingChatUploads = clearPendingChatUploadSlot(
-					pendingChatUploads,
-					ce.detail.slot,
-				);
-				if (!ce.detail?.cleared) {
-					activeChatBgSlot = ce.detail.slot;
+		const evSlot = ce.detail?.slot;
+		const hasDetailPreviewId =
+			ce.detail !== null &&
+			typeof ce.detail === "object" &&
+			Object.hasOwn(ce.detail, "previewId");
+		const isOwnCommittedClear =
+			Boolean(ce.detail?.cleared) &&
+			isChatPanelSlot(evSlot) &&
+			typeof ce.detail?.previewId === "string" &&
+			ownClearingPreviewIds[evSlot] === ce.detail.previewId;
+
+		if (ce.detail?.cleared) {
+			if (!isOwnCommittedClear) {
+				if (evSlot === "all") {
+					chatPendingEpoch += 1;
+					pendingChatUploads = createPendingChatUploadState();
+				} else if (isChatPanelSlot(evSlot)) {
+					chatPendingEpoch += 1;
+					previewTransformRevisions[evSlot] += 1;
+					pendingChatUploads = clearPendingChatUploadSlot(
+						pendingChatUploads,
+						evSlot,
+					);
 				}
 			}
-		}
-		void loadDevPanelWallpaperPreviews().then((loaded) => {
-			devPreviewPanels = loaded;
-			if (isChatPage) {
-				applyChatAppearanceToDocument(chatAppearance, false, loaded);
+			if (evSlot === "all" || !evSlot) {
+				devPreviewPanels = {};
+				devPreviewIds = {};
+			} else if (isChatPanelSlot(evSlot)) {
+				removeLocalPreviewSlot(
+					evSlot,
+					hasDetailPreviewId ? (ce.detail.previewId ?? null) : undefined,
+				);
 			}
-			requestAnimationFrame(refreshAllRangeProgress);
-		});
+		} else if (isChatPanelSlot(evSlot)) {
+			// R06 B-1 & P2-1：严格按单槽事件增量同步，绝不回扫共享 IDB 吸纳其他标签页的预览身份
+			chatPendingEpoch += 1;
+			previewTransformRevisions[evSlot] += 1;
+			pendingChatUploads = clearPendingChatUploadSlot(
+				pendingChatUploads,
+				evSlot,
+			);
+			activeChatBgSlot = evSlot;
+			setLocalPreviewSlot(
+				evSlot,
+				ce.detail?.url || "dev-preview",
+				typeof ce.detail?.previewId === "string" ? ce.detail.previewId : null,
+			);
+		}
+
+		if (isChatPage) {
+			applyChatAppearanceToDocument(chatAppearance, false, devPreviewPanels);
+		}
+		requestAnimationFrame(refreshAllRangeProgress);
 	};
 
 	if (isDev) {
 		void refreshDevHueBaseline(false);
 		void refreshDevChatBaseline(false);
-		void loadDevPanelWallpaperPreviews().then((loaded) => {
-			devPreviewPanels = loaded;
-			if (isChatPage && Object.keys(loaded).length > 0) {
-				applyChatAppearanceToDocument(chatAppearance, false, loaded);
+		devPreviewInitAborted = false;
+		void loadDevPanelWallpaperPreviewMeta().then((metaMap) => {
+			if (devPreviewInitAborted) return;
+			const nextPanels = { ...devPreviewPanels };
+			const nextIds = { ...devPreviewIds };
+			let changed = false;
+			for (const slot of CHAT_PANEL_SLOTS) {
+				// 仅在首次挂载且本页尚未通过事件写入该槽时初始化，绝不覆写较新的本页状态
+				if (nextPanels[slot]) continue;
+				const meta = metaMap[slot];
+				if (meta) {
+					nextPanels[slot] = "idb-preview";
+					nextIds[slot] = meta.previewId;
+					changed = true;
+				}
+			}
+			if (changed) {
+				devPreviewPanels = nextPanels;
+				devPreviewIds = nextIds;
+				if (isChatPage) {
+					applyChatAppearanceToDocument(chatAppearance, false, nextPanels);
+				}
+				requestAnimationFrame(refreshAllRangeProgress);
 			}
 		});
 		window.addEventListener("chat-bg-preview-change", handleDevBgPreviewSync);
@@ -1747,6 +2370,7 @@ onMount(() => {
 		);
 		window.removeEventListener(SITE_SETTINGS_SCOPE_EVENT, handleSettingsScope);
 		if (isDev) {
+			devPreviewInitAborted = true;
 			clearChatSaveStatusTimer();
 			clearHueSaveStatusTimer();
 			window.removeEventListener(
@@ -2165,7 +2789,8 @@ $effect(() => {
 						<div class="grid grid-cols-3 gap-1.5">
 							<button
 								type="button"
-								class="rounded-md border p-1.5 flex flex-col items-center justify-center gap-1 min-h-[3.6rem] text-[10px] font-medium cursor-pointer transition-all
+								disabled={isExistingItemEditLocked}
+								class="rounded-md border p-1.5 flex flex-col items-center justify-center gap-1 min-h-[3.6rem] text-[10px] font-medium cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed
 									{!activeSlotHasDevPreview && activeSelectedId === ''
 										? 'border-(--primary) bg-(--btn-regular-bg-hover) text-(--primary) font-semibold'
 										: 'border-black/10 dark:border-white/10 bg-(--btn-regular-bg) text-(--btn-content) opacity-75 hover:opacity-100'}"
@@ -2179,7 +2804,8 @@ $effect(() => {
 								{@const isSelected = !activeSlotHasDevPreview && activeSelectedId === wp.id}
 								<button
 									type="button"
-									class="rounded-md border overflow-hidden flex flex-col text-left cursor-pointer transition-all
+									disabled={isExistingItemEditLocked}
+									class="rounded-md border overflow-hidden flex flex-col text-left cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed
 										{isSelected
 											? 'border-(--primary) ring-1 ring-(--primary) bg-(--btn-regular-bg-hover)'
 											: 'border-black/10 dark:border-white/10 bg-(--btn-regular-bg) opacity-85 hover:opacity-100'}"
@@ -2219,13 +2845,16 @@ $effect(() => {
 								<span class="truncate">
 									参数调校：{activeSlotHasDevPreview ? "本地拖拽预览图" : activePresetItem?.name}
 								</span>
-								<span class="text-[10px] text-(--primary) shrink-0">仅本地可改</span>
+								<span class="text-[10px] text-(--primary) shrink-0">
+									{isExistingItemEditLocked ? "配置基线加载中…" : "仅本地可改"}
+								</span>
 							</div>
 
 							<div class="grid grid-cols-2 gap-1">
 								<button
 									type="button"
-									class="btn-regular rounded py-1 px-1.5 text-[11px] font-medium cursor-pointer transition-all"
+									disabled={isExistingItemEditLocked}
+									class="btn-regular rounded py-1 px-1.5 text-[11px] font-medium cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
 									class:opacity-65={activePanelTransform.mode !== "wallpaper"}
 									class:bg-(--btn-regular-bg-hover)={activePanelTransform.mode === "wallpaper"}
 									class:text-(--primary)={activePanelTransform.mode === "wallpaper"}
@@ -2236,7 +2865,8 @@ $effect(() => {
 								</button>
 								<button
 									type="button"
-									class="btn-regular rounded py-1 px-1.5 text-[11px] font-medium cursor-pointer transition-all"
+									disabled={isExistingItemEditLocked}
+									class="btn-regular rounded py-1 px-1.5 text-[11px] font-medium cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
 									class:opacity-65={activePanelTransform.mode !== "sticker"}
 									class:bg-(--btn-regular-bg-hover)={activePanelTransform.mode === "sticker"}
 									class:text-(--primary)={activePanelTransform.mode === "sticker"}
@@ -2258,9 +2888,10 @@ $effect(() => {
 									min="5"
 									max="100"
 									step="1"
+									disabled={isExistingItemEditLocked}
 									value={Math.round(activePanelTransform.opacity * 100)}
 									oninput={(e) => updateActivePanelTransform({ opacity: Number((e.currentTarget as HTMLInputElement).value) / 100 })}
-									class="slider w-full overlay-slider"
+									class="slider w-full overlay-slider disabled:opacity-50"
 								/>
 							</div>
 
@@ -2275,9 +2906,10 @@ $effect(() => {
 									min="15"
 									max="350"
 									step="1"
+									disabled={isExistingItemEditLocked}
 									value={Math.round(activePanelTransform.scale * 100)}
 									oninput={(e) => updateActivePanelTransform({ scale: Number((e.currentTarget as HTMLInputElement).value) / 100 })}
-									class="slider w-full overlay-slider"
+									class="slider w-full overlay-slider disabled:opacity-50"
 								/>
 							</div>
 
@@ -2293,9 +2925,10 @@ $effect(() => {
 										min="-200"
 										max="200"
 										step="1"
+										disabled={isExistingItemEditLocked}
 										value={activePanelTransform.offsetX}
 										oninput={(e) => updateActivePanelTransform({ offsetX: Number((e.currentTarget as HTMLInputElement).value) })}
-										class="slider w-full overlay-slider"
+										class="slider w-full overlay-slider disabled:opacity-50"
 									/>
 								</div>
 
@@ -2310,16 +2943,18 @@ $effect(() => {
 										min="-200"
 										max="200"
 										step="1"
+										disabled={isExistingItemEditLocked}
 										value={activePanelTransform.offsetY}
 										oninput={(e) => updateActivePanelTransform({ offsetY: Number((e.currentTarget as HTMLInputElement).value) })}
-										class="slider w-full overlay-slider"
+										class="slider w-full overlay-slider disabled:opacity-50"
 									/>
 								</div>
 							</div>
 
 							<button
 								type="button"
-								class="w-full btn-regular rounded-md py-1.5 px-2.5 flex items-center gap-2 text-left active:scale-95 transition-all cursor-pointer"
+								disabled={isExistingItemEditLocked}
+								class="w-full btn-regular rounded-md py-1.5 px-2.5 flex items-center gap-2 text-left active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
 								class:bg-(--btn-regular-bg-hover)={activePanelTransform.blurEnabled}
 								onclick={toggleActivePanelBlur}
 							>
@@ -2350,12 +2985,13 @@ $effect(() => {
 									min="0"
 									max="30"
 									step="0.5"
+									disabled={isExistingItemEditLocked}
 									value={activePanelTransform.blur}
 									oninput={(e) => {
 										const val = Number((e.currentTarget as HTMLInputElement).value);
 										updateActivePanelTransform({ blur: val, blurEnabled: val > 0 });
 									}}
-									class="slider w-full overlay-slider"
+									class="slider w-full overlay-slider disabled:opacity-50"
 								/>
 							</div>
 							{/if}
@@ -2400,6 +3036,30 @@ $effect(() => {
 								</button>
 								{/if}
 							</div>
+							{#if hasDeletedItemLedgerEdits || hasUnresolvedLocalConflicts}
+								<div class="flex flex-wrap gap-1.5 justify-center">
+									{#if hasDeletedItemLedgerEdits}
+										<button
+											type="button"
+											disabled={isSavingChatWallpapers}
+											class="btn-regular rounded px-2 py-1 text-[10px] font-medium text-(--btn-content) hover:text-(--primary) cursor-pointer disabled:opacity-50"
+											onclick={discardDeletedItemEdits}
+										>
+											放弃已删除项草稿
+										</button>
+									{/if}
+									{#if hasUnresolvedLocalConflicts}
+										<button
+											type="button"
+											disabled={isSavingChatWallpapers || !chatBaseline}
+											class="btn-regular rounded px-2 py-1 text-[10px] font-medium text-(--btn-content) hover:text-(--primary) cursor-pointer disabled:opacity-50"
+											onclick={acceptRemoteConflictValues}
+										>
+											采用远端最新值
+										</button>
+									{/if}
+								</div>
+							{/if}
 							{#if chatWallpaperSaveStatus}
 								<div class="text-[11px] text-center text-(--primary) font-medium">
 									{chatWallpaperSaveStatus}

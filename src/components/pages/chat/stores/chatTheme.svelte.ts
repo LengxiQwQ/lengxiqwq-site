@@ -4,7 +4,7 @@ import {
 	type ChatWallpaperConfig,
 	isChatPanelSlot,
 	loadChatAppearanceSettings,
-	loadDevPanelWallpaperPreviews,
+	loadDevPanelWallpaperPreviewEntries,
 	resolveSlotWallpaperSrc,
 	saveDevPanelWallpaperPreview,
 	setRuntimeChatWallpaperCatalog,
@@ -85,6 +85,8 @@ export class ChatThemeStore {
 		left: 0,
 		right: 0,
 	};
+	private devPanelPreviewIds: Partial<Record<ChatPanelSlot, string | null>> =
+		{};
 	private preloadedImageUrls: Set<string> = new Set();
 	private destroyed = false;
 
@@ -251,12 +253,18 @@ export class ChatThemeStore {
 			notify?.("请拖入图片文件以预览面板壁纸");
 			return;
 		}
-		await saveDevPanelWallpaperPreview(slot, imageFile);
-		notify?.(
-			slot === "left"
-				? `已更新左侧面板壁纸预览：${imageFile.name}`
-				: `已更新右侧面板壁纸预览：${imageFile.name}`,
-		);
+		try {
+			await saveDevPanelWallpaperPreview(slot, imageFile);
+			notify?.(
+				slot === "left"
+					? `已更新左侧面板壁纸预览：${imageFile.name}`
+					: `已更新右侧面板壁纸预览：${imageFile.name}`,
+			);
+		} catch (err) {
+			notify?.(
+				`保存${slot === "left" ? "左侧" : "右侧"}面板壁纸预览失败：${err instanceof Error ? err.message : "本地存储不可用"}`,
+			);
+		}
 	}
 
 	attachListeners(): () => void {
@@ -287,6 +295,7 @@ export class ChatThemeStore {
 				slot?: ChatPanelSlot | "all";
 				url?: string;
 				cleared?: boolean;
+				previewId?: string | null;
 			}>;
 			const slot = ce.detail?.slot;
 			if (ce.detail?.cleared) {
@@ -295,13 +304,25 @@ export class ChatThemeStore {
 						if (oldUrl?.startsWith("blob:")) URL.revokeObjectURL(oldUrl);
 					}
 					this.devPanelPreviews = {};
+					this.devPanelPreviewIds = {};
 					this.resetFailedPanelBg();
-				} else {
+				} else if (isChatPanelSlot(slot)) {
+					const hasExpectedId =
+						ce.detail !== null &&
+						typeof ce.detail === "object" &&
+						Object.hasOwn(ce.detail, "previewId");
+					if (
+						hasExpectedId &&
+						this.devPanelPreviewIds[slot] !== (ce.detail.previewId ?? null)
+					) {
+						return;
+					}
 					const oldUrl = this.devPanelPreviews[slot];
 					if (oldUrl?.startsWith("blob:")) URL.revokeObjectURL(oldUrl);
 					const next = { ...this.devPanelPreviews };
 					delete next[slot];
 					this.devPanelPreviews = next;
+					delete this.devPanelPreviewIds[slot];
 					this.failedPanelBg = { ...this.failedPanelBg, [slot]: false };
 				}
 				return;
@@ -315,6 +336,8 @@ export class ChatThemeStore {
 					...this.devPanelPreviews,
 					[slot]: ce.detail.url,
 				};
+				this.devPanelPreviewIds[slot] =
+					typeof ce.detail.previewId === "string" ? ce.detail.previewId : null;
 				this.failedPanelBg = { ...this.failedPanelBg, [slot]: false };
 			}
 		};
@@ -361,9 +384,28 @@ export class ChatThemeStore {
 		);
 
 		if (import.meta.env.DEV) {
-			void loadDevPanelWallpaperPreviews().then((loaded) => {
-				if (!this.destroyed && Object.keys(loaded).length > 0) {
-					this.devPanelPreviews = loaded;
+			void loadDevPanelWallpaperPreviewEntries().then((entries) => {
+				if (this.destroyed) {
+					for (const entry of Object.values(entries)) {
+						if (entry?.url?.startsWith("blob:")) URL.revokeObjectURL(entry.url);
+					}
+					return;
+				}
+				const nextUrls: Partial<Record<ChatPanelSlot, string>> = {};
+				const nextIds: Partial<Record<ChatPanelSlot, string | null>> = {};
+				for (const entry of Object.values(entries)) {
+					if (!entry) continue;
+					// 若挂载期间本页已通过事件设置过该槽，保留更新的本页预览不覆写
+					if (this.devPanelPreviews[entry.slot]) {
+						if (entry.url.startsWith("blob:")) URL.revokeObjectURL(entry.url);
+						continue;
+					}
+					nextUrls[entry.slot] = entry.url;
+					nextIds[entry.slot] = entry.previewId;
+				}
+				if (Object.keys(nextUrls).length > 0) {
+					this.devPanelPreviews = { ...this.devPanelPreviews, ...nextUrls };
+					this.devPanelPreviewIds = { ...this.devPanelPreviewIds, ...nextIds };
 					this.resetFailedPanelBg();
 				}
 			});

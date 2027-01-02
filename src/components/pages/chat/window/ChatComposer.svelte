@@ -86,24 +86,30 @@ import {
 	buildThreadScopeKey,
 	type ChatComposerMutationSnapshot,
 	type ChatComposerScope,
+	type ClearScopedRoomDraftOptions,
 	type ComposerThreadContextSnapshot,
+	clearScopedPreservedRoomDraft,
 	clearScopedRoomDraft,
 	createPendingAttachmentLocalId,
 	createTextDraftRevisionState,
 	hasComposerDraftContent,
+	hasEffectiveChatDraftText,
 	type InflightSendBatch,
 	isComposerMutationSnapshotCurrent,
 	mergeRecoveryDraftWithExisting,
 	normalizeChatDraftOwnerKey,
 	purgeAllOwnerScopedCaches,
-	readScopedRoomDraft,
+	readScopedRoomDraftRecord,
 	reconcilePostSendComposerState,
 	resolveComposerAnonymousRecoveryBanner,
 	resolveComposerScopeTransition,
+	resolveSameRoomLoginDraftRecordClaim,
 	shouldCancelInflightSendBatch,
+	shouldClearPreservedDraftAfterSend,
 	syncTextDraftSignatureWithoutBump,
 	validateInflightSendBatch,
 	writeScopedRoomDraft,
+	writeScopedRoomDraftWithPreserved,
 } from "./chatDraftScope";
 import { formatCandidateMentionName, formatOfflineTime } from "./windowHelpers";
 
@@ -351,6 +357,30 @@ function applyLoadedDraft(draft: ChatDraft): void {
 	}
 }
 
+function syncSavedDraftRecoveryFromStorage(
+	ownerKey: string,
+	rId: string,
+	preservedDraft: ChatDraft | null,
+): void {
+	if (!ownerKey || !rId) return;
+	if (preservedDraft) {
+		session.stashAnonymousRecovery({
+			content: preservedDraft.content,
+			mentionEntities: preservedDraft.mentionEntities,
+			originRoomId: rId,
+			originThreadUid: "",
+			sessionOwnerKey: ownerKey,
+			source: "saved-draft",
+		});
+		return;
+	}
+	if (session.hasUnresolvedSavedDraftRecovery(ownerKey, rId, "")) {
+		session.clearAnonymousRecoveryContext(ownerKey, rId, "", {
+			source: "saved-draft",
+		});
+	}
+}
+
 function saveRoomDraft(ownerKey: string, rId: string, draft: ChatDraft): void {
 	if (typeof window === "undefined" || !rId || editingMessage) return;
 	writeScopedRoomDraft(ownerKey, rId, draft);
@@ -362,17 +392,22 @@ function loadRoomDraft(
 	ignoreEditingGuard = false,
 ): void {
 	if (typeof window === "undefined" || !rId) return;
-	const saved = readScopedRoomDraft(ownerKey, rId);
-	if (saved) {
-		applyLoadedDraft(saved);
+	const savedRecord = readScopedRoomDraftRecord(ownerKey, rId);
+	if (savedRecord.draft) {
+		applyLoadedDraft(savedRecord.draft);
 	} else if (inputEl && (ignoreEditingGuard || !editingMessage)) {
 		clearInput();
 	}
+	syncSavedDraftRecoveryFromStorage(ownerKey, rId, savedRecord.preservedDraft);
 }
 
-function clearRoomDraft(ownerKey: string, rId: string): void {
+function clearRoomDraft(
+	ownerKey: string,
+	rId: string,
+	options?: ClearScopedRoomDraftOptions,
+): void {
 	if (typeof window === "undefined" || !rId) return;
-	clearScopedRoomDraft(ownerKey, rId);
+	clearScopedRoomDraft(ownerKey, rId, undefined, options);
 }
 
 export function focusInput(toEnd = true): void {
@@ -1347,10 +1382,11 @@ async function handleSend() {
 		isComposing = false;
 		inputEl.blur();
 	}
-	const { content: trimmed, mentionEntities } = trimChatDraft({
+	const rawSentDraft: ChatDraft = {
 		content: inputText,
-		mentionEntities: inputMentionEntities,
-	});
+		mentionEntities: [...inputMentionEntities],
+	};
+	const { content: trimmed, mentionEntities } = trimChatDraft(rawSentDraft);
 	if (!trimmed && pendingImages.length === 0) return;
 	if (!session.currentUser) {
 		session.openAuthModal();
@@ -1548,7 +1584,44 @@ async function handleSend() {
 				: null;
 	} else {
 		if (postSend.shouldClearPersistedTextDraft) {
-			clearRoomDraft(sendSnapshot.ownerKey, sendSnapshot.roomId);
+			const storedPreserved = readScopedRoomDraftRecord(
+				sendSnapshot.ownerKey,
+				sendSnapshot.roomId,
+			).preservedDraft;
+			const pendingSaved = session.findMatchingAnonymousRecovery(
+				sendSnapshot.ownerKey,
+				sendSnapshot.roomId,
+				"",
+				"saved-draft",
+			);
+			const targetSaved =
+				storedPreserved ??
+				(pendingSaved
+					? {
+							content: pendingSaved.content,
+							mentionEntities: pendingSaved.mentionEntities,
+						}
+					: null);
+			const clearPreserved = shouldClearPreservedDraftAfterSend(
+				rawSentDraft,
+				{ content: trimmed, mentionEntities },
+				targetSaved,
+			);
+			if (clearPreserved) {
+				session.clearAnonymousRecoveryContext(
+					sendSnapshot.ownerKey,
+					sendSnapshot.roomId,
+					"",
+					pendingSaved?.entryId
+						? { entryId: pendingSaved.entryId, source: "saved-draft" }
+						: { source: "saved-draft" },
+				);
+				clearRoomDraft(sendSnapshot.ownerKey, sendSnapshot.roomId, {
+					includePreserved: true,
+				});
+			} else {
+				clearRoomDraft(sendSnapshot.ownerKey, sendSnapshot.roomId);
+			}
 		}
 		const roomAttachKey = buildComposerScopeKey(
 			sendSnapshot.ownerKey,
@@ -1596,11 +1669,26 @@ function handleDismissAnonymousRecovery(): void {
 	) {
 		return;
 	}
+	const isSavedDraft = entry.source === "saved-draft";
 	session.clearAnonymousRecoveryContext(
 		activeUserKey,
 		entry.originRoomId,
 		entry.originThreadUid,
+		entry.entryId
+			? { entryId: entry.entryId, source: entry.source }
+			: { source: entry.source },
 	);
+	if (isSavedDraft && !entry.originThreadUid && activeUserKey) {
+		clearScopedPreservedRoomDraft(activeUserKey, entry.originRoomId);
+		if (
+			!isThreadMode &&
+			!editingMessage &&
+			entry.originRoomId === effectiveRoomId &&
+			inputEl
+		) {
+			saveRoomDraft(activeUserKey, effectiveRoomId, readChatComposer(inputEl));
+		}
+	}
 }
 
 function handleRestoreAnonymousRecovery(): void {
@@ -1618,6 +1706,23 @@ function handleRestoreAnonymousRecovery(): void {
 		content: entry.content,
 		mentionEntities: entry.mentionEntities,
 	});
+	// 先按精确 entryId 清除该条恢复项并清理同房 preservedDraft，再将合并结果写回输入框并落盘，
+	// 确保同上下文中更早的匿名待恢复项不被误清。
+	session.clearAnonymousRecoveryContext(
+		activeUserKey,
+		entry.originRoomId,
+		entry.originThreadUid,
+		entry.entryId
+			? { entryId: entry.entryId, source: entry.source }
+			: { source: entry.source },
+	);
+	if (
+		entry.source === "saved-draft" &&
+		!entry.originThreadUid &&
+		activeUserKey
+	) {
+		clearScopedPreservedRoomDraft(activeUserKey, entry.originRoomId);
+	}
 	const wasPreviewingMarkdown = isPreviewingMarkdown;
 	const shouldFocus = !usesSoftKeyboard();
 	if (wasPreviewingMarkdown) {
@@ -1631,16 +1736,15 @@ function handleRestoreAnonymousRecovery(): void {
 			focusInput(true);
 		});
 	}
-	session.clearAnonymousRecoveryContext(
-		activeUserKey,
-		entry.originRoomId,
-		entry.originThreadUid,
-	);
-	const draftSourceLabel = activeUserKey ? "登录前" : "切换频道前";
+	const anonymousSourceLabel = activeUserKey ? "登录前" : "切换频道前";
+	const draftSourceLabel =
+		entry.source === "saved-draft" ? "当前账号已保存" : anonymousSourceLabel;
 	session.showNotice(
 		merged.mode === "append"
 			? `已将${draftSourceLabel}草稿追加到输入框末尾`
-			: `已恢复${draftSourceLabel}未发送草稿`,
+			: entry.source === "saved-draft"
+				? `已恢复${draftSourceLabel}草稿`
+				: `已恢复${draftSourceLabel}未发送草稿`,
 		"success",
 	);
 }
@@ -1653,7 +1757,9 @@ async function handleCopyAnonymousRecovery(): Promise<void> {
 	) {
 		return;
 	}
-	const draftSourceLabel = activeUserKey ? "登录前" : "切换频道前";
+	const anonymousSourceLabel = activeUserKey ? "登录前" : "切换频道前";
+	const draftSourceLabel =
+		entry.source === "saved-draft" ? "当前账号已保存" : anonymousSourceLabel;
 	const text = entry.content;
 	try {
 		if (
@@ -1915,8 +2021,15 @@ async function handleInputBgDrop(e: DragEvent) {
 		session.showNotice("请拖入图片文件以预览输入框壁纸");
 		return;
 	}
-	await saveDevPanelWallpaperPreview("input", imageFile);
-	session.showNotice(`已更新输入框壁纸预览：${imageFile.name}`);
+	try {
+		await saveDevPanelWallpaperPreview("input", imageFile);
+		session.showNotice(`已更新输入框壁纸预览：${imageFile.name}`);
+	} catch (err) {
+		session.showNotice(
+			`保存输入框壁纸预览失败：${err instanceof Error ? err.message : "本地存储不可用"}`,
+			"error",
+		);
+	}
 }
 
 $effect(() => {
@@ -2000,7 +2113,65 @@ $effect(() => {
 					action.scope.roomId,
 					"",
 				);
-				saveRoomDraft(action.scope.ownerKey, action.scope.roomId, liveDraft);
+				const savedRecord = readScopedRoomDraftRecord(
+					action.scope.ownerKey,
+					action.scope.roomId,
+				);
+				const claimPlan = resolveSameRoomLoginDraftRecordClaim(
+					liveDraft,
+					savedRecord,
+				);
+				if (claimPlan.kind === "claim-live") {
+					writeScopedRoomDraftWithPreserved(
+						action.scope.ownerKey,
+						action.scope.roomId,
+						claimPlan.nextMainDraft,
+						claimPlan.nextPreservedDraft,
+					);
+					syncSavedDraftRecoveryFromStorage(
+						action.scope.ownerKey,
+						action.scope.roomId,
+						claimPlan.nextPreservedDraft,
+					);
+				} else if (claimPlan.kind === "load-saved-keep-attachments") {
+					if (claimPlan.shouldRewriteStorage) {
+						writeScopedRoomDraftWithPreserved(
+							action.scope.ownerKey,
+							action.scope.roomId,
+							claimPlan.loadedDraft,
+							claimPlan.nextPreservedDraft,
+						);
+					}
+					applyLoadedDraft(claimPlan.loadedDraft);
+					syncSavedDraftRecoveryFromStorage(
+						action.scope.ownerKey,
+						action.scope.roomId,
+						claimPlan.nextPreservedDraft,
+					);
+				} else {
+					for (const extraDraft of claimPlan.extraRecoveryDrafts) {
+						session.stashAnonymousRecovery({
+							content: extraDraft.content,
+							mentionEntities: extraDraft.mentionEntities,
+							originRoomId: action.scope.roomId,
+							originThreadUid: "",
+							sessionOwnerKey: action.scope.ownerKey,
+							source: "anonymous",
+							preserveExisting: true,
+						});
+					}
+					writeScopedRoomDraftWithPreserved(
+						action.scope.ownerKey,
+						action.scope.roomId,
+						claimPlan.nextMainDraft,
+						claimPlan.nextPreservedDraft,
+					);
+					syncSavedDraftRecoveryFromStorage(
+						action.scope.ownerKey,
+						action.scope.roomId,
+						claimPlan.nextPreservedDraft,
+					);
+				}
 			}
 		});
 		return;
@@ -2032,6 +2203,7 @@ $effect(() => {
 					originRoomId: action.prevScope.roomId,
 					originThreadUid: action.prevScope.threadUid,
 					sessionOwnerKey: action.nextScope.ownerKey,
+					preserveExisting: true,
 				});
 			}
 			composerEpoch += 1;
@@ -2248,6 +2420,24 @@ onMount(() => {
 					originThreadUid: lastComposerScope.threadUid,
 					sessionOwnerKey: "",
 				});
+			}
+		} else if (
+			!isThreadMode &&
+			lastComposerScope !== null &&
+			lastComposerScope.ownerKey &&
+			lastComposerScope.ownerKey === activeUserKey &&
+			!editingMessage &&
+			!hadEditingInScope
+		) {
+			const unmountDraft = inputEl
+				? readChatComposer(inputEl)
+				: { content: inputText, mentionEntities: inputMentionEntities };
+			if (hasEffectiveChatDraftText(unmountDraft)) {
+				saveRoomDraft(
+					lastComposerScope.ownerKey,
+					lastComposerScope.roomId,
+					unmountDraft,
+				);
 			}
 		}
 		composerEpoch += 1;
@@ -2510,16 +2700,24 @@ onMount(() => {
       {@const recoveryScopeHint = activeAnonymousRecovery.originThreadUid
         ? `#${originRoomLabel} 原线程`
         : `#${originRoomLabel}`}
+      {@const isSavedDraftRecovery = activeAnonymousRecovery.source === "saved-draft"}
       {@const recoveryPrefix = activeUserKey ? "登录前" : "切换频道前"}
       <div
         class="chat-reply-bar flex-wrap gap-y-1.5"
         role="status"
         aria-live="polite"
         data-chat-anonymous-recovery="true"
+        data-chat-recovery-source={activeAnonymousRecovery.source ?? "anonymous"}
       >
         <div class="chat-reply-bar-main">
           <span class="chat-reply-bar-label">
-            {#if isAnonymousRecoveryInOriginContext}
+            {#if isSavedDraftRecovery}
+              {#if isAnonymousRecoveryInOriginContext}
+                当前账号在该频道留有已保存草稿
+              {:else}
+                当前账号在原频道（{recoveryScopeHint}）留有已保存草稿
+              {/if}
+            {:else if isAnonymousRecoveryInOriginContext}
               {recoveryPrefix}留有未发送草稿
             {:else}
               {recoveryPrefix}在原频道（{recoveryScopeHint}）留有未发送草稿

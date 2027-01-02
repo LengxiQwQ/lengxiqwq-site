@@ -4,7 +4,7 @@
  * 从评论系统（Waline / Twikoo / Artalk）聚合拉取全站访客最新评论（排除站长自身）
  */
 
-import { onMount } from "svelte";
+import { onDestroy, onMount } from "svelte";
 import {
 	getCommittedPathname,
 	getCurrentPageInstanceId,
@@ -37,6 +37,58 @@ let error = $state(false);
 // 默认占位头像 SVG（纯矢量 Data URL，无额外网络开销）
 const DEFAULT_AVATAR =
 	"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2394a3b8'%3E%3Cpath d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/%3E%3C/svg%3E";
+
+// 追踪仅由本组件为当次同页点击临时添加的 data-no-swup 宏任务清理句柄（绝不触碰外部持久标记）
+const tempNoSwupTimers = new Map<
+	HTMLAnchorElement,
+	ReturnType<typeof setTimeout>
+>();
+
+function clearTempNoSwup(anchor: HTMLAnchorElement | null): void {
+	if (!anchor) return;
+	const timer = tempNoSwupTimers.get(anchor);
+	if (timer === undefined) return;
+	clearTimeout(timer);
+	tempNoSwupTimers.delete(anchor);
+	if (typeof anchor.removeAttribute === "function") {
+		anchor.removeAttribute("data-no-swup");
+	}
+}
+
+function markTempNoSwup(anchor: HTMLAnchorElement | null): void {
+	if (!anchor || typeof anchor.setAttribute !== "function") return;
+	const existingTimer = tempNoSwupTimers.get(anchor);
+	if (existingTimer !== undefined) {
+		clearTimeout(existingTimer);
+	} else if (
+		typeof anchor.hasAttribute === "function" &&
+		anchor.hasAttribute("data-no-swup")
+	) {
+		// 保留元素原本由外部设置的持久 data-no-swup，绝不接管或误删
+		return;
+	}
+	anchor.setAttribute("data-no-swup", "");
+	const timer = setTimeout(() => {
+		if (tempNoSwupTimers.get(anchor) !== timer) return;
+		tempNoSwupTimers.delete(anchor);
+		if (typeof anchor.removeAttribute === "function") {
+			anchor.removeAttribute("data-no-swup");
+		}
+	}, 0);
+	tempNoSwupTimers.set(anchor, timer);
+}
+
+function clearAllTempNoSwup(): void {
+	for (const [anchor, timer] of tempNoSwupTimers) {
+		clearTimeout(timer);
+		if (typeof anchor.removeAttribute === "function") {
+			anchor.removeAttribute("data-no-swup");
+		}
+	}
+	tempNoSwupTimers.clear();
+}
+
+onDestroy(clearAllTempNoSwup);
 
 onMount(async () => {
 	try {
@@ -95,7 +147,9 @@ function getCommentHref(entry: RecentCommentEntry): string {
 // 点击跳转拦截，支持同页面直接平滑滚动与跨页面定位保障
 function handleCommentClick(e: MouseEvent, entry: RecentCommentEntry) {
 	if (typeof window === "undefined") return;
+	const anchor = e.currentTarget as HTMLAnchorElement | null;
 	if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+		clearTempNoSwup(anchor);
 		return;
 	}
 
@@ -119,20 +173,11 @@ function handleCommentClick(e: MouseEvent, entry: RecentCommentEntry) {
 
 	if (!isSwupVisitUncommitted() && cleanTarget === currentPath) {
 		// 同一页面内点击：更新地址栏 hash，阻止浏览器原生瞬移与 Swup 4.9.2 冒泡接管
-		// （Swup 4.9.2 不检查 defaultPrevented，仅认 [data-no-swup]；同步临时标记并在微任务恢复，
-		// 既允许向 document 冒泡关闭外部浮层，又不影响后续跨页 SPA 跳转）
+		// （Swup 4.9.2 不检查 defaultPrevented，仅认 [data-no-swup]；受信任点击会在监听器之间执行
+		// microtask checkpoint，因此必须将临时标记清理推迟至宏任务，确保活到整次冒泡至 html/document
+		// 结束，既阻断 Swup 劫持又保留外部浮层点外关闭与后续跨页 SPA 跳转）
 		e.preventDefault();
-		const anchor = e.currentTarget as HTMLAnchorElement | null;
-		if (
-			anchor &&
-			typeof anchor.setAttribute === "function" &&
-			!anchor.hasAttribute("data-no-swup")
-		) {
-			anchor.setAttribute("data-no-swup", "");
-			queueMicrotask(() => {
-				anchor.removeAttribute("data-no-swup");
-			});
-		}
+		markTempNoSwup(anchor);
 		const newHash = `#${entry.id}`;
 		if (window.location.hash !== newHash) {
 			pushCommittedPageHash(newHash, {
@@ -156,6 +201,9 @@ function handleCommentClick(e: MouseEvent, entry: RecentCommentEntry) {
 				}),
 			);
 		}
+	} else {
+		// 跨页或在途未提交窗口：立即撤销本组件先前挂的临时标记，确保 Swup 正常接管 SPA 导航
+		clearTempNoSwup(anchor);
 	}
 }
 

@@ -3749,27 +3749,42 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 				"https://example.com/posts/demo/?page=2#frozen-hash",
 			);
 
-			// 2f. R-C05-B2A-HIST-R2 P1-2: runtime verification of CommentsSidebar.handleCommentClick & Waline.jumpToReplyTarget under Swup 4.9.2 ignoreVisit bubbling model
+			// 2f. R-C05-B2A-HIST-R2 P1-2 & R06 D-P1: runtime verification of CommentsSidebar.handleCommentClick & Waline.jumpToReplyTarget under Swup 4.9.2 ignoreVisit bubbling model (with real inter-listener microtask checkpoint)
 			const sidebarSrc = fs.readFileSync(
 				path.join(ROOT, "src/components/widget/CommentsSidebar.svelte"),
 				"utf8",
 			);
-			const sidebarFnStart = sidebarSrc.indexOf("function extractPathname(");
-			const sidebarFnEnd = sidebarSrc.indexOf("function handleAvatarError(");
-			assert.equal(sidebarFnStart > 0 && sidebarFnEnd > sidebarFnStart, true);
-			const sidebarJs = ts.transpileModule(
-				sidebarSrc.slice(sidebarFnStart, sidebarFnEnd),
-				{
-					compilerOptions: {
-						module: ts.ModuleKind.CommonJS,
-						target: ts.ScriptTarget.ES2022,
-					},
+			const sidebarScriptMatch = sidebarSrc.match(
+				/<script\s+lang="ts">([\s\S]*?)<\/script>/,
+			);
+			assert.ok(
+				sidebarScriptMatch,
+				'CommentsSidebar <script lang="ts"> must exist',
+			);
+			const sidebarScriptNoImports = sidebarScriptMatch[1].replace(
+				/^\s*import[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm,
+				"",
+			);
+			const sidebarJs = ts.transpileModule(sidebarScriptNoImports, {
+				compilerOptions: {
+					module: ts.ModuleKind.CommonJS,
+					target: ts.ScriptTarget.ES2022,
 				},
-			).outputText;
+			}).outputText;
 			const buildSidebarHandlers = new Function(
 				"window",
 				"sessionStorage",
 				"CustomEvent",
+				"onMount",
+				"onDestroy",
+				"$props",
+				"$state",
+				"I18nKey",
+				"i18n",
+				"getDiceBearGlassAvatar",
+				"formatRelativeTime",
+				"fetchRecentComments",
+				"url",
 				"getCommittedPathname",
 				"getCurrentPageInstanceId",
 				"isSwupVisitUncommitted",
@@ -3778,6 +3793,7 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 			);
 			const sidebarSession = new Map<string, string>();
 			const scrolledIds: string[] = [];
+			const sidebarDestroyCbs: Array<() => void> = [];
 			winObj.__scrollToWalineComment = (id: string) => {
 				scrolledIds.push(id);
 			};
@@ -3795,6 +3811,18 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 						this.detail = init?.detail;
 					}
 				},
+				() => {},
+				(cb: () => void) => {
+					sidebarDestroyCbs.push(cb);
+				},
+				() => ({ commentConfig: { type: "waline" }, limit: 5 }),
+				<T>(v: T) => v,
+				{ noComments: "noComments" },
+				(k: string) => k,
+				() => "",
+				() => "1m",
+				async () => [],
+				(p: string) => p,
 				selectionStoreMod.getCommittedPathname,
 				selectionStoreMod.getCurrentPageInstanceId,
 				selectionStoreMod.isSwupVisitUncommitted,
@@ -3816,6 +3844,7 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 					href,
 					hash,
 					hasAttribute: (k: string) => attrs.has(k),
+					getAttribute: (k: string) => attrs.get(k) ?? null,
 					setAttribute: (k: string, v: string) => attrs.set(k, v),
 					removeAttribute: (k: string) => attrs.delete(k),
 					closest: (sel: string) =>
@@ -3824,7 +3853,8 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 				return el;
 			};
 
-			// 2f-i: Same-page click on /posts/demo/?page=2 must preventDefault, push hash keeping ?page=2, and mark [data-no-swup] synchronously so Swup ignores bubble, then clean up on microtask
+			// 2f-i: Same-page click on /posts/demo/?page=2 must survive the inter-listener microtask checkpoint
+			// so Swup's documentElement delegate sees [data-no-swup], and only release on a subsequent macrotask
 			historyEntries.length = 0;
 			historyEntries.push({
 				url: "https://example.com/posts/demo/?page=2",
@@ -3865,10 +3895,14 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 				false,
 				"P1-2: same-page click preserves bubbling to document for click-outside panel dismissal",
 			);
+			// Real browsers execute a microtask checkpoint between trusted event listeners
+			// (component container listener -> documentElement delegate-it/Swup listener).
+			await Promise.resolve();
+			await Promise.resolve();
 			assert.equal(
 				swupIgnoreVisit(samePageAnchor),
 				true,
-				"P1-2: CommentsSidebar same-page click MUST synchronously satisfy Swup [data-no-swup] ignoreVisit before bubbling to documentElement",
+				"R06 D-P1: temporary [data-no-swup] MUST survive the inter-listener microtask checkpoint so Swup ignoreVisit still ignores the bubbling click",
 			);
 			assert.equal(historyEntries.length, 2);
 			assert.equal(
@@ -3876,11 +3910,11 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 				"https://example.com/posts/demo/?page=2#comment-42",
 			);
 			assert.deepEqual(scrolledIds, ["comment-42"]);
-			await Promise.resolve();
+			await new Promise((resolve) => setTimeout(resolve, 0));
 			assert.equal(
 				swupIgnoreVisit(samePageAnchor),
 				false,
-				"P1-2: temporary data-no-swup must be removed in microtask so future cross-page clicks still use Swup",
+				"R06 D-P1: temporary [data-no-swup] must be released in the next macrotask after click dispatch completes",
 			);
 
 			// 2f-ii: Cross-page click must NOT preventDefault and must NOT mark [data-no-swup]
@@ -3905,6 +3939,7 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 			);
 			assert.equal(crossPageDefaultPrevented, false);
 			assert.equal(swupIgnoreVisit(crossPageAnchor), false);
+			for (const cb of sidebarDestroyCbs) cb();
 
 			// 2f-iii: Waline.astro showReplyTargets + jumpToReplyTarget under search-drift rejection MUST block Swup link:anchor bypass via [data-no-swup]
 			assert.equal(
@@ -4208,6 +4243,627 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 			g.fetch = origFetch;
 			g.localStorage = origLocalStorage;
 			g.StorageEvent = origStorageEvent;
+			h.cleanup();
+		}
+	});
+});
+
+describe("R06 D-P1: CommentsSidebar same-page [data-no-swup] macrotask lifetime & Swup bubbling isolation", () => {
+	interface MockAnchor {
+		href: string;
+		hash: string;
+		hasAttribute: (k: string) => boolean;
+		getAttribute: (k: string) => string | null;
+		setAttribute: (k: string, v: string) => void;
+		removeAttribute: (k: string) => void;
+		closest: (sel: string) => MockAnchor | null;
+	}
+
+	function createMockAnchor(
+		href: string,
+		initialAttrs: Record<string, string> = {},
+	): MockAnchor {
+		const attrs = new Map<string, string>(Object.entries(initialAttrs));
+		const hashIdx = href.indexOf("#");
+		const el: MockAnchor = {
+			href,
+			hash: hashIdx >= 0 ? href.slice(hashIdx) : "",
+			hasAttribute: (k: string) => attrs.has(k),
+			getAttribute: (k: string) => attrs.get(k) ?? null,
+			setAttribute: (k: string, v: string) => {
+				attrs.set(k, v);
+			},
+			removeAttribute: (k: string) => {
+				attrs.delete(k);
+			},
+			closest: (sel: string) =>
+				sel === "[data-no-swup]" && attrs.has("data-no-swup") ? el : null,
+		};
+		return el;
+	}
+
+	function createCommentsSidebarRuntime(options: {
+		initialUrl: string;
+		useFakeTimers?: boolean;
+	}) {
+		const g = globalThis as Record<string, unknown>;
+		const origWindow = g.window;
+		const origDocument = g.document;
+		const origSessionStorage = g.sessionStorage;
+
+		const historyEntries: Array<{ url: string; state: unknown }> = [
+			{
+				url: options.initialUrl,
+				state: {
+					source: "swup",
+					url:
+						new URL(options.initialUrl).pathname +
+						new URL(options.initialUrl).search +
+						new URL(options.initialUrl).hash,
+					index: 1,
+				},
+			},
+		];
+		let currentHref = options.initialUrl;
+		const swupObj = {
+			currentHistoryIndex: 1,
+			location: new FakeSwupLocation(options.initialUrl),
+		};
+		const scrolledIds: string[] = [];
+		const fallbackScrollEvents: string[] = [];
+		const sessionMap = new Map<string, string>();
+		const destroyCallbacks: Array<() => void> = [];
+
+		let nextTimerId = 1;
+		const pendingTimers = new Map<number, () => void>();
+		const clearedTimerIds: number[] = [];
+
+		const setTimerFn = options.useFakeTimers
+			? (cb: () => void, _ms?: number) => {
+					const id = nextTimerId++;
+					pendingTimers.set(id, cb);
+					return id as unknown as ReturnType<typeof setTimeout>;
+				}
+			: setTimeout;
+		const clearTimerFn = options.useFakeTimers
+			? (id: ReturnType<typeof setTimeout>) => {
+					const numericId = id as unknown as number;
+					clearedTimerIds.push(numericId);
+					pendingTimers.delete(numericId);
+				}
+			: clearTimeout;
+
+		const fakeLocation = {
+			get href() {
+				return currentHref;
+			},
+			get pathname() {
+				return new URL(currentHref).pathname;
+			},
+			get search() {
+				return new URL(currentHref).search;
+			},
+			get hash() {
+				return new URL(currentHref).hash;
+			},
+		};
+
+		const fakeWindow: Record<string, unknown> = {
+			location: fakeLocation,
+			swup: swupObj,
+			history: {
+				get state() {
+					return historyEntries[historyEntries.length - 1]?.state ?? null;
+				},
+				pushState(state: unknown, _title: string, nextUrl?: string | URL) {
+					if (nextUrl) {
+						currentHref = new URL(String(nextUrl), currentHref).toString();
+					}
+					historyEntries.push({ url: currentHref, state });
+				},
+				replaceState(state: unknown, _title: string, nextUrl?: string | URL) {
+					if (nextUrl) {
+						currentHref = new URL(String(nextUrl), currentHref).toString();
+					}
+					historyEntries[historyEntries.length - 1] = {
+						url: currentHref,
+						state,
+					};
+				},
+			},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			dispatchEvent: (ev: { type?: string; detail?: { id?: string } }) => {
+				if (ev?.type === "waline:scroll-to-comment" && ev.detail?.id) {
+					fallbackScrollEvents.push(ev.detail.id);
+				}
+				return true;
+			},
+			__scrollToWalineComment: (id: string) => {
+				scrolledIds.push(id);
+			},
+		};
+
+		const fakeSessionStorage = {
+			setItem: (k: string, v: string) => sessionMap.set(k, v),
+			getItem: (k: string) => sessionMap.get(k) ?? null,
+		};
+
+		g.window = fakeWindow;
+		g.document = { documentElement: {} };
+		g.sessionStorage = fakeSessionStorage;
+
+		selectionStoreMod.getSelectionCoordinator().resetForTests();
+		const parsedInit = new URL(options.initialUrl);
+		selectionStoreMod.setCommittedPathname(
+			`${parsedInit.pathname}${parsedInit.search}`,
+		);
+
+		const sidebarSrc = fs.readFileSync(
+			path.join(ROOT, "src/components/widget/CommentsSidebar.svelte"),
+			"utf8",
+		);
+		const scriptMatch = sidebarSrc.match(
+			/<script\s+lang="ts">([\s\S]*?)<\/script>/,
+		);
+		assert.ok(scriptMatch, 'CommentsSidebar <script lang="ts"> must exist');
+		const scriptNoImports = scriptMatch[1].replace(
+			/^\s*import[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm,
+			"",
+		);
+		const transpiled = ts.transpileModule(scriptNoImports, {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+			},
+		}).outputText;
+
+		const factory = new Function(
+			"window",
+			"sessionStorage",
+			"CustomEvent",
+			"setTimeout",
+			"clearTimeout",
+			"onMount",
+			"onDestroy",
+			"$props",
+			"$state",
+			"I18nKey",
+			"i18n",
+			"getDiceBearGlassAvatar",
+			"formatRelativeTime",
+			"fetchRecentComments",
+			"url",
+			"getCommittedPathname",
+			"getCurrentPageInstanceId",
+			"isSwupVisitUncommitted",
+			"pushCommittedPageHash",
+			`${transpiled}\nreturn { handleCommentClick, getCommentHref };`,
+		);
+
+		const api = factory(
+			fakeWindow,
+			fakeSessionStorage,
+			class MockCustomEvent {
+				type: string;
+				detail: unknown;
+				constructor(type: string, init?: { detail?: unknown }) {
+					this.type = type;
+					this.detail = init?.detail;
+				}
+			},
+			setTimerFn,
+			clearTimerFn,
+			() => {},
+			(cb: () => void) => {
+				destroyCallbacks.push(cb);
+			},
+			() => ({ commentConfig: { type: "waline" }, limit: 5 }),
+			<T>(v: T) => v,
+			{ noComments: "noComments" },
+			(k: string) => k,
+			() => "",
+			() => "1m",
+			async () => [],
+			(p: string) => p,
+			selectionStoreMod.getCommittedPathname,
+			selectionStoreMod.getCurrentPageInstanceId,
+			selectionStoreMod.isSwupVisitUncommitted,
+			selectionStoreMod.pushCommittedPageHash,
+		) as {
+			handleCommentClick: (
+				e: unknown,
+				entry: { id: string; url: string },
+			) => void;
+			getCommentHref: (entry: { id: string; url: string }) => string;
+		};
+
+		const swupIgnoreVisit = (el: MockAnchor) =>
+			Boolean(el.closest("[data-no-swup]"));
+
+		// Simulates a trusted browser click dispatch chain:
+		// 1) Component listener on <a> / container -> 2) microtask checkpoint ->
+		// 3) Swup delegate-it listener on <html> -> 4) microtask checkpoint ->
+		// 5) external click-outside dismissal listener on document
+		async function dispatchTrustedBubbleClick(
+			anchor: MockAnchor,
+			entry: { id: string; url: string },
+			modifiers: Partial<{
+				button: number;
+				metaKey: boolean;
+				ctrlKey: boolean;
+				shiftKey: boolean;
+				altKey: boolean;
+			}> = {},
+		) {
+			let defaultPrevented = false;
+			let propagationStopped = false;
+			const event = {
+				isTrusted: true,
+				button: modifiers.button ?? 0,
+				metaKey: modifiers.metaKey ?? false,
+				ctrlKey: modifiers.ctrlKey ?? false,
+				shiftKey: modifiers.shiftKey ?? false,
+				altKey: modifiers.altKey ?? false,
+				currentTarget: anchor,
+				preventDefault: () => {
+					defaultPrevented = true;
+				},
+				stopPropagation: () => {
+					propagationStopped = true;
+				},
+			};
+
+			api.handleCommentClick(event, entry);
+
+			// Real Chromium microtask checkpoint after component listener returns
+			await Promise.resolve();
+			await Promise.resolve();
+
+			let swupReached = false;
+			let swupIgnored = false;
+			if (!propagationStopped) {
+				swupReached = true;
+				swupIgnored = swupIgnoreVisit(anchor);
+			}
+
+			// Second microtask checkpoint before document listener
+			await Promise.resolve();
+
+			let documentOverlayDismissed = false;
+			if (!propagationStopped) {
+				documentOverlayDismissed = true;
+			}
+
+			return {
+				defaultPrevented,
+				propagationStopped,
+				swupReached,
+				swupIgnored,
+				documentOverlayDismissed,
+			};
+		}
+
+		function setUrlAndCommitted(nextUrl: string) {
+			currentHref = nextUrl;
+			const u = new URL(nextUrl);
+			historyEntries.push({
+				url: nextUrl,
+				state: {
+					source: "swup",
+					url: `${u.pathname}${u.search}${u.hash}`,
+					index: historyEntries.length + 1,
+				},
+			});
+			swupObj.location = new FakeSwupLocation(nextUrl);
+			selectionStoreMod.setCommittedPathname(`${u.pathname}${u.search}`);
+		}
+
+		return {
+			api,
+			historyEntries,
+			scrolledIds,
+			fallbackScrollEvents,
+			pendingTimers,
+			clearedTimerIds,
+			destroyCallbacks,
+			swupIgnoreVisit,
+			dispatchTrustedBubbleClick,
+			setUrlAndCommitted,
+			runAllFakeTimers() {
+				const entries = Array.from(pendingTimers.entries());
+				for (const [id, cb] of entries) {
+					if (pendingTimers.has(id)) {
+						pendingTimers.delete(id);
+						cb();
+					}
+				}
+			},
+			unmount() {
+				for (const cb of destroyCallbacks) cb();
+			},
+			cleanup() {
+				for (const cb of destroyCallbacks) cb();
+				selectionStoreMod.getSelectionCoordinator().resetForTests();
+				if (origWindow === undefined) delete g.window;
+				else g.window = origWindow;
+				if (origDocument === undefined) delete g.document;
+				else g.document = origDocument;
+				if (origSessionStorage === undefined) delete g.sessionStorage;
+				else g.sessionStorage = origSessionStorage;
+			},
+		};
+	}
+
+	it("keeps temporary [data-no-swup] alive across inter-listener microtask checkpoints for both queried and non-queried same-page clicks, preserves document bubbling, and releases in a macrotask", async () => {
+		// Case A: Same-page WITH query (?page=2)
+		const hQuery = createCommentsSidebarRuntime({
+			initialUrl: "https://example.com/posts/demo/?page=2",
+		});
+		try {
+			const anchor = createMockAnchor("/posts/demo/#comment-42");
+			const res = await hQuery.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(res.defaultPrevented, true);
+			assert.equal(res.propagationStopped, false);
+			assert.equal(res.swupReached, true);
+			assert.equal(
+				res.swupIgnored,
+				true,
+				"Swup ignoreVisit after microtask checkpoint MUST still see [data-no-swup] on queried same-page click",
+			);
+			assert.equal(
+				res.documentOverlayDismissed,
+				true,
+				"Click must continue bubbling to document so external overlays/drawers close",
+			);
+			assert.equal(hQuery.historyEntries.length, 2);
+			assert.equal(
+				hQuery.historyEntries[1].url,
+				"https://example.com/posts/demo/?page=2#comment-42",
+			);
+			assert.deepEqual(hQuery.scrolledIds, ["comment-42"]);
+
+			// Released only after macrotask completes
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			assert.equal(anchor.hasAttribute("data-no-swup"), false);
+		} finally {
+			hQuery.cleanup();
+		}
+
+		// Case B: Same-page WITHOUT query (/posts/demo/)
+		const hNoQuery = createCommentsSidebarRuntime({
+			initialUrl: "https://example.com/posts/demo/",
+		});
+		try {
+			const anchor = createMockAnchor("/posts/demo/#comment-42");
+			const res = await hNoQuery.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(res.defaultPrevented, true);
+			assert.equal(res.propagationStopped, false);
+			assert.equal(
+				res.swupIgnored,
+				true,
+				"Swup ignoreVisit after microtask checkpoint MUST still see [data-no-swup] on non-queried same-page click to prevent link:anchor double scroll",
+			);
+			assert.equal(res.documentOverlayDismissed, true);
+			assert.equal(hNoQuery.historyEntries.length, 2);
+			assert.equal(
+				hNoQuery.historyEntries[1].url,
+				"https://example.com/posts/demo/#comment-42",
+			);
+			assert.deepEqual(hNoQuery.scrolledIds, ["comment-42"]);
+
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			assert.equal(anchor.hasAttribute("data-no-swup"), false);
+		} finally {
+			hNoQuery.cleanup();
+		}
+	});
+
+	it("renews per-anchor timer on rapid repeat same-page clicks without pushing duplicate history, and cancels/clears temp mark immediately on cross-page, uncommitted visit, or modifier clicks", async () => {
+		const h = createCommentsSidebarRuntime({
+			initialUrl: "https://example.com/posts/demo/?page=2",
+			useFakeTimers: true,
+		});
+		try {
+			const anchor = createMockAnchor("/posts/demo/#comment-42");
+
+			// 1. First click schedules timer #1
+			const r1 = await h.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(r1.swupIgnored, true);
+			assert.equal(h.pendingTimers.size, 1);
+			const [firstTimerId, firstTimerCb] = Array.from(
+				h.pendingTimers.entries(),
+			)[0];
+			assert.equal(h.historyEntries.length, 2);
+			assert.deepEqual(h.scrolledIds, ["comment-42"]);
+
+			// 2. Rapid second click on SAME hash before timer #1 fires:
+			// cancels timer #1, schedules timer #2, does NOT push duplicate history, still scrolls
+			const r2 = await h.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(r2.swupIgnored, true);
+			assert.equal(h.clearedTimerIds.includes(firstTimerId), true);
+			assert.equal(h.pendingTimers.size, 1);
+			assert.equal(h.historyEntries.length, 2);
+			assert.deepEqual(h.scrolledIds, ["comment-42", "comment-42"]);
+
+			// Even if stale timer #1 callback were ever invoked late, it must NOT strip timer #2's active mark
+			firstTimerCb();
+			assert.equal(
+				anchor.hasAttribute("data-no-swup"),
+				true,
+				"stale timer callback must not clear renewed [data-no-swup]",
+			);
+
+			// Running active timer #2 clears temporary mark cleanly
+			h.runAllFakeTimers();
+			assert.equal(anchor.hasAttribute("data-no-swup"), false);
+			assert.equal(h.pendingTimers.size, 0);
+
+			// 3. Same-page click followed immediately (before macrotask) by route change -> cross-page click on SAME anchor
+			const r3 = await h.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(r3.swupIgnored, true);
+			assert.equal(h.pendingTimers.size, 1);
+
+			h.setUrlAndCommitted("https://example.com/posts/other/");
+			const rCross = await h.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(rCross.defaultPrevented, false);
+			assert.equal(
+				rCross.swupIgnored,
+				false,
+				"cross-page click must immediately cancel pending temp timer and strip temp [data-no-swup] so Swup handles SPA navigation",
+			);
+			assert.equal(h.pendingTimers.size, 0);
+			assert.equal(anchor.hasAttribute("data-no-swup"), false);
+
+			// 4. Same-page click followed immediately by uncommitted Swup visit window -> cancels temp mark so Swup is not blocked
+			h.setUrlAndCommitted("https://example.com/posts/demo/?page=2");
+			const r4 = await h.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(r4.swupIgnored, true);
+			selectionStoreMod.markSwupVisitUncommitted(99);
+			const rUncommitted = await h.dispatchTrustedBubbleClick(anchor, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			assert.equal(rUncommitted.defaultPrevented, false);
+			assert.equal(rUncommitted.swupIgnored, false);
+			assert.equal(h.pendingTimers.size, 0);
+			selectionStoreMod.clearSwupVisitUncommitted(99);
+
+			// 5. Same-page click followed immediately by modifier (Ctrl/Meta/Shift/Alt) or middle-button click -> cancels temp mark and passes through
+			for (const mod of [
+				{ ctrlKey: true },
+				{ metaKey: true },
+				{ shiftKey: true },
+				{ altKey: true },
+				{ button: 1 },
+			]) {
+				await h.dispatchTrustedBubbleClick(anchor, {
+					id: "comment-42",
+					url: "/posts/demo/",
+				});
+				assert.equal(anchor.hasAttribute("data-no-swup"), true);
+				const scrollsBefore = h.scrolledIds.length;
+				const rMod = await h.dispatchTrustedBubbleClick(
+					anchor,
+					{ id: "comment-42", url: "/posts/demo/" },
+					mod,
+				);
+				assert.equal(rMod.defaultPrevented, false);
+				assert.equal(rMod.swupIgnored, false);
+				assert.equal(h.scrolledIds.length, scrollsBefore);
+				assert.equal(h.pendingTimers.size, 0);
+				assert.equal(anchor.hasAttribute("data-no-swup"), false);
+			}
+		} finally {
+			h.cleanup();
+		}
+	});
+
+	it("preserves pre-existing external persistent [data-no-swup] across all branches and cleans up component-owned timers/marks on unmount", async () => {
+		const h = createCommentsSidebarRuntime({
+			initialUrl: "https://example.com/posts/demo/?page=2",
+			useFakeTimers: true,
+		});
+		try {
+			const persistentAnchor = createMockAnchor("/posts/demo/#comment-43", {
+				"data-no-swup": "persistent",
+			});
+			const tempAnchorA = createMockAnchor("/posts/demo/#comment-42");
+			const tempAnchorB = createMockAnchor("/posts/demo/#comment-44");
+
+			// 1. External persistent data-no-swup is never tracked or removed on same-page, repeat, modifier, cross-page, or timer flush
+			const rPersist1 = await h.dispatchTrustedBubbleClick(persistentAnchor, {
+				id: "comment-43",
+				url: "/posts/demo/",
+			});
+			assert.equal(rPersist1.defaultPrevented, true);
+			assert.equal(rPersist1.swupIgnored, true);
+			assert.equal(
+				h.pendingTimers.size,
+				0,
+				"external persistent [data-no-swup] must NOT schedule a component cleanup timer",
+			);
+			assert.equal(persistentAnchor.getAttribute("data-no-swup"), "persistent");
+
+			// Modifier click on persistent anchor preserves external attribute
+			const rPersistMod = await h.dispatchTrustedBubbleClick(
+				persistentAnchor,
+				{ id: "comment-43", url: "/posts/demo/" },
+				{ ctrlKey: true },
+			);
+			assert.equal(rPersistMod.defaultPrevented, false);
+			assert.equal(persistentAnchor.getAttribute("data-no-swup"), "persistent");
+
+			// Cross-page click on persistent anchor preserves external attribute
+			const rPersistCross = await h.dispatchTrustedBubbleClick(
+				persistentAnchor,
+				{ id: "comment-99", url: "/posts/other/" },
+			);
+			assert.equal(rPersistCross.defaultPrevented, false);
+			assert.equal(persistentAnchor.getAttribute("data-no-swup"), "persistent");
+
+			// 2. Component unmount (onDestroy) clears all pending timers & component-owned marks while leaving external persistent mark intact
+			assert.equal(
+				h.destroyCallbacks.length > 0,
+				true,
+				"CommentsSidebar must register an onDestroy cleanup hook",
+			);
+			await h.dispatchTrustedBubbleClick(tempAnchorA, {
+				id: "comment-42",
+				url: "/posts/demo/",
+			});
+			await h.dispatchTrustedBubbleClick(tempAnchorB, {
+				id: "comment-44",
+				url: "/posts/demo/",
+			});
+			assert.equal(h.pendingTimers.size, 2);
+			assert.equal(tempAnchorA.hasAttribute("data-no-swup"), true);
+			assert.equal(tempAnchorB.hasAttribute("data-no-swup"), true);
+
+			h.unmount();
+
+			assert.equal(
+				h.pendingTimers.size,
+				0,
+				"onDestroy must cancel all pending temp [data-no-swup] timers",
+			);
+			assert.equal(
+				tempAnchorA.hasAttribute("data-no-swup"),
+				false,
+				"onDestroy must remove component-added [data-no-swup] from anchor A",
+			);
+			assert.equal(
+				tempAnchorB.hasAttribute("data-no-swup"),
+				false,
+				"onDestroy must remove component-added [data-no-swup] from anchor B",
+			);
+			assert.equal(
+				persistentAnchor.getAttribute("data-no-swup"),
+				"persistent",
+				"onDestroy must NEVER remove external persistent [data-no-swup]",
+			);
+		} finally {
 			h.cleanup();
 		}
 	});
