@@ -96,8 +96,11 @@ html[data-chat-page][data-layout-init] #content-wrapper {
 	transition: none !important;
 }
 
-/* 隐藏工作区不需要的站点区域与横幅装饰 */
+/* 隐藏工作区不需要的站点区域、横幅装饰与站内主题风格切换入口 */
 html[data-chat-page] :is(
+	.site-style-switcher,
+	.chat-mobile-style-switcher,
+	.chat-header-style-switcher,
 	#search-bar,
 	#search-switch,
 	#search-panel,
@@ -154,13 +157,24 @@ html[data-chat-page] body #top-row #navbar-wrapper {
 
 html[data-chat-page] #top-row #navbar > div {
 	height: var(--site-topbar-h, 4.5rem) !important;
-	padding-inline: 1rem !important;
+	padding-inline: 0.75rem !important;
+	--navbar-panel-inset: 0.75rem;
 	background: var(--chat-navbar-bg, var(--site-edge-bg)) !important;
 	border: 0 !important;
 	border-bottom: 1px solid var(--skin-line-soft, var(--site-border)) !important;
 	border-radius: 0 !important;
 	box-shadow: none !important;
 	transition: none !important;
+}
+
+/* 聊天室没有博客“版心”概念：流萤顶栏左右两侧 Logo 与按钮直接靠边排布 */
+html[data-chat-page] #navbar > div > div {
+	max-width: none !important;
+	width: 100% !important;
+}
+
+html[data-chat-page] #site-switcher-container > :is(a, button) {
+	padding-inline: 0.55rem !important;
 }
 
 html[data-chat-page] #navbar > div::before {
@@ -210,6 +224,13 @@ html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspac
 	padding: 0 !important;
 	z-index: 90 !important;
 	width: 100%;
+}
+
+/* 聊天室没有“版心”：常驻手账顶栏铺满全宽，左上角 Logo 与右侧按钮齐贴两侧边缘 */
+html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] #theme-chrome-top .mj-navbar {
+	max-width: none !important;
+	width: 100% !important;
+	padding-inline: 1.1rem !important;
 }
 
 html[data-chat-page][data-theme-chrome="persistent"][data-theme-layout="workspace"] body #content-panel > #content-panel-inner {

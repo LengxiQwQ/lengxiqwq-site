@@ -170,6 +170,7 @@ export function resolveFamilyPresentation(
 export type FamilyPresentationTableKey = `${PageKind}:${SiteLayoutMode}`;
 
 export interface SerializableFamilyPresentation {
+	family: ThemeFamilyId;
 	chromeHost: FamilyChromeHost;
 	hasCustomHomeFeed: boolean;
 	effectiveLayout: SiteLayoutMode;
@@ -278,6 +279,7 @@ export function buildFamilyPresentationTable(
 					buildSyntheticDescriptor(kind, layout),
 				);
 				perPair[key] = {
+					family: pres.family,
 					chromeHost: pres.chromeHost,
 					hasCustomHomeFeed: pres.hasCustomHomeFeed,
 					effectiveLayout: pres.effectiveLayout,
@@ -336,8 +338,10 @@ export function buildThemeDocumentAttributes(
 	};
 	const remove: string[] = [];
 
-	if (theme.skin) {
-		set["data-theme-skin"] = theme.skin;
+	const effectiveSkin =
+		presentation.family === theme.family ? theme.skin : undefined;
+	if (effectiveSkin) {
+		set["data-theme-skin"] = effectiveSkin;
 	} else {
 		remove.push("data-theme-skin");
 	}

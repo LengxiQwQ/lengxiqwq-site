@@ -1,6 +1,7 @@
 import { safeGetStorageItem, safeSetStorageItem } from "@/utils/setting-utils";
 import {
 	applyChatAppearanceToDocument,
+	CHAT_APPEARANCE_BG_DEFAULT_VERSION,
 	CHAT_APPEARANCE_STORAGE_KEY,
 	CHAT_PANEL_SLOTS,
 	type ChatAppearanceSettings,
@@ -9,6 +10,7 @@ import {
 	type ChatFontSize,
 	type ChatPanelBgTransform,
 	type ChatPanelSlot,
+	DEFAULT_CHAT_BG_STYLE,
 	DEFAULT_CHAT_HUE,
 	DEFAULT_CHAT_PANEL_TRANSFORM,
 	DEFAULT_CHAT_WALLPAPER_OPACITY,
@@ -46,6 +48,7 @@ export interface SerializableChatPreferenceDefaults {
 	panelSlots: readonly ChatPanelSlot[];
 	defaultWallpaperOpacity: number;
 	defaultTransform: ChatPanelBgTransform;
+	bgDefaultVersion: number;
 }
 
 export interface UpdateChatAppearanceOptions {
@@ -286,7 +289,7 @@ export function getSerializableChatPreferenceDefaults(): SerializableChatPrefere
 		validThemePresets: [...VALID_CHAT_THEME_PRESETS],
 		validLayoutPresets: [...VALID_CHAT_LAYOUT_PRESETS],
 		defaultHue: DEFAULT_CHAT_HUE,
-		defaultBgStyle: "wallpaper",
+		defaultBgStyle: DEFAULT_CHAT_BG_STYLE,
 		validBgStyles: [...VALID_CHAT_BG_STYLES],
 		defaultDensity: "comfortable",
 		validDensities: [...VALID_CHAT_DENSITIES],
@@ -295,5 +298,6 @@ export function getSerializableChatPreferenceDefaults(): SerializableChatPrefere
 		panelSlots: [...CHAT_PANEL_SLOTS],
 		defaultWallpaperOpacity: DEFAULT_CHAT_WALLPAPER_OPACITY,
 		defaultTransform: { ...DEFAULT_CHAT_PANEL_TRANSFORM },
+		bgDefaultVersion: CHAT_APPEARANCE_BG_DEFAULT_VERSION,
 	};
 }

@@ -55,6 +55,13 @@ import {
 } from "@/core/swupVisitGuard";
 import type { FamilyChromeHost, PageScrollOwner } from "@/themes/contracts";
 import type { WALLPAPER_MODE } from "@/types/config";
+import {
+	cancelWorkspaceTransitionAnimations,
+	captureWorkspaceTransitionSnapshot,
+	playWorkspaceEnterTransition,
+	playWorkspaceLeaveAnimation,
+	type WorkspaceTransitionSnapshot,
+} from "@/utils/chat-workspace-transition";
 import { applyCurrentWallpaperHue } from "@/utils/color-extract-utils";
 import { scheduleContentOverflowEnhancements } from "@/utils/content-overflow-utils";
 import { initializeFloatingPanels } from "@/utils/floating-panel-utils";
@@ -485,6 +492,7 @@ function resolveLiveHashTarget(
 }
 
 let pendingPreSwapSnapshot: SwupPreSwapScrollSnapshot | null = null;
+let pendingWorkspaceSnapshot: WorkspaceTransitionSnapshot | null = null;
 const swupVisitTracker = createSwupVisitTracker();
 const visitIntentSeqMap = new WeakMap<object, number>();
 const committedSwapVisits = new WeakSet<object>();
@@ -614,6 +622,7 @@ function registerSwupHooks(): void {
 
 	window.swup.hooks.before("content:replace", () => {
 		pendingPreSwapSnapshot = captureSwupPreSwapSnapshot();
+		pendingWorkspaceSnapshot = captureWorkspaceTransitionSnapshot();
 	});
 
 	window.swup.hooks.replace(
@@ -631,9 +640,11 @@ function registerSwupHooks(): void {
 
 	const cleanupOwnedActiveVisit = (visitSeq: number) => {
 		pendingPreSwapSnapshot = null;
+		pendingWorkspaceSnapshot = null;
 		clearScheduledVisitTimers();
 		cancelSwupNavScroll();
 		cancelCenterContentLeaveAnimation();
+		cancelWorkspaceTransitionAnimations();
 		// 清理 Swup 在 VisitState.LEAVING 阶段挂上的 html.is-animating / is-leaving，避免旧页锁在 opacity: 0
 		const swupWithClasses = window.swup as unknown as {
 			classes?: { clear?: () => void };
@@ -768,6 +779,8 @@ function registerSwupHooks(): void {
 		(visit?: SwupContentReplaceVisitLike) => {
 			const snapshot = pendingPreSwapSnapshot;
 			pendingPreSwapSnapshot = null;
+			const workspaceSnapshot = pendingWorkspaceSnapshot;
+			pendingWorkspaceSnapshot = null;
 			const rootEl = document.documentElement;
 			const wasCustomActive =
 				snapshot?.wasCustomActive ??
@@ -839,8 +852,7 @@ function registerSwupHooks(): void {
 
 			if (
 				!nowCustomActive &&
-				((isPopState && wasWorkspace !== nowWorkspace) ||
-					(!isPopState && wasCustomActive))
+				(wasWorkspace !== nowWorkspace || (!isPopState && wasCustomActive))
 			) {
 				window.scrollTo({ top: 0, behavior: "instant" });
 			}
@@ -864,8 +876,15 @@ function registerSwupHooks(): void {
 				});
 			}
 
-			// 全站所有主题共享同一套 GPU 合成层入场动画（新中心页从下方轻盈上移淡入）
-			if (!isPopState && !nowWorkspace) {
+			// 全站主题切页动效：进出聊天室走专属双向导航栏靠边 FLIP + 工作区展开/收拢动画，普通页走统一下移淡入
+			if (wasWorkspace !== nowWorkspace) {
+				playWorkspaceEnterTransition(workspaceSnapshot, {
+					wasWorkspace,
+					nowWorkspace,
+					nowCustomActive,
+					isPopState,
+				});
+			} else if (!isPopState && !nowWorkspace) {
 				playCenterContentEnterAnimation();
 			}
 
@@ -986,12 +1005,20 @@ function registerSwupHooks(): void {
 				return;
 			}
 
+			// 博客页 ↔ 聊天室双向切页：离场前先播柔和淡出动画，保留当前视口位置避免先跳顶再切换的割裂感
+			if (fromChatPage !== toChatPage) {
+				playWorkspaceLeaveAnimation(fromChatPage ? "from-chat" : "to-chat");
+				if (isCustomActive) {
+					return;
+				}
+			}
+
 			const bodyElement = document.querySelector("body") as HTMLElement;
 			const isHomePage = pathsEqual(toPathOnly, url("/"));
 
 			// 仅在新页 HTML 已拉取就绪（animation:out:start）时才执行回顶与 FLIP，
-			// 避免慢速页面（如 /fcircle/）拉取期间提前跳顶
-			if (window.innerWidth >= 768 || fromChatPage || toChatPage) {
+			// 避免慢速页面（如 /fcircle/）拉取期间提前跳顶；进出聊天室时延后到 content:replace 归零
+			if (window.innerWidth >= 768 && !fromChatPage && !toChatPage) {
 				window.scrollTo({ top: 0, behavior: "instant" });
 			}
 

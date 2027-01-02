@@ -242,10 +242,12 @@ const catalogCss = buildThemeCatalogCss(
 
 		var persistentChromeActive =
 			pres.chromeHost === "persistent-slots" && isAdaptedRoute;
+		var effectiveFamily = (pres && pres.family) || meta.family;
+		var effectiveSkin = effectiveFamily === meta.family ? meta.skin : "";
 
 		root.setAttribute("data-home-theme", theme);
 		root.setAttribute("data-site-theme", theme);
-		root.setAttribute("data-theme-family", meta.family);
+		root.setAttribute("data-theme-family", effectiveFamily);
 		root.setAttribute("data-page-kind", pageKind);
 		root.setAttribute("data-theme-layout", pres.effectiveLayout);
 		root.setAttribute("data-scroll-owner", pres.scrollOwner);
@@ -265,8 +267,8 @@ const catalogCss = buildThemeCatalogCss(
 		);
 		root.setAttribute("data-region-footer", pres.regions.footer ? "on" : "off");
 
-		if (meta.skin) {
-			root.setAttribute("data-theme-skin", meta.skin);
+		if (effectiveSkin) {
+			root.setAttribute("data-theme-skin", effectiveSkin);
 		} else {
 			root.removeAttribute("data-theme-skin");
 		}

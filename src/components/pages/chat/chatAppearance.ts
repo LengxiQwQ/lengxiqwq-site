@@ -41,9 +41,20 @@ export interface ChatAppearanceSettings {
 	devItemTransforms: Record<string, ChatPanelBgTransform>;
 	chatDensity: ChatDensity;
 	chatFontSize: ChatFontSize;
+	/** 默认背景策略版本：2 起默认清空所有面板背景（用户仍可手动启用） */
+	bgDefaultVersion?: number;
 }
 
 export const CHAT_APPEARANCE_STORAGE_KEY = "fireflyChatAppearance";
+export const CHAT_APPEARANCE_BG_DEFAULT_VERSION = 2;
+export const DEFAULT_CHAT_BG_STYLE: ChatBackgroundStyle = "solid";
+const LEGACY_DEFAULT_PANEL_WALLPAPERS: Readonly<Record<ChatPanelSlot, string>> =
+	{
+		left: "miku-left",
+		center: "center-4271",
+		right: "kano-right",
+		input: "",
+	};
 export const SHOW_MUSIC_NOTICES_STORAGE_KEY = "lengxi_chat_show_music_notices";
 export const DEFAULT_CHAT_HUE = 175;
 export const DEFAULT_CHAT_WALLPAPER_OPACITY = 0.2;
@@ -125,19 +136,23 @@ export function createDefaultSelectedWallpapers(): Record<
 	ChatPanelSlot,
 	string
 > {
-	const cfg = getChatWallpaperConfig();
-	return { ...cfg.defaults };
+	return {
+		left: "",
+		center: "",
+		right: "",
+		input: "",
+	};
 }
 
 export function getDefaultChatAppearance(): ChatAppearanceSettings {
-	const cfg = getChatWallpaperConfig();
 	return {
 		chatHue: DEFAULT_CHAT_HUE,
-		chatBgStyle: "wallpaper",
-		selectedWallpapers: { ...cfg.defaults },
+		chatBgStyle: DEFAULT_CHAT_BG_STYLE,
+		selectedWallpapers: createDefaultSelectedWallpapers(),
 		devItemTransforms: {},
 		chatDensity: "comfortable",
 		chatFontSize: "md",
+		bgDefaultVersion: CHAT_APPEARANCE_BG_DEFAULT_VERSION,
 	};
 }
 
@@ -265,17 +280,17 @@ export function loadChatAppearanceSettings(): ChatAppearanceSettings {
 				? parsed.chatFontSize
 				: "md";
 
+		const storedVersion =
+			typeof parsed.bgDefaultVersion === "number" &&
+			Number.isFinite(parsed.bgDefaultVersion)
+				? parsed.bgDefaultVersion
+				: 1;
+		const isLegacyDefaultBg =
+			storedVersion < CHAT_APPEARANCE_BG_DEFAULT_VERSION;
+
 		const selectedWallpapers: Record<ChatPanelSlot, string> = {
 			...defaults.selectedWallpapers,
 		};
-		for (const slot of CHAT_PANEL_SLOTS) {
-			if (
-				selectedWallpapers[slot] &&
-				!getChatWallpaperItemById(selectedWallpapers[slot], slot)
-			) {
-				selectedWallpapers[slot] = "";
-			}
-		}
 		if (
 			parsed.selectedWallpapers &&
 			typeof parsed.selectedWallpapers === "object"
@@ -288,9 +303,24 @@ export function loadChatAppearanceSettings(): ChatAppearanceSettings {
 					typeof candidate === "string" &&
 					getChatWallpaperItemById(candidate, slot)
 				) {
-					selectedWallpapers[slot] = candidate;
+					if (
+						isLegacyDefaultBg &&
+						candidate === LEGACY_DEFAULT_PANEL_WALLPAPERS[slot]
+					) {
+						selectedWallpapers[slot] = "";
+					} else {
+						selectedWallpapers[slot] = candidate;
+					}
 				}
 			}
+		}
+
+		if (
+			isLegacyDefaultBg &&
+			chatBgStyle === "wallpaper" &&
+			CHAT_PANEL_SLOTS.every((slot) => !selectedWallpapers[slot])
+		) {
+			chatBgStyle = DEFAULT_CHAT_BG_STYLE;
 		}
 
 		const devItemTransforms: Record<string, ChatPanelBgTransform> = {};
@@ -310,14 +340,19 @@ export function loadChatAppearanceSettings(): ChatAppearanceSettings {
 			}
 		}
 
-		return {
+		const resolved: ChatAppearanceSettings = {
 			chatHue,
 			chatBgStyle,
 			selectedWallpapers,
 			devItemTransforms,
 			chatDensity,
 			chatFontSize,
+			bgDefaultVersion: CHAT_APPEARANCE_BG_DEFAULT_VERSION,
 		};
+		if (isLegacyDefaultBg) {
+			saveChatAppearanceSettings(resolved);
+		}
+		return resolved;
 	} catch {
 		return defaults;
 	}
@@ -329,10 +364,14 @@ export function saveChatAppearanceSettings(
 	if (typeof window === "undefined") return;
 	try {
 		const payload: ChatAppearanceSettings = IS_DEV_ENV
-			? settings
+			? {
+					...settings,
+					bgDefaultVersion: CHAT_APPEARANCE_BG_DEFAULT_VERSION,
+				}
 			: {
 					...settings,
 					devItemTransforms: {},
+					bgDefaultVersion: CHAT_APPEARANCE_BG_DEFAULT_VERSION,
 				};
 		safeSetStorageItem(CHAT_APPEARANCE_STORAGE_KEY, JSON.stringify(payload));
 	} catch {
