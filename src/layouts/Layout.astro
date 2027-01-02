@@ -556,9 +556,8 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
         let chatFontVal = chatPrefDefaults.defaultFontSize;
         let chatThemeVal = chatPrefDefaults.defaultThemePreset;
         let chatLayoutVal = chatPrefDefaults.defaultLayoutPreset;
-        let selectedMap = { left: "", center: "", right: "", input: "" };
+        let selectedMap = Object.assign({ left: "", center: "", right: "", input: "" }, wpCfg.defaults || {});
         let devOverrides = null;
-        const legacyDefaultWallpapers = { left: "miku-left", center: "center-4271", right: "kano-right", input: "" };
         try {
           const rawChatTheme = (localStorage.getItem(chatPrefDefaults.themeStorageKey) || "").trim();
           if (rawChatTheme && rawChatTheme !== "classic" && chatPrefDefaults.validThemePresets.indexOf(rawChatTheme) !== -1) {
@@ -571,7 +570,6 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
           const rawChat = localStorage.getItem(chatPrefDefaults.appearanceStorageKey);
           if (rawChat) {
             const chatPrefs = JSON.parse(rawChat);
-            const isLegacyBg = !(typeof chatPrefs.bgDefaultVersion === "number" && chatPrefs.bgDefaultVersion >= chatPrefDefaults.bgDefaultVersion);
             if (typeof chatPrefs.chatHue === "number" && Number.isFinite(chatPrefs.chatHue)) {
               chatHueNum = Math.min(360, Math.max(0, Math.round(chatPrefs.chatHue)));
             }
@@ -592,12 +590,9 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
                 if (candidate === "") {
                   selectedMap[slot] = "";
                 } else if (typeof candidate === "string" && wpItems.some(function (i) { return i.id === candidate && i.slot === slot; })) {
-                  selectedMap[slot] = (isLegacyBg && candidate === legacyDefaultWallpapers[slot]) ? "" : candidate;
+                  selectedMap[slot] = candidate;
                 }
               });
-            }
-            if (isLegacyBg && chatBgVal === "wallpaper" && !selectedMap.left && !selectedMap.center && !selectedMap.right && !selectedMap.input) {
-              chatBgVal = chatPrefDefaults.defaultBgStyle;
             }
             if (isChatDevEnv && chatPrefs.devItemTransforms && typeof chatPrefs.devItemTransforms === "object") {
               devOverrides = chatPrefs.devItemTransforms;
