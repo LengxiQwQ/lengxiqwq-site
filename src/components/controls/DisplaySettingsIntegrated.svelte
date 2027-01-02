@@ -143,6 +143,7 @@ import {
 	fetchDevChatWallpapersBaseline,
 	fetchDevHuePresetsBaseline,
 	type PendingChatUploadState,
+	promotePreviewTransform,
 	reconcileChatRefreshWithLocalEdits,
 	reconcileChatSlotSelectionLedgerOnRefresh,
 	reconcileChatTransformLedgerOnRefresh,
@@ -372,6 +373,12 @@ function setLocalPreviewSlot(
 	marker: string,
 	previewId: string | null,
 ) {
+	if (chatSlotSelectionLedger.entries[slot]?.previewId) {
+		chatSlotSelectionLedger = clearChatSlotSelectionEdit(
+			chatSlotSelectionLedger,
+			slot,
+		);
+	}
 	devPreviewPanels = {
 		...devPreviewPanels,
 		[slot]: marker,
@@ -395,6 +402,12 @@ function removeLocalPreviewSlot(
 	}
 	const nextPanels = { ...devPreviewPanels };
 	const nextIds = { ...devPreviewIds };
+	if (chatSlotSelectionLedger.entries[slot]?.previewId) {
+		chatSlotSelectionLedger = clearChatSlotSelectionEdit(
+			chatSlotSelectionLedger,
+			slot,
+		);
+	}
 	delete nextPanels[slot];
 	delete nextIds[slot];
 	devPreviewPanels = nextPanels;
@@ -502,6 +515,15 @@ function acceptRemoteConflictValues() {
 	for (const slot of CHAT_PANEL_SLOTS) {
 		const conflict = chatSlotSelectionLedger.conflicts[slot];
 		if (!conflict) continue;
+		const previewId = chatSlotSelectionLedger.entries[slot]?.previewId;
+		if (previewId && devPreviewIds[slot] === previewId) {
+			delete nextOverrides[getDevPreviewTransformKey(slot)];
+			overridesChanged = true;
+			dismissLocalPreviewSlot(slot, previewId, true);
+			void clearDevPanelWallpaperPreviewChecked(slot, {
+				expectedPreviewIds: { [slot]: previewId },
+			});
+		}
 		nextSlotLedger = clearChatSlotSelectionEdit(nextSlotLedger, slot);
 		const remoteDefault = chatBaseline.wallpapers.defaults?.[slot] ?? "";
 		if (nextSelected[slot] !== remoteDefault) {
@@ -799,6 +821,13 @@ async function refreshDevChatBaseline(userInitiated = false) {
 		const slotReconciled = reconcileChatSlotSelectionLedgerOnRefresh(
 			chatSlotSelectionLedger,
 			res.baseline.wallpapers,
+			prevBaseline
+				? {
+						base: prevBaseline.wallpapers,
+						ids: devPreviewIds,
+						pending: pendingChatUploads,
+					}
+				: undefined,
 		);
 		chatSlotSelectionLedger = slotReconciled.ledger;
 
@@ -935,6 +964,7 @@ async function saveChatWallpapersToRepo() {
 	const submittedPreviewPanels = { ...devPreviewPanels };
 	const submittedPreviewIds = { ...devPreviewIds };
 	const submittedPreviewTransformRevisions = { ...previewTransformRevisions };
+	const submittedAppearance = chatAppearance;
 	const ledgerSnapshot = chatTransformLedger;
 	const slotLedgerSnapshot = chatSlotSelectionLedger;
 	try {
@@ -949,7 +979,7 @@ async function saveChatWallpapersToRepo() {
 			getPreviewBlob: getDevPanelWallpaperBlobChecked,
 			blobToDataUrl,
 			resolvePreviewTransform: (slot) =>
-				resolveSlotEffectiveTransform(slot, chatAppearance, true),
+				resolveSlotEffectiveTransform(slot, submittedAppearance, true),
 			clearPreviewSlot: async (slot, expectedPreviewId) => {
 				ownClearingPreviewIds[slot] = expectedPreviewId;
 				try {
@@ -1096,17 +1126,29 @@ async function saveChatWallpapersToRepo() {
 			const alreadyClearedInThisTab = curPid === undefined;
 			if (stillHoldingSubmittedInThisTab) {
 				dismissLocalPreviewSlot(slot, previewId, skippedSlotsSet.has(slot));
+			}
+			if (stillHoldingSubmittedInThisTab || alreadyClearedInThisTab) {
+				// 确认后预览键退场，期间新增的调整归到刚登记的正式图片。
+				const item = outcome.wallpapers.items.find(
+					(it) => it.id === outcome.nextSelected[slot] && it.slot === slot,
+				);
 				if (
-					previewTransformRevisions[slot] ===
-					submittedPreviewTransformRevisions[slot]
+					item &&
+					previewTransformRevisions[slot] !==
+						submittedPreviewTransformRevisions[slot]
 				) {
-					delete nextOverrides[previewKey];
-				}
-			} else if (alreadyClearedInThisTab) {
-				if (
-					previewTransformRevisions[slot] ===
-					submittedPreviewTransformRevisions[slot]
-				) {
+					const latest = resolveSlotEffectiveTransform(
+						slot,
+						chatAppearance,
+						true,
+					);
+					chatTransformLedger = promotePreviewTransform(
+						chatTransformLedger,
+						item,
+						latest,
+						nextOverrides,
+					);
+				} else {
 					delete nextOverrides[previewKey];
 				}
 			} else {
@@ -1122,7 +1164,7 @@ async function saveChatWallpapersToRepo() {
 		};
 		for (const slot of CHAT_PANEL_SLOTS) {
 			const pendingSlotEdit = chatSlotSelectionLedger.entries[slot];
-			if (pendingSlotEdit) {
+			if (pendingSlotEdit && !pendingSlotEdit.previewId) {
 				nextSelectedToApply[slot] = pendingSlotEdit.selectedItemId;
 			}
 		}

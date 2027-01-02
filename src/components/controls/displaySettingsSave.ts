@@ -66,6 +66,8 @@ export type ChatTransformRevisionSnapshot = Record<
 
 export interface ChatSlotSelectionEditEntry {
 	slot: ChatPanelSlot;
+	/** 预览尚未登记时，selectedItemId 只是原图，不能用于判断预览已收敛。 */
+	previewId?: string;
 	/** 本会话首次改动该槽位时来自可信服务器基线的原 defaults[slot] 值 */
 	baseItemId: string;
 	/** 本会话用户显式选中的目标 itemId（"" 表示无图片） */
@@ -339,6 +341,18 @@ export function recordChatItemTransformEdit(
 		next.entries[itemId] = existingEntry;
 	}
 
+	return next;
+}
+
+export function promotePreviewTransform(
+	ledger: ChatTransformEditLedger,
+	item: ChatWallpaperItem,
+	latest: ChatPanelBgTransform,
+	overrides: Record<string, ChatPanelBgTransform>,
+): ChatTransformEditLedger {
+	const next = recordChatItemTransformEdit(ledger, item.id, item, latest);
+	if (next.entries[item.id]) overrides[item.id] = latest;
+	delete overrides[getDevPreviewTransformKey(item.slot)];
 	return next;
 }
 
@@ -675,6 +689,11 @@ export function acknowledgeCommittedChatSlotSelections(
 export function reconcileChatSlotSelectionLedgerOnRefresh(
 	ledger: ChatSlotSelectionLedger,
 	latestWallpapers: ChatWallpaperConfig,
+	previews?: {
+		base: ChatWallpaperConfig;
+		ids: Partial<Record<ChatPanelSlot, string | null>>;
+		pending: PendingChatUploadState;
+	},
 ): ReconcileSlotSelectionLedgerResult {
 	const next = cloneChatSlotSelectionLedger(ledger);
 	next.conflicts = {};
@@ -683,10 +702,34 @@ export function reconcileChatSlotSelectionLedgerOnRefresh(
 	const convergedSlots: ChatPanelSlot[] = [];
 
 	for (const slot of CHAT_PANEL_SLOTS) {
+		// 上传也会改 defaults。推进基线前记住这次预览的原值，重复刷新不能消除冲突。
+		const previewId = previews?.ids[slot];
+		const baseItemId = previews?.base.defaults?.[slot] ?? "";
+		if (
+			previews &&
+			previewId &&
+			baseItemId !== remoteDefaults[slot] &&
+			next.entries[slot]?.previewId !== previewId
+		) {
+			const uploaded =
+				previews.pending.uploadedPreviewIds[slot] === previewId
+					? previews.pending.uploadedItems[slot]
+					: undefined;
+			next.entries[slot] = {
+				slot,
+				previewId,
+				baseItemId,
+				selectedItemId: uploaded?.id ?? baseItemId,
+				revision: ++next.nextRevision,
+			};
+		}
 		const entry = next.entries[slot];
 		if (!entry) continue;
 		const remoteItemId = remoteDefaults[slot];
-		if (remoteItemId === entry.selectedItemId) {
+		if (
+			remoteItemId === entry.selectedItemId &&
+			(!entry.previewId || remoteItemId !== entry.baseItemId)
+		) {
 			delete next.entries[slot];
 			convergedSlots.push(slot);
 			continue;
@@ -1178,7 +1221,7 @@ export function buildChatWallpapersSubmission(input: {
 	for (const slot of CHAT_PANEL_SLOTS) {
 		if (input.slotSelectionLedger) {
 			const slotEntry = input.slotSelectionLedger.entries[slot];
-			if (slotEntry) {
+			if (slotEntry && !slotEntry.previewId) {
 				nextSelected[slot] = slotEntry.selectedItemId;
 			}
 		} else if (input.dirtySelectedSlots !== undefined) {

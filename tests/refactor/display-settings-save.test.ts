@@ -32,6 +32,7 @@ import {
 	fetchDevHuePresetsBaseline,
 	getChatSlotSelectionBlockingIssues,
 	getChatTransformLedgerBlockingIssues,
+	promotePreviewTransform,
 	reconcileChatRefreshWithLocalEdits,
 	reconcileChatSlotSelectionLedgerOnRefresh,
 	reconcileChatTransformLedgerOnRefresh,
@@ -49,6 +50,7 @@ import {
 	type ClearDevPanelWallpaperPreviewResult,
 	clearDevPanelWallpaperPreviewChecked,
 	getDevPanelWallpaperBlobChecked,
+	getDevPreviewTransformKey,
 	loadChatAppearanceSettings,
 	loadDevPanelWallpaperPreviewEntries,
 	type ReadDevPanelWallpaperBlobResult,
@@ -390,6 +392,84 @@ function createIsolatedBridgeFixture(
 }
 
 describe("R05-01 / R05-04 / R06 A & B: DisplaySettingsIntegrated versioned saves, field-level ledger & preview identity", () => {
+	it("keeps a pending upload in conflict after 409 and repeated refresh", () => {
+		const base = {
+			defaultOpacity: 0.2,
+			defaults: { center: "old", left: "", right: "", input: "" },
+			items: [makeItem("old"), makeItem("remote")],
+		};
+		const latest = {
+			...base,
+			defaults: { ...base.defaults, center: "remote" },
+		};
+		const pending = createPendingChatUploadState();
+		pending.uploadedItems.center = makeItem("upload");
+		pending.uploadedPreviewIds.center = "preview";
+		const prior = recordChatSlotSelectionEdit(
+			createChatSlotSelectionLedger(),
+			"center",
+			base.defaults,
+			"remote",
+		);
+		const unchanged = reconcileChatSlotSelectionLedgerOnRefresh(prior, base, {
+			base,
+			ids: { center: "preview" },
+			pending,
+		});
+		assert.deepEqual(unchanged.ledger, prior);
+		let ledger = createChatSlotSelectionLedger();
+		for (const previous of [base, latest]) {
+			ledger = reconcileChatSlotSelectionLedgerOnRefresh(ledger, latest, {
+				base: previous,
+				ids: { center: "preview" },
+				pending,
+			}).ledger;
+			assert.deepEqual(
+				getChatSlotSelectionBlockingIssues(ledger, latest, { center: "blob" }),
+				["defaults.center:conflict"],
+			);
+		}
+		ledger = recordChatSlotSelectionEdit(
+			ledger,
+			"center",
+			latest.defaults,
+			"remote",
+		);
+		assert.deepEqual(getChatSlotSelectionBlockingIssues(ledger, latest), []);
+		assert.equal(ledger.entries.center, undefined);
+	});
+
+	it("moves edits made during registration to the saved item for the next save", () => {
+		const item = makeItem("upload", "center", { scale: 1.2 });
+		const key = getDevPreviewTransformKey("center");
+		const latest = makeTransform({ scale: 1.21, opacity: 0.2 });
+		const overrides = { [key]: latest };
+		const ledger = promotePreviewTransform(
+			createChatTransformEditLedger(),
+			item,
+			latest,
+			overrides,
+		);
+		assert.equal(overrides[key], undefined);
+		assert.equal(overrides.upload.scale, 1.21);
+		assert.deepEqual(ledger.entries.upload.editedFields, { scale: 1.21 });
+		const { nextConfig } = buildChatWallpapersSubmission({
+			baseline: {
+				version: "v2",
+				wallpapers: {
+					defaultOpacity: 0.2,
+					defaults: { center: item.id, left: "", right: "", input: "" },
+					items: [item],
+				},
+			},
+			selectedWallpapers: {},
+			transformEditLedger: ledger,
+			uploadedItems: {},
+			resolvePreviewTransform: () => makeTransform(),
+		});
+		assert.equal(nextConfig.items[0].scale, 1.21);
+	});
+
 	it("refuses hue and chat wallpaper saves fail-closed when baseline is missing (never fetches baseline lazily on save)", async () => {
 		let fetchCalls = 0;
 		const spyFetch = (async () => {
