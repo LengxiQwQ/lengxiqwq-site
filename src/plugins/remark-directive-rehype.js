@@ -30,15 +30,51 @@ const ADMONITION_TYPES = [
 	"cite",
 ];
 
+const VALID_ELEMENT_NAME = /^[a-zA-Z][\w\-.:]*$/;
+
+function restoreDirectiveAsText(node, index, parent) {
+	const prefix =
+		node.type === "containerDirective"
+			? ":::"
+			: node.type === "leafDirective"
+				? "::"
+				: ":";
+	const rawPrefix = `${prefix}${node.name || ""}`;
+	const children = Array.isArray(node.children) ? node.children : [];
+
+	if (parent && typeof index === "number" && children.length > 0) {
+		parent.children.splice(
+			index,
+			1,
+			{ type: "text", value: rawPrefix },
+			...children,
+		);
+		return index + 1;
+	}
+
+	node.type = "text";
+	node.value = rawPrefix;
+	delete node.name;
+	delete node.attributes;
+	delete node.children;
+	delete node.data;
+}
+
 export function parseDirectiveNode() {
 	return (tree) => {
-		visit(tree, (node) => {
+		visit(tree, (node, index, parent) => {
 			if (
 				node.type === "containerDirective" ||
 				node.type === "leafDirective" ||
 				node.type === "textDirective"
 			) {
 				const name = node.name ? node.name.toLowerCase() : "";
+
+				// 非法 HTML 标签名（如正文时间 "12:00:00" 被 remark-directive 误解析出的 ":00"）
+				// 还原为普通文本，避免 Astro 7.5+ sanitizeElementName 抛出 Invalid element name
+				if (!VALID_ELEMENT_NAME.test(node.name || "")) {
+					return restoreDirectiveAsText(node, index, parent);
+				}
 
 				// 检查是否是 Admonition 类型
 				// 仅对 containerDirective 进行 Admonition 转换
