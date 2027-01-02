@@ -5,7 +5,11 @@ import {
 	resolveConfiguredContentSource,
 	syncContentWorkspace,
 } from "./content-materialization";
-import { isDevServerRunning, safeCleanAstroCaches } from "./dev-process-utils";
+import {
+	isDevServerRunning,
+	safeCleanAstroCaches,
+	stopRunningDevServers,
+} from "./dev-process-utils";
 
 async function main() {
 	const isInspect = process.argv.includes("--inspect");
@@ -29,37 +33,28 @@ async function main() {
 		process.env.npm_lifecycle_event === "predev" ||
 		process.env.npm_lifecycle_event === "prestart";
 
-	// 🛡️ 运行时多实例互斥检测：若执行 pnpm dev / pnpm start 时已存在运行中的服务，拒绝重复启动
+	// 🔄 运行时单实例自动替换：若执行 pnpm dev / pnpm start 时已存在运行中的旧服务，自动关闭后直接接管重启
 	if (isPreDev) {
 		const devStatus = await isDevServerRunning();
 		if (devStatus.running) {
-			console.error("");
-			console.error(
-				"================================================================================",
+			const targetPort = devStatus.port || 4321;
+			console.log("");
+			console.log(
+				`[dev:guard] 🔄 检测到已有 Astro 开发服务器正在运行 (PID: ${devStatus.pid || "未知"}, 端口: ${targetPort})，正在自动关闭旧实例...`,
 			);
-			console.error("[dev:guard] 🛑 检测到已有 Astro 开发服务器正在运行！");
-			if (devStatus.pid) {
-				console.error(`  - 运行进程 PID: ${devStatus.pid}`);
+			const stopResult = await stopRunningDevServers({
+				expectedPort: targetPort,
+			});
+			if (!stopResult.portReleased) {
+				console.error(
+					`[dev:guard] 🛑 端口 ${targetPort} 仍被非 Astro 进程占用，无法自动释放。请检查端口占用后重试。`,
+				);
+				process.exit(1);
 			}
-			console.error(`  - 监听端口: ${devStatus.port || 4321}`);
-			if (devStatus.startTime) {
-				console.error(`  - 启动时间: ${devStatus.startTime}`);
-			}
-			console.error("");
-			console.error(
-				"  为防止多实例并发冲突导致 Vite 模块缓存损坏与热重载死锁，本次启动已被阻止。",
+			console.log(
+				`[dev:guard] ✅ 已关闭旧开发服务器${stopResult.stoppedPids.length > 0 ? ` (PID: ${stopResult.stoppedPids.join(", ")})` : ""}，继续同步并启动新服务。`,
 			);
-			console.error(
-				`  💡 提示：您可直接在浏览器中访问 http://localhost:${devStatus.port || 4321}`,
-			);
-			console.error(
-				"      如需重新启动，请先在原终端中按 Ctrl+C 关闭已有服务，再执行 pnpm dev。",
-			);
-			console.error(
-				"================================================================================",
-			);
-			console.error("");
-			process.exit(1);
+			console.log("");
 		}
 	}
 

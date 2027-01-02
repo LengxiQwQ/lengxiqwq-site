@@ -5,9 +5,15 @@ import path from "node:path";
 
 export interface DevServerLockData {
 	pid: number;
+	wrapperPid?: number;
 	port: number;
 	startTime: string;
 	cwd: string;
+}
+
+export interface StopDevServerResult {
+	stoppedPids: number[];
+	portReleased: boolean;
 }
 
 export interface DevServerStatus {
@@ -197,6 +203,178 @@ function releaseAstroLock(): void {
 	} catch {
 		// 忽略删除异常
 	}
+}
+
+function getProcessParentPidWindows(pid: number): number | undefined {
+	try {
+		const output = execSync(
+			`powershell -NoProfile -Command "$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' -ErrorAction SilentlyContinue; if ($p) { Write-Output $p.ParentProcessId }"`,
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 },
+		).trim();
+		const parsed = Number.parseInt(output, 10);
+		return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function collectCurrentAncestorPids(maxDepth = 8): Set<number> {
+	const ancestors = new Set<number>([process.pid]);
+	if (typeof process.ppid === "number" && process.ppid > 0) {
+		ancestors.add(process.ppid);
+	}
+	if (process.platform !== "win32") return ancestors;
+	let cursor = process.ppid;
+	for (let i = 0; i < maxDepth && cursor && cursor > 0; i++) {
+		const parent = getProcessParentPidWindows(cursor);
+		if (!parent || ancestors.has(parent)) break;
+		ancestors.add(parent);
+		cursor = parent;
+	}
+	return ancestors;
+}
+
+function findProjectAstroDevPidsWindows(cwd: string): number[] {
+	const normalizedCwd = path.resolve(cwd).replace(/'/g, "''");
+	const psScript = [
+		`$target = '${normalizedCwd}'.ToLowerInvariant()`,
+		"Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {",
+		"  $_.Name -match '^node(\\.exe)?$' -and $_.CommandLine -and (",
+		"    ($_.CommandLine -match '\\bastro\\b' -and $_.CommandLine -match '\\bdev\\b')",
+		"  ) -and ($_.CommandLine.ToLowerInvariant().Contains($target) -or $_.CommandLine -match 'lengxiqwq-site')",
+		"} | ForEach-Object { $_.ProcessId }",
+	].join("; ");
+	try {
+		const output = execSync(
+			`powershell -NoProfile -Command "${psScript.replace(/"/g, '\\"')}"`,
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 4000 },
+		).trim();
+		if (!output) return [];
+		return output
+			.split(/\r?\n/)
+			.map((line) => Number.parseInt(line.trim(), 10))
+			.filter((pid) => Number.isInteger(pid) && pid > 0);
+	} catch {
+		return [];
+	}
+}
+
+function terminatePidTree(pid: number): boolean {
+	if (!pid || pid <= 0 || !isProcessAlive(pid)) return false;
+	try {
+		if (process.platform === "win32") {
+			execSync(`taskkill /PID ${pid} /T /F`, {
+				stdio: "ignore",
+				timeout: 5000,
+			});
+			return true;
+		}
+		process.kill(pid, "SIGTERM");
+		return true;
+	} catch {
+		try {
+			process.kill(pid, "SIGKILL");
+			return true;
+		} catch {
+			return !isProcessAlive(pid);
+		}
+	}
+}
+
+function sleepMs(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * 一键关闭当前项目正在运行的 Astro 开发服务器实例并等待端口释放：
+ * - 仅针对本项目的 Astro dev 进程及监听开发端口的 Node/Astro 进程，绝不误杀无关 Node 服务；
+ * - 自动排除当前进程及其祖先进程链；
+ * - 关闭后轮询确认端口彻底释放，并清理旧锁文件。
+ */
+export async function stopRunningDevServers(options?: {
+	expectedPort?: number;
+	excludePids?: number[];
+	waitTimeoutMs?: number;
+}): Promise<StopDevServerResult> {
+	const expectedPort = options?.expectedPort ?? 4321;
+	const waitTimeoutMs = options?.waitTimeoutMs ?? 5000;
+	const excluded = collectCurrentAncestorPids();
+	for (const pid of options?.excludePids ?? []) {
+		if (pid > 0) excluded.add(pid);
+	}
+
+	const candidatePids = new Set<number>();
+	const candidatePorts = new Set<number>([expectedPort]);
+
+	const lock = readDevLock();
+	if (lock) {
+		if (lock.port) candidatePorts.add(lock.port);
+		if (lock.pid > 0 && isAstroNodeProcess(lock.pid)) {
+			candidatePids.add(lock.pid);
+		}
+	}
+
+	if (fs.existsSync(ASTRO_LOCK_FILE)) {
+		try {
+			const data = JSON.parse(fs.readFileSync(ASTRO_LOCK_FILE, "utf8")) as {
+				pid?: number;
+				port?: number;
+			};
+			if (typeof data.port === "number" && data.port > 0) {
+				candidatePorts.add(data.port);
+			}
+			if (typeof data.pid === "number" && isAstroNodeProcess(data.pid)) {
+				candidatePids.add(data.pid);
+			}
+		} catch {
+			// ignore malformed astro lock
+		}
+	}
+
+	if (process.platform === "win32") {
+		for (const port of candidatePorts) {
+			const portPid = findPidByPortWindows(port);
+			if (portPid && isAstroNodeProcess(portPid)) {
+				candidatePids.add(portPid);
+			}
+		}
+		for (const pid of findProjectAstroDevPidsWindows(process.cwd())) {
+			candidatePids.add(pid);
+		}
+	}
+
+	// 先覆写 .dev.lock 归属，防止旧 dev.ps1 在子进程被终止后的 finally 阶段误触发 reset-content
+	if (
+		candidatePids.size > 0 &&
+		lock?.wrapperPid &&
+		!excluded.has(lock.wrapperPid)
+	) {
+		acquireDevLock(expectedPort, process.pid);
+	}
+
+	const stoppedPids: number[] = [];
+	for (const pid of candidatePids) {
+		if (excluded.has(pid)) continue;
+		if (terminatePidTree(pid)) {
+			stoppedPids.push(pid);
+		}
+	}
+
+	const deadline = Date.now() + waitTimeoutMs;
+	let portReleased = !(await isPortOpenDualStack(expectedPort, 200));
+	while (!portReleased && Date.now() < deadline) {
+		await sleepMs(180);
+		portReleased = !(await isPortOpenDualStack(expectedPort, 200));
+	}
+
+	if (portReleased) {
+		releaseAstroLock();
+		if (lock && (!lock.wrapperPid || !excluded.has(lock.wrapperPid))) {
+			releaseDevLock();
+		}
+	}
+
+	return { stoppedPids, portReleased };
 }
 
 /**
