@@ -4,14 +4,16 @@
 
 ## 当前交接
 
-- **当前阶段与下一步（BLOG-ARCH-C-C05 本地候选与 16 轮独立审查已全部收口，等待 Codex R06 独立终审；工程发布仍维持 `BLOCKED`）**：对应 Codex R05 独立终审（[site-audit-codex-187db9d1-r05.md](site-audit-codex-187db9d1-r05.md) 与 [site-audit-codex-187db9d1-r05-remediation.md](site-audit-codex-187db9d1-r05-remediation.md)，裁决 `CHANGES_REQUIRED`）的 **BLOG-ARCH-C-C05** 整改已完成 Batch 0（设计复审 `R-C05-DES-V2` `有条件通过`，0 P0）、Batch 1A / 1B / 2A-History / 2A-Search / 2B / 2C（对应 **R05-01～R05-07 + 2B 测试纠偏 + 2C 浮层解耦**，全部 6 个代码批次由全新最高阶独立只读审查代理复验至 `通过`/`有条件通过`，**0 P0 / 0 P1**）、全站跨模块集成审查（`R-C05-INT` 在 46 份冻结候选上判 **`有条件通过`**，**0 P0 / 0 P1 / 3 非阻塞 P2**）及终稿交付与脱敏独立审查（`R-C05-FINAL` 判 **`有条件通过`**，**0 P0 / 0 P1 / 3 项纯文档 P2 微调已同次吸收 / 0 新增代码级发现**），并完成全量只读离线门禁（`pnpm test:refactor` **242/242** / 41 suites、`pnpm type-check` **0 错**、只读 `astro check` **469 文件 0 错 0 警告**、`biome check` **44/44 非 `.astro` 候选 0 错**、`git diff --check` **44 跟踪 + 2 新增候选 0 告警**）。46 份冻结候选聚合 SHA-256 为 `16ebbb5243e33dd9136c854a96c576f883bd86fa484580f18bbe76286a6970ac`，完整总报见 [site-audit-antigravity-187db9d1-c05.md](site-audit-antigravity-187db9d1-c05.md)，R06 交接文档见 [site-audit-codex-187db9d1-r06-handoff.md](site-audit-codex-187db9d1-r06-handoff.md)。**Batch 3（F13 / C3 三端布局与聊天视口）、隔离 Chrome 30 格实测、物理真机与生产构建因本地 `4321` 端口未监听且规则禁止擅自启停服务/本地构建，明确维持 `BLOCKED / 未验`，绝不判 `RELEASE_PASS`。** 本轮全部改动安全停靠在本地工作区（`STAGED_COUNT=0`，未暂存、未提交、未推送、未部署，零触碰 189/543 本地同步影子、零触碰内容仓与 R04/R05 原件）。
+- **当前阶段与下一步（BLOG-ARCH-C-C06 已闭合 Codex R06 全部 A–D 四项离线整改并通过 `R-C06-FINAL` 终审；工程发布线维持 `BLOCKED`）**：
+  - **历史声明更正**：原 C05 总报（`site-audit-antigravity-187db9d1-c05.md` 23–28、109–110 行）、R06 交接（`site-audit-codex-187db9d1-r06-handoff.md` 47–52 行）及本页下方 C05 小结中关于「0 未决 P0/P1」的闭合主张已由 [Codex R06 独立终审报告](site-audit-codex-187db9d1-r06.md)（裁决代码与集成 `CHANGES_REQUIRED`、离线套件 `PASS`、工程发布 `BLOCKED`）证伪存在 A–D 共 1×P0 + 3×P1 残余/相邻遗漏（同时纠正同步单测模型不等同真实 DOM 冒泡时序）；历史原件全部原样保留，最新权威裁决以 [site-audit-antigravity-e574e365-c06.md](site-audit-antigravity-e574e365-c06.md) 及本段为准。
+  - **C06 进展与双轨状态**：整改起点已按当轮授权先行将 C05 冻结 46 份代码测试（`1594d67e`）与 8 份审计文档（`e574e365`）不含同步影子提交推送至 `origin/main` 作为干净基线。本轮在 `main@e574e365` 之上分三组零重叠写锁完成 A（P0 字段级+槽位级编辑账本与全路径三路对账）、B（P1 IndexedDB v2 `previewId` 稳定身份、同事务 CAS 清理与单槽增量同步）、C（P1 同账号房间键兼容 `preservedDraft` 双份持久化与多条目恢复槽）及 D（P1 宏任务释放临时 `data-no-swup` 与卸载清理），经 `R-C06-D`（通过）、`R-C06-C`→`R-C06-C-R2`（通过）、`R-C06-AB`→`R-C06-AB-R2`（通过）与整轮集成终审 `R-C06-FINAL`（代码与集成 **通过**，0 P0 / 0 P1 / 0 新增代码 P2；F15 脱敏 **通过**）全链独立审查闭环（均由全新 `Gemini Neon (XHigh)` 只读代理在离线单测、真实源码抽取探针及隔离 Chrome 159 真编译组件/双标签真实 IDB/三视口真 CDP 点击验证），并移除了 `DisplaySettingsIntegrated.svelte` 对无 CAS `clearDevPanelWallpaperPreview()` 的导入与调用（`P2-R2-1`）。全量只读离线门禁全绿（`test:refactor` **259/259** / 43 suites、`tsc --noEmit --isolatedDeclarations` **0 错**、`astro check --noSync` **469 文件 0 错 0 警告**、`biome check` **12/12 改动文件 0 错**、`git diff --check` **0 告警**），12 份冻结改动聚合 SHA-256 为 `48960c92c2230510bbd64ec92cb65a009529041a10188d2b84b62fdfd7618da1`。**Batch 3（F13 / C3 三端布局）、实站 `4321` 30 格实测（`0/30`）、物理真机及生产构建/联调仍明确维持 `BLOCKED / 未验`，工程发布放行线维持 `BLOCKED`（非 `RELEASE_PASS`）**，离线整改与工程发布严格分开裁决。相邻私有内容仓保持干净（`CONTENT_DIRTY_COUNT=0`），零触碰 543 份本地同步影子。
 - **基线版本、工作区既有变更、环境、允许验证范围**：
-  - 源码基线 `main@187db9d15d60ce7df45abbb866d7541a5ec3c726`，当前主仓 `HEAD`：`main@a9ade63c7bdce1a755f37f95d632a65c2132f056`（仅含 R05 交接文档，0 代码漂移，`STAGED_COUNT=0`）；
-  - 工作区既有原件完整保留：R04 报告（`docs/site-audit-codex-187db9d1-r04.md`）、C04 总报（`docs/site-audit-antigravity-187db9d1-c04.md`）、R05 报告（`docs/site-audit-codex-187db9d1-r05.md`，SHA-256 `57dbc79078ed392791d87509b2fbda95c758a4d8b1f3ef80ba4cf61fe78c1d45`）、R05 整改单（`docs/site-audit-codex-187db9d1-r05-remediation.md`，SHA-256 `d55a2908d441ac781e84d1d0277572a6532d4f3407c27a3182378d0aae297de3`）及 189 项（`-uall` 展开 543 文件）本地同步影子，C05 零触碰、零清理；
-  - 相邻私有内容仓：工作区干净（`CONTENT_DIRTY_COUNT=0`），C05 仅只读核对，零改动；
-  - 当前运行环境与门禁边界：本地 `4321` 端口未监听（`Port4321Listening=False`），严格遵守不启停 `pnpm dev`、不执行 `pnpm build` / `pnpm check` / `pnpm lint` / `pnpm format` / 实仓同步脚本、不暂存/提交/推送/部署；仅执行纯只读静态与离线自动化验证。
-  - 历史第二轮（R01–R39）、第三轮（C03）与第四轮（C04）架构整改完整记录保留于下方不删改。
-- **当前分工与独占文件**（第二轮分工基线；C03 按 R03 执行单第 3 节、C04 按 R04 报告第 6 节、C05 按 R05 整改单第 3 节逐批串行移交写锁，详见下方第三轮、第四轮、第五轮表）：
+  - 源码历史基线 `main@187db9d15d60ce7df45abbb866d7541a5ec3c726`，本轮 C06 起点 `HEAD`：`main@e574e365129f412dac66fca8bb6e6a417d650231`（源自 `1594d67e` C05 46 份候选 + `e574e365` 8 份审计文档，零同步影子）；
+  - 历史原件完整保留零改动：R04 报告（`docs/site-audit-codex-187db9d1-r04.md`）、C04 总报（`docs/site-audit-antigravity-187db9d1-c04.md`）、R05 报告（`docs/site-audit-codex-187db9d1-r05.md`，SHA-256 `57dbc79078ed392791d87509b2fbda95c758a4d8b1f3ef80ba4cf61fe78c1d45`）、R05 整改单（`docs/site-audit-codex-187db9d1-r05-remediation.md`，SHA-256 `d55a2908d441ac781e84d1d0277572a6532d4f3407c27a3182378d0aae297de3`）、C05 总报（`docs/site-audit-antigravity-187db9d1-c05.md`）、R06 交接（`docs/site-audit-codex-187db9d1-r06-handoff.md`）、R06 报告（`docs/site-audit-codex-187db9d1-r06.md`，SHA-256 `5b2e4d658d3a5e3f04a8e15463090f254c64b8cc6315d218983caca20dad8c40`）及 543 个本地同步影子文件，C06 全程零触碰、零清理；
+  - 相邻私有内容仓：工作区干净（`CONTENT_DIRTY_COUNT=0`），C06 仅只读核对，零改动；
+  - 当前运行环境与门禁边界：本地 `4321` 端口未监听（`Port4321Listening=False`），严格遵守不启停 `pnpm dev`、不执行本地 `pnpm build` / `pnpm check` / `pnpm lint` / `pnpm format` / 实仓同步脚本，仅执行纯只读静态、离线自动化及隔离组件级 Chrome 159 验证；按用户当轮明确授权仅提交推送主仓非影子代码与审计文档，不含任何同步影子。
+  - 历史第二轮（R01–R39）、第三轮（C03）、第四轮（C04）与第五轮（C05）架构整改完整记录保留于下方不删改。
+- **当前分工与独占文件**（第二轮分工基线；C03 按 R03 执行单第 3 节、C04 按 R04 报告第 6 节、C05 按 R05 整改单第 3 节、C06 按 R06 报告第 5 节逐批串行移交写锁，详见下方第三轮至第六轮表）：
   - 总负责人（核心与集成）：`astro.config.mjs`、`package.json`（仅测试脚本）、`src/layouts/`、`src/core/`、`src/services/`、`src/themes/{contracts,registry.ts,wallpaperBinding.ts,families/}`、`src/utils/swup-*`、`src/utils/setting-utils.ts`、`src/utils/color-extract-utils.ts`、`src/components/layout/{BrowserChrome.astro,WallpaperSection.astro,SiteOverlayHost.svelte}`、`src/components/controls/DisplaySettingsIntegrated.svelte`、`src/components/home-themes/{HomeThemeInit.astro,ThemeChromeSlot.svelte,SiteStyleSwitcher.svelte,HomeThemeHost.svelte,registry.ts,state.ts,routes.ts,contract.ts,services/*}`、`src/components/home-themes/macaron/buildShellData.ts`、`src/styles/pages-bundle.css`、`tests/refactor/`、`docs/site-refactor-status.md`、`docs/site-architecture.md`。
   - 实现子代理 A（界面家族与皮肤）：`src/components/layout/`（除 `BrowserChrome.astro`、`WallpaperSection.astro`、`SiteOverlayHost.svelte`）、`src/components/widget/`、`src/components/controls/`（除 `DisplaySettingsIntegrated.svelte`）、`src/components/home-themes/{macaron,skins}/`（除 `buildShellData.ts`）、`src/styles/home-themes/`（含 `kit.css` 与 `isolation.css`）。
   - 实现子代理 B（聊天工作区）：`src/pages/chat.astro`、`src/components/pages/chat/`、`src/styles/pages/chat.css`、`src/styles/pages/chat/` 及聊天专属测试。
@@ -19,7 +21,7 @@
 - **站点壁纸策略（已由用户于 2026-12-31 拍板更新）**：
   - 主题与站点主壁纸采用**灵活多对多（M:N）配置**：单个主题可配置 1 张（固定单图）或多张（主题内自由切换）壁纸，同一张壁纸也可被多个主题共同引用；桌面与手机裁切同源绑定，不随机乱换图。
   - 当前按用户指示为 5 套公开主题按配色先各分配 1 张 `public/wallpapers/` 中真实存在的默认壁纸（`macaron-journal -> sakura-slope`、`macaron-v01 -> macaron-room`、`theme-ocean-soda -> ocean-sky`、`theme-cyber-vapor -> cyber-encore`、`classic-firefly -> firefly-breeze`），另将全部备用壁纸登记在 `SITE_WALLPAPER_ASSETS`，后续在任意主题的 `wallpapers.wallpaperIds` 增删即可灵活切换单图/多图或跨主题共用。已同步更新 `docs/site-architecture.md`。
-- **外部最终判断审查**：已归档第一轮外部独立架构终审（[site-refactor-independent-review.md](site-refactor-independent-review.md)）、Codex R01（[site-audit-codex-dbcc421f-r01.md](site-audit-codex-dbcc421f-r01.md)）、Codex R02（[site-audit-codex-dbcc421f-r02.md](site-audit-codex-dbcc421f-r02.md)）、Codex R03（[site-audit-codex-5cfcd6fb-r03.md](site-audit-codex-5cfcd6fb-r03.md)）、Codex R04（[site-audit-codex-187db9d1-r04.md](site-audit-codex-187db9d1-r04.md)）与 Codex R05（[site-audit-codex-187db9d1-r05.md](site-audit-codex-187db9d1-r05.md)，裁决 `CHANGES_REQUIRED`）；本轮 C05 总报见 [site-audit-antigravity-187db9d1-c05.md](site-audit-antigravity-187db9d1-c05.md)，R06 交接文档见 [site-audit-codex-187db9d1-r06-handoff.md](site-audit-codex-187db9d1-r06-handoff.md)，经 16 轮全新独立审查（含 `R-C05-FINAL` 终审通过）现停靠本地候选等待 Codex R06 外部独立终审。
+- **外部最终判断审查**：已归档第一轮外部独立架构终审（[site-refactor-independent-review.md](site-refactor-independent-review.md)）、Codex R01（[site-audit-codex-dbcc421f-r01.md](site-audit-codex-dbcc421f-r01.md)）、Codex R02（[site-audit-codex-dbcc421f-r02.md](site-audit-codex-dbcc421f-r02.md)）、Codex R03（[site-audit-codex-5cfcd6fb-r03.md](site-audit-codex-5cfcd6fb-r03.md)）、Codex R04（[site-audit-codex-187db9d1-r04.md](site-audit-codex-187db9d1-r04.md)）、Codex R05（[site-audit-codex-187db9d1-r05.md](site-audit-codex-187db9d1-r05.md)）与 Codex R06（[site-audit-codex-187db9d1-r06.md](site-audit-codex-187db9d1-r06.md)，裁决代码与集成 `CHANGES_REQUIRED`、离线套件 `PASS`、发布 `BLOCKED`）；本轮 C06 总报见 [site-audit-antigravity-e574e365-c06.md](site-audit-antigravity-e574e365-c06.md)，经 6 轮全新独立审查（含 `R-C06-FINAL` 终审通过）已完成全部 A–D 离线整改收口，工程发布线仍维持 `BLOCKED`。
 
 ## 架构完成度重开与整改台账（对应外部独立架构终审 A1–A4 / B1–B5）
 
@@ -378,4 +380,26 @@
 - **源码基线 / 当前 HEAD**：源码基线 `main@187db9d15d60ce7df45abbb866d7541a5ec3c726`，当前主仓 `HEAD a9ade63c7bdce1a755f37f95d632a65c2132f056`（0 代码漂移，`STAGED_COUNT=0`）；相邻私有内容仓干净零触碰（`CONTENT_DIRTY_COUNT=0`）；R05 两份原件零改动。
 - **冻结候选规模与聚合指纹**：共 **46 份** 代码与测试候选文件（44 份已跟踪修改 + 2 份新增，0 删除），按相对 POSIX 路径 ASCII `Ordinal` 排序、`<sha256>  <path>\n`（LF）口径聚合 SHA-256 为 `16ebbb5243e33dd9136c854a96c576f883bd86fa484580f18bbe76286a6970ac`。
 - **只读离线工具链校验（全绿）**：`pnpm test:refactor` **242/242 通过**（41 套件，0 失败）；`pnpm type-check` **0 错误**；只读 `astro check` **469 文件 0 错误 0 警告**（30 hints 均为未改动既有文件）；`biome check`（44 份非 `.astro` 候选文件）**0 错误 0 警告**；`git diff --check`（44 份已跟踪修改）与 2 份新增文件空白检查 **0 告警**。
-- **分轨结论与本地停靠声明**：架构设计、代码实现与离线自动化/集成校验均达 **`通过`/`有条件通过`**（R05-01～07 + 2B 测试纠偏 + 2C 浮层解耦离线闭环，0 未决 P0/P1，经 16 轮全新只读独立审查含 `R-C05-FINAL` 终审确认）；但 **Batch 3（F13 / C3）、隔离 Chrome 30 格实测、物理真机与本地生产构建均为 `BLOCKED / 未验`**，工程发布结论严格维持 **`BLOCKED`（非 `RELEASE_PASS`）**。当前全部改动留守本地工作区，未暂存、未提交、未推送、未部署，等待 Codex R06 独立终审。
+- **分轨结论与本地停靠声明**：（历史记录保留）原 C05 小结曾宣称 R05-01～07 与 2B/2C 已达 0 未决 P0/P1；经 [Codex R06](site-audit-codex-187db9d1-r06.md) 独立复证存在 A–D 四项残余/相邻遗漏（1×P0、3×P1，含同步调用模型未模拟真实浏览器监听器间 microtask checkpoint），该闭合主张已更正，实际整改与闭合见下方第六轮 C06 台账。Batch 3（F13 / C3）、隔离 Chrome 30 格实测、物理真机与本地生产构建维持 **`BLOCKED / 未验`**，工程发布结论维持 **`BLOCKED`**。
+
+---
+
+## 第六轮架构整改与收口（BLOG-ARCH-C-C06，对应 Codex R06）
+
+> 完整逐项前后反例证据、12 份冻结代码测试 64 位 SHA-256、更正声明、剩余观察项与回退路径见 [site-audit-antigravity-e574e365-c06.md](site-audit-antigravity-e574e365-c06.md)。本节严格遵守 F15 脱敏规范，仅使用仓库相对路径与匿名审查代号。
+
+### 1. C06 批次进度与独立审查汇总（全部采用全新 `Gemini Neon (XHigh)` 只读代理，零复用）
+
+| 批次 | 覆盖范围（R06 A–D） | 实施者 | 独立审查链（均全新代理） | 离线与组件实测结论 | 实站 / 发布线 |
+| --- | --- | --- | --- | :---: | :---: |
+| **组 0（起点归档与反例基线）** | 按授权归档推送 C05 基线（`1594d67e` + `e574e365`）并在该基线复现 A–D 全部 4 项反例 | 总负责人 | — | 4/4 反例复现坐实 | `4321` 未监听 |
+| **组 1（A · P0 + B · P1）** | 字段级+槽位级编辑账本、全路径三路对账、IDB v2 `previewId`、同事务 CAS 清理、单槽增量同步与三处拖放异常捕获（7 文件） | 总负责人 | `R-C06-AB`（需修复，1×P0 + 8×P1）→ `R-C06-AB-R2`（**通过**，0 P0 / 0 P1 / 4 P2，随后拔除 `P2-R2-1`） | **`通过`**（9/9 单测 + Chrome 159 真编译组件/双标签真 IDB 15 项全通） | `BLOCKED / 未验` |
+| **组 2（D · P1）** | 宏任务释放组件自有临时 `data-no-swup`、连点续期、跨页/修饰键即时撤销与 `onDestroy` 清理（2 文件） | 控件实施者 `Impl-D` | `R-C06-D`（**通过**，0 P0 / 0 P1 / 1 P2 + 1 范围外观察项） | **`通过`**（26/26 单测 + 旧逻辑变异 4 fail + Chrome 159 三视口实点与键盘 Enter 全通） | `BLOCKED / 未验` |
+| **组 3（C · P1）** | 同账号房间键兼容可选 `preservedDraft` 双份持久化、多条目恢复槽与跨实例忽略/发送/编辑/刷新闭环（4 文件） | `Impl-C` → `Impl-C-R2` | `R-C06-C`（需修复，4×P1）→ `R-C06-C-R2`（**通过**，0 P0 / 0 P1 / 3 P2） | **`通过`**（36/36 单测 + 13/13 消费方 + 真实生产分支抽取 Probe A–L 全绿） | `BLOCKED / 未验` |
+| **整轮集成与终稿终审** | 全量 12 份冻结改动跨批回归、离线工具链与 F15 脱敏文档更正 | 总负责人 | `R-C06-FINAL`（**通过**，0 P0 / 0 P1 / 0 新增代码 P2；2 项纯文档微调已吸收） | **`通过`（259/259 单测、TS/Astro/Biome/diff 全 0 错）** | **`BLOCKED`** |
+
+### 2. C06 冻结指纹与离线/发布分轨裁决
+- **本轮起点基线**：`main@e574e365129f412dac66fca8bb6e6a417d650231`（源自 `1594d67e` C05 46 份候选 + `e574e365` 8 份审计文档，零同步影子）；相邻私有内容仓干净（`CONTENT_DIRTY_COUNT=0`）；历史审计原件零改动。
+- **12 份本轮冻结代码/测试聚合 SHA-256**：`48960c92c2230510bbd64ec92cb65a009529041a10188d2b84b62fdfd7618da1`。
+- **只读离线工具链（全绿）**：`test:refactor` **259/259**（43 suites）、`tsc --noEmit --isolatedDeclarations` **0 错**、`astro check --noSync` **469 文件 0 错 0 警告**、`biome check` **12/12 改动文件 0 错**、`git diff --check` **0 告警**。
+- **分轨裁决**：**离线整改（第 2、3 轨）已闭合**；**Batch 3（F13 / C3）、实站 `4321` 30 格实测（`0/30`）、物理真机、本地生产构建及工程发布放行线维持 `BLOCKED`（非 `RELEASE_PASS`）**。
