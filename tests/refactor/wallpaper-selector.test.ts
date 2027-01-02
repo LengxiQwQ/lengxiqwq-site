@@ -15,6 +15,7 @@ import {
 	buildSerializableWallpaperRuntimeConfig,
 	resolveEffectiveSiteWallpaper,
 } from "../../src/core/wallpaperSelector";
+import type { SiteWallpaperAsset } from "../../src/themes/contracts";
 import { DEV_EXTENSION_THEME_DECLARATIONS } from "../../src/themes/dev/declarations";
 import {
 	getThemeCatalog,
@@ -502,6 +503,130 @@ describe("B2: Unified Site Wallpaper Decision, Content-Repo Override & Atomic Sh
 				delete (globalThis as { document?: unknown }).document;
 			} else {
 				(globalThis as { document?: unknown }).document = prevDoc2;
+			}
+		}
+	});
+
+	it("P2-B + P1-8: buildSerializableWallpaperRuntimeConfig <-> getRuntimeSiteWallpaperAssets preserves extraAssets & override legacyIds, and rejects Array/whitespace edge inputs", () => {
+		const extraWithLegacy: SiteWallpaperAsset = {
+			id: "custom-starlight",
+			label: "Starlight",
+			desktopSrc: "/wallpapers/desktop/starlight.webp",
+			mobileSrc: "/wallpapers/mobile/starlight.webp",
+			position: "center",
+			dot: "#6699ff",
+			fallbackColor: "#EEF2FF",
+			darkFallbackColor: "#141824",
+			legacyIds: ["  legacy-starlight  ", "legacy-starlight", ""],
+		};
+		const merged = resolveSiteWallpaperCatalog({
+			assetOverrides: {
+				// Array patch must be ignored (no numeric keys copied onto base asset)
+				"sakura-slope": ["bad"] as unknown as SiteWallpaperAssetOverride,
+				"firefly-breeze": {
+					desktopSrc: "  /wallpapers/desktop/firefly-trimmed.webp  ",
+					legacyIds: ["  firefly-old-alias  "],
+				},
+				// Explicit empty array override must stay [] through SSR -> client round-trip (P2-3 / R2 P2-1):
+				// "miku-garden-porch" genuinely carries default legacyIds: ["miku-porch"] in PROVISIONAL_SITE_WALLPAPER_ASSETS
+				"miku-garden-porch": {
+					legacyIds: [],
+				},
+				"ocean-sky": {
+					legacyIds: [],
+				},
+			},
+			extraAssets: [extraWithLegacy],
+		});
+		const sakura = merged.find((a) => a.id === "sakura-slope");
+		assert.ok(sakura);
+		assert.equal(
+			"0" in sakura,
+			false,
+			"Array override patch must not leak numeric keys",
+		);
+		const starlightMerged = merged.find((a) => a.id === "custom-starlight");
+		assert.deepEqual(
+			starlightMerged?.legacyIds,
+			["legacy-starlight"],
+			"resolveSiteWallpaperCatalog must trim/dedupe extraAssets.legacyIds directly (P2-3)",
+		);
+		const firefly = merged.find((a) => a.id === "firefly-breeze");
+		assert.equal(
+			firefly?.desktopSrc,
+			"/wallpapers/desktop/firefly-trimmed.webp",
+		);
+		assert.deepEqual(firefly?.legacyIds, ["firefly-old-alias"]);
+		const oceanMerged = merged.find((a) => a.id === "ocean-sky");
+		assert.deepEqual(oceanMerged?.legacyIds, []);
+		const porchMerged = merged.find((a) => a.id === "miku-garden-porch");
+		assert.deepEqual(
+			porchMerged?.legacyIds,
+			[],
+			"explicit legacyIds: [] must clear default miku-porch alias on miku-garden-porch (R2 P2-1)",
+		);
+
+		const runtimeCfg = buildSerializableWallpaperRuntimeConfig(
+			getThemeCatalog(),
+			merged,
+			"lengxi-theme-wallpapers-v1",
+		);
+		assert.deepEqual(runtimeCfg.assets["custom-starlight"]?.legacyIds, [
+			"legacy-starlight",
+		]);
+		assert.deepEqual(runtimeCfg.assets["firefly-breeze"]?.legacyIds, [
+			"firefly-old-alias",
+		]);
+		assert.deepEqual(runtimeCfg.assets["ocean-sky"]?.legacyIds, []);
+		assert.deepEqual(runtimeCfg.assets["miku-garden-porch"]?.legacyIds, []);
+
+		// Round-trip through window.__lengxiWallpaperRuntimeConfig -> getRuntimeSiteWallpaperAssets()
+		const prevWin = (globalThis as { window?: unknown }).window;
+		try {
+			(globalThis as { window?: unknown }).window = {
+				__lengxiWallpaperRuntimeConfig: {
+					...runtimeCfg,
+					assets: {
+						...runtimeCfg.assets,
+						"  custom-trimmed-extra  ": {
+							desktopSrc: "  /wallpapers/desktop/trimmed.webp  ",
+							mobileSrc: "  /wallpapers/mobile/trimmed.webp  ",
+							legacyIds: ["  trimmed-legacy  "],
+						},
+					},
+				},
+			};
+			const runtimeAssets = getRuntimeSiteWallpaperAssets();
+			const rtStarlight = runtimeAssets.find(
+				(a) => a.id === "custom-starlight",
+			);
+			assert.deepEqual(
+				rtStarlight?.legacyIds,
+				["legacy-starlight"],
+				"extraAssets.legacyIds must survive SSR -> client runtime config round-trip (P1-8)",
+			);
+			const rtOcean = runtimeAssets.find((a) => a.id === "ocean-sky");
+			assert.deepEqual(
+				rtOcean?.legacyIds,
+				[],
+				"explicit legacyIds: [] override must not resurrect preset default aliases on round-trip (P2-3)",
+			);
+			const rtPorch = runtimeAssets.find((a) => a.id === "miku-garden-porch");
+			assert.deepEqual(
+				rtPorch?.legacyIds,
+				[],
+				"explicit legacyIds: [] override on miku-garden-porch must NOT resurrect default miku-porch alias on round-trip (R2 P2-1)",
+			);
+			const rtTrimmed = runtimeAssets.find(
+				(a) => a.id === "custom-trimmed-extra",
+			);
+			assert.equal(rtTrimmed?.desktopSrc, "/wallpapers/desktop/trimmed.webp");
+			assert.deepEqual(rtTrimmed?.legacyIds, ["trimmed-legacy"]);
+		} finally {
+			if (prevWin === undefined) {
+				delete (globalThis as { window?: unknown }).window;
+			} else {
+				(globalThis as { window?: unknown }).window = prevWin;
 			}
 		}
 	});

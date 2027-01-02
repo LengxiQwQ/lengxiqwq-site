@@ -44,6 +44,7 @@ export interface SerializableWallpaperRuntimeConfig {
 			defaultHue?: number;
 			label?: string;
 			dot?: string;
+			legacyIds?: readonly string[];
 		}
 	>;
 }
@@ -119,6 +120,17 @@ export function buildSerializableWallpaperRuntimeConfig(
 	}
 	const assetMap: SerializableWallpaperRuntimeConfig["assets"] = {};
 	for (const a of assets) {
+		const hasExplicitLegacyIds = Array.isArray(a.legacyIds);
+		const cleanedLegacyIds = hasExplicitLegacyIds
+			? Array.from(
+					new Set(
+						(a.legacyIds as readonly unknown[])
+							.filter((item): item is string => typeof item === "string")
+							.map((item) => item.trim())
+							.filter(Boolean),
+					),
+				)
+			: undefined;
 		assetMap[a.id] = {
 			desktopSrc: a.desktopSrc,
 			mobileSrc: a.mobileSrc || a.desktopSrc,
@@ -128,6 +140,7 @@ export function buildSerializableWallpaperRuntimeConfig(
 			defaultHue: a.defaultHue,
 			label: a.label,
 			dot: a.dot,
+			...(hasExplicitLegacyIds ? { legacyIds: cleanedLegacyIds } : {}),
 		};
 	}
 	return {

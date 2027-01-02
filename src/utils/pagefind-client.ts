@@ -56,6 +56,7 @@ export interface PagefindSearchSnapshot {
 	hasPendingQuery: boolean;
 	isRetrying: boolean;
 	results: SearchResult[];
+	resultKeyword: string;
 	searchError: boolean;
 }
 
@@ -132,6 +133,7 @@ export function resolveSearchPanelVisibility(
 export interface PagefindSearchControllerOptions {
 	client: PagefindClient;
 	getKeyword: () => string;
+	getActiveSource?: () => string;
 	executeSearch?: (keyword: string) => Promise<SearchResult[]>;
 	debounceMs?: number;
 	onStateChange: (state: PagefindSearchSnapshot) => void;
@@ -145,6 +147,7 @@ export interface PagefindSearchController {
 	retry: () => Promise<PagefindLoadStatus>;
 	scheduleSearch: (keyword?: string) => void;
 	runSearchNow: (keyword?: string) => Promise<void>;
+	syncCurrentKeyword: () => Promise<void>;
 	cancelPending: () => void;
 	reset: () => void;
 	dispose: () => void;
@@ -382,6 +385,7 @@ export function createPagefindSearchController(
 	const {
 		client,
 		getKeyword,
+		getActiveSource = (): string => "default",
 		executeSearch = (query: string): Promise<SearchResult[]> =>
 			client.search(query),
 		debounceMs = 300,
@@ -397,7 +401,13 @@ export function createPagefindSearchController(
 	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	let searchRequestId = 0;
 	let retrySeq = 0;
+	let inflightKeyword: string | null = null;
+	let inflightSource: string | null = null;
+	let pendingDebounceKeyword: string | null = null;
+	let pendingDebounceSource: string | null = null;
 	let hasPendingQueryAfterLoad = false;
+	let pendingLoadKeyword: string | null = null;
+	let pendingLoadSource: string | null = null;
 	let isRetryingState = false;
 	let disposed = false;
 
@@ -407,6 +417,7 @@ export function createPagefindSearchController(
 		hasPendingQuery: false,
 		isRetrying: false,
 		results: [],
+		resultKeyword: "",
 		searchError: false,
 	};
 
@@ -418,6 +429,7 @@ export function createPagefindSearchController(
 			hasPendingQuery: hasPendingQueryAfterLoad,
 			isRetrying: isRetryingState,
 			results: state.results,
+			resultKeyword: state.resultKeyword,
 			searchError: state.searchError,
 		});
 	};
@@ -437,19 +449,35 @@ export function createPagefindSearchController(
 			clearTimeoutFn(debounceTimer);
 			debounceTimer = null;
 		}
+		pendingDebounceKeyword = null;
+		pendingDebounceSource = null;
+	};
+
+	const clearInflight = (): void => {
+		inflightKeyword = null;
+		inflightSource = null;
+	};
+
+	const clearPendingLoad = (): void => {
+		hasPendingQueryAfterLoad = false;
+		pendingLoadKeyword = null;
+		pendingLoadSource = null;
 	};
 
 	const executeQuery = async (keyword: string): Promise<void> => {
 		if (disposed) return;
 		const trimmed = keyword.trim();
+		const executedSource = getActiveSource();
 		if (!trimmed) {
 			clearDebounce();
-			hasPendingQueryAfterLoad = false;
+			clearInflight();
+			clearPendingLoad();
 			searchRequestId += 1;
 			updateState({
 				loadStatus: client.getStatus(),
 				isSearching: false,
 				results: [],
+				resultKeyword: "",
 				searchError: false,
 			});
 			return;
@@ -457,7 +485,10 @@ export function createPagefindSearchController(
 
 		if (!client.isReady()) {
 			clearDebounce();
+			clearInflight();
 			hasPendingQueryAfterLoad = true;
+			pendingLoadKeyword = trimmed;
+			pendingLoadSource = executedSource;
 			searchRequestId += 1;
 			const beforeStatus = client.getStatus();
 			state = {
@@ -478,11 +509,13 @@ export function createPagefindSearchController(
 		}
 
 		clearDebounce();
-		hasPendingQueryAfterLoad = false;
+		clearPendingLoad();
 		if (state.loadStatus !== "ready") {
 			void client.ensureLoaded();
 		}
 		const requestId = ++searchRequestId;
+		inflightKeyword = trimmed;
+		inflightSource = executedSource;
 		updateState({
 			loadStatus: "ready",
 			isSearching: true,
@@ -492,19 +525,41 @@ export function createPagefindSearchController(
 		try {
 			const searchResults = await executeSearch(keyword);
 			if (disposed || requestId !== searchRequestId) return;
+			clearInflight();
+			if (
+				getKeyword().trim() !== trimmed ||
+				getActiveSource() !== executedSource
+			) {
+				if (state.isSearching) {
+					updateState({ isSearching: false });
+				}
+				return;
+			}
 			updateState({
 				loadStatus: "ready",
 				isSearching: false,
 				results: searchResults,
+				resultKeyword: trimmed,
 				searchError: false,
 			});
 		} catch (error) {
 			if (disposed || requestId !== searchRequestId) return;
+			clearInflight();
+			if (
+				getKeyword().trim() !== trimmed ||
+				getActiveSource() !== executedSource
+			) {
+				if (state.isSearching) {
+					updateState({ isSearching: false });
+				}
+				return;
+			}
 			console.error("Search error:", error);
 			updateState({
 				loadStatus: client.getStatus(),
 				isSearching: false,
 				results: [],
+				resultKeyword: "",
 				searchError: true,
 			});
 		}
@@ -514,8 +569,14 @@ export function createPagefindSearchController(
 		if (disposed) return;
 		if (nextStatus === "ready") {
 			const latest = getKeyword();
-			if (hasPendingQueryAfterLoad && latest.trim()) {
-				hasPendingQueryAfterLoad = false;
+			const latestTrimmed = latest.trim();
+			const latestSource = getActiveSource();
+			const shouldExecutePending =
+				hasPendingQueryAfterLoad &&
+				Boolean(latestTrimmed) &&
+				(pendingLoadSource === null || pendingLoadSource === latestSource);
+			clearPendingLoad();
+			if (shouldExecutePending) {
 				void executeQuery(latest);
 				return;
 			}
@@ -527,11 +588,13 @@ export function createPagefindSearchController(
 		}
 		if (nextStatus === "error") {
 			clearDebounce();
+			clearInflight();
 			searchRequestId += 1;
 			updateState({
 				loadStatus: "error",
 				isSearching: false,
 				results: [],
+				resultKeyword: "",
 			});
 			return;
 		}
@@ -548,7 +611,9 @@ export function createPagefindSearchController(
 		if (status !== state.loadStatus) {
 			updateState({
 				loadStatus: status,
-				...(status === "error" ? { isSearching: false, results: [] } : {}),
+				...(status === "error"
+					? { isSearching: false, results: [], resultKeyword: "" }
+					: {}),
 			});
 		}
 		return status;
@@ -559,9 +624,10 @@ export function createPagefindSearchController(
 		const currentRetrySeq = ++retrySeq;
 		isRetryingState = true;
 		const latest = getKeyword();
+		const retrySource = getActiveSource();
 		try {
 			if (client.isReady()) {
-				hasPendingQueryAfterLoad = false;
+				clearPendingLoad();
 				if (state.loadStatus !== "ready") {
 					void client.ensureLoaded();
 				}
@@ -584,6 +650,10 @@ export function createPagefindSearchController(
 			}
 			if (latest.trim()) {
 				hasPendingQueryAfterLoad = true;
+				pendingLoadKeyword = latest.trim();
+				pendingLoadSource = retrySource;
+			} else {
+				clearPendingLoad();
 			}
 			updateState({
 				searchError: false,
@@ -595,14 +665,21 @@ export function createPagefindSearchController(
 			}
 			if (status === "ready" && hasPendingQueryAfterLoad) {
 				const refreshed = getKeyword();
-				hasPendingQueryAfterLoad = false;
-				if (refreshed.trim()) {
+				const refreshedTrimmed = refreshed.trim();
+				const refreshedSource = getActiveSource();
+				const canExecute =
+					Boolean(refreshedTrimmed) &&
+					(pendingLoadSource === null || pendingLoadSource === refreshedSource);
+				clearPendingLoad();
+				if (canExecute) {
 					await executeQuery(refreshed);
 				}
 			} else if (status !== state.loadStatus) {
 				updateState({
 					loadStatus: status,
-					...(status === "error" ? { isSearching: false, results: [] } : {}),
+					...(status === "error"
+						? { isSearching: false, results: [], resultKeyword: "" }
+						: {}),
 				});
 			}
 			return status;
@@ -618,14 +695,18 @@ export function createPagefindSearchController(
 		if (disposed) return;
 		const keyword =
 			explicitKeyword !== undefined ? explicitKeyword : getKeyword();
-		if (!keyword.trim()) {
+		const trimmed = keyword.trim();
+		const scheduledSource = getActiveSource();
+		if (!trimmed) {
 			clearDebounce();
-			hasPendingQueryAfterLoad = false;
+			clearInflight();
+			clearPendingLoad();
 			searchRequestId += 1;
 			updateState({
 				loadStatus: client.getStatus(),
 				isSearching: false,
 				results: [],
+				resultKeyword: "",
 				searchError: false,
 			});
 			return;
@@ -633,7 +714,10 @@ export function createPagefindSearchController(
 
 		if (!client.isReady()) {
 			clearDebounce();
+			clearInflight();
 			hasPendingQueryAfterLoad = true;
+			pendingLoadKeyword = trimmed;
+			pendingLoadSource = scheduledSource;
 			searchRequestId += 1;
 			const beforeStatus = client.getStatus();
 			state = {
@@ -654,11 +738,14 @@ export function createPagefindSearchController(
 		}
 
 		clearDebounce();
-		hasPendingQueryAfterLoad = false;
+		clearInflight();
+		clearPendingLoad();
 		if (state.loadStatus !== "ready") {
 			void client.ensureLoaded();
 		}
 		const requestId = ++searchRequestId;
+		pendingDebounceKeyword = trimmed;
+		pendingDebounceSource = scheduledSource;
 		updateState({
 			loadStatus: "ready",
 			isSearching: true,
@@ -667,34 +754,71 @@ export function createPagefindSearchController(
 
 		debounceTimer = setTimeoutFn(() => {
 			debounceTimer = null;
+			pendingDebounceKeyword = null;
+			pendingDebounceSource = null;
 			if (disposed || requestId !== searchRequestId) return;
 			const latestKeyword = getKeyword();
-			if (!latestKeyword.trim()) {
+			const latestTrimmed = latestKeyword.trim();
+			const latestSource = getActiveSource();
+			if (latestSource !== scheduledSource) {
+				clearInflight();
+				if (state.isSearching) {
+					updateState({ isSearching: false });
+				}
+				return;
+			}
+			if (!latestTrimmed) {
+				clearInflight();
 				updateState({
 					loadStatus: client.getStatus(),
 					isSearching: false,
 					results: [],
+					resultKeyword: "",
 					searchError: false,
 				});
 				return;
 			}
+			inflightKeyword = latestTrimmed;
+			inflightSource = latestSource;
 			void (async () => {
 				try {
 					const searchResults = await executeSearch(latestKeyword);
 					if (disposed || requestId !== searchRequestId) return;
+					clearInflight();
+					if (
+						getKeyword().trim() !== latestTrimmed ||
+						getActiveSource() !== latestSource
+					) {
+						if (state.isSearching) {
+							updateState({ isSearching: false });
+						}
+						return;
+					}
 					updateState({
 						loadStatus: "ready",
 						isSearching: false,
 						results: searchResults,
+						resultKeyword: latestTrimmed,
 						searchError: false,
 					});
 				} catch (error) {
 					if (disposed || requestId !== searchRequestId) return;
+					clearInflight();
+					if (
+						getKeyword().trim() !== latestTrimmed ||
+						getActiveSource() !== latestSource
+					) {
+						if (state.isSearching) {
+							updateState({ isSearching: false });
+						}
+						return;
+					}
 					console.error("Search error:", error);
 					updateState({
 						loadStatus: client.getStatus(),
 						isSearching: false,
 						results: [],
+						resultKeyword: "",
 						searchError: true,
 					});
 				}
@@ -708,11 +832,131 @@ export function createPagefindSearchController(
 		await executeQuery(keyword);
 	};
 
+	const syncCurrentKeyword = async (): Promise<void> => {
+		if (disposed) return;
+		const rawKeyword = getKeyword();
+		const trimmed = rawKeyword.trim();
+		const activeSource = getActiveSource();
+
+		if (!trimmed) {
+			const hasStaleActivity =
+				debounceTimer !== null ||
+				pendingDebounceKeyword !== null ||
+				pendingDebounceSource !== null ||
+				inflightKeyword !== null ||
+				inflightSource !== null ||
+				hasPendingQueryAfterLoad ||
+				state.isSearching ||
+				state.searchError ||
+				state.results.length > 0 ||
+				state.resultKeyword !== "";
+			if (hasStaleActivity) {
+				clearDebounce();
+				clearInflight();
+				clearPendingLoad();
+				searchRequestId += 1;
+				updateState({
+					loadStatus: client.getStatus(),
+					isSearching: false,
+					results: [],
+					resultKeyword: "",
+					searchError: false,
+				});
+			}
+			return;
+		}
+
+		if (
+			client.isReady() &&
+			state.loadStatus === "ready" &&
+			!state.searchError
+		) {
+			const hasForeignPending =
+				(pendingDebounceKeyword !== null &&
+					(pendingDebounceKeyword !== trimmed ||
+						pendingDebounceSource !== activeSource)) ||
+				(inflightKeyword !== null &&
+					(inflightKeyword !== trimmed || inflightSource !== activeSource));
+
+			if (state.resultKeyword === trimmed) {
+				if (hasForeignPending || state.isSearching) {
+					clearDebounce();
+					clearInflight();
+					clearPendingLoad();
+					searchRequestId += 1;
+					updateState({
+						isSearching: false,
+						searchError: false,
+					});
+				}
+				return;
+			}
+
+			if (
+				(inflightKeyword === trimmed && inflightSource === activeSource) ||
+				(pendingDebounceKeyword === trimmed &&
+					pendingDebounceSource === activeSource)
+			) {
+				return;
+			}
+
+			if (
+				hasForeignPending ||
+				debounceTimer !== null ||
+				inflightKeyword !== null
+			) {
+				clearDebounce();
+				clearInflight();
+				searchRequestId += 1;
+			}
+			await executeQuery(rawKeyword);
+			return;
+		}
+
+		// D-7：未就绪态且已挂载待载查询时，归属与词一致则仅确保加载启动，不无意义递增 searchRequestId；
+		// 若未就绪期间切换了入口或关键词，则刷新待载归属并废止旧序号
+		if (!client.isReady() && hasPendingQueryAfterLoad) {
+			const samePendingOwnership =
+				pendingLoadKeyword === trimmed && pendingLoadSource === activeSource;
+			if (!samePendingOwnership) {
+				clearDebounce();
+				clearInflight();
+				pendingLoadKeyword = trimmed;
+				pendingLoadSource = activeSource;
+				searchRequestId += 1;
+			}
+			const beforeStatus = client.getStatus();
+			if (beforeStatus === "idle" || beforeStatus === "error") {
+				state = {
+					...state,
+					loadStatus: beforeStatus,
+					isSearching: false,
+					searchError: false,
+				};
+				const loadPromise = client.ensureLoaded();
+				if (client.getStatus() === beforeStatus) {
+					emitState();
+				}
+				await loadPromise;
+			} else if (state.loadStatus !== beforeStatus || state.searchError) {
+				updateState({
+					loadStatus: beforeStatus,
+					isSearching: false,
+					searchError: false,
+				});
+			}
+			return;
+		}
+
+		await executeQuery(rawKeyword);
+	};
+
 	const cancelPending = (): void => {
 		clearDebounce();
+		clearInflight();
 		const hadPending = hasPendingQueryAfterLoad;
 		const wasRetrying = isRetryingState;
-		hasPendingQueryAfterLoad = false;
+		clearPendingLoad();
 		isRetryingState = false;
 		retrySeq += 1;
 		searchRequestId += 1;
@@ -727,7 +971,8 @@ export function createPagefindSearchController(
 
 	const reset = (): void => {
 		clearDebounce();
-		hasPendingQueryAfterLoad = false;
+		clearInflight();
+		clearPendingLoad();
 		isRetryingState = false;
 		retrySeq += 1;
 		searchRequestId += 1;
@@ -738,6 +983,7 @@ export function createPagefindSearchController(
 				hasPendingQuery: false,
 				isRetrying: false,
 				results: [],
+				resultKeyword: "",
 				searchError: false,
 			});
 		}
@@ -747,7 +993,8 @@ export function createPagefindSearchController(
 		if (disposed) return;
 		disposed = true;
 		clearDebounce();
-		hasPendingQueryAfterLoad = false;
+		clearInflight();
+		clearPendingLoad();
 		isRetryingState = false;
 		retrySeq += 1;
 		searchRequestId += 1;
@@ -764,6 +1011,7 @@ export function createPagefindSearchController(
 		retry,
 		scheduleSearch,
 		runSearchNow,
+		syncCurrentKeyword,
 		cancelPending,
 		reset,
 		dispose,

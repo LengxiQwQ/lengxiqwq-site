@@ -18,17 +18,22 @@ import { getRuntimeSiteWallpaperAssets } from "@/themes/wallpaperCatalog";
 import { pauseSiteMusic } from "./audioCoordinator";
 import {
 	createInertRefCounter,
+	createModalLayerCoordinator,
 	hasActiveBlockingModal,
 	type InertRefCounter,
+	type ModalLayerCoordinator,
+	type ModalLayerHandle,
+	type ModalLayerRole,
+	type ModalStackEntry,
 	type OverlayLockHandle,
 } from "./overlayCoordinator";
 import { resolvePageDescriptor } from "./pageDescriptor";
 import {
 	beginSelectionIntent,
+	commitThemeWallpaperPreference,
 	getCommittedThemeId,
 	getCommittedWallpaperId,
 	isRealBrowserRuntime,
-	setCommittedWallpaperId,
 } from "./selectionStore";
 import { resolveEffectiveSiteWallpaper } from "./wallpaperSelector";
 
@@ -39,8 +44,19 @@ export const SITE_COLOR_MODE_OVERLAY_EVENT: string =
 export const SITE_CLOSE_OVERLAYS_EVENT: string = "lengxi:close-all-overlays";
 export const SITE_SETTINGS_SCOPE_EVENT: string = "lengxi:open-settings-scope";
 
-export type { InertRefCounter, OverlayLockHandle };
-export { createInertRefCounter, hasActiveBlockingModal };
+export type {
+	InertRefCounter,
+	ModalLayerCoordinator,
+	ModalLayerHandle,
+	ModalLayerRole,
+	ModalStackEntry,
+	OverlayLockHandle,
+};
+export {
+	createInertRefCounter,
+	createModalLayerCoordinator,
+	hasActiveBlockingModal,
+};
 
 /**
  * 宿主向纯核心注册的动作适配器契约：
@@ -66,6 +82,10 @@ export interface SiteActionHostAdapter {
 	openNavigationDrawer: (opts?: SiteActionTriggerOptions) => void;
 	closeAllOverlays: (exceptPanelId?: string) => void;
 	applyChromeInert: (inert: boolean) => void;
+	syncModalIsolation?: (
+		stack: readonly ModalStackEntry[],
+		legacyDepth: number,
+	) => void;
 	navigate: (href: string) => void;
 	showToast: (message: string) => void;
 }
@@ -75,14 +95,46 @@ export type NavigationDrawerHandler = (
 ) => boolean | undefined;
 
 const GLOBAL_HOST_ADAPTER_KEY = Symbol.for("lengxi.siteActionHostAdapter.v1");
-const GLOBAL_INERT_COUNTER_KEY = Symbol.for("lengxi.siteChromeInertCounter.v1");
+const GLOBAL_MODAL_COORDINATOR_KEY = Symbol.for(
+	"lengxi.siteModalCoordinator.v2",
+);
+const GLOBAL_MODAL_FALLBACK_INERT_KEY = Symbol.for(
+	"lengxi.siteModalFallbackInert.v1",
+);
 const GLOBAL_NAV_DRAWER_HANDLER_KEY = Symbol.for(
 	"lengxi.siteNavDrawerHandler.v1",
 );
 
 let localHostAdapter: SiteActionHostAdapter | null = null;
-let localInertCounter: InertRefCounter | null = null;
+let localModalCoordinator: ModalLayerCoordinator | null = null;
+const localFallbackInertState: {
+	adapter: SiteActionHostAdapter | null;
+	inert: boolean;
+} = { adapter: null, inert: false };
 let localNavDrawerHandler: NavigationDrawerHandler | null = null;
+
+function getFallbackInertState(): {
+	adapter: SiteActionHostAdapter | null;
+	inert: boolean;
+} {
+	if (isRealBrowserRuntime()) {
+		const g = globalThis as unknown as Record<
+			symbol,
+			{ adapter: SiteActionHostAdapter | null; inert: boolean } | undefined
+		>;
+		if (!g[GLOBAL_MODAL_FALLBACK_INERT_KEY]) {
+			g[GLOBAL_MODAL_FALLBACK_INERT_KEY] = { adapter: null, inert: false };
+		}
+		return g[GLOBAL_MODAL_FALLBACK_INERT_KEY];
+	}
+	return localFallbackInertState;
+}
+
+function resetFallbackInertState(): void {
+	const state = getFallbackInertState();
+	state.adapter = null;
+	state.inert = false;
+}
 
 export function getNavigationDrawerHandler(): NavigationDrawerHandler | null {
 	if (isRealBrowserRuntime()) {
@@ -145,6 +197,7 @@ export function getSiteActionHostAdapter(): SiteActionHostAdapter | null {
 export function registerSiteActionHostAdapter(
 	adapter: SiteActionHostAdapter | null,
 ): () => void {
+	resetFallbackInertState();
 	if (isRealBrowserRuntime()) {
 		const g = globalThis as unknown as Record<
 			symbol,
@@ -165,56 +218,95 @@ export function registerSiteActionHostAdapter(
 			>;
 			if (g[GLOBAL_HOST_ADAPTER_KEY] === adapter) {
 				g[GLOBAL_HOST_ADAPTER_KEY] = null;
+				resetFallbackInertState();
 			}
 		} else if (localHostAdapter === adapter) {
 			localHostAdapter = null;
+			resetFallbackInertState();
 		}
 	};
 }
 
-function getChromeInertCounter(): InertRefCounter {
-	const applyInert = (inert: boolean) => {
-		getSiteActionHostAdapter()?.applyChromeInert(inert);
+function getModalCoordinator(): ModalLayerCoordinator {
+	const onChange = (stack: readonly ModalStackEntry[], legacyDepth: number) => {
+		const adapter = getSiteActionHostAdapter();
+		if (!adapter) return;
+		if (adapter.syncModalIsolation) {
+			resetFallbackInertState();
+			adapter.syncModalIsolation(stack, legacyDepth);
+			return;
+		}
+		// P1-2：无 syncModalIsolation 时严格沿用原 0 ↔ >0 边沿跃迁契约，兼容既有单测与调用方
+		const nextInert = stack.length + legacyDepth > 0;
+		const fb = getFallbackInertState();
+		if (fb.adapter !== adapter) {
+			fb.adapter = adapter;
+			fb.inert = false;
+		}
+		if (fb.inert === nextInert) return;
+		fb.inert = nextInert;
+		adapter.applyChromeInert(nextInert);
 	};
 	if (isRealBrowserRuntime()) {
 		const g = globalThis as unknown as Record<
 			symbol,
-			InertRefCounter | undefined
+			ModalLayerCoordinator | undefined
 		>;
-		if (!g[GLOBAL_INERT_COUNTER_KEY]) {
-			g[GLOBAL_INERT_COUNTER_KEY] = createInertRefCounter(applyInert);
+		if (!g[GLOBAL_MODAL_COORDINATOR_KEY]) {
+			g[GLOBAL_MODAL_COORDINATOR_KEY] = createModalLayerCoordinator(onChange);
 		}
-		return g[GLOBAL_INERT_COUNTER_KEY];
+		return g[GLOBAL_MODAL_COORDINATOR_KEY];
 	}
-	if (!localInertCounter) {
-		localInertCounter = createInertRefCounter(applyInert);
+	if (!localModalCoordinator) {
+		localModalCoordinator = createModalLayerCoordinator(onChange);
 	}
-	return localInertCounter;
+	return localModalCoordinator;
+}
+
+/** 获取带抽象语义层角色的全站模态隔离句柄（与 acquireSiteChromeInertHandle 共用唯一真源） */
+export function acquireSiteModalHandle(
+	owner = "site-modal",
+	role: ModalLayerRole = "site-overlay",
+	panelEl: HTMLElement | null = null,
+): ModalLayerHandle {
+	return getModalCoordinator().acquireHandle(owner, role, panelEl);
+}
+
+export function isTopSiteModalHandle(handleId: number): boolean {
+	return getModalCoordinator().isTopHandle(handleId);
+}
+
+export function reclaimDisconnectedSiteModalHandles(
+	predicate?: (entry: ModalStackEntry) => boolean,
+): number {
+	return getModalCoordinator().reclaimDisconnectedHandles(predicate);
 }
 
 /** 获取独立幂等句柄式站点常驻外壳 inert 锁（同一 owner 多层并发模态互不干扰、重复释放安全空操作） */
 export function acquireSiteChromeInertHandle(
 	owner = "site-modal",
+	panelEl: HTMLElement | null = null,
 ): OverlayLockHandle {
-	return getChromeInertCounter().acquireHandle(owner);
+	return acquireSiteModalHandle(owner, "workspace-modal", panelEl);
 }
 
 export function getSiteChromeInertCount(): number {
-	return getChromeInertCounter().count;
+	return getModalCoordinator().count;
 }
 
 /** 统一设置站点常驻外壳与主区域的 inert 状态（带引用计数，具体区域由宿主适配器掌管） */
 export function setSiteChromeInert(inert: boolean): void {
-	const counter = getChromeInertCounter();
+	const coordinator = getModalCoordinator();
 	if (inert) {
-		counter.acquire();
+		coordinator.acquireLegacyDepth();
 	} else {
-		counter.release();
+		coordinator.releaseLegacyDepth();
 	}
 }
 
 export function resetSiteChromeInert(): void {
-	getChromeInertCounter().reset();
+	getModalCoordinator().reset();
+	resetFallbackInertState();
 }
 
 /** 读取各主题在多对多壁纸模式下持久化的选中壁纸映射 */
@@ -243,25 +335,7 @@ export function saveThemeWallpaperPreference(
 	themeId: ThemeId,
 	wallpaperId: string,
 ): void {
-	setCommittedWallpaperId(themeId, wallpaperId);
-	if (!isRealBrowserRuntime()) return;
-	const win = window as Window & {
-		__lengxiSessionWallpapers?: Record<string, string>;
-	};
-	win.__lengxiSessionWallpapers = {
-		...(win.__lengxiSessionWallpapers ?? {}),
-		[themeId]: wallpaperId,
-	};
-	try {
-		const map = readThemeWallpaperPreferenceMap();
-		map[themeId] = wallpaperId;
-		window.localStorage.setItem(
-			SITE_THEME_WALLPAPER_MAP_KEY,
-			JSON.stringify(map),
-		);
-	} catch {
-		// ignore storage restriction
-	}
+	commitThemeWallpaperPreference(themeId, wallpaperId);
 }
 
 export function getPreferredWallpaperIdForTheme(

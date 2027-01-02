@@ -131,7 +131,28 @@ export type SyncConflictReason =
 	| "io-error"
 	| "in-progress-mismatch";
 
-export interface SyncConflict {
+export type ReclaimGateState =
+	| "active"
+	| "stale"
+	| "corrupt"
+	| "empty"
+	| "unexpected-entries"
+	| "invalid-type";
+
+export interface LockConflictDiagnostics {
+	lockState?: OperationLockState;
+	staleLock?: OperationLockPayload;
+	corruptSha256?: string;
+	activePid?: number;
+	reclaimLockState?: OperationLockState;
+	reclaimStaleLock?: OperationLockPayload;
+	reclaimCorruptSha256?: string;
+	reclaimGateState?: ReclaimGateState;
+	reclaimGateOwner?: OperationLockPayload;
+	reclaimGateCorruptSha256?: string;
+}
+
+export interface SyncConflict extends LockConflictDiagnostics {
 	relPath: string;
 	reason: SyncConflictReason;
 	detail?: string;
@@ -176,7 +197,7 @@ export type ResetConflictReason =
 	| "io-error"
 	| "in-progress-mismatch";
 
-export interface ResetConflict {
+export interface ResetConflict extends LockConflictDiagnostics {
 	relPath: string;
 	reason: ResetConflictReason;
 	detail?: string;
@@ -252,11 +273,15 @@ export interface SinglePathWatcherOptions {
 	silent?: boolean;
 	/** 仅测试注入单文件复制钩子（不用于生产绕过） */
 	copyFileImpl?: (srcFile: string, destFile: string, relPath: string) => void;
+	/** 仅测试注入目标落位 installExclusive 钩子（用于确定性在目标安装阶段注入 EBUSY / 并发错误） */
+	destInstallOptions?: InstallExclusiveOptions;
 	/** 仅测试注入清单落盘钩子（用于跨平台确定性模拟清单锁/I/O 失败） */
 	writeManifestImpl?: (
 		manifestPath: string,
 		manifest: ContentMaterializationManifest,
 	) => void;
+	/** 由外层 `withOperationLock` 传入的活跃不可伪造锁句柄（复用同一把锁，无效时直接拒绝） */
+	heldLock?: OperationLockGrant;
 }
 
 export interface SinglePathWatcherResult {
@@ -337,10 +362,16 @@ export interface InstallExclusiveOptions {
 }
 
 export interface OperationLockOptions {
-	/** 仅测试注入 rename 钩子（用于确定性模拟抢占死锁窗口并发换入空锁/活锁） */
-	renameSyncImpl?: (oldPath: string, newPath: string) => void;
 	/** 仅测试注入 hardlink 钩子（用于确定性模拟建锁回退路径） */
 	linkSyncImpl?: (existingPath: string, newPath: string) => void;
+	/** 仅测试注入进程存活判定（用于确定性模拟活锁/死锁与三方交错） */
+	isPidAliveImpl?: (pid: number) => boolean;
+	/** 仅测试注入当前调用方模拟 PID（默认 process.pid） */
+	ownerPid?: number;
+	/** 仅测试注入：在硬链接回退路径 openSync("wx") 建出 0 字节 op.lock 后、writeSync 写入身份前触发 */
+	afterFallbackOpenBeforeWriteImpl?: () => void;
+	/** 仅测试注入：在硬链接回退路径遇原子目录互斥门冲突或残留恢复锁返回 reclaim-busy 前触发 */
+	gateConflictImpl?: () => void;
 }
 
 export interface ReturnCapturedPreimageResult {
@@ -349,17 +380,24 @@ export interface ReturnCapturedPreimageResult {
 	pendingPreimageCleanupPath: string | null;
 }
 
-interface OperationLockPayload {
+export interface OperationLockPayload {
 	pid: number;
 	token: string;
 	startedAt: string;
 }
+
+export type OperationLockState =
+	| "active"
+	| "stale"
+	| "corrupt"
+	| "reclaim-busy";
 
 export type OperationLockAcquireResult =
 	| {
 			ok: true;
 			lockPath: string;
 			lockRelPath: string;
+			token: string;
 			release: () => void;
 	  }
 	| {
@@ -367,8 +405,168 @@ export type OperationLockAcquireResult =
 			reason: "operation-locked";
 			lockPath: string;
 			lockRelPath: string;
+			lockState: OperationLockState;
+			staleLock?: OperationLockPayload;
+			corruptSha256?: string;
+			activePid?: number;
+			reclaimLockState?: OperationLockState;
+			reclaimStaleLock?: OperationLockPayload;
+			reclaimCorruptSha256?: string;
+			reclaimGateState?: ReclaimGateState;
+			reclaimGateOwner?: OperationLockPayload;
+			reclaimGateCorruptSha256?: string;
 			detail: string;
 	  };
+
+export type StaleLockRecoveryTarget =
+	| {
+			mode: "dead-pid";
+			expectedPid: number;
+			expectedToken: string;
+	  }
+	| {
+			mode: "corrupt-confirmed";
+			expectedCorruptSha256: string;
+	  };
+
+export type StaleReclaimGateRecoveryTarget =
+	| {
+			mode: "dead-pid";
+			expectedPid: number;
+			expectedToken: string;
+	  }
+	| {
+			mode: "corrupt-confirmed";
+			expectedSha256: string;
+	  }
+	| {
+			mode: "empty-gate-confirmed";
+	  };
+
+export interface RecoverStaleReclaimGateOptions {
+	/** 仅测试注入进程存活判定 */
+	isPidAliveImpl?: (pid: number) => boolean;
+	/** 仅测试注入：在首次核验 op.lock.reclaim.gate 后、二次复核与移除前触发 */
+	beforeUnlinkGateImpl?: () => void;
+}
+
+export type RecoverStaleReclaimGateFailureReason =
+	| "gate-not-found"
+	| "gate-active"
+	| "gate-mismatch"
+	| "corrupt-hash-mismatch"
+	| "gate-unexpected-entries"
+	| "gate-invalid-type"
+	| "symlink-not-supported"
+	| "invalid-target"
+	| "io-error";
+
+export type RecoverStaleReclaimGateResult =
+	| {
+			ok: true;
+			gatePath: string;
+			gateRelPath: string;
+			recoveredMode: "dead-pid" | "corrupt-confirmed" | "empty-gate-confirmed";
+	  }
+	| {
+			ok: false;
+			reason: RecoverStaleReclaimGateFailureReason;
+			gatePath: string;
+			gateRelPath: string;
+			gateState?: ReclaimGateState;
+			gateOwner?: OperationLockPayload;
+			gateCorruptSha256?: string;
+			unexpectedEntries?: string[];
+			detail: string;
+	  };
+
+export interface RecoverStaleLockOptions {
+	/** 仅测试注入 hardlink 钩子 */
+	linkSyncImpl?: (existingPath: string, newPath: string) => void;
+	/** 仅测试注入进程存活判定 */
+	isPidAliveImpl?: (pid: number) => boolean;
+	/** 仅测试注入当前调用方模拟 PID（默认 process.pid） */
+	ownerPid?: number;
+	/** 仅测试注入：在持有 op.lock.reclaim 后、读取目标锁前触发（用于三方交错测试） */
+	beforeReadTargetLockImpl?: () => void;
+	/** 仅测试注入：在读取目标锁后、执行 unlinkSync 前触发（用于三方交错测试） */
+	beforeUnlinkTargetLockImpl?: () => void;
+	/** 仅测试注入：在 unlinkSync 目标锁后、释放 op.lock.reclaim 前触发（用于三方交错测试） */
+	afterUnlinkTargetLockImpl?: () => void;
+}
+
+export type RecoverStaleLockFailureReason =
+	| "reclaim-locked"
+	| "lock-not-found"
+	| "lock-active"
+	| "lock-mismatch"
+	| "corrupt-hash-mismatch"
+	| "invalid-target"
+	| "io-error";
+
+export type RecoverStaleLockResult =
+	| {
+			ok: true;
+			lockPath: string;
+			lockRelPath: string;
+			reclaimLockPath: string;
+			reclaimLockRelPath: string;
+			recoveredMode: "dead-pid" | "corrupt-confirmed";
+	  }
+	| {
+			ok: false;
+			reason: RecoverStaleLockFailureReason;
+			lockPath: string;
+			lockRelPath: string;
+			reclaimLockPath: string;
+			reclaimLockRelPath: string;
+			reclaimLockState?: OperationLockState;
+			reclaimStaleLock?: OperationLockPayload;
+			reclaimCorruptSha256?: string;
+			reclaimGateState?: ReclaimGateState;
+			reclaimGateOwner?: OperationLockPayload;
+			reclaimGateCorruptSha256?: string;
+			currentLockState?: OperationLockState;
+			currentLock?: OperationLockPayload;
+			currentCorruptSha256?: string;
+			detail: string;
+	  };
+
+const OPERATION_LOCK_GRANT_BRAND: unique symbol = Symbol("OperationLockGrant");
+
+export interface OperationLockGrant {
+	readonly [OPERATION_LOCK_GRANT_BRAND]: true;
+	readonly lockPath: string;
+	readonly lockRelPath: string;
+	isActive(): boolean;
+}
+
+export type WithOperationLockResult<T> =
+	| {
+			ok: true;
+			value: T;
+			lockPath: string;
+			lockRelPath: string;
+	  }
+	| {
+			ok: false;
+			reason: "operation-locked";
+			lockPath: string;
+			lockRelPath: string;
+			lockState: OperationLockState;
+			staleLock?: OperationLockPayload;
+			corruptSha256?: string;
+			activePid?: number;
+			reclaimLockState?: OperationLockState;
+			reclaimStaleLock?: OperationLockPayload;
+			reclaimCorruptSha256?: string;
+			reclaimGateState?: ReclaimGateState;
+			reclaimGateOwner?: OperationLockPayload;
+			reclaimGateCorruptSha256?: string;
+			detail: string;
+	  };
+
+const validLockGrants = new WeakSet<OperationLockGrant>();
 
 function normalizeRelPath(p: string): string {
 	return p.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -818,13 +1016,15 @@ function parseOperationLock(raw: string): OperationLockPayload | null {
 			typeof parsed !== "object" ||
 			typeof parsed.pid !== "number" ||
 			!Number.isInteger(parsed.pid) ||
-			parsed.pid <= 0
+			parsed.pid <= 0 ||
+			typeof parsed.token !== "string" ||
+			parsed.token.length === 0
 		) {
 			return null;
 		}
 		return {
 			pid: parsed.pid,
-			token: typeof parsed.token === "string" ? parsed.token : "",
+			token: parsed.token,
 			startedAt: typeof parsed.startedAt === "string" ? parsed.startedAt : "",
 		};
 	} catch {
@@ -841,12 +1041,973 @@ function isPidDeadEsrch(pid: number): boolean {
 	}
 }
 
+function isPidDead(
+	pid: number,
+	isPidAliveImpl?: (pid: number) => boolean,
+): boolean {
+	if (isPidAliveImpl) {
+		return !isPidAliveImpl(pid);
+	}
+	return isPidDeadEsrch(pid);
+}
+
+function resolveLockOwnerPid(ownerPid?: number): number {
+	if (
+		typeof ownerPid === "number" &&
+		Number.isInteger(ownerPid) &&
+		ownerPid > 0
+	) {
+		return ownerPid;
+	}
+	return process.pid;
+}
+
+function createVerifiedLockReleaser(
+	lockPath: string,
+	expectedPid: number,
+	expectedToken: string,
+): () => void {
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		try {
+			if (!fs.existsSync(lockPath)) return;
+			const currentRaw = fs.readFileSync(lockPath, "utf8");
+			const current = parseOperationLock(currentRaw);
+			if (
+				current &&
+				current.token === expectedToken &&
+				current.pid === expectedPid
+			) {
+				fs.unlinkSync(lockPath);
+			}
+		} catch {}
+	};
+}
+
+const RECLAIM_GATE_DIR_NAME = "op.lock.reclaim.gate";
+const RECLAIM_GATE_OWNER_FILE = "owner.json";
+
+type ReclaimGateAcquireResult =
+	| {
+			ok: true;
+			gatePath: string;
+			release: () => void;
+	  }
+	| {
+			ok: false;
+			kind: "gate-busy" | "fatal";
+			gatePath: string;
+			error: unknown;
+	  };
+
+function acquireReclaimGate(
+	syncStateDir: string,
+	ownerPid: number,
+	token: string,
+): ReclaimGateAcquireResult {
+	const gatePath = path.join(syncStateDir, RECLAIM_GATE_DIR_NAME);
+	const ownerJsonPath = path.join(gatePath, RECLAIM_GATE_OWNER_FILE);
+	try {
+		fs.mkdirSync(gatePath);
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
+		if (code === "EEXIST") {
+			// 绝不自动强删残留 op.lock.reclaim.gate，遇冲突直接 fail-closed
+			return { ok: false, kind: "gate-busy", gatePath, error: err };
+		}
+		return { ok: false, kind: "fatal", gatePath, error: err };
+	}
+
+	// 尽力写入 owner.json 仅作诊断；若写入失败立即移除残留 owner.json，防止释放时 rmdirSync 抛 ENOTEMPTY
+	const ownerPayload: OperationLockPayload = {
+		pid: ownerPid,
+		token,
+		startedAt: new Date().toISOString(),
+	};
+	const ownerPayloadText = `${JSON.stringify(ownerPayload)}\n`;
+	let ownerFd: number | null = null;
+	try {
+		ownerFd = fs.openSync(ownerJsonPath, "wx");
+		fs.writeSync(ownerFd, ownerPayloadText, 0, "utf8");
+		fs.closeSync(ownerFd);
+		ownerFd = null;
+	} catch {
+		if (ownerFd !== null) {
+			try {
+				fs.closeSync(ownerFd);
+			} catch {}
+			ownerFd = null;
+		}
+		safeUnlink(ownerJsonPath);
+	}
+
+	let released = false;
+	const release = () => {
+		if (released) return;
+		released = true;
+		try {
+			const ownerStat = lstatSafe(ownerJsonPath);
+			if (ownerStat?.isFile()) {
+				const raw = fs.readFileSync(ownerJsonPath, "utf8");
+				const parsed = parseOperationLock(raw);
+				if (parsed && parsed.pid === ownerPid && parsed.token === token) {
+					fs.unlinkSync(ownerJsonPath);
+				} else {
+					// owner.json 归属不匹配，严禁误删他人目录门
+					return;
+				}
+			}
+		} catch {}
+		try {
+			fs.rmdirSync(gatePath);
+		} catch {}
+	};
+
+	return { ok: true, gatePath, release };
+}
+
+type InspectedReclaimGate =
+	| { status: "missing" }
+	| { status: "read-error"; error: unknown }
+	| { status: "invalid-type"; detail: string; isSymlink: boolean }
+	| { status: "unexpected-entries"; entries: string[] }
+	| { status: "empty" }
+	| { status: "corrupt"; corruptSha256: string }
+	| { status: "stale"; payload: OperationLockPayload }
+	| { status: "active"; payload: OperationLockPayload };
+
+function inspectReclaimGateReadOnly(
+	repoRoot: string,
+	gatePath: string,
+	isPidAliveImpl?: (pid: number) => boolean,
+): InspectedReclaimGate {
+	try {
+		if (hasSymlinkSegment(repoRoot, gatePath)) {
+			return {
+				status: "invalid-type",
+				detail: "op.lock.reclaim.gate or an ancestor path is a symbolic link",
+				isSymlink: true,
+			};
+		}
+		const st = lstatSafe(gatePath);
+		if (!st) {
+			return { status: "missing" };
+		}
+		if (st.isSymbolicLink()) {
+			return {
+				status: "invalid-type",
+				detail: "op.lock.reclaim.gate is a symbolic link",
+				isSymlink: true,
+			};
+		}
+		if (!st.isDirectory()) {
+			return {
+				status: "invalid-type",
+				detail: "op.lock.reclaim.gate is not a directory",
+				isSymlink: false,
+			};
+		}
+	} catch (err) {
+		return { status: "read-error", error: err };
+	}
+
+	let entries: string[];
+	try {
+		entries = fs.readdirSync(gatePath);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException | null | undefined)?.code === "ENOENT") {
+			return { status: "missing" };
+		}
+		return { status: "read-error", error: err };
+	}
+
+	if (entries.length === 0) {
+		return { status: "empty" };
+	}
+
+	const unexpected = entries.filter((name) => name !== RECLAIM_GATE_OWNER_FILE);
+	if (unexpected.length > 0) {
+		return { status: "unexpected-entries", entries: unexpected };
+	}
+
+	const ownerJsonPath = path.join(gatePath, RECLAIM_GATE_OWNER_FILE);
+	try {
+		const ownerStat = lstatSafe(ownerJsonPath);
+		if (!ownerStat) {
+			return lstatSafe(gatePath) === null
+				? { status: "missing" }
+				: { status: "empty" };
+		}
+		if (ownerStat.isSymbolicLink()) {
+			return {
+				status: "invalid-type",
+				detail: "op.lock.reclaim.gate/owner.json is a symbolic link",
+				isSymlink: true,
+			};
+		}
+		if (!ownerStat.isFile()) {
+			return {
+				status: "unexpected-entries",
+				entries: [RECLAIM_GATE_OWNER_FILE],
+			};
+		}
+	} catch (err) {
+		return { status: "read-error", error: err };
+	}
+
+	let rawBuf: Buffer;
+	try {
+		rawBuf = fs.readFileSync(ownerJsonPath);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException | null | undefined)?.code === "ENOENT") {
+			return lstatSafe(gatePath) === null
+				? { status: "missing" }
+				: { status: "empty" };
+		}
+		return { status: "read-error", error: err };
+	}
+
+	const payload = parseOperationLock(rawBuf.toString("utf8"));
+	if (!payload) {
+		const corruptSha256 = crypto
+			.createHash("sha256")
+			.update(rawBuf)
+			.digest("hex");
+		return { status: "corrupt", corruptSha256 };
+	}
+
+	if (isPidDead(payload.pid, isPidAliveImpl)) {
+		return { status: "stale", payload };
+	}
+
+	return { status: "active", payload };
+}
+
+function extractGateDiagnosticFields(gateInspected?: InspectedReclaimGate): {
+	reclaimGateState?: ReclaimGateState;
+	reclaimGateOwner?: OperationLockPayload;
+	reclaimGateCorruptSha256?: string;
+} {
+	if (!gateInspected) return {};
+	if (gateInspected.status === "active" || gateInspected.status === "stale") {
+		return {
+			reclaimGateState: gateInspected.status,
+			reclaimGateOwner: gateInspected.payload,
+		};
+	}
+	if (gateInspected.status === "corrupt") {
+		return {
+			reclaimGateState: "corrupt",
+			reclaimGateCorruptSha256: gateInspected.corruptSha256,
+		};
+	}
+	if (
+		gateInspected.status === "empty" ||
+		gateInspected.status === "unexpected-entries" ||
+		gateInspected.status === "invalid-type"
+	) {
+		return {
+			reclaimGateState: gateInspected.status,
+		};
+	}
+	return {};
+}
+
+function buildGateBlockedDetail(
+	gateInspected: InspectedReclaimGate,
+	reclaimInspected: InspectedLockFile,
+	caller:
+		| "acquireOperationLock"
+		| "recoverStaleOperationLock"
+		| "recoverStaleReclaimLock",
+): string {
+	const hasResidualReclaim =
+		reclaimInspected.status === "stale" ||
+		reclaimInspected.status === "corrupt";
+	const followUpHint = hasResidualReclaim
+		? caller === "recoverStaleReclaimLock"
+			? ", then retry recoverStaleReclaimLock"
+			: ", then clear op.lock.reclaim via recoverStaleReclaimLock"
+		: "";
+
+	if (gateInspected.status === "stale") {
+		return `blocked by stale op.lock.reclaim.gate (pid=${gateInspected.payload.pid}, token=${gateInspected.payload.token}); confirm via recoverStaleReclaimGate({ mode: "dead-pid", expectedPid: ${gateInspected.payload.pid}, expectedToken: "${gateInspected.payload.token}" }) first${followUpHint}`;
+	}
+	if (gateInspected.status === "corrupt") {
+		return `blocked by corrupt op.lock.reclaim.gate/owner.json (sha256=${gateInspected.corruptSha256}); confirm via recoverStaleReclaimGate({ mode: "corrupt-confirmed", expectedSha256: "${gateInspected.corruptSha256}" }) first${followUpHint}`;
+	}
+	if (gateInspected.status === "empty") {
+		return `blocked by empty op.lock.reclaim.gate directory; confirm via recoverStaleReclaimGate({ mode: "empty-gate-confirmed" }) first${followUpHint}`;
+	}
+	if (gateInspected.status === "active") {
+		return `blocked by active op.lock.reclaim.gate held by process pid=${gateInspected.payload.pid}; wait for the active recovery/publish operation to complete`;
+	}
+	if (gateInspected.status === "unexpected-entries") {
+		return `blocked by op.lock.reclaim.gate containing unexpected entries (${gateInspected.entries.join(", ")}); inspect manually before using recoverStaleReclaimGate`;
+	}
+	if (gateInspected.status === "invalid-type") {
+		return `blocked by invalid op.lock.reclaim.gate (${gateInspected.detail}); inspect manually`;
+	}
+	return `blocked by op.lock.reclaim.gate (mutex gate busy); wait or inspect op.lock.reclaim.gate and confirm via recoverStaleReclaimGate if stale${followUpHint}`;
+}
+
+interface PublishLockOptions {
+	repoRoot?: string;
+	linkSyncImpl?: (existingPath: string, newPath: string) => void;
+	isPrimaryOpLock?: boolean;
+	isPidAliveImpl?: (pid: number) => boolean;
+	afterFallbackOpenBeforeWriteImpl?: () => void;
+	gateConflictImpl?: () => void;
+}
+
+type PublishLockResult =
+	| { ok: true }
+	| { ok: false; kind: "lock-exists"; error: unknown }
+	| {
+			ok: false;
+			kind: "reclaim-busy";
+			error: unknown;
+			reclaimLockState?: OperationLockState;
+			reclaimStaleLock?: OperationLockPayload;
+			reclaimCorruptSha256?: string;
+			reclaimGateState?: ReclaimGateState;
+			reclaimGateOwner?: OperationLockPayload;
+			reclaimGateCorruptSha256?: string;
+			detail: string;
+	  }
+	| {
+			ok: false;
+			kind: "verification-failed";
+			inspected: InspectedLockFile;
+			detail: string;
+	  }
+	| { ok: false; kind: "fatal"; error: unknown };
+
+function buildReclaimBusyDiagnostics(
+	reclaimInspected: InspectedLockFile,
+	defaultDetail: string,
+	gateInspected?: InspectedReclaimGate,
+): {
+	reclaimLockState?: OperationLockState;
+	reclaimStaleLock?: OperationLockPayload;
+	reclaimCorruptSha256?: string;
+	reclaimGateState?: ReclaimGateState;
+	reclaimGateOwner?: OperationLockPayload;
+	reclaimGateCorruptSha256?: string;
+	detail: string;
+} {
+	const gateFields = extractGateDiagnosticFields(gateInspected);
+	const reclaimFields: {
+		reclaimLockState?: OperationLockState;
+		reclaimStaleLock?: OperationLockPayload;
+		reclaimCorruptSha256?: string;
+	} =
+		reclaimInspected.status === "corrupt"
+			? {
+					reclaimLockState: "corrupt",
+					reclaimCorruptSha256: reclaimInspected.corruptSha256,
+				}
+			: reclaimInspected.status === "stale"
+				? {
+						reclaimLockState: "stale",
+						reclaimStaleLock: reclaimInspected.payload,
+					}
+				: reclaimInspected.status === "active"
+					? { reclaimLockState: "active" }
+					: {};
+
+	if (gateInspected) {
+		return {
+			...reclaimFields,
+			...gateFields,
+			detail: `${buildGateBlockedDetail(gateInspected, reclaimInspected, "acquireOperationLock")}; fallback op.lock publish refused`,
+		};
+	}
+
+	if (reclaimInspected.status === "corrupt") {
+		return {
+			...reclaimFields,
+			detail: `reclaim lock exists with corrupt payload (sha256=${reclaimInspected.corruptSha256}); fallback op.lock publish refused`,
+		};
+	}
+	if (reclaimInspected.status === "stale") {
+		return {
+			...reclaimFields,
+			detail: `stale reclaim lock left by dead process pid=${reclaimInspected.payload.pid}, token=${reclaimInspected.payload.token}; fallback op.lock publish refused`,
+		};
+	}
+	if (reclaimInspected.status === "active") {
+		return {
+			...reclaimFields,
+			detail: `reclaim lock held by active process pid=${reclaimInspected.payload.pid}; fallback op.lock publish refused`,
+		};
+	}
+	return {
+		detail: defaultDetail,
+	};
+}
+
+function buildReclaimLockedFailure(params: {
+	lockPath: string;
+	lockRelPath: string;
+	reclaimLockPath: string;
+	reclaimLockRelPath: string;
+	reclaimInspected: InspectedLockFile;
+	defaultDetail: string;
+	caller: "recoverStaleOperationLock" | "recoverStaleReclaimLock";
+	gateBusy?: boolean;
+	gateInspected?: InspectedReclaimGate;
+}): Extract<RecoverStaleLockResult, { ok: false }> {
+	const {
+		lockPath,
+		lockRelPath,
+		reclaimLockPath,
+		reclaimLockRelPath,
+		reclaimInspected,
+		defaultDetail,
+		caller,
+		gateBusy,
+		gateInspected,
+	} = params;
+	const gateFields = gateBusy ? extractGateDiagnosticFields(gateInspected) : {};
+	const reclaimFields: {
+		reclaimLockState: OperationLockState;
+		reclaimStaleLock?: OperationLockPayload;
+		reclaimCorruptSha256?: string;
+	} =
+		reclaimInspected.status === "corrupt"
+			? {
+					reclaimLockState: "corrupt",
+					reclaimCorruptSha256: reclaimInspected.corruptSha256,
+				}
+			: reclaimInspected.status === "stale"
+				? {
+						reclaimLockState: "stale",
+						reclaimStaleLock: reclaimInspected.payload,
+					}
+				: { reclaimLockState: "active" };
+
+	if (gateBusy && gateInspected) {
+		return {
+			ok: false,
+			reason: "reclaim-locked",
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			...reclaimFields,
+			...gateFields,
+			detail: buildGateBlockedDetail(gateInspected, reclaimInspected, caller),
+		};
+	}
+
+	if (reclaimInspected.status === "corrupt") {
+		return {
+			ok: false,
+			reason: "reclaim-locked",
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			...reclaimFields,
+			detail:
+				caller === "recoverStaleReclaimLock"
+					? `op.lock.reclaim is corrupt (sha256=${reclaimInspected.corruptSha256}) and blocked by op.lock.reclaim.gate; confirm gate via recoverStaleReclaimGate first`
+					: `reclaim lock exists with corrupt payload (sha256=${reclaimInspected.corruptSha256}); use recoverStaleReclaimLock to confirm`,
+		};
+	}
+	if (reclaimInspected.status === "stale") {
+		return {
+			ok: false,
+			reason: "reclaim-locked",
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			...reclaimFields,
+			detail:
+				caller === "recoverStaleReclaimLock"
+					? `op.lock.reclaim (pid=${reclaimInspected.payload.pid}, token=${reclaimInspected.payload.token}) is blocked by op.lock.reclaim.gate; confirm gate via recoverStaleReclaimGate first`
+					: `stale reclaim lock left by dead process pid=${reclaimInspected.payload.pid}, token=${reclaimInspected.payload.token}; use recoverStaleReclaimLock to confirm`,
+		};
+	}
+	return {
+		ok: false,
+		reason: "reclaim-locked",
+		lockPath,
+		lockRelPath,
+		reclaimLockPath,
+		reclaimLockRelPath,
+		...reclaimFields,
+		detail:
+			reclaimInspected.status === "active"
+				? `reclaim lock held by active process pid=${reclaimInspected.payload.pid}`
+				: defaultDetail,
+	};
+}
+
+function publishLockAtomically(
+	syncStateDir: string,
+	targetLockPath: string,
+	tmpBaseName: string,
+	ownerPid: number,
+	token: string,
+	attempt: number,
+	publishOptions?: PublishLockOptions,
+): PublishLockResult {
+	const payloadObj: OperationLockPayload = {
+		pid: ownerPid,
+		token,
+		startedAt: new Date().toISOString(),
+	};
+	const payloadText = `${JSON.stringify(payloadObj)}\n`;
+	const linkSync = publishOptions?.linkSyncImpl ?? fs.linkSync;
+	const tmpLockPath = path.join(
+		syncStateDir,
+		`${tmpBaseName}.tmp.${ownerPid}.${token}.${attempt}`,
+	);
+	let tmpFd: number | null = null;
+	let fallbackFd: number | null = null;
+	try {
+		try {
+			tmpFd = fs.openSync(tmpLockPath, "wx");
+			fs.writeSync(tmpFd, payloadText, 0, "utf8");
+			fs.closeSync(tmpFd);
+			tmpFd = null;
+		} catch (tmpErr) {
+			return { ok: false, kind: "fatal", error: tmpErr };
+		}
+
+		// 正常硬链接路径：零 0 字节窗口直接原子发布，不触碰 op.lock.reclaim.gate
+		try {
+			linkSync(tmpLockPath, targetLockPath);
+			return { ok: true };
+		} catch (linkErr) {
+			const linkCode = (linkErr as NodeJS.ErrnoException | null | undefined)
+				?.code;
+			if (linkCode === "EEXIST") {
+				return { ok: false, kind: "lock-exists", error: linkErr };
+			}
+			if (!isHardlinkFallbackError(linkErr)) {
+				return { ok: false, kind: "fatal", error: linkErr };
+			}
+
+			// 硬链接不可用回退路径（EXDEV / EPERM / ENOSYS / ENOTSUP）
+			if (publishOptions?.isPrimaryOpLock) {
+				const reclaimLockPath = path.join(syncStateDir, "op.lock.reclaim");
+				const gate = acquireReclaimGate(syncStateDir, ownerPid, token);
+				if (!gate.ok) {
+					if (gate.kind === "gate-busy") {
+						publishOptions.gateConflictImpl?.();
+						const reclaimInspected = inspectLockFileReadOnly(
+							reclaimLockPath,
+							publishOptions.isPidAliveImpl,
+						);
+						const gateInspected = inspectReclaimGateReadOnly(
+							publishOptions.repoRoot ?? syncStateDir,
+							gate.gatePath,
+							publishOptions.isPidAliveImpl,
+						);
+						return {
+							ok: false,
+							kind: "reclaim-busy",
+							error: gate.error,
+							...buildReclaimBusyDiagnostics(
+								reclaimInspected,
+								"reclaim mutex gate (op.lock.reclaim.gate) is busy during fallback op.lock publish",
+								gateInspected,
+							),
+						};
+					}
+					return { ok: false, kind: "fatal", error: gate.error };
+				}
+
+				try {
+					let reclaimStat: fs.Stats | null;
+					try {
+						reclaimStat = lstatSafe(reclaimLockPath);
+					} catch (statErr) {
+						publishOptions.gateConflictImpl?.();
+						return {
+							ok: false,
+							kind: "reclaim-busy",
+							error: statErr,
+							detail: `cannot verify op.lock.reclaim before fallback op.lock publish: ${statErr instanceof Error ? statErr.message : String(statErr)}`,
+						};
+					}
+					if (reclaimStat !== null) {
+						publishOptions.gateConflictImpl?.();
+						const reclaimInspected = inspectLockFileReadOnly(
+							reclaimLockPath,
+							publishOptions.isPidAliveImpl,
+						);
+						return {
+							ok: false,
+							kind: "reclaim-busy",
+							error: new Error(
+								"op.lock.reclaim exists during fallback op.lock publish",
+							),
+							...buildReclaimBusyDiagnostics(
+								reclaimInspected,
+								"op.lock.reclaim exists during fallback op.lock publish",
+							),
+						};
+					}
+
+					try {
+						fallbackFd = fs.openSync(targetLockPath, "wx");
+						publishOptions.afterFallbackOpenBeforeWriteImpl?.();
+						fs.writeSync(fallbackFd, payloadText, 0, "utf8");
+						fs.closeSync(fallbackFd);
+						fallbackFd = null;
+					} catch (fbErr) {
+						const fbCode = (fbErr as NodeJS.ErrnoException | null | undefined)
+							?.code;
+						if (fallbackFd !== null) {
+							try {
+								fs.closeSync(fallbackFd);
+							} catch {}
+							fallbackFd = null;
+							// 仅当目标路径未落入其他有效持有者之手时才清理本方半成品
+							const afterErrInspected = inspectLockFileReadOnly(
+								targetLockPath,
+								publishOptions.isPidAliveImpl,
+							);
+							if (
+								afterErrInspected.status === "corrupt" ||
+								((afterErrInspected.status === "active" ||
+									afterErrInspected.status === "stale") &&
+									afterErrInspected.payload.pid === ownerPid &&
+									afterErrInspected.payload.token === token)
+							) {
+								safeUnlink(targetLockPath);
+							}
+						}
+						if (fbCode === "EEXIST") {
+							return { ok: false, kind: "lock-exists", error: fbErr };
+						}
+						return { ok: false, kind: "fatal", error: fbErr };
+					}
+
+					// 二次路径核验（透传 isPidAliveImpl）：确保磁盘路径确实归属本持有者且为 active
+					const verified = inspectLockFileReadOnly(
+						targetLockPath,
+						publishOptions.isPidAliveImpl,
+					);
+					if (
+						verified.status !== "active" ||
+						verified.payload.pid !== ownerPid ||
+						verified.payload.token !== token
+					) {
+						return {
+							ok: false,
+							kind: "verification-failed",
+							inspected: verified,
+							detail:
+								verified.status === "active"
+									? `fallback op.lock verification failed: path is now held by pid=${verified.payload.pid}`
+									: `fallback op.lock verification failed (status=${verified.status})`,
+						};
+					}
+					return { ok: true };
+				} finally {
+					gate.release();
+				}
+			}
+
+			// op.lock.reclaim 自身回退（外层已由 op.lock.reclaim.gate 互斥）
+			try {
+				fallbackFd = fs.openSync(targetLockPath, "wx");
+				fs.writeSync(fallbackFd, payloadText, 0, "utf8");
+				fs.closeSync(fallbackFd);
+				fallbackFd = null;
+				const parsed = parseOperationLock(
+					fs.readFileSync(targetLockPath, "utf8"),
+				);
+				if (!parsed || parsed.pid !== ownerPid || parsed.token !== token) {
+					return {
+						ok: false,
+						kind: "fatal",
+						error: new Error(
+							`fallback ${tmpBaseName} post-write identity verification failed`,
+						),
+					};
+				}
+				return { ok: true };
+			} catch (fbErr) {
+				const fbCode = (fbErr as NodeJS.ErrnoException | null | undefined)
+					?.code;
+				if (fallbackFd !== null) {
+					try {
+						fs.closeSync(fallbackFd);
+					} catch {}
+					fallbackFd = null;
+					const afterErrInspected = inspectLockFileReadOnly(
+						targetLockPath,
+						publishOptions?.isPidAliveImpl,
+					);
+					if (
+						afterErrInspected.status === "corrupt" ||
+						((afterErrInspected.status === "active" ||
+							afterErrInspected.status === "stale") &&
+							afterErrInspected.payload.pid === ownerPid &&
+							afterErrInspected.payload.token === token)
+					) {
+						safeUnlink(targetLockPath);
+					}
+				}
+				if (fbCode === "EEXIST") {
+					return { ok: false, kind: "lock-exists", error: fbErr };
+				}
+				return { ok: false, kind: "fatal", error: fbErr };
+			}
+		}
+	} finally {
+		if (tmpFd !== null) {
+			try {
+				fs.closeSync(tmpFd);
+			} catch {}
+		}
+		safeUnlink(tmpLockPath);
+	}
+}
+
+type InspectedLockFile =
+	| { status: "missing" }
+	| { status: "read-error"; error: unknown }
+	| {
+			status: "corrupt";
+			corruptSha256: string;
+	  }
+	| {
+			status: "stale";
+			payload: OperationLockPayload;
+	  }
+	| {
+			status: "active";
+			payload: OperationLockPayload;
+	  };
+
+function inspectLockFileReadOnly(
+	lockPath: string,
+	isPidAliveImpl?: (pid: number) => boolean,
+): InspectedLockFile {
+	let rawBuf: Buffer;
+	try {
+		rawBuf = fs.readFileSync(lockPath);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException | null | undefined)?.code === "ENOENT") {
+			return { status: "missing" };
+		}
+		return { status: "read-error", error: err };
+	}
+
+	const payload = parseOperationLock(rawBuf.toString("utf8"));
+	if (!payload) {
+		const corruptSha256 = crypto
+			.createHash("sha256")
+			.update(rawBuf)
+			.digest("hex");
+		return { status: "corrupt", corruptSha256 };
+	}
+
+	if (isPidDead(payload.pid, isPidAliveImpl)) {
+		return { status: "stale", payload };
+	}
+
+	return { status: "active", payload };
+}
+
+function validateRecoveryTarget(
+	target: StaleLockRecoveryTarget,
+): { ok: true } | { ok: false; detail: string } {
+	if (!target || typeof target !== "object") {
+		return { ok: false, detail: "recovery target is required" };
+	}
+	if (target.mode === "dead-pid") {
+		if (
+			typeof target.expectedPid !== "number" ||
+			!Number.isInteger(target.expectedPid) ||
+			target.expectedPid <= 0
+		) {
+			return {
+				ok: false,
+				detail: "dead-pid recovery requires a positive integer expectedPid",
+			};
+		}
+		if (
+			typeof target.expectedToken !== "string" ||
+			target.expectedToken.length === 0
+		) {
+			return {
+				ok: false,
+				detail: "dead-pid recovery requires a non-empty expectedToken",
+			};
+		}
+		return { ok: true };
+	}
+	if (target.mode === "corrupt-confirmed") {
+		if (
+			typeof target.expectedCorruptSha256 !== "string" ||
+			!/^[0-9a-f]{64}$/i.test(target.expectedCorruptSha256)
+		) {
+			return {
+				ok: false,
+				detail:
+					"corrupt-confirmed recovery requires a 64-hex expectedCorruptSha256",
+			};
+		}
+		return { ok: true };
+	}
+	return { ok: false, detail: "unsupported recovery target mode" };
+}
+
+function buildOperationLockConflict(
+	lock: Extract<OperationLockAcquireResult, { ok: false }>,
+): SyncConflict & ResetConflict {
+	return {
+		relPath: lock.lockRelPath,
+		reason: "file-locked",
+		detail: lock.detail,
+		lockState: lock.lockState,
+		...(lock.staleLock ? { staleLock: lock.staleLock } : {}),
+		...(lock.corruptSha256 ? { corruptSha256: lock.corruptSha256 } : {}),
+		...(lock.activePid !== undefined ? { activePid: lock.activePid } : {}),
+		...(lock.reclaimLockState
+			? { reclaimLockState: lock.reclaimLockState }
+			: {}),
+		...(lock.reclaimStaleLock
+			? { reclaimStaleLock: lock.reclaimStaleLock }
+			: {}),
+		...(lock.reclaimCorruptSha256
+			? { reclaimCorruptSha256: lock.reclaimCorruptSha256 }
+			: {}),
+		...(lock.reclaimGateState
+			? { reclaimGateState: lock.reclaimGateState }
+			: {}),
+		...(lock.reclaimGateOwner
+			? { reclaimGateOwner: lock.reclaimGateOwner }
+			: {}),
+		...(lock.reclaimGateCorruptSha256
+			? { reclaimGateCorruptSha256: lock.reclaimGateCorruptSha256 }
+			: {}),
+	};
+}
+
+/**
+ * 格式化操作锁冲突诊断提示（供 CLI 与日志统一消费，严禁自动强拆锁文件）。
+ */
+export function formatOperationLockDiagnosticLines(
+	conflict: SyncConflict | ResetConflict,
+): string[] {
+	if (conflict.reason !== "file-locked" || !conflict.lockState) {
+		return [];
+	}
+	if (conflict.lockState === "reclaim-busy") {
+		const lines = [
+			`  🔒 锁状态: reclaim-busy（显式恢复互斥门或恢复锁占用中） -> ${conflict.relPath}`,
+		];
+		const appendReclaimStep2 = () => {
+			if (conflict.reclaimLockState === "stale" && conflict.reclaimStaleLock) {
+				lines.push(
+					`     第 2 步（若 op.lock.reclaim 仍残留）：显式调用 recoverStaleReclaimLock({ mode: "dead-pid", expectedPid: ${conflict.reclaimStaleLock.pid}, expectedToken: "${conflict.reclaimStaleLock.token}" }) 解除，切勿盲删互斥门或锁文件。`,
+				);
+			} else if (
+				conflict.reclaimLockState === "corrupt" &&
+				conflict.reclaimCorruptSha256
+			) {
+				lines.push(
+					`     第 2 步（若 op.lock.reclaim 仍残留）：显式调用 recoverStaleReclaimLock({ mode: "corrupt-confirmed", expectedCorruptSha256: "${conflict.reclaimCorruptSha256}" }) 解除，切勿自动强拆。`,
+				);
+			}
+		};
+		if (conflict.reclaimGateState === "stale" && conflict.reclaimGateOwner) {
+			lines.push(
+				`     reclaimGateState=stale, pid=${conflict.reclaimGateOwner.pid}, token=${conflict.reclaimGateOwner.token}, startedAt=${conflict.reclaimGateOwner.startedAt || "unknown"}`,
+				`     第 1 步（先解除互斥门 op.lock.reclaim.gate）：请先确认无活跃恢复进程，核对上述信息后显式调用 recoverStaleReclaimGate({ mode: "dead-pid", expectedPid: ${conflict.reclaimGateOwner.pid}, expectedToken: "${conflict.reclaimGateOwner.token}" })，切勿盲删互斥门或锁文件。`,
+			);
+			appendReclaimStep2();
+		} else if (
+			conflict.reclaimGateState === "corrupt" &&
+			conflict.reclaimGateCorruptSha256
+		) {
+			lines.push(
+				`     reclaimGateState=corrupt, reclaimGateCorruptSha256=${conflict.reclaimGateCorruptSha256}`,
+				`     第 1 步（先解除互斥门 op.lock.reclaim.gate）：请先只读检查 owner.json 并确认无活跃恢复进程，核对指纹后显式调用 recoverStaleReclaimGate({ mode: "corrupt-confirmed", expectedSha256: "${conflict.reclaimGateCorruptSha256}" })，切勿盲删。`,
+			);
+			appendReclaimStep2();
+		} else if (conflict.reclaimGateState === "empty") {
+			lines.push(
+				"     reclaimGateState=empty（op.lock.reclaim.gate 为空目录残留）",
+				'     第 1 步（先解除互斥门 op.lock.reclaim.gate）：请确认无活跃恢复进程后显式调用 recoverStaleReclaimGate({ mode: "empty-gate-confirmed" })，切勿盲删。',
+			);
+			appendReclaimStep2();
+		} else if (
+			conflict.reclaimGateState === "unexpected-entries" ||
+			conflict.reclaimGateState === "invalid-type"
+		) {
+			lines.push(
+				`     reclaimGateState=${conflict.reclaimGateState}`,
+				"     排查指引：op.lock.reclaim.gate 含未知条目或非预期类型，请先只读人工核查目录内容，切勿自动强拆或递归删除。",
+			);
+		} else if (
+			conflict.reclaimGateState === "active" &&
+			conflict.reclaimGateOwner
+		) {
+			lines.push(
+				`     reclaimGateState=active（活跃恢复或回退发布持有中，pid=${conflict.reclaimGateOwner.pid}）`,
+				"     排查指引：请等待当前恢复/发布流程完成后重试。",
+			);
+		} else if (
+			conflict.reclaimLockState === "stale" &&
+			conflict.reclaimStaleLock
+		) {
+			lines.push(
+				`     reclaimLockState=stale, pid=${conflict.reclaimStaleLock.pid}, token=${conflict.reclaimStaleLock.token}, startedAt=${conflict.reclaimStaleLock.startedAt || "unknown"}`,
+				`     排查指引：请先确认无活跃恢复进程，核对上述信息后显式调用 recoverStaleReclaimLock({ mode: "dead-pid", expectedPid: ${conflict.reclaimStaleLock.pid}, expectedToken: "${conflict.reclaimStaleLock.token}" }) 解除，切勿盲删互斥门或锁文件。`,
+			);
+		} else if (
+			conflict.reclaimLockState === "corrupt" &&
+			conflict.reclaimCorruptSha256
+		) {
+			lines.push(
+				`     reclaimLockState=corrupt, reclaimCorruptSha256=${conflict.reclaimCorruptSha256}`,
+				`     排查指引：请先只读检查恢复锁并确认无活跃恢复进程，核对指纹后显式调用 recoverStaleReclaimLock({ mode: "corrupt-confirmed", expectedCorruptSha256: "${conflict.reclaimCorruptSha256}" }) 解除，切勿自动强拆。`,
+			);
+		} else {
+			lines.push(
+				"     排查指引：显式恢复或回退锁发布互斥门正在占用中，请等待恢复完成或只读检查 op.lock.reclaim / op.lock.reclaim.gate 后重试。",
+			);
+		}
+		return lines;
+	}
+	if (conflict.lockState === "stale" && conflict.staleLock) {
+		return [
+			`  🔒 锁状态: stale（疑似已退出进程残留） -> ${conflict.relPath}`,
+			`     pid=${conflict.staleLock.pid}, token=${conflict.staleLock.token}, startedAt=${conflict.staleLock.startedAt || "unknown"}`,
+			`     排查指引：请先确认无其他内容同步/重置进程在运行，核对上述 pid 与 token 后显式调用 recoverStaleOperationLock({ mode: "dead-pid", expectedPid: ${conflict.staleLock.pid}, expectedToken: "${conflict.staleLock.token}" }) 解除，切勿盲删或自动强拆。`,
+		];
+	}
+	if (conflict.lockState === "corrupt" && conflict.corruptSha256) {
+		return [
+			`  🔒 锁状态: corrupt（空文件或损坏 JSON） -> ${conflict.relPath}`,
+			`     corruptSha256=${conflict.corruptSha256}`,
+			`     排查指引：请先只读检查该锁文件并确认无活跃写者，核对指纹后显式调用 recoverStaleOperationLock({ mode: "corrupt-confirmed", expectedCorruptSha256: "${conflict.corruptSha256}" }) 解除，切勿自动强拆。`,
+		];
+	}
+	return [
+		`  🔒 锁状态: active（活跃进程持有中${conflict.activePid ? `，pid=${conflict.activePid}` : ""}） -> ${conflict.relPath}`,
+		"     排查指引：请等待该进程完成后重试。",
+	];
+}
+
 /**
  * 跨进程串行操作锁（`.temp-content-sync/op.lock`）：
- * - 先将完整 JSON `{ pid, token, startedAt }` 写入同目录临时文件 `op.lock.tmp.<pid>.<token>`，再经 `fs.linkSync` 原子发布（消除 0 字节窗口；仅 `EXDEV`/`EPERM`/`ENOSYS`/`ENOTSUP` 回退 `openSync("wx")`）；
- * - 遇 `EEXIST` 时仅当 JSON 有效且 `process.kill(pid, 0)` 返回 `ESRCH` 才判为死锁；空/半截损坏 JSON 及 `EPERM` 均按活锁 fail-closed；
- * - 抢占死锁 `renameSync(lockPath, stalePath)` 后执行严格白名单复核：仅当成功解析有效载荷且确为原死锁或 `ESRCH` 死进程才删除；凡空/半截/读失败/存活其他进程一律经 `installExclusive` 归还并 fail-closed；
- * - `release()` 仅当磁盘锁 `token` 与 `pid` 匹配本进程令牌时才 `unlinkSync`。
+ * - 先将完整 JSON `{ pid, token, startedAt }` 写入同目录临时文件，再经 `fs.linkSync` 原子发布（仅 `EXDEV`/`EPERM`/`ENOSYS`/`ENOTSUP` 回退 `openSync("wx")` 并与显式恢复共享原子目录互斥门 `op.lock.reclaim.gate` + 写后二次路径核验）；
+ * - 遇 `EEXIST` 时**永不自动 rename 或 unlink 既有 `op.lock`**，仅只读解析并按 `active` / `stale` / `corrupt` / `reclaim-busy` 结构化 fail-closed 返回（死锁/损坏锁必须走互斥显式恢复 `recoverStaleOperationLock`）；
+ * - `release()` 仅当磁盘锁 `token` 与 `pid` 匹配本持有者时才 `unlinkSync`。
  */
 export function acquireOperationLock(
 	repoRoot: string,
@@ -856,15 +2017,8 @@ export function acquireOperationLock(
 	const syncStateDir = getSyncStateDir(repoRoot, manifestPath);
 	const lockPath = path.join(syncStateDir, "op.lock");
 	const lockRelPath = normalizeRelPath(path.relative(repoRoot, lockPath));
+	const ownerPid = resolveLockOwnerPid(options?.ownerPid);
 	const token = crypto.randomBytes(16).toString("hex");
-	const payloadObj: OperationLockPayload = {
-		pid: process.pid,
-		token,
-		startedAt: new Date().toISOString(),
-	};
-	const payloadText = `${JSON.stringify(payloadObj)}\n`;
-	const renameSync = options?.renameSyncImpl ?? fs.renameSync;
-	const linkSync = options?.linkSyncImpl ?? fs.linkSync;
 
 	try {
 		fs.mkdirSync(syncStateDir, { recursive: true });
@@ -874,92 +2028,110 @@ export function acquireOperationLock(
 			reason: "operation-locked",
 			lockPath,
 			lockRelPath,
+			lockState: "active",
 			detail: err instanceof Error ? err.message : String(err),
 		};
 	}
 
-	const makeRelease = (): (() => void) => () => {
-		try {
-			if (!fs.existsSync(lockPath)) return;
-			const currentRaw = fs.readFileSync(lockPath, "utf8");
-			const current = parseOperationLock(currentRaw);
-			if (current && current.token === token && current.pid === process.pid) {
-				fs.unlinkSync(lockPath);
-			}
-		} catch {}
-	};
-
-	const publishLockAtomically = (
-		attempt: number,
-	):
-		| { ok: true }
-		| { ok: false; kind: "lock-exists" | "fatal"; error: unknown } => {
-		const tmpLockPath = path.join(
+	const maxEnoentRetries = 2;
+	for (let attempt = 0; attempt <= maxEnoentRetries; attempt++) {
+		const pub = publishLockAtomically(
 			syncStateDir,
-			`op.lock.tmp.${process.pid}.${token}.${attempt}`,
+			lockPath,
+			"op.lock",
+			ownerPid,
+			token,
+			attempt,
+			{
+				repoRoot,
+				linkSyncImpl: options?.linkSyncImpl,
+				isPrimaryOpLock: true,
+				isPidAliveImpl: options?.isPidAliveImpl,
+				afterFallbackOpenBeforeWriteImpl:
+					options?.afterFallbackOpenBeforeWriteImpl,
+				gateConflictImpl: options?.gateConflictImpl,
+			},
 		);
-		let tmpFd: number | null = null;
-		let fallbackFd: number | null = null;
-		try {
-			try {
-				tmpFd = fs.openSync(tmpLockPath, "wx");
-				fs.writeSync(tmpFd, payloadText, 0, "utf8");
-				fs.closeSync(tmpFd);
-				tmpFd = null;
-			} catch (tmpErr) {
-				return { ok: false, kind: "fatal", error: tmpErr };
-			}
-
-			try {
-				linkSync(tmpLockPath, lockPath);
-				return { ok: true };
-			} catch (linkErr) {
-				const linkCode = (linkErr as NodeJS.ErrnoException | null | undefined)
-					?.code;
-				if (linkCode === "EEXIST") {
-					return { ok: false, kind: "lock-exists", error: linkErr };
-				}
-				if (!isHardlinkFallbackError(linkErr)) {
-					return { ok: false, kind: "fatal", error: linkErr };
-				}
-				// 仅 EXDEV / EPERM / ENOSYS / ENOTSUP 回退 openSync("wx")
-				try {
-					fallbackFd = fs.openSync(lockPath, "wx");
-					fs.writeSync(fallbackFd, payloadText, 0, "utf8");
-					fs.closeSync(fallbackFd);
-					fallbackFd = null;
-					return { ok: true };
-				} catch (fbErr) {
-					const fbCode = (fbErr as NodeJS.ErrnoException | null | undefined)
-						?.code;
-					if (fallbackFd !== null) {
-						try {
-							fs.closeSync(fallbackFd);
-						} catch {}
-						fallbackFd = null;
-						safeUnlink(lockPath);
-					}
-					if (fbCode === "EEXIST") {
-						return { ok: false, kind: "lock-exists", error: fbErr };
-					}
-					return { ok: false, kind: "fatal", error: fbErr };
-				}
-			}
-		} finally {
-			if (tmpFd !== null) {
-				try {
-					fs.closeSync(tmpFd);
-				} catch {}
-			}
-			safeUnlink(tmpLockPath);
-		}
-	};
-
-	const maxRetries = 2;
-	for (let attempt = 0; attempt <= maxRetries; attempt++) {
-		const pub = publishLockAtomically(attempt);
 		if (pub.ok) {
-			return { ok: true, lockPath, lockRelPath, release: makeRelease() };
+			return {
+				ok: true,
+				lockPath,
+				lockRelPath,
+				token,
+				release: createVerifiedLockReleaser(lockPath, ownerPid, token),
+			};
+		}
+		if (pub.kind === "reclaim-busy") {
+			return {
+				ok: false,
+				reason: "operation-locked",
+				lockPath,
+				lockRelPath,
+				lockState: "reclaim-busy",
+				...(pub.reclaimLockState
+					? { reclaimLockState: pub.reclaimLockState }
+					: {}),
+				...(pub.reclaimStaleLock
+					? { reclaimStaleLock: pub.reclaimStaleLock }
+					: {}),
+				...(pub.reclaimCorruptSha256
+					? { reclaimCorruptSha256: pub.reclaimCorruptSha256 }
+					: {}),
+				...(pub.reclaimGateState
+					? { reclaimGateState: pub.reclaimGateState }
+					: {}),
+				...(pub.reclaimGateOwner
+					? { reclaimGateOwner: pub.reclaimGateOwner }
+					: {}),
+				...(pub.reclaimGateCorruptSha256
+					? { reclaimGateCorruptSha256: pub.reclaimGateCorruptSha256 }
+					: {}),
+				detail: pub.detail,
+			};
+		}
+		if (pub.kind === "verification-failed") {
+			const v = pub.inspected;
+			if (v.status === "corrupt") {
+				return {
+					ok: false,
+					reason: "operation-locked",
+					lockPath,
+					lockRelPath,
+					lockState: "corrupt",
+					corruptSha256: v.corruptSha256,
+					detail: pub.detail,
+				};
+			}
+			if (v.status === "stale") {
+				return {
+					ok: false,
+					reason: "operation-locked",
+					lockPath,
+					lockRelPath,
+					lockState: "stale",
+					staleLock: v.payload,
+					detail: pub.detail,
+				};
+			}
+			if (v.status === "active") {
+				return {
+					ok: false,
+					reason: "operation-locked",
+					lockPath,
+					lockRelPath,
+					lockState: "active",
+					activePid: v.payload.pid,
+					detail: pub.detail,
+				};
+			}
+			return {
+				ok: false,
+				reason: "operation-locked",
+				lockPath,
+				lockRelPath,
+				lockState: "active",
+				detail: pub.detail,
+			};
 		}
 		if (pub.kind !== "lock-exists") {
 			return {
@@ -967,73 +2139,19 @@ export function acquireOperationLock(
 				reason: "operation-locked",
 				lockPath,
 				lockRelPath,
+				lockState: "active",
 				detail:
 					pub.error instanceof Error ? pub.error.message : String(pub.error),
 			};
 		}
 
-		let existingRaw = "";
-		try {
-			existingRaw = fs.readFileSync(lockPath, "utf8");
-		} catch (readErr) {
-			if (
-				(readErr as NodeJS.ErrnoException | null | undefined)?.code ===
-					"ENOENT" &&
-				attempt < maxRetries
-			) {
-				continue;
-			}
-			return {
-				ok: false,
-				reason: "operation-locked",
-				lockPath,
-				lockRelPath,
-				detail: `operation lock busy (${readErr instanceof Error ? readErr.message : String(readErr)})`,
-			};
-		}
-
-		const existing = parseOperationLock(existingRaw);
-		if (!existing) {
-			return {
-				ok: false,
-				reason: "operation-locked",
-				lockPath,
-				lockRelPath,
-				detail:
-					"operation lock exists with empty or corrupt payload (treated as active lock)",
-			};
-		}
-
-		if (!isPidDeadEsrch(existing.pid)) {
-			return {
-				ok: false,
-				reason: "operation-locked",
-				lockPath,
-				lockRelPath,
-				detail: `operation lock held by active process pid=${existing.pid}`,
-			};
-		}
-
-		if (attempt >= maxRetries) {
-			return {
-				ok: false,
-				reason: "operation-locked",
-				lockPath,
-				lockRelPath,
-				detail: `failed to reclaim stale operation lock after ${maxRetries} retries (pid=${existing.pid})`,
-			};
-		}
-
-		const stalePath = path.join(
-			syncStateDir,
-			`op.lock.stale.${process.pid}.${Date.now().toString(36)}.${crypto.randomBytes(4).toString("hex")}`,
+		const inspected = inspectLockFileReadOnly(
+			lockPath,
+			options?.isPidAliveImpl,
 		);
-		try {
-			renameSync(lockPath, stalePath);
-		} catch (renameErr) {
-			const rCode = (renameErr as NodeJS.ErrnoException | null | undefined)
-				?.code;
-			if (rCode === "ENOENT") {
+		if (inspected.status === "missing") {
+			// 上一持有者恰好刚释放 op.lock：零移动、零删除，直接重试原子发布
+			if (attempt < maxEnoentRetries) {
 				continue;
 			}
 			return {
@@ -1041,45 +2159,51 @@ export function acquireOperationLock(
 				reason: "operation-locked",
 				lockPath,
 				lockRelPath,
-				detail: `unable to reclaim stale lock (${renameErr instanceof Error ? renameErr.message : String(renameErr)})`,
+				lockState: "active",
+				detail: "operation lock busy (released concurrently during inspection)",
 			};
 		}
-
-		// 严格白名单复核：仅当成功读取并解析有效载荷且确为方才核定的死锁（token 非空匹配）或已 ESRCH 死亡进程时才允许删除
-		let claimed: OperationLockPayload | null = null;
-		let readClaimedOk = false;
-		try {
-			const claimedRaw = fs.readFileSync(stalePath, "utf8");
-			claimed = parseOperationLock(claimedRaw);
-			readClaimedOk = true;
-		} catch {
-			readClaimedOk = false;
-		}
-
-		const isWhitelistedDeadLock =
-			readClaimedOk &&
-			claimed !== null &&
-			((claimed.pid === existing.pid &&
-				claimed.token !== "" &&
-				claimed.token === existing.token) ||
-				isPidDeadEsrch(claimed.pid));
-
-		if (!isWhitelistedDeadLock) {
-			try {
-				installExclusive(stalePath, lockPath);
-			} catch {}
+		if (inspected.status === "read-error") {
 			return {
 				ok: false,
 				reason: "operation-locked",
 				lockPath,
 				lockRelPath,
-				detail: claimed
-					? `operation lock concurrently acquired by active process pid=${claimed.pid}`
-					: "claimed lock file is empty, unreadable, or corrupt (restored fail-closed)",
+				lockState: "active",
+				detail: `operation lock busy (${inspected.error instanceof Error ? inspected.error.message : String(inspected.error)})`,
 			};
 		}
-
-		safeUnlink(stalePath);
+		if (inspected.status === "corrupt") {
+			return {
+				ok: false,
+				reason: "operation-locked",
+				lockPath,
+				lockRelPath,
+				lockState: "corrupt",
+				corruptSha256: inspected.corruptSha256,
+				detail: `operation lock exists with empty or corrupt payload (sha256=${inspected.corruptSha256}); explicit recovery required`,
+			};
+		}
+		if (inspected.status === "stale") {
+			return {
+				ok: false,
+				reason: "operation-locked",
+				lockPath,
+				lockRelPath,
+				lockState: "stale",
+				staleLock: inspected.payload,
+				detail: `stale operation lock left by dead process pid=${inspected.payload.pid}, token=${inspected.payload.token}; explicit recovery required`,
+			};
+		}
+		return {
+			ok: false,
+			reason: "operation-locked",
+			lockPath,
+			lockRelPath,
+			lockState: "active",
+			activePid: inspected.payload.pid,
+			detail: `operation lock held by active process pid=${inspected.payload.pid}`,
+		};
 	}
 
 	return {
@@ -1087,8 +2211,1047 @@ export function acquireOperationLock(
 		reason: "operation-locked",
 		lockPath,
 		lockRelPath,
+		lockState: "active",
 		detail: "operation lock acquisition exhausted retries",
 	};
+}
+
+/**
+ * 互斥显式死锁/损坏锁恢复（绝不由普通 `acquireOperationLock` 自动调用）：
+ * - 外层先经单系统调用原子目录互斥门 `op.lock.reclaim.gate`（与回退发布及 `recoverStaleReclaimLock` 严格互斥），再经 `publishLockAtomically` 独占获取 `op.lock.reclaim`（`finally` 按 `releaseReclaim()` → `releaseGate()` 精确嵌套释放）；
+ * - 若 `op.lock.reclaim.gate` 或 `op.lock.reclaim` 已存在，仅只读回报其状态并 fail-closed，绝不触碰 `op.lock`；
+ * - 仅在持有双门期间核验 `op.lock` 与调用方明确传入的 `dead-pid`（pid+token+进程已死）或 `corrupt-confirmed`（解析失败+字节 SHA-256 严格一致）完全匹配，任一不符立即 fail-closed 绝不动 `op.lock`。
+ */
+export function recoverStaleOperationLock(
+	repoRoot: string,
+	manifestPath: string,
+	target: StaleLockRecoveryTarget,
+	options?: RecoverStaleLockOptions,
+): RecoverStaleLockResult {
+	const syncStateDir = getSyncStateDir(repoRoot, manifestPath);
+	const lockPath = path.join(syncStateDir, "op.lock");
+	const lockRelPath = normalizeRelPath(path.relative(repoRoot, lockPath));
+	const reclaimLockPath = path.join(syncStateDir, "op.lock.reclaim");
+	const reclaimLockRelPath = normalizeRelPath(
+		path.relative(repoRoot, reclaimLockPath),
+	);
+
+	const targetCheck = validateRecoveryTarget(target);
+	if (!targetCheck.ok) {
+		return {
+			ok: false,
+			reason: "invalid-target",
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			detail: targetCheck.detail,
+		};
+	}
+
+	try {
+		fs.mkdirSync(syncStateDir, { recursive: true });
+	} catch (err) {
+		return {
+			ok: false,
+			reason: "io-error",
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			detail: err instanceof Error ? err.message : String(err),
+		};
+	}
+
+	const ownerPid = resolveLockOwnerPid(options?.ownerPid);
+	const reclaimToken = crypto.randomBytes(16).toString("hex");
+	const gate = acquireReclaimGate(syncStateDir, ownerPid, reclaimToken);
+	if (!gate.ok) {
+		if (gate.kind !== "gate-busy") {
+			return {
+				ok: false,
+				reason: "io-error",
+				lockPath,
+				lockRelPath,
+				reclaimLockPath,
+				reclaimLockRelPath,
+				detail:
+					gate.error instanceof Error ? gate.error.message : String(gate.error),
+			};
+		}
+		const reclaimInspected = inspectLockFileReadOnly(
+			reclaimLockPath,
+			options?.isPidAliveImpl,
+		);
+		const gateInspected = inspectReclaimGateReadOnly(
+			repoRoot,
+			gate.gatePath,
+			options?.isPidAliveImpl,
+		);
+		return buildReclaimLockedFailure({
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			reclaimInspected,
+			defaultDetail: "reclaim mutex gate busy",
+			caller: "recoverStaleOperationLock",
+			gateBusy: true,
+			gateInspected,
+		});
+	}
+
+	try {
+		const pub = publishLockAtomically(
+			syncStateDir,
+			reclaimLockPath,
+			"op.lock.reclaim",
+			ownerPid,
+			reclaimToken,
+			0,
+			{
+				repoRoot,
+				linkSyncImpl: options?.linkSyncImpl,
+				isPidAliveImpl: options?.isPidAliveImpl,
+			},
+		);
+		if (!pub.ok) {
+			if (pub.kind !== "lock-exists") {
+				return {
+					ok: false,
+					reason: "io-error",
+					lockPath,
+					lockRelPath,
+					reclaimLockPath,
+					reclaimLockRelPath,
+					detail:
+						pub.kind === "fatal"
+							? pub.error instanceof Error
+								? pub.error.message
+								: String(pub.error)
+							: pub.detail,
+				};
+			}
+			const reclaimInspected = inspectLockFileReadOnly(
+				reclaimLockPath,
+				options?.isPidAliveImpl,
+			);
+			return buildReclaimLockedFailure({
+				lockPath,
+				lockRelPath,
+				reclaimLockPath,
+				reclaimLockRelPath,
+				reclaimInspected,
+				defaultDetail: "reclaim lock busy",
+				caller: "recoverStaleOperationLock",
+				gateBusy: false,
+			});
+		}
+
+		const releaseReclaim = createVerifiedLockReleaser(
+			reclaimLockPath,
+			ownerPid,
+			reclaimToken,
+		);
+		try {
+			const verifyTargetLockMatches = ():
+				| { ok: true }
+				| {
+						ok: false;
+						failure: Extract<RecoverStaleLockResult, { ok: false }>;
+				  } => {
+				const inspected = inspectLockFileReadOnly(
+					lockPath,
+					options?.isPidAliveImpl,
+				);
+				if (inspected.status === "missing") {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "lock-not-found",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							detail: "op.lock does not exist",
+						},
+					};
+				}
+				if (inspected.status === "read-error") {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "io-error",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							detail:
+								inspected.error instanceof Error
+									? inspected.error.message
+									: String(inspected.error),
+						},
+					};
+				}
+
+				if (target.mode === "dead-pid") {
+					if (inspected.status === "corrupt") {
+						return {
+							ok: false,
+							failure: {
+								ok: false,
+								reason: "lock-mismatch",
+								lockPath,
+								lockRelPath,
+								reclaimLockPath,
+								reclaimLockRelPath,
+								currentLockState: "corrupt",
+								currentCorruptSha256: inspected.corruptSha256,
+								detail:
+									"op.lock payload is corrupt; refusing dead-pid recovery without corrupt-confirmed hash",
+							},
+						};
+					}
+					if (inspected.status === "active") {
+						return {
+							ok: false,
+							failure: {
+								ok: false,
+								reason: "lock-active",
+								lockPath,
+								lockRelPath,
+								reclaimLockPath,
+								reclaimLockRelPath,
+								currentLockState: "active",
+								currentLock: inspected.payload,
+								detail: `op.lock is currently held by active process pid=${inspected.payload.pid}`,
+							},
+						};
+					}
+					if (
+						inspected.payload.pid !== target.expectedPid ||
+						inspected.payload.token === "" ||
+						inspected.payload.token !== target.expectedToken
+					) {
+						return {
+							ok: false,
+							failure: {
+								ok: false,
+								reason: "lock-mismatch",
+								lockPath,
+								lockRelPath,
+								reclaimLockPath,
+								reclaimLockRelPath,
+								currentLockState: "stale",
+								currentLock: inspected.payload,
+								detail: `op.lock identity mismatch (expected pid=${target.expectedPid}, token=${target.expectedToken}; actual pid=${inspected.payload.pid}, token=${inspected.payload.token})`,
+							},
+						};
+					}
+					return { ok: true };
+				}
+
+				// mode === "corrupt-confirmed"
+				if (inspected.status === "active") {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "lock-active",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							currentLockState: "active",
+							currentLock: inspected.payload,
+							detail: `op.lock is now held by active process pid=${inspected.payload.pid}; refusing corrupt-confirmed recovery`,
+						},
+					};
+				}
+				if (inspected.status === "stale") {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "lock-mismatch",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							currentLockState: "stale",
+							currentLock: inspected.payload,
+							detail:
+								"op.lock contains a valid stale payload; use dead-pid recovery instead",
+						},
+					};
+				}
+				if (
+					inspected.corruptSha256.toLowerCase() !==
+					target.expectedCorruptSha256.toLowerCase()
+				) {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "corrupt-hash-mismatch",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							currentLockState: "corrupt",
+							currentCorruptSha256: inspected.corruptSha256,
+							detail: `op.lock corrupt sha256 mismatch (expected=${target.expectedCorruptSha256}, actual=${inspected.corruptSha256})`,
+						},
+					};
+				}
+				return { ok: true };
+			};
+
+			options?.beforeReadTargetLockImpl?.();
+			const firstCheck = verifyTargetLockMatches();
+			if (!firstCheck.ok) {
+				return firstCheck.failure;
+			}
+
+			options?.beforeUnlinkTargetLockImpl?.();
+			// 再次复核（防御暂停期间的任何带外替换）
+			const secondCheck = verifyTargetLockMatches();
+			if (!secondCheck.ok) {
+				return secondCheck.failure;
+			}
+
+			try {
+				fs.unlinkSync(lockPath);
+			} catch (unlinkErr) {
+				const code = (unlinkErr as NodeJS.ErrnoException | null | undefined)
+					?.code;
+				return {
+					ok: false,
+					reason: code === "ENOENT" ? "lock-not-found" : "io-error",
+					lockPath,
+					lockRelPath,
+					reclaimLockPath,
+					reclaimLockRelPath,
+					detail:
+						unlinkErr instanceof Error ? unlinkErr.message : String(unlinkErr),
+				};
+			}
+
+			options?.afterUnlinkTargetLockImpl?.();
+			return {
+				ok: true,
+				lockPath,
+				lockRelPath,
+				reclaimLockPath,
+				reclaimLockRelPath,
+				recoveredMode: target.mode,
+			};
+		} finally {
+			releaseReclaim();
+		}
+	} finally {
+		gate.release();
+	}
+}
+
+/**
+ * 极端崩溃（如 `SIGKILL` 中断恢复流程）后解除残留 `op.lock.reclaim` 的显式人工确认接口：
+ * - 外层由原子目录互斥门 `op.lock.reclaim.gate` 互斥，绝不由普通执行或 `recoverStaleOperationLock` 自动调用，且全程绝不触碰 `op.lock`；
+ * - 仅当 `op.lock.reclaim` 在 `beforeUnlinkTargetLockImpl` 前后两次核验均严格匹配 `dead-pid`（pid + token + 进程已死）或 `corrupt-confirmed`（解析失败 + SHA-256 一致）时才执行删除。
+ */
+export function recoverStaleReclaimLock(
+	repoRoot: string,
+	manifestPath: string,
+	target: StaleLockRecoveryTarget,
+	options?: RecoverStaleLockOptions,
+): RecoverStaleLockResult {
+	const syncStateDir = getSyncStateDir(repoRoot, manifestPath);
+	const lockPath = path.join(syncStateDir, "op.lock");
+	const lockRelPath = normalizeRelPath(path.relative(repoRoot, lockPath));
+	const reclaimLockPath = path.join(syncStateDir, "op.lock.reclaim");
+	const reclaimLockRelPath = normalizeRelPath(
+		path.relative(repoRoot, reclaimLockPath),
+	);
+
+	const targetCheck = validateRecoveryTarget(target);
+	if (!targetCheck.ok) {
+		return {
+			ok: false,
+			reason: "invalid-target",
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			detail: targetCheck.detail,
+		};
+	}
+
+	try {
+		fs.mkdirSync(syncStateDir, { recursive: true });
+	} catch (err) {
+		return {
+			ok: false,
+			reason: "io-error",
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			detail: err instanceof Error ? err.message : String(err),
+		};
+	}
+
+	const ownerPid = resolveLockOwnerPid(options?.ownerPid);
+	const gateToken = crypto.randomBytes(16).toString("hex");
+	const gate = acquireReclaimGate(syncStateDir, ownerPid, gateToken);
+	if (!gate.ok) {
+		if (gate.kind !== "gate-busy") {
+			return {
+				ok: false,
+				reason: "io-error",
+				lockPath,
+				lockRelPath,
+				reclaimLockPath,
+				reclaimLockRelPath,
+				detail:
+					gate.error instanceof Error ? gate.error.message : String(gate.error),
+			};
+		}
+		const reclaimInspected = inspectLockFileReadOnly(
+			reclaimLockPath,
+			options?.isPidAliveImpl,
+		);
+		const gateInspected = inspectReclaimGateReadOnly(
+			repoRoot,
+			gate.gatePath,
+			options?.isPidAliveImpl,
+		);
+		return buildReclaimLockedFailure({
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			reclaimInspected,
+			defaultDetail:
+				"another reclaim or fallback lock operation is in progress",
+			caller: "recoverStaleReclaimLock",
+			gateBusy: true,
+			gateInspected,
+		});
+	}
+
+	try {
+		const verifyReclaimLockMatches = ():
+			| { ok: true }
+			| {
+					ok: false;
+					failure: Extract<RecoverStaleLockResult, { ok: false }>;
+			  } => {
+			const inspected = inspectLockFileReadOnly(
+				reclaimLockPath,
+				options?.isPidAliveImpl,
+			);
+			if (inspected.status === "missing") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "lock-not-found",
+						lockPath,
+						lockRelPath,
+						reclaimLockPath,
+						reclaimLockRelPath,
+						detail: "op.lock.reclaim does not exist",
+					},
+				};
+			}
+			if (inspected.status === "read-error") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "io-error",
+						lockPath,
+						lockRelPath,
+						reclaimLockPath,
+						reclaimLockRelPath,
+						detail:
+							inspected.error instanceof Error
+								? inspected.error.message
+								: String(inspected.error),
+					},
+				};
+			}
+
+			if (target.mode === "dead-pid") {
+				if (inspected.status === "corrupt") {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "lock-mismatch",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							reclaimLockState: "corrupt",
+							reclaimCorruptSha256: inspected.corruptSha256,
+							detail: "op.lock.reclaim is corrupt; refusing dead-pid recovery",
+						},
+					};
+				}
+				if (inspected.status === "active") {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "lock-active",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							reclaimLockState: "active",
+							detail: `op.lock.reclaim is held by active process pid=${inspected.payload.pid}`,
+						},
+					};
+				}
+				if (
+					inspected.payload.pid !== target.expectedPid ||
+					inspected.payload.token === "" ||
+					inspected.payload.token !== target.expectedToken
+				) {
+					return {
+						ok: false,
+						failure: {
+							ok: false,
+							reason: "lock-mismatch",
+							lockPath,
+							lockRelPath,
+							reclaimLockPath,
+							reclaimLockRelPath,
+							reclaimLockState: "stale",
+							reclaimStaleLock: inspected.payload,
+							detail: `op.lock.reclaim identity mismatch (expected pid=${target.expectedPid}, token=${target.expectedToken})`,
+						},
+					};
+				}
+				return { ok: true };
+			}
+
+			if (inspected.status === "active") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "lock-active",
+						lockPath,
+						lockRelPath,
+						reclaimLockPath,
+						reclaimLockRelPath,
+						reclaimLockState: "active",
+						detail: `op.lock.reclaim is held by active process pid=${inspected.payload.pid}`,
+					},
+				};
+			}
+			if (inspected.status === "stale") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "lock-mismatch",
+						lockPath,
+						lockRelPath,
+						reclaimLockPath,
+						reclaimLockRelPath,
+						reclaimLockState: "stale",
+						reclaimStaleLock: inspected.payload,
+						detail:
+							"op.lock.reclaim contains a valid stale payload; use dead-pid recovery instead",
+					},
+				};
+			}
+			if (
+				inspected.corruptSha256.toLowerCase() !==
+				target.expectedCorruptSha256.toLowerCase()
+			) {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "corrupt-hash-mismatch",
+						lockPath,
+						lockRelPath,
+						reclaimLockPath,
+						reclaimLockRelPath,
+						reclaimLockState: "corrupt",
+						reclaimCorruptSha256: inspected.corruptSha256,
+						detail: `op.lock.reclaim corrupt sha256 mismatch (expected=${target.expectedCorruptSha256}, actual=${inspected.corruptSha256})`,
+					},
+				};
+			}
+			return { ok: true };
+		};
+
+		options?.beforeReadTargetLockImpl?.();
+		const firstCheck = verifyReclaimLockMatches();
+		if (!firstCheck.ok) {
+			return firstCheck.failure;
+		}
+
+		options?.beforeUnlinkTargetLockImpl?.();
+		// 二次复核（防御暂停期间对 op.lock.reclaim 的任何带外替换）
+		const secondCheck = verifyReclaimLockMatches();
+		if (!secondCheck.ok) {
+			return secondCheck.failure;
+		}
+
+		try {
+			fs.unlinkSync(reclaimLockPath);
+		} catch (unlinkErr) {
+			const code = (unlinkErr as NodeJS.ErrnoException | null | undefined)
+				?.code;
+			return {
+				ok: false,
+				reason: code === "ENOENT" ? "lock-not-found" : "io-error",
+				lockPath,
+				lockRelPath,
+				reclaimLockPath,
+				reclaimLockRelPath,
+				detail:
+					unlinkErr instanceof Error ? unlinkErr.message : String(unlinkErr),
+			};
+		}
+
+		options?.afterUnlinkTargetLockImpl?.();
+		return {
+			ok: true,
+			lockPath,
+			lockRelPath,
+			reclaimLockPath,
+			reclaimLockRelPath,
+			recoveredMode: target.mode,
+		};
+	} finally {
+		gate.release();
+	}
+}
+
+function validateReclaimGateRecoveryTarget(
+	target: StaleReclaimGateRecoveryTarget,
+): { ok: true } | { ok: false; detail: string } {
+	if (!target || typeof target !== "object") {
+		return { ok: false, detail: "reclaim gate recovery target is required" };
+	}
+	if (target.mode === "dead-pid") {
+		if (
+			typeof target.expectedPid !== "number" ||
+			!Number.isInteger(target.expectedPid) ||
+			target.expectedPid <= 0
+		) {
+			return {
+				ok: false,
+				detail:
+					"dead-pid gate recovery requires a positive integer expectedPid",
+			};
+		}
+		if (
+			typeof target.expectedToken !== "string" ||
+			target.expectedToken.length === 0
+		) {
+			return {
+				ok: false,
+				detail: "dead-pid gate recovery requires a non-empty expectedToken",
+			};
+		}
+		return { ok: true };
+	}
+	if (target.mode === "corrupt-confirmed") {
+		if (
+			typeof target.expectedSha256 !== "string" ||
+			!/^[0-9a-f]{64}$/i.test(target.expectedSha256)
+		) {
+			return {
+				ok: false,
+				detail:
+					"corrupt-confirmed gate recovery requires a 64-hex expectedSha256",
+			};
+		}
+		return { ok: true };
+	}
+	if (target.mode === "empty-gate-confirmed") {
+		return { ok: true };
+	}
+	return { ok: false, detail: "unsupported reclaim gate recovery target mode" };
+}
+
+/**
+ * 极端崩溃（如 `SIGKILL` 中断恢复或回退发布流程）后解除残留 `op.lock.reclaim.gate` 的显式人工确认接口：
+ * - 绝不由普通 `acquireOperationLock`、`recoverStaleOperationLock` 或 `recoverStaleReclaimLock` 自动调用，且全程绝不触碰 `op.lock` 与 `op.lock.reclaim`；
+ * - 严格拒绝符号链接、未知文件/子目录与活跃持有者，绝不使用 `rmSync(..., { recursive: true })`；
+ * - 仅在 `beforeUnlinkGateImpl` 前后两次核验均严格匹配 `dead-pid` / `corrupt-confirmed` / `empty-gate-confirmed` 时，按需 `unlinkSync(owner.json)` 再 `rmdirSync(op.lock.reclaim.gate)`。
+ */
+export function recoverStaleReclaimGate(
+	repoRoot: string,
+	manifestPath: string,
+	target: StaleReclaimGateRecoveryTarget,
+	options?: RecoverStaleReclaimGateOptions,
+): RecoverStaleReclaimGateResult {
+	const syncStateDir = getSyncStateDir(repoRoot, manifestPath);
+	const gatePath = path.join(syncStateDir, RECLAIM_GATE_DIR_NAME);
+	const gateRelPath = normalizeRelPath(path.relative(repoRoot, gatePath));
+	const ownerJsonPath = path.join(gatePath, RECLAIM_GATE_OWNER_FILE);
+
+	const targetCheck = validateReclaimGateRecoveryTarget(target);
+	if (!targetCheck.ok) {
+		return {
+			ok: false,
+			reason: "invalid-target",
+			gatePath,
+			gateRelPath,
+			detail: targetCheck.detail,
+		};
+	}
+
+	const verifyGateMatches = ():
+		| { ok: true }
+		| {
+				ok: false;
+				failure: Extract<RecoverStaleReclaimGateResult, { ok: false }>;
+		  } => {
+		const inspected = inspectReclaimGateReadOnly(
+			repoRoot,
+			gatePath,
+			options?.isPidAliveImpl,
+		);
+		if (inspected.status === "missing") {
+			return {
+				ok: false,
+				failure: {
+					ok: false,
+					reason: "gate-not-found",
+					gatePath,
+					gateRelPath,
+					detail: "op.lock.reclaim.gate does not exist",
+				},
+			};
+		}
+		if (inspected.status === "read-error") {
+			return {
+				ok: false,
+				failure: {
+					ok: false,
+					reason: "io-error",
+					gatePath,
+					gateRelPath,
+					detail:
+						inspected.error instanceof Error
+							? inspected.error.message
+							: String(inspected.error),
+				},
+			};
+		}
+		if (inspected.status === "invalid-type") {
+			return {
+				ok: false,
+				failure: {
+					ok: false,
+					reason: inspected.isSymlink
+						? "symlink-not-supported"
+						: "gate-invalid-type",
+					gatePath,
+					gateRelPath,
+					gateState: "invalid-type",
+					detail: inspected.detail,
+				},
+			};
+		}
+		if (inspected.status === "unexpected-entries") {
+			return {
+				ok: false,
+				failure: {
+					ok: false,
+					reason: "gate-unexpected-entries",
+					gatePath,
+					gateRelPath,
+					gateState: "unexpected-entries",
+					unexpectedEntries: inspected.entries,
+					detail: `op.lock.reclaim.gate contains unexpected entries: ${inspected.entries.join(", ")}`,
+				},
+			};
+		}
+
+		if (target.mode === "dead-pid") {
+			if (inspected.status === "active") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "gate-active",
+						gatePath,
+						gateRelPath,
+						gateState: "active",
+						gateOwner: inspected.payload,
+						detail: `op.lock.reclaim.gate is held by active process pid=${inspected.payload.pid}`,
+					},
+				};
+			}
+			if (inspected.status === "empty") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "gate-mismatch",
+						gatePath,
+						gateRelPath,
+						gateState: "empty",
+						detail:
+							"op.lock.reclaim.gate is empty (no owner.json); use empty-gate-confirmed mode instead",
+					},
+				};
+			}
+			if (inspected.status === "corrupt") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "gate-mismatch",
+						gatePath,
+						gateRelPath,
+						gateState: "corrupt",
+						gateCorruptSha256: inspected.corruptSha256,
+						detail:
+							"op.lock.reclaim.gate/owner.json is corrupt; use corrupt-confirmed mode instead",
+					},
+				};
+			}
+			if (
+				inspected.payload.pid !== target.expectedPid ||
+				inspected.payload.token === "" ||
+				inspected.payload.token !== target.expectedToken
+			) {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "gate-mismatch",
+						gatePath,
+						gateRelPath,
+						gateState: "stale",
+						gateOwner: inspected.payload,
+						detail: `op.lock.reclaim.gate owner identity mismatch (expected pid=${target.expectedPid}, token=${target.expectedToken}; actual pid=${inspected.payload.pid}, token=${inspected.payload.token})`,
+					},
+				};
+			}
+			return { ok: true };
+		}
+
+		if (target.mode === "corrupt-confirmed") {
+			if (inspected.status === "active") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "gate-active",
+						gatePath,
+						gateRelPath,
+						gateState: "active",
+						gateOwner: inspected.payload,
+						detail: `op.lock.reclaim.gate is held by active process pid=${inspected.payload.pid}`,
+					},
+				};
+			}
+			if (inspected.status === "empty") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "gate-mismatch",
+						gatePath,
+						gateRelPath,
+						gateState: "empty",
+						detail:
+							"op.lock.reclaim.gate is empty; use empty-gate-confirmed mode instead",
+					},
+				};
+			}
+			if (inspected.status === "stale") {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "gate-mismatch",
+						gatePath,
+						gateRelPath,
+						gateState: "stale",
+						gateOwner: inspected.payload,
+						detail:
+							"op.lock.reclaim.gate/owner.json contains a valid stale owner; use dead-pid mode instead",
+					},
+				};
+			}
+			if (
+				inspected.corruptSha256.toLowerCase() !==
+				target.expectedSha256.toLowerCase()
+			) {
+				return {
+					ok: false,
+					failure: {
+						ok: false,
+						reason: "corrupt-hash-mismatch",
+						gatePath,
+						gateRelPath,
+						gateState: "corrupt",
+						gateCorruptSha256: inspected.corruptSha256,
+						detail: `op.lock.reclaim.gate/owner.json sha256 mismatch (expected=${target.expectedSha256}, actual=${inspected.corruptSha256})`,
+					},
+				};
+			}
+			return { ok: true };
+		}
+
+		// mode === "empty-gate-confirmed"
+		if (inspected.status === "active") {
+			return {
+				ok: false,
+				failure: {
+					ok: false,
+					reason: "gate-active",
+					gatePath,
+					gateRelPath,
+					gateState: "active",
+					gateOwner: inspected.payload,
+					detail: `op.lock.reclaim.gate is held by active process pid=${inspected.payload.pid}`,
+				},
+			};
+		}
+		if (inspected.status === "stale") {
+			return {
+				ok: false,
+				failure: {
+					ok: false,
+					reason: "gate-mismatch",
+					gatePath,
+					gateRelPath,
+					gateState: "stale",
+					gateOwner: inspected.payload,
+					detail:
+						"op.lock.reclaim.gate is not empty (contains valid stale owner.json); use dead-pid mode instead",
+				},
+			};
+		}
+		if (inspected.status === "corrupt") {
+			return {
+				ok: false,
+				failure: {
+					ok: false,
+					reason: "gate-mismatch",
+					gatePath,
+					gateRelPath,
+					gateState: "corrupt",
+					gateCorruptSha256: inspected.corruptSha256,
+					detail:
+						"op.lock.reclaim.gate is not empty (contains corrupt owner.json); use corrupt-confirmed mode instead",
+				},
+			};
+		}
+		return { ok: true };
+	};
+
+	const firstCheck = verifyGateMatches();
+	if (!firstCheck.ok) {
+		return firstCheck.failure;
+	}
+
+	options?.beforeUnlinkGateImpl?.();
+	// 二次复核（防御暂停期间 op.lock.reclaim.gate 被替换、变活或写入未知条目）
+	const secondCheck = verifyGateMatches();
+	if (!secondCheck.ok) {
+		return secondCheck.failure;
+	}
+
+	try {
+		if (target.mode === "dead-pid" || target.mode === "corrupt-confirmed") {
+			fs.unlinkSync(ownerJsonPath);
+		}
+		fs.rmdirSync(gatePath);
+	} catch (rmErr) {
+		const code = (rmErr as NodeJS.ErrnoException | null | undefined)?.code;
+		return {
+			ok: false,
+			reason: code === "ENOENT" ? "gate-not-found" : "io-error",
+			gatePath,
+			gateRelPath,
+			detail: rmErr instanceof Error ? rmErr.message : String(rmErr),
+		};
+	}
+
+	return {
+		ok: true,
+		gatePath,
+		gateRelPath,
+		recoveredMode: target.mode,
+	};
+}
+
+function isValidHeldLockGrant(
+	grant: OperationLockGrant | undefined,
+	expectedLockPath: string,
+): grant is OperationLockGrant {
+	return (
+		grant !== undefined &&
+		grant !== null &&
+		typeof grant === "object" &&
+		validLockGrants.has(grant) &&
+		grant.isActive() &&
+		isSameResolvedPath(grant.lockPath, expectedLockPath)
+	);
+}
+
+/**
+ * 严格同步的跨进程锁内执行原语：
+ * - 编译期阻断 `PromiseLike` 回调，运行期检测返回值含 `then()` 时立即抛 `TypeError("withOperationLock requires a synchronous callback")`；
+ * - 签发仅登记在私有 `WeakSet` 的不可伪造 `OperationLockGrant`，`finally` 中先将 `active = false` 并移除登记，再释放 `op.lock`。
+ */
+export function withOperationLock<T>(
+	repoRoot: string,
+	manifestPath: string,
+	fn: (grant: OperationLockGrant) => T extends PromiseLike<unknown> ? never : T,
+	options?: OperationLockOptions,
+): WithOperationLockResult<T> {
+	const lock = acquireOperationLock(repoRoot, manifestPath, options);
+	if (!lock.ok) {
+		return lock;
+	}
+
+	let active = true;
+	const grant: OperationLockGrant = Object.freeze({
+		[OPERATION_LOCK_GRANT_BRAND]: true as const,
+		lockPath: lock.lockPath,
+		lockRelPath: lock.lockRelPath,
+		isActive: () => active,
+	});
+	validLockGrants.add(grant);
+	try {
+		const value = fn(grant);
+		if (
+			value !== null &&
+			(typeof value === "object" || typeof value === "function") &&
+			typeof (value as { then?: unknown }).then === "function"
+		) {
+			throw new TypeError("withOperationLock requires a synchronous callback");
+		}
+		return {
+			ok: true,
+			value: value as T,
+			lockPath: lock.lockPath,
+			lockRelPath: lock.lockRelPath,
+		};
+	} finally {
+		active = false;
+		validLockGrants.delete(grant);
+		lock.release();
+	}
 }
 
 /**
@@ -1169,7 +3332,7 @@ function streamGitHeadFilteredToFile(
 ): { ok: boolean; stderr: string } {
 	const norm = normalizeRelPath(relPath);
 	fs.mkdirSync(path.dirname(outFilePath), { recursive: true });
-	const fd = fs.openSync(outFilePath, "w");
+	const fd = fs.openSync(outFilePath, "wx");
 	try {
 		const res = spawnSync("git", ["cat-file", "--filters", `HEAD:${norm}`], {
 			cwd: repoRoot,
@@ -1373,6 +3536,15 @@ export function computeGitHeadCacheKeyForRepo(repoRoot: string): string | null {
 	return computeHeadFingerprint(gitPaths);
 }
 
+function parseGitNulPaths(raw: string): Set<string> {
+	return new Set(
+		raw
+			.split("\0")
+			.filter(Boolean)
+			.map((p) => normalizeRelPath(p)),
+	);
+}
+
 export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 	const resolvedRoot = path.resolve(repoRoot);
 	const gitPaths = resolveGitPaths(resolvedRoot);
@@ -1393,35 +3565,16 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 			if (idxFp && cachedTrackedKey === idxFp && cachedTrackedSet) {
 				return new Set(cachedTrackedSet);
 			}
-			const currentHead = this.getHeadCommit();
-			let out = "";
-			if (currentHead === null) {
-				try {
-					out = execFileSync(
-						"git",
-						["-c", "core.quotepath=false", "ls-files"],
-						{
-							cwd: resolvedRoot,
-							encoding: "utf8",
-							maxBuffer: GIT_EXEC_MAX_BUFFER,
-						},
-					);
-				} catch {
-					return new Set();
-				}
-			} else {
-				out = execFileSync("git", ["-c", "core.quotepath=false", "ls-files"], {
+			const out = execFileSync(
+				"git",
+				["-c", "core.quotepath=false", "ls-files", "-z"],
+				{
 					cwd: resolvedRoot,
 					encoding: "utf8",
 					maxBuffer: GIT_EXEC_MAX_BUFFER,
-				});
-			}
-			const result = new Set(
-				out
-					.split(/\r?\n/)
-					.map((f) => normalizeRelPath(f.trim()))
-					.filter(Boolean),
+				},
 			);
+			const result = parseGitNulPaths(out);
 			const idxFpAfter = computeIndexFingerprint(gitPaths);
 			if (idxFp && idxFp === idxFpAfter) {
 				cachedTrackedKey = idxFp;
@@ -1466,33 +3619,28 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 			}
 			const currentHead = this.getHeadCommit();
 			if (currentHead === null) {
-				// 0-commit unborn HEAD 仓：以 Git 空树对象对比暂存区，绝不因 HEAD 不存在崩溃
-				try {
-					const unbornStaged = execFileSync(
-						"git",
-						[
-							"-c",
-							"core.quotepath=false",
-							"diff",
-							"--cached",
-							"--name-only",
-							GIT_EMPTY_TREE_SHA,
-						],
-						{
-							cwd: resolvedRoot,
-							encoding: "utf8",
-							maxBuffer: GIT_EXEC_MAX_BUFFER,
-						},
-					);
-					return new Set(
-						unbornStaged
-							.split(/\r?\n/)
-							.map((f) => normalizeRelPath(f.trim()))
-							.filter(Boolean),
-					);
-				} catch {
-					return new Set();
-				}
+				// 0-commit unborn HEAD 仓：以 Git 空树对象对比暂存区（关闭重命名折叠并按 NUL 边界解析）；Git 命令失败原样上抛 fail-closed
+				const unbornStaged = execFileSync(
+					"git",
+					[
+						"-c",
+						"core.quotepath=false",
+						"-c",
+						"diff.renames=false",
+						"diff",
+						"--cached",
+						"--no-renames",
+						"--name-only",
+						"-z",
+						GIT_EMPTY_TREE_SHA,
+					],
+					{
+						cwd: resolvedRoot,
+						encoding: "utf8",
+						maxBuffer: GIT_EXEC_MAX_BUFFER,
+					},
+				);
+				return parseGitNulPaths(unbornStaged);
 			}
 
 			const idxFp = computeIndexFingerprint(gitPaths);
@@ -1506,9 +3654,13 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 				[
 					"-c",
 					"core.quotepath=false",
+					"-c",
+					"diff.renames=false",
 					"diff",
 					"--cached",
+					"--no-renames",
 					"--name-only",
+					"-z",
 					"HEAD",
 				],
 				{
@@ -1517,12 +3669,7 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 					maxBuffer: GIT_EXEC_MAX_BUFFER,
 				},
 			);
-			const result = new Set(
-				staged
-					.split(/\r?\n/)
-					.map((f) => normalizeRelPath(f.trim()))
-					.filter(Boolean),
-			);
+			const result = parseGitNulPaths(staged);
 			const idxFpAfter = computeIndexFingerprint(gitPaths);
 			const headFpAfter = computeHeadFingerprint(gitPaths);
 			const combinedAfter =
@@ -1541,77 +3688,30 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 				return new Set();
 			}
 			const currentHead = this.getHeadCommit();
-			if (currentHead === null) {
-				try {
-					const out = execFileSync(
-						"git",
-						["-c", "core.quotepath=false", "diff", "--name-only"],
-						{
-							cwd: resolvedRoot,
-							encoding: "utf8",
-							maxBuffer: GIT_EXEC_MAX_BUFFER,
-						},
-					);
-					return new Set(
-						out
-							.split(/\r?\n/)
-							.map((f) => normalizeRelPath(f.trim()))
-							.filter(Boolean),
-					);
-				} catch {
-					return new Set();
-				}
-			}
-			// 有效 HEAD 仓库：git 执行失败必须原样上抛异常（严格 fail-closed，绝不伪造零修改）
-			const out = execFileSync(
-				"git",
-				["-c", "core.quotepath=false", "diff", "--name-only", "HEAD"],
-				{
-					cwd: resolvedRoot,
-					encoding: "utf8",
-					maxBuffer: GIT_EXEC_MAX_BUFFER,
-				},
-			);
-			return new Set(
-				out
-					.split(/\r?\n/)
-					.map((f) => normalizeRelPath(f.trim()))
-					.filter(Boolean),
-			);
+			// 关闭重命名折叠并按 NUL 边界解析；Git 执行失败（含 unborn HEAD 下索引损坏）一律原样上抛 fail-closed
+			const args = [
+				"-c",
+				"core.quotepath=false",
+				"-c",
+				"diff.renames=false",
+				"diff",
+				"--no-renames",
+				"--name-only",
+				"-z",
+				...(currentHead === null ? [] : ["HEAD"]),
+			];
+			const out = execFileSync("git", args, {
+				cwd: resolvedRoot,
+				encoding: "utf8",
+				maxBuffer: GIT_EXEC_MAX_BUFFER,
+			});
+			return parseGitNulPaths(out);
 		},
 		getUntrackedNonIgnoredFiles(): Set<string> {
 			if (!gitPaths) {
 				return new Set();
 			}
-			const currentHead = this.getHeadCommit();
-			if (currentHead === null) {
-				try {
-					const out = execFileSync(
-						"git",
-						[
-							"-c",
-							"core.quotepath=false",
-							"ls-files",
-							"--others",
-							"--exclude-standard",
-						],
-						{
-							cwd: resolvedRoot,
-							encoding: "utf8",
-							maxBuffer: GIT_EXEC_MAX_BUFFER,
-						},
-					);
-					return new Set(
-						out
-							.split(/\r?\n/)
-							.map((f) => normalizeRelPath(f.trim()))
-							.filter((f) => Boolean(f) && !isIgnoredSystemFile(f)),
-					);
-				} catch {
-					return new Set();
-				}
-			}
-			// 有效 HEAD 仓库：git 执行失败必须原样上抛异常（严格 fail-closed，绝不伪造零未跟踪）
+			// 按 NUL 边界解析；Git 执行失败（含 unborn HEAD 下索引损坏）一律原样上抛 fail-closed
 			const out = execFileSync(
 				"git",
 				[
@@ -1620,6 +3720,7 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 					"ls-files",
 					"--others",
 					"--exclude-standard",
+					"-z",
 				],
 				{
 					cwd: resolvedRoot,
@@ -1627,12 +3728,13 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 					maxBuffer: GIT_EXEC_MAX_BUFFER,
 				},
 			);
-			return new Set(
-				out
-					.split(/\r?\n/)
-					.map((f) => normalizeRelPath(f.trim()))
-					.filter((f) => Boolean(f) && !isIgnoredSystemFile(f)),
-			);
+			const result = new Set<string>();
+			for (const rel of parseGitNulPaths(out)) {
+				if (!isIgnoredSystemFile(rel)) {
+					result.add(rel);
+				}
+			}
+			return result;
 		},
 		getModifiedFiles(): Set<string> {
 			const combined = new Set<string>(this.getWorktreeModifiedFiles());
@@ -1644,7 +3746,7 @@ export function createGitRepoAdapter(repoRoot: string): GitRepoAdapter {
 		getHeadFileSha256(relPath: string): string | null {
 			const tmpPath = path.join(
 				os.tmpdir(),
-				`lengxi-head-hash-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`,
+				`lengxi-head-hash-${process.pid}-${Date.now().toString(36)}-${crypto.randomBytes(6).toString("hex")}.tmp`,
 			);
 			try {
 				const res = streamGitHeadFilteredToFile(resolvedRoot, relPath, tmpPath);
@@ -1982,13 +4084,7 @@ export function recordSkippedNoSourceLifecycle(options: {
 			ok: false,
 			reason: "file-locked",
 			manifestPath,
-			conflicts: [
-				{
-					relPath: lock.lockRelPath,
-					reason: "file-locked",
-					detail: lock.detail,
-				},
-			],
+			conflicts: [buildOperationLockConflict(lock)],
 		};
 	}
 
@@ -2177,7 +4273,23 @@ function removeEmptyCreatedDirs(
 	const remainingDirs: string[] = [];
 	for (const relDir of sortedDirs) {
 		const fullDir = path.join(repoRoot, relDir);
-		if (!fs.existsSync(fullDir)) continue;
+		let st: fs.Stats | null;
+		try {
+			if (hasSymlinkSegment(repoRoot, fullDir)) {
+				remainingDirs.push(relDir);
+				continue;
+			}
+			st = lstatSafe(fullDir);
+		} catch {
+			remainingDirs.push(relDir);
+			continue;
+		}
+		if (!st) continue;
+		if (!st.isDirectory()) {
+			// 非真实目录（如符号链接或被替换为普通文件）：严禁跟随或删除
+			remainingDirs.push(relDir);
+			continue;
+		}
 		try {
 			const children = fs.readdirSync(fullDir);
 			if (children.length === 0) {
@@ -2191,6 +4303,63 @@ function removeEmptyCreatedDirs(
 		}
 	}
 	return { removedEmptyDirsCount, remainingDirs };
+}
+
+function cleanupNewlyCreatedDirsForRollback(
+	repoRoot: string,
+	newlyCreatedDirs: readonly string[],
+):
+	| { ok: true; remainingDirs: string[] }
+	| { ok: false; remainingDirs: string[]; detail: string } {
+	if (newlyCreatedDirs.length === 0) {
+		return { ok: true, remainingDirs: [] };
+	}
+	const { remainingDirs } = removeEmptyCreatedDirs(repoRoot, newlyCreatedDirs);
+	if (remainingDirs.length === 0) {
+		return { ok: true, remainingDirs: [] };
+	}
+	const remainingSet = new Set(remainingDirs);
+	for (const relDir of remainingDirs) {
+		const fullDir = path.join(repoRoot, relDir);
+		try {
+			if (hasSymlinkSegment(repoRoot, fullDir)) {
+				return {
+					ok: false,
+					remainingDirs,
+					detail: `newly created directory contains symbolic link: ${relDir}`,
+				};
+			}
+			const st = lstatSafe(fullDir);
+			if (!st) {
+				continue;
+			}
+			if (!st.isDirectory()) {
+				return {
+					ok: false,
+					remainingDirs,
+					detail: `newly created directory was replaced by non-directory: ${relDir}`,
+				};
+			}
+			const children = fs.readdirSync(fullDir);
+			for (const child of children) {
+				const childRel = normalizeRelPath(path.join(relDir, child));
+				if (!remainingSet.has(childRel)) {
+					return {
+						ok: false,
+						remainingDirs,
+						detail: `newly created directory contains unexpected entry: ${childRel}`,
+					};
+				}
+			}
+		} catch (err) {
+			return {
+				ok: false,
+				remainingDirs,
+				detail: `failed to verify newly created directory ${relDir}: ${err instanceof Error ? err.message : String(err)}`,
+			};
+		}
+	}
+	return { ok: true, remainingDirs };
 }
 
 function moveDestToPreimage(
@@ -2256,11 +4425,33 @@ export function returnCapturedPreimage(
 	}
 }
 
+function verifyDestUnchangedAfterFailedPreimageMove(
+	destFile: string,
+	primaryPreimagePath: string,
+	fallbackPreimagePath: string | null,
+	priorSha256: string | null,
+): boolean {
+	if (priorSha256 === null) return false;
+	try {
+		if (lstatSafe(primaryPreimagePath) !== null) return false;
+		if (fallbackPreimagePath && lstatSafe(fallbackPreimagePath) !== null) {
+			return false;
+		}
+		const st = lstatSafe(destFile);
+		if (!st?.isFile()) return false;
+		return sha256File(destFile) === priorSha256;
+	} catch {
+		return false;
+	}
+}
+
 type ProtectedExecResult =
 	| { ok: true; skippedIdentical?: boolean; materializedSha256?: string | null }
 	| {
 			ok: false;
 			isIo: boolean;
+			diskUnchanged: boolean;
+			diskRestoredCleanly?: boolean;
 			syncReason: SyncConflictReason;
 			resetReason: ResetConflictReason;
 			detail?: string;
@@ -2283,6 +4474,7 @@ interface ProtectedCopyParams {
 	expectedHead: string;
 	git: GitRepoAdapter;
 	conflictsDir: string;
+	destInstallOptions?: InstallExclusiveOptions;
 	onFallbackPreimageRelPath?: (fallbackRelPath: string) => void;
 }
 
@@ -2303,6 +4495,7 @@ function executeProtectedCopy(
 		expectedHead,
 		git,
 		conflictsDir,
+		destInstallOptions,
 		onFallbackPreimageRelPath,
 	} = params;
 
@@ -2316,6 +4509,69 @@ function executeProtectedCopy(
 			: "unknown-untracked-file";
 	};
 
+	const verifyNewDestUnchangedAfterInstallError = (): boolean => {
+		try {
+			if (!validateBaselineHead(expectedHead, git.getHeadCommit(), false).ok) {
+				return false;
+			}
+			if (hasSymlinkSegment(repoRoot, destFile)) {
+				return false;
+			}
+			if (lstatSafe(destFile) !== null) {
+				return false;
+			}
+			if (lstatSafe(stagePath) !== null) {
+				return false;
+			}
+			if (git.getStagedFiles().has(relPath)) {
+				return false;
+			}
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	const verifyExistingDestRestoredCleanly = (
+		ret: ReturnCapturedPreimageResult,
+		activePreimagePath: string,
+		capturedIsolatedHash: string,
+	): boolean => {
+		if (priorSha256 === null) return false;
+		try {
+			if (!ret.returnedToDest) return false;
+			if (ret.conflictBackupPath) return false;
+			if (ret.pendingPreimageCleanupPath) return false;
+			if (capturedIsolatedHash !== priorSha256) return false;
+			if (!validateBaselineHead(expectedHead, git.getHeadCommit(), false).ok) {
+				return false;
+			}
+			if (hasSymlinkSegment(repoRoot, destFile)) {
+				return false;
+			}
+			const restoredStat = lstatSafe(destFile);
+			if (!restoredStat?.isFile()) {
+				return false;
+			}
+			if (sha256File(destFile) !== priorSha256) {
+				return false;
+			}
+			if (lstatSafe(activePreimagePath) !== null) {
+				return false;
+			}
+			if (lstatSafe(stagePath) !== null) {
+				return false;
+			}
+			if (git.getStagedFiles().has(relPath)) {
+				return false;
+			}
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	let touchedDestOrPreimage = false;
 	try {
 		const headCheck = validateBaselineHead(
 			expectedHead,
@@ -2327,6 +4583,7 @@ function executeProtectedCopy(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: headCheck.reason,
 				resetReason: headCheck.reason,
 				detail: headCheck.detail,
@@ -2337,6 +4594,7 @@ function executeProtectedCopy(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: "staged-index-changed",
 				resetReason: "staged-index-changed",
 			};
@@ -2347,6 +4605,7 @@ function executeProtectedCopy(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: "symlink-not-supported",
 				resetReason: "modified-since-sync",
 				detail: "intermediate directory or target is a symbolic link",
@@ -2360,6 +4619,7 @@ function executeProtectedCopy(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: true,
 					syncReason: destStat.isSymbolicLink()
 						? "symlink-not-supported"
 						: "directory-collision",
@@ -2375,6 +4635,7 @@ function executeProtectedCopy(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: true,
 					syncReason: driftSyncReason(),
 					resetReason: "modified-since-sync",
 					detail: "target file appeared after precheck",
@@ -2387,6 +4648,7 @@ function executeProtectedCopy(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: true,
 					syncReason: driftSyncReason(),
 					resetReason: "modified-since-sync",
 					detail: "target file modified after precheck",
@@ -2407,19 +4669,78 @@ function executeProtectedCopy(
 				return {
 					ok: false,
 					isIo: true,
+					diskUnchanged: true,
 					syncReason: "io-error",
 					resetReason: "io-error",
 					detail: "missing preimage path for existing target overwrite",
 				};
 			}
 
-			const activePreimage = moveDestToPreimage(
-				repoRoot,
-				destFile,
-				preimagePath,
-				onFallbackPreimageRelPath,
-			);
-			const isolatedHash = sha256File(activePreimage);
+			let capturedFallbackPreimagePath: string | null = null;
+			let activePreimage: string;
+			touchedDestOrPreimage = true;
+			try {
+				activePreimage = moveDestToPreimage(
+					repoRoot,
+					destFile,
+					preimagePath,
+					(fallbackRel) => {
+						capturedFallbackPreimagePath = path.join(repoRoot, fallbackRel);
+						onFallbackPreimageRelPath?.(fallbackRel);
+					},
+				);
+			} catch (moveErr) {
+				safeUnlink(stagePath);
+				const locked = isLockError(moveErr);
+				const unchanged = verifyDestUnchangedAfterFailedPreimageMove(
+					destFile,
+					preimagePath,
+					capturedFallbackPreimagePath,
+					priorSha256,
+				);
+				return {
+					ok: false,
+					isIo: true,
+					diskUnchanged: unchanged,
+					syncReason: locked ? "file-locked" : "io-error",
+					resetReason: locked ? "file-locked" : "io-error",
+					detail: moveErr instanceof Error ? moveErr.message : String(moveErr),
+				};
+			}
+			let isolatedHash: string;
+			try {
+				isolatedHash = sha256File(activePreimage);
+			} catch (hashErr) {
+				safeUnlink(stagePath);
+				// 前像隔离后若读哈希抛 EBUSY/I/O 错，必须立即尝试归还前像避免主仓目标消失，且保守不判自动回滚
+				const ret = returnCapturedPreimage(
+					activePreimage,
+					destFile,
+					priorSha256,
+					conflictsDir,
+					relPath,
+				);
+				const locked = isLockError(hashErr);
+				return {
+					ok: false,
+					isIo: true,
+					diskUnchanged: false,
+					diskRestoredCleanly: false,
+					syncReason: locked ? "file-locked" : "io-error",
+					resetReason: locked ? "file-locked" : "io-error",
+					detail: hashErr instanceof Error ? hashErr.message : String(hashErr),
+					...(ret.conflictBackupPath
+						? {
+								conflictBackupRelPath: normalizeRelPath(
+									path.relative(repoRoot, ret.conflictBackupPath),
+								),
+							}
+						: {}),
+					...(ret.pendingPreimageCleanupPath
+						? { pendingPreimageCleanupPath: ret.pendingPreimageCleanupPath }
+						: {}),
+				};
+			}
 			if (isolatedHash !== priorSha256) {
 				safeUnlink(stagePath);
 				const ret = returnCapturedPreimage(
@@ -2432,6 +4753,8 @@ function executeProtectedCopy(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: false,
+					diskRestoredCleanly: false,
 					syncReason: driftSyncReason(),
 					resetReason: "modified-since-sync",
 					detail: ret.returnedToDest
@@ -2451,7 +4774,7 @@ function executeProtectedCopy(
 			}
 
 			try {
-				installExclusive(stagePath, destFile, stagedSha256);
+				installExclusive(stagePath, destFile, stagedSha256, destInstallOptions);
 			} catch (installErr) {
 				safeUnlink(stagePath);
 				if (isConcurrentInstallError(installErr)) {
@@ -2463,6 +4786,8 @@ function executeProtectedCopy(
 					return {
 						ok: false,
 						isIo: false,
+						diskUnchanged: false,
+						diskRestoredCleanly: false,
 						syncReason: driftSyncReason(),
 						resetReason: "modified-since-sync",
 						detail: `target recreated concurrently during install; preimage preserved at ${backup ?? activePreimage}`,
@@ -2483,10 +4808,17 @@ function executeProtectedCopy(
 					conflictsDir,
 					relPath,
 				);
+				const diskRestoredCleanly = verifyExistingDestRestoredCleanly(
+					ret,
+					activePreimage,
+					isolatedHash,
+				);
 				const locked = isLockError(installErr);
 				return {
 					ok: false,
 					isIo: true,
+					diskUnchanged: false,
+					diskRestoredCleanly,
 					syncReason: locked ? "file-locked" : "io-error",
 					resetReason: locked ? "file-locked" : "io-error",
 					detail:
@@ -2519,29 +4851,36 @@ function executeProtectedCopy(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: driftSyncReason(),
 				resetReason: "modified-since-sync",
 				detail: "target file vanished after precheck",
 			};
 		}
 
+		touchedDestOrPreimage = true;
 		try {
-			installExclusive(stagePath, destFile, stagedSha256);
+			installExclusive(stagePath, destFile, stagedSha256, destInstallOptions);
 		} catch (installErr) {
 			safeUnlink(stagePath);
 			if (isConcurrentInstallError(installErr)) {
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: false,
+					diskRestoredCleanly: false,
 					syncReason: driftSyncReason(),
 					resetReason: "modified-since-sync",
 					detail: "target file appeared concurrently during exclusive install",
 				};
 			}
 			const locked = isLockError(installErr);
+			const diskUnchanged = verifyNewDestUnchangedAfterInstallError();
 			return {
 				ok: false,
 				isIo: true,
+				diskUnchanged,
+				diskRestoredCleanly: false,
 				syncReason: locked ? "file-locked" : "io-error",
 				resetReason: locked ? "file-locked" : "io-error",
 				detail:
@@ -2559,6 +4898,7 @@ function executeProtectedCopy(
 		return {
 			ok: false,
 			isIo: true,
+			diskUnchanged: !touchedDestOrPreimage,
 			syncReason: locked ? "file-locked" : "io-error",
 			resetReason: locked ? "file-locked" : "io-error",
 			detail: err instanceof Error ? err.message : String(err),
@@ -2599,6 +4939,7 @@ function executeProtectedRemove(
 		? "modified-shadow"
 		: "dirty-tracked-file";
 
+	let touchedDestOrPreimage = false;
 	try {
 		const headCheck = validateBaselineHead(
 			expectedHead,
@@ -2609,6 +4950,7 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: headCheck.reason,
 				resetReason: headCheck.reason,
 				detail: headCheck.detail,
@@ -2618,6 +4960,7 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: "staged-index-changed",
 				resetReason: "staged-index-changed",
 			};
@@ -2627,6 +4970,7 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: "symlink-not-supported",
 				resetReason: "modified-since-sync",
 				detail: "intermediate directory or target is a symbolic link",
@@ -2639,6 +4983,7 @@ function executeProtectedRemove(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: true,
 					syncReason: driftSyncReason,
 					resetReason: "modified-since-sync",
 					detail: "target file vanished after precheck",
@@ -2651,6 +4996,7 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: destStat.isSymbolicLink()
 					? "symlink-not-supported"
 					: "directory-collision",
@@ -2665,6 +5011,7 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: driftSyncReason,
 				resetReason: "modified-since-sync",
 				detail: "target file appeared after precheck",
@@ -2676,6 +5023,7 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: driftSyncReason,
 				resetReason: "modified-since-sync",
 				detail: "target file modified after precheck",
@@ -2686,19 +5034,76 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: true,
+				diskUnchanged: true,
 				syncReason: "io-error",
 				resetReason: "io-error",
 				detail: "missing preimage path for protected delete",
 			};
 		}
 
-		const activePreimage = moveDestToPreimage(
-			repoRoot,
-			destFile,
-			preimagePath,
-			onFallbackPreimageRelPath,
-		);
-		const isolatedHash = sha256File(activePreimage);
+		let capturedFallbackPreimagePath: string | null = null;
+		let activePreimage: string;
+		touchedDestOrPreimage = true;
+		try {
+			activePreimage = moveDestToPreimage(
+				repoRoot,
+				destFile,
+				preimagePath,
+				(fallbackRel) => {
+					capturedFallbackPreimagePath = path.join(repoRoot, fallbackRel);
+					onFallbackPreimageRelPath?.(fallbackRel);
+				},
+			);
+		} catch (moveErr) {
+			const locked = isLockError(moveErr);
+			const unchanged = verifyDestUnchangedAfterFailedPreimageMove(
+				destFile,
+				preimagePath,
+				capturedFallbackPreimagePath,
+				priorSha256,
+			);
+			return {
+				ok: false,
+				isIo: true,
+				diskUnchanged: unchanged,
+				syncReason: locked ? "file-locked" : "io-error",
+				resetReason: locked ? "file-locked" : "io-error",
+				detail: moveErr instanceof Error ? moveErr.message : String(moveErr),
+			};
+		}
+		let isolatedHash: string;
+		try {
+			isolatedHash = sha256File(activePreimage);
+		} catch (hashErr) {
+			// 前像隔离后若读哈希抛 EBUSY/I/O 错，立即尝试归还前像避免主仓目标暂缺，且保守不判自动回滚
+			const ret = returnCapturedPreimage(
+				activePreimage,
+				destFile,
+				priorSha256,
+				conflictsDir,
+				relPath,
+			);
+			const locked = isLockError(hashErr);
+			return {
+				ok: false,
+				isIo: true,
+				diskUnchanged: false,
+				diskRestoredCleanly: false,
+				syncReason: locked ? "file-locked" : "io-error",
+				resetReason: locked ? "file-locked" : "io-error",
+				detail: hashErr instanceof Error ? hashErr.message : String(hashErr),
+				...(ret.conflictBackupPath
+					? {
+							conflictBackupRelPath: normalizeRelPath(
+								path.relative(repoRoot, ret.conflictBackupPath),
+							),
+						}
+					: {}),
+				...(ret.pendingPreimageCleanupPath
+					? { pendingPreimageCleanupPath: ret.pendingPreimageCleanupPath }
+					: {}),
+			};
+		}
 		if (isolatedHash !== priorSha256) {
 			const ret = returnCapturedPreimage(
 				activePreimage,
@@ -2710,6 +5115,7 @@ function executeProtectedRemove(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: false,
 				syncReason: driftSyncReason,
 				resetReason: "modified-since-sync",
 				detail: ret.returnedToDest
@@ -2735,6 +5141,7 @@ function executeProtectedRemove(
 		return {
 			ok: false,
 			isIo: true,
+			diskUnchanged: !touchedDestOrPreimage,
 			syncReason: locked ? "file-locked" : "io-error",
 			resetReason: locked ? "file-locked" : "io-error",
 			detail: err instanceof Error ? err.message : String(err),
@@ -2786,6 +5193,7 @@ function executeProtectedRestore(
 
 	let activePreimage: string | null = null;
 	let isolatedPreHash: string | null = null;
+	let touchedDestOrPreimage = false;
 	try {
 		const headCheck = validateBaselineHead(
 			expectedHead,
@@ -2796,6 +5204,7 @@ function executeProtectedRestore(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: headCheck.reason,
 				resetReason: headCheck.reason,
 				detail: headCheck.detail,
@@ -2805,6 +5214,7 @@ function executeProtectedRestore(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: "staged-index-changed",
 				resetReason: "staged-index-changed",
 			};
@@ -2814,6 +5224,7 @@ function executeProtectedRestore(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: "symlink-not-supported",
 				resetReason: "modified-since-sync",
 				detail: "intermediate directory or target is a symbolic link",
@@ -2831,6 +5242,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: true,
+					diskUnchanged: true,
 					syncReason: "io-error",
 					resetReason: "io-error",
 					detail: `exported HEAD blob sha256 mismatch (expected=${targetHeadSha}, actual=${exportedHash})`,
@@ -2845,6 +5257,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: true,
 					syncReason: destStat.isSymbolicLink()
 						? "symlink-not-supported"
 						: "directory-collision",
@@ -2859,6 +5272,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: true,
 					syncReason: driftSyncReason,
 					resetReason: driftResetReason,
 					detail: "target file appeared after precheck",
@@ -2870,6 +5284,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: true,
 					syncReason: driftSyncReason,
 					resetReason: driftResetReason,
 					detail: "target file modified after precheck",
@@ -2880,18 +5295,75 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: true,
+					diskUnchanged: true,
 					syncReason: "io-error",
 					resetReason: "io-error",
 					detail: "missing preimage path for tracked restore",
 				};
 			}
-			activePreimage = moveDestToPreimage(
-				repoRoot,
-				destFile,
-				preimagePath,
-				onFallbackPreimageRelPath,
-			);
-			isolatedPreHash = sha256File(activePreimage);
+			let capturedFallbackPreimagePath: string | null = null;
+			touchedDestOrPreimage = true;
+			try {
+				activePreimage = moveDestToPreimage(
+					repoRoot,
+					destFile,
+					preimagePath,
+					(fallbackRel) => {
+						capturedFallbackPreimagePath = path.join(repoRoot, fallbackRel);
+						onFallbackPreimageRelPath?.(fallbackRel);
+					},
+				);
+			} catch (moveErr) {
+				safeUnlink(stagePath);
+				const locked = isLockError(moveErr);
+				const unchanged = verifyDestUnchangedAfterFailedPreimageMove(
+					destFile,
+					preimagePath,
+					capturedFallbackPreimagePath,
+					priorSha256,
+				);
+				return {
+					ok: false,
+					isIo: true,
+					diskUnchanged: unchanged,
+					syncReason: locked ? "file-locked" : "io-error",
+					resetReason: locked ? "file-locked" : "io-error",
+					detail: moveErr instanceof Error ? moveErr.message : String(moveErr),
+				};
+			}
+			try {
+				isolatedPreHash = sha256File(activePreimage);
+			} catch (hashErr) {
+				safeUnlink(stagePath);
+				// 前像隔离后若读哈希抛 EBUSY/I/O 错，立即尝试归还前像避免主仓目标暂缺，且保守不判自动回滚
+				const ret = returnCapturedPreimage(
+					activePreimage,
+					destFile,
+					priorSha256,
+					conflictsDir,
+					relPath,
+				);
+				const locked = isLockError(hashErr);
+				return {
+					ok: false,
+					isIo: true,
+					diskUnchanged: false,
+					diskRestoredCleanly: false,
+					syncReason: locked ? "file-locked" : "io-error",
+					resetReason: locked ? "file-locked" : "io-error",
+					detail: hashErr instanceof Error ? hashErr.message : String(hashErr),
+					...(ret.conflictBackupPath
+						? {
+								conflictBackupRelPath: normalizeRelPath(
+									path.relative(repoRoot, ret.conflictBackupPath),
+								),
+							}
+						: {}),
+					...(ret.pendingPreimageCleanupPath
+						? { pendingPreimageCleanupPath: ret.pendingPreimageCleanupPath }
+						: {}),
+				};
+			}
 			if (isolatedPreHash !== priorSha256) {
 				safeUnlink(stagePath);
 				const ret = returnCapturedPreimage(
@@ -2904,6 +5376,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: false,
+					diskUnchanged: false,
 					syncReason: driftSyncReason,
 					resetReason: driftResetReason,
 					detail: ret.returnedToDest
@@ -2926,12 +5399,14 @@ function executeProtectedRestore(
 			return {
 				ok: false,
 				isIo: false,
+				diskUnchanged: true,
 				syncReason: driftSyncReason,
 				resetReason: driftResetReason,
 				detail: "target file vanished after precheck",
 			};
 		}
 
+		touchedDestOrPreimage = true;
 		if (useExportStage) {
 			try {
 				installExclusive(stagePath, destFile, targetHeadSha);
@@ -2948,6 +5423,7 @@ function executeProtectedRestore(
 					return {
 						ok: false,
 						isIo: false,
+						diskUnchanged: false,
 						syncReason: driftSyncReason,
 						resetReason: driftResetReason,
 						detail: backup
@@ -2977,6 +5453,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: true,
+					diskUnchanged: false,
 					syncReason: locked ? "file-locked" : "io-error",
 					resetReason: locked ? "file-locked" : "io-error",
 					detail:
@@ -3013,6 +5490,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: true,
+					diskUnchanged: false,
 					syncReason: locked ? "file-locked" : "io-error",
 					resetReason: locked ? "file-locked" : "io-error",
 					detail:
@@ -3039,6 +5517,7 @@ function executeProtectedRestore(
 				return {
 					ok: false,
 					isIo: true,
+					diskUnchanged: false,
 					syncReason: "io-error",
 					resetReason: "io-error",
 					detail: `restored file sha256 mismatch for ${relPath}`,
@@ -3074,6 +5553,7 @@ function executeProtectedRestore(
 		return {
 			ok: false,
 			isIo: true,
+			diskUnchanged: !touchedDestOrPreimage,
 			syncReason: locked ? "file-locked" : "io-error",
 			resetReason: locked ? "file-locked" : "io-error",
 			detail: err instanceof Error ? err.message : String(err),
@@ -3091,24 +5571,35 @@ function executeProtectedRestore(
 	}
 }
 
+interface ReconcileInProgressOptions {
+	git: GitRepoAdapter;
+	expectedHead: string;
+}
+
+interface ReconcileInProgressResult {
+	headConflict: Extract<BaselineHeadValidationResult, { ok: false }> | null;
+	entries: Record<string, MaterializedEntry>;
+	stagedConflicts: string[];
+	mismatches: string[];
+	updatedPendingOps: MaterializationPlannedOp[];
+	pendingOpsMutated: boolean;
+	deferredPreimageCleanups: string[];
+}
+
 /**
- * 抗硬中断（SIGKILL / 半途 EBUSY / 前像隔离中断）实态对账：
- * - 对 `status === "in-progress"` 的清单，逐条核对 `pendingOps`、磁盘真实 SHA-256 与前像隔离文件；
- * - 合法中断前态自动恢复或收尾，外部并发修改独占归还或双留 `.temp-content-sync/conflicts/` 并报 mismatch；
- * - 修复 `restore-worktree-tracked` 未执行分支保留 `op.origin`（不破坏 `deleted-preset`）。
+ * 抗硬中断（SIGKILL / 半途 EBUSY / 前像隔离中断）两阶段实态对账（K04）：
+ * - 阶段 1（纯只读分类，零磁盘变动）：先验 `validateBaselineHead(expectedHead)`，再读 `git.getStagedFiles()`；凡已暂存路径记入 `stagedConflicts` 并原地冻结 `op`（零移动、零安装、零删前像，完整保留于 `updatedPendingOps`）；非暂存项同步检验目标与前像软链逃逸边界；
+ * - 阶段 2：仅对无暂存冲突、无软链逃逸项执行前像/磁盘对账，并在每项磁盘操作前再次复核 HEAD 与暂存状态。
  */
 function reconcileInProgressManifest(
 	repoRoot: string,
 	manifest: ContentMaterializationManifest,
 	syncStateDir: string,
-): {
-	entries: Record<string, MaterializedEntry>;
-	mismatches: string[];
-	updatedPendingOps: MaterializationPlannedOp[];
-	pendingOpsMutated: boolean;
-	deferredPreimageCleanups: string[];
-} {
+	options: ReconcileInProgressOptions,
+): ReconcileInProgressResult {
 	const reconciled: Record<string, MaterializedEntry> = { ...manifest.entries };
+	const stagedConflicts: string[] = [];
+	const stagedConflictSeen = new Set<string>();
 	const mismatches: string[] = [];
 	const updatedPendingOps: MaterializationPlannedOp[] = (
 		manifest.pendingOps ?? []
@@ -3118,7 +5609,9 @@ function reconcileInProgressManifest(
 
 	if (manifest.status !== "in-progress" || updatedPendingOps.length === 0) {
 		return {
+			headConflict: null,
 			entries: reconciled,
+			stagedConflicts,
 			mismatches,
 			updatedPendingOps,
 			pendingOpsMutated,
@@ -3126,9 +5619,43 @@ function reconcileInProgressManifest(
 		};
 	}
 
-	const conflictsDir = path.join(syncStateDir, "conflicts");
+	// 阶段 1：纯只读分类（零磁盘变动）
+	const headCheck = validateBaselineHead(
+		options.expectedHead,
+		options.git.getHeadCommit(),
+		false,
+	);
+	if (!headCheck.ok) {
+		return {
+			headConflict: headCheck,
+			entries: reconciled,
+			stagedConflicts,
+			mismatches,
+			updatedPendingOps,
+			pendingOpsMutated,
+			deferredPreimageCleanups,
+		};
+	}
+
+	const stagedFiles = options.git.getStagedFiles();
+	const eligibleOps: Array<{
+		op: MaterializationPlannedOp;
+		fullPath: string;
+		destStat: fs.Stats | null;
+		preimageFull: string | null;
+		preimageExists: boolean;
+	}> = [];
 
 	for (const op of updatedPendingOps) {
+		if (stagedFiles.has(op.relPath)) {
+			if (!stagedConflictSeen.has(op.relPath)) {
+				stagedConflictSeen.add(op.relPath);
+				stagedConflicts.push(op.relPath);
+			}
+			// 原地冻结 op：零移动、零安装、零删前像，完整保留在 updatedPendingOps
+			continue;
+		}
+
 		// 已标记转入 conflicts/ 的未决前像冲突必须持续阻断，禁止二次 reset/sync 滑入情况 C 误判达标
 		if (op.conflictBackupRelPath) {
 			mismatches.push(op.relPath);
@@ -3148,7 +5675,6 @@ function reconcileInProgressManifest(
 			mismatches.push(op.relPath);
 			continue;
 		}
-		let exists = destStat !== null;
 		if (
 			destStat !== null &&
 			(destStat.isDirectory() || destStat.isSymbolicLink())
@@ -3157,7 +5683,6 @@ function reconcileInProgressManifest(
 			continue;
 		}
 
-		// 检查是否存在未清理的前像隔离文件
 		let preimageFull: string | null = null;
 		let preimageExists = false;
 		if (op.preimageRelPath) {
@@ -3169,12 +5694,18 @@ function reconcileInProgressManifest(
 				relCheck.startsWith(`..${path.sep}`) ||
 				relCheck.startsWith("../") ||
 				path.isAbsolute(relCheck);
-			if (escapes) {
+			if (escapes || hasSymlinkSegment(repoRoot, candidate)) {
 				mismatches.push(op.relPath);
 				continue;
 			}
 			preimageFull = candidate;
-			const preStat = lstatSafe(candidate);
+			let preStat: fs.Stats | null = null;
+			try {
+				preStat = lstatSafe(candidate);
+			} catch {
+				mismatches.push(op.relPath);
+				continue;
+			}
 			if (preStat) {
 				if (!preStat.isFile()) {
 					mismatches.push(op.relPath);
@@ -3182,6 +5713,47 @@ function reconcileInProgressManifest(
 				}
 				preimageExists = true;
 			}
+		}
+
+		eligibleOps.push({
+			op,
+			fullPath,
+			destStat,
+			preimageFull,
+			preimageExists,
+		});
+	}
+
+	// 阶段 2：仅对无暂存冲突、无软链逃逸项执行既有对账
+	const conflictsDir = path.join(syncStateDir, "conflicts");
+
+	for (const item of eligibleOps) {
+		const { op, fullPath, preimageFull } = item;
+		let { preimageExists } = item;
+		let exists = item.destStat !== null;
+
+		const liveHeadCheck = validateBaselineHead(
+			options.expectedHead,
+			options.git.getHeadCommit(),
+			false,
+		);
+		if (!liveHeadCheck.ok) {
+			return {
+				headConflict: liveHeadCheck,
+				entries: reconciled,
+				stagedConflicts,
+				mismatches,
+				updatedPendingOps,
+				pendingOpsMutated,
+				deferredPreimageCleanups,
+			};
+		}
+		if (options.git.getStagedFiles().has(op.relPath)) {
+			if (!stagedConflictSeen.has(op.relPath)) {
+				stagedConflictSeen.add(op.relPath);
+				stagedConflicts.push(op.relPath);
+			}
+			continue;
 		}
 
 		let diskHash = exists ? sha256File(fullPath) : null;
@@ -3352,7 +5924,10 @@ function reconcileInProgressManifest(
 				reconciled[op.relPath] = {
 					relPath: op.relPath,
 					origin: op.origin,
-					materializedSha256: null,
+					materializedSha256:
+						op.origin === "deleted-preset"
+							? null
+							: (manifest.entries[op.relPath]?.materializedSha256 ?? null),
 				};
 			} else {
 				mismatches.push(op.relPath);
@@ -3361,7 +5936,9 @@ function reconcileInProgressManifest(
 	}
 
 	return {
+		headConflict: null,
 		entries: reconciled,
+		stagedConflicts,
 		mismatches,
 		updatedPendingOps,
 		pendingOpsMutated,
@@ -3503,6 +6080,92 @@ export function inspectContentWorkspace(
 	};
 }
 
+type TrustedFirstTakeoverBaselineResult =
+	| { ok: true; kind: "untracked"; priorSha256: null }
+	| { ok: true; kind: "tracked"; priorSha256: string }
+	| { ok: false; reason: SyncConflictReason; detail?: string };
+
+/**
+ * 首次接管唯一可信基线判定（K01）：
+ * - 先固定核验 `HEAD` 与暂存区归属；
+ * - 未跟踪路径返回 `{ kind: "untracked", priorSha256: null }`；
+ * - 已跟踪路径永远以 `git.getHeadFileSha256(relPath)`（过滤后 HEAD 字节）为可信 `priorSha256`，
+ *   返回前二次复核 `HEAD` 未移动后写入 `baselineHead::relPath` 缓存，绝不采信当前磁盘 `diskHash`。
+ */
+function resolveTrustedFirstTakeoverBaseline(
+	relPath: string,
+	baselineHead: string,
+	git: GitRepoAdapter,
+	trackedFiles: ReadonlySet<string>,
+	headShaCache: Map<string, string>,
+): TrustedFirstTakeoverBaselineResult {
+	const headCheck = validateBaselineHead(
+		baselineHead,
+		git.getHeadCommit(),
+		false,
+	);
+	if (!headCheck.ok) {
+		return {
+			ok: false,
+			reason: headCheck.reason,
+			detail: headCheck.detail,
+		};
+	}
+
+	if (git.getStagedFiles().has(relPath)) {
+		return {
+			ok: false,
+			reason: "staged-index-changed",
+		};
+	}
+
+	if (!trackedFiles.has(relPath)) {
+		return {
+			ok: true,
+			kind: "untracked",
+			priorSha256: null,
+		};
+	}
+
+	const cacheKey = `${baselineHead}::${relPath}`;
+	const cached = headShaCache.get(cacheKey);
+	if (cached !== undefined) {
+		return {
+			ok: true,
+			kind: "tracked",
+			priorSha256: cached,
+		};
+	}
+
+	const headSha = git.getHeadFileSha256(relPath);
+	const headCheckAfter = validateBaselineHead(
+		baselineHead,
+		git.getHeadCommit(),
+		false,
+	);
+	if (!headCheckAfter.ok) {
+		return {
+			ok: false,
+			reason: headCheckAfter.reason,
+			detail: headCheckAfter.detail,
+		};
+	}
+	if (headSha === null) {
+		return {
+			ok: false,
+			reason: "io-error",
+			detail: `failed to read trusted HEAD filtered sha256 for tracked file: ${relPath}`,
+		};
+	}
+
+	headShaCache.set(cacheKey, headSha);
+	return {
+		ok: true,
+		kind: "tracked",
+		priorSha256: headSha,
+	};
+}
+
 /**
  * 清单化、跨进程串行、抗中断、前像隔离与独占落位的内容同步：
  * - 持 `.temp-content-sync/op.lock` 串行化全部写入；
@@ -3540,13 +6203,7 @@ export function syncContentWorkspace(
 			totalManagedEntries: 0,
 			completedPaths: [],
 			untouchedPaths: [],
-			conflicts: [
-				{
-					relPath: lock.lockRelPath,
-					reason: "file-locked",
-					detail: lock.detail,
-				},
-			],
+			conflicts: [buildOperationLockConflict(lock)],
 		};
 	}
 
@@ -3586,6 +6243,7 @@ export function syncContentWorkspace(
 		}
 
 		let priorEntries: Record<string, MaterializedEntry> = {};
+		let earlyUntouchedPaths: string[] = [];
 		if (priorManifest) {
 			if (
 				priorManifest.contentDir &&
@@ -3603,13 +6261,21 @@ export function syncContentWorkspace(
 			) {
 				pushConflict(manifestRelPath, "mapping-targets-changed");
 			}
-			if (conflicts.length === 0) {
+			if (conflicts.length === 0 && headCheck.ok) {
 				const rec = reconcileInProgressManifest(
 					repoRoot,
 					priorManifest,
 					syncStateDir,
+					{ git, expectedHead: headCheck.baselineHead },
 				);
 				priorEntries = rec.entries;
+				if (rec.headConflict) {
+					pushConflict(
+						manifestRelPath,
+						rec.headConflict.reason,
+						rec.headConflict.detail,
+					);
+				}
 				if (rec.pendingOpsMutated) {
 					try {
 						writeManifest(manifestPath, {
@@ -3637,7 +6303,11 @@ export function syncContentWorkspace(
 							totalManagedEntries: Object.keys(rec.entries).length,
 							completedPaths: [],
 							untouchedPaths: Array.from(
-								new Set([manifestRelPath, ...rec.mismatches]),
+								new Set([
+									manifestRelPath,
+									...rec.mismatches,
+									...rec.stagedConflicts,
+								]),
 							),
 							conflicts: [
 								{
@@ -3655,9 +6325,15 @@ export function syncContentWorkspace(
 						} catch {}
 					}
 				}
+				for (const sPath of rec.stagedConflicts) {
+					pushConflict(sPath, "staged-index-changed");
+				}
 				for (const mPath of rec.mismatches) {
 					pushConflict(mPath, "in-progress-mismatch");
 				}
+				earlyUntouchedPaths = Array.from(
+					new Set([...rec.mismatches, ...rec.stagedConflicts]),
+				);
 			} else {
 				priorEntries = { ...priorManifest.entries };
 			}
@@ -3675,7 +6351,7 @@ export function syncContentWorkspace(
 				restoredStaleTrackedCount: 0,
 				totalManagedEntries: Object.keys(priorEntries).length,
 				completedPaths: [],
-				untouchedPaths: [],
+				untouchedPaths: earlyUntouchedPaths,
 				conflicts,
 			};
 		}
@@ -3685,6 +6361,7 @@ export function syncContentWorkspace(
 		const worktreeModifiedFiles = git.getWorktreeModifiedFiles();
 
 		const baselineHead = headCheck.baselineHead;
+		const headShaCache = new Map<string, string>();
 		const runToken = buildRunToken();
 		let opSeq = 0;
 		const allocPreimageRel = (relPath: string): string =>
@@ -3791,7 +6468,7 @@ export function syncContentWorkspace(
 
 				const diskHash = existsOnDisk ? sha256File(destFile) : null;
 				let origin: MaterializedOrigin;
-				let priorSha256: string | null = diskHash;
+				let priorSha256: string | null = null;
 
 				if (prior) {
 					if (prior.origin === "deleted-preset") {
@@ -3802,37 +6479,60 @@ export function syncContentWorkspace(
 						origin = "overwritten-tracked";
 						priorSha256 = null;
 					} else {
-						if (
-							existsOnDisk &&
-							prior.materializedSha256 !== null &&
-							diskHash !== prior.materializedSha256
-						) {
+						if (prior.materializedSha256 === null) {
+							pushConflict(
+								relPath,
+								"modified-shadow",
+								"managed manifest entry is missing materializedSha256",
+							);
+							continue;
+						}
+						if (existsOnDisk && diskHash !== prior.materializedSha256) {
 							pushConflict(relPath, "modified-shadow");
 							continue;
 						}
 						origin = prior.origin;
-						priorSha256 = existsOnDisk
-							? (prior.materializedSha256 ?? diskHash)
-							: null;
+						priorSha256 = existsOnDisk ? prior.materializedSha256 : null;
 					}
-				} else if (existsOnDisk) {
-					if (!trackedFiles.has(relPath)) {
-						pushConflict(relPath, "unknown-untracked-file");
-						continue;
-					}
-					if (worktreeModifiedFiles.has(relPath)) {
-						pushConflict(relPath, "dirty-tracked-file");
-						continue;
-					}
-					origin = "overwritten-tracked";
-				} else if (worktreeModifiedFiles.has(relPath)) {
-					pushConflict(relPath, "dirty-tracked-file");
-					continue;
 				} else {
-					origin = trackedFiles.has(relPath)
-						? "overwritten-tracked"
-						: "created";
-					priorSha256 = null;
+					const trusted = resolveTrustedFirstTakeoverBaseline(
+						relPath,
+						baselineHead,
+						git,
+						trackedFiles,
+						headShaCache,
+					);
+					if (!trusted.ok) {
+						pushConflict(relPath, trusted.reason, trusted.detail);
+						continue;
+					}
+					if (trusted.kind === "untracked") {
+						if (existsOnDisk) {
+							pushConflict(relPath, "unknown-untracked-file");
+							continue;
+						}
+						origin = "created";
+						priorSha256 = null;
+					} else {
+						if (
+							!existsOnDisk ||
+							worktreeModifiedFiles.has(relPath) ||
+							diskHash !== trusted.priorSha256
+						) {
+							pushConflict(
+								relPath,
+								"dirty-tracked-file",
+								!existsOnDisk
+									? "tracked file missing from worktree before first takeover"
+									: diskHash !== trusted.priorSha256
+										? "tracked worktree bytes differ from trusted HEAD baseline"
+										: undefined,
+							);
+							continue;
+						}
+						origin = "overwritten-tracked";
+						priorSha256 = trusted.priorSha256;
+					}
 				}
 
 				const preimageRelPath =
@@ -3890,13 +6590,19 @@ export function syncContentWorkspace(
 							pushConflict(relPath, "unexpected-file-at-deleted-preset");
 							continue;
 						}
-						if (
-							prior.materializedSha256 !== null &&
-							diskHash !== prior.materializedSha256
-						) {
+						if (prior.materializedSha256 === null) {
+							pushConflict(
+								relPath,
+								"modified-shadow",
+								"managed manifest entry is missing materializedSha256",
+							);
+							continue;
+						}
+						if (diskHash !== prior.materializedSha256) {
 							pushConflict(relPath, "modified-shadow");
 							continue;
 						}
+						const trustedPriorSha = prior.materializedSha256;
 						scheduledRemovalPaths.add(relPath);
 						const preimageRelPath = allocPreimageRel(relPath);
 						if (prior.origin === "created") {
@@ -3906,14 +6612,14 @@ export function syncContentWorkspace(
 								op: "remove-created",
 								nextEntry: null,
 								hadPriorEntry: true,
-								priorSha256: prior.materializedSha256 ?? diskHash,
+								priorSha256: trustedPriorSha,
 								preimageRelPath,
 							});
 							plannedOps.push({
 								relPath,
 								op: "remove-created",
 								origin: "created",
-								priorSha256: prior.materializedSha256 ?? diskHash,
+								priorSha256: trustedPriorSha,
 								targetSha256: null,
 								preimageRelPath,
 							});
@@ -3929,21 +6635,45 @@ export function syncContentWorkspace(
 								op: "delete-preset",
 								nextEntry: deletedEntry,
 								hadPriorEntry: true,
-								priorSha256: prior.materializedSha256 ?? diskHash,
+								priorSha256: trustedPriorSha,
 								preimageRelPath,
 							});
 							plannedOps.push({
 								relPath,
 								op: "delete-preset",
 								origin: "deleted-preset",
-								priorSha256: prior.materializedSha256 ?? diskHash,
+								priorSha256: trustedPriorSha,
 								targetSha256: null,
 								preimageRelPath,
 							});
 						}
-					} else if (trackedFiles.has(relPath)) {
-						if (worktreeModifiedFiles.has(relPath)) {
-							pushConflict(relPath, "dirty-tracked-file");
+					} else {
+						const trusted = resolveTrustedFirstTakeoverBaseline(
+							relPath,
+							baselineHead,
+							git,
+							trackedFiles,
+							headShaCache,
+						);
+						if (!trusted.ok) {
+							pushConflict(relPath, trusted.reason, trusted.detail);
+							continue;
+						}
+						if (trusted.kind === "untracked") {
+							pushConflict(relPath, "unknown-untracked-file");
+							continue;
+						}
+						if (
+							worktreeModifiedFiles.has(relPath) ||
+							diskHash !== trusted.priorSha256
+						) {
+							pushConflict(
+								relPath,
+								"dirty-tracked-file",
+								diskHash !== trusted.priorSha256
+									? "tracked worktree bytes differ from trusted HEAD baseline"
+									: undefined,
+							);
 							continue;
 						}
 						scheduledRemovalPaths.add(relPath);
@@ -3959,19 +6689,17 @@ export function syncContentWorkspace(
 							op: "delete-preset",
 							nextEntry: deletedEntry,
 							hadPriorEntry: false,
-							priorSha256: diskHash,
+							priorSha256: trusted.priorSha256,
 							preimageRelPath,
 						});
 						plannedOps.push({
 							relPath,
 							op: "delete-preset",
 							origin: "deleted-preset",
-							priorSha256: diskHash,
+							priorSha256: trusted.priorSha256,
 							targetSha256: null,
 							preimageRelPath,
 						});
-					} else {
-						pushConflict(relPath, "unknown-untracked-file");
 					}
 				}
 			}
@@ -4021,15 +6749,20 @@ export function syncContentWorkspace(
 				continue;
 			}
 
+			if (prior.materializedSha256 === null) {
+				pushConflict(
+					relPath,
+					"modified-shadow",
+					"managed manifest entry is missing materializedSha256",
+				);
+				continue;
+			}
 			const diskHash = exists ? sha256File(full) : null;
-			if (
-				exists &&
-				prior.materializedSha256 !== null &&
-				diskHash !== prior.materializedSha256
-			) {
+			if (exists && diskHash !== prior.materializedSha256) {
 				pushConflict(relPath, "modified-shadow");
 				continue;
 			}
+			const trustedPriorSha = prior.materializedSha256;
 
 			const hit = findMappingForDestRelPath(relPath, mappings);
 			const inCleanable = hit
@@ -4051,14 +6784,14 @@ export function syncContentWorkspace(
 						op: "remove-created",
 						nextEntry: null,
 						hadPriorEntry: true,
-						priorSha256: prior.materializedSha256 ?? diskHash,
+						priorSha256: trustedPriorSha,
 						preimageRelPath,
 					});
 					plannedOps.push({
 						relPath,
 						op: "remove-created",
 						origin: "created",
-						priorSha256: prior.materializedSha256 ?? diskHash,
+						priorSha256: trustedPriorSha,
 						targetSha256: null,
 						preimageRelPath,
 					});
@@ -4082,14 +6815,14 @@ export function syncContentWorkspace(
 						op: "delete-preset",
 						nextEntry: deletedEntry,
 						hadPriorEntry: true,
-						priorSha256: exists ? (prior.materializedSha256 ?? diskHash) : null,
+						priorSha256: exists ? trustedPriorSha : null,
 						...(preimageRelPath ? { preimageRelPath } : {}),
 					});
 					plannedOps.push({
 						relPath,
 						op: "delete-preset",
 						origin: "deleted-preset",
-						priorSha256: exists ? (prior.materializedSha256 ?? diskHash) : null,
+						priorSha256: exists ? trustedPriorSha : null,
 						targetSha256: null,
 						...(preimageRelPath ? { preimageRelPath } : {}),
 					});
@@ -4110,7 +6843,7 @@ export function syncContentWorkspace(
 						relPath,
 						destFile: full,
 						origin: "overwritten-tracked",
-						priorSha256: exists ? (prior.materializedSha256 ?? diskHash) : null,
+						priorSha256: exists ? trustedPriorSha : null,
 						targetSha256: targetHeadSha,
 						...(preimageRelPath ? { preimageRelPath } : {}),
 					});
@@ -4118,7 +6851,7 @@ export function syncContentWorkspace(
 						relPath,
 						op: "restore-worktree-tracked",
 						origin: "overwritten-tracked",
-						priorSha256: exists ? (prior.materializedSha256 ?? diskHash) : null,
+						priorSha256: exists ? trustedPriorSha : null,
 						targetSha256: targetHeadSha,
 						...(preimageRelPath ? { preimageRelPath } : {}),
 					});
@@ -4445,7 +7178,11 @@ export function syncContentWorkspace(
 					break;
 				}
 
-				if (liveDestStat?.isFile() && liveDestHash === item.srcHash) {
+				if (
+					liveDestStat?.isFile() &&
+					liveDestHash === item.priorSha256 &&
+					liveDestHash === item.srcHash
+				) {
 					liveEntries[item.relPath] = {
 						relPath: item.relPath,
 						origin: item.origin,
@@ -4666,13 +7403,7 @@ export function resetContentWorkspace(
 			removedEmptyDirsCount: 0,
 			completedPaths: [],
 			untouchedPaths: [],
-			conflicts: [
-				{
-					relPath: lock.lockRelPath,
-					reason: "file-locked",
-					detail: lock.detail,
-				},
-			],
+			conflicts: [buildOperationLockConflict(lock)],
 		};
 	}
 
@@ -4823,9 +7554,36 @@ export function resetContentWorkspace(
 			repoRoot,
 			manifest,
 			syncStateDir,
+			{ git, expectedHead: baselineHead },
 		);
+		if (reconciled.headConflict) {
+			return {
+				ok: false,
+				reason: reconciled.headConflict.reason,
+				manifestPath,
+				deletedCreatedCount: 0,
+				restoredTrackedCount: 0,
+				removedEmptyDirsCount: 0,
+				completedPaths: [],
+				untouchedPaths: Array.from(
+					new Set([
+						...Object.keys(manifest.entries),
+						...(manifest.pendingOps?.map((op) => op.relPath) ?? []),
+					]),
+				),
+				conflicts: [
+					{
+						relPath: manifestRelPath,
+						reason: reconciled.headConflict.reason,
+						detail: reconciled.headConflict.detail,
+					},
+				],
+			};
+		}
 		const entries = reconciled.entries;
 		const mismatchedSet = new Set(reconciled.mismatches);
+		const stagedConflictSet = new Set(reconciled.stagedConflicts);
+		const frozenSet = new Set([...mismatchedSet, ...stagedConflictSet]);
 		let revision = manifest.revision ?? 0;
 
 		// 写前持久化：若对账阶段产生冲突备份标记，先将 conflictBackupRelPath 原子落盘，成功后才清理原 preimageFull
@@ -4854,7 +7612,11 @@ export function resetContentWorkspace(
 					removedEmptyDirsCount: 0,
 					completedPaths: [],
 					untouchedPaths: Array.from(
-						new Set([manifestRelPath, ...reconciled.mismatches]),
+						new Set([
+							manifestRelPath,
+							...reconciled.mismatches,
+							...reconciled.stagedConflicts,
+						]),
 					),
 					conflicts: [
 						{
@@ -4872,8 +7634,12 @@ export function resetContentWorkspace(
 			}
 		}
 
-		// 若所有 pendingOps 已全部对账达标且零残余条目（如上次 reset 删清单前中断），直接清目录删清单自愈
-		if (Object.keys(entries).length === 0 && mismatchedSet.size === 0) {
+		// 若所有 pendingOps 已全部对账达标且零残余条目（含零 stagedConflicts，如上次 reset 删清单前中断），直接清目录删清单自愈
+		if (
+			Object.keys(entries).length === 0 &&
+			mismatchedSet.size === 0 &&
+			stagedConflictSet.size === 0
+		) {
 			const { removedEmptyDirsCount } = removeEmptyCreatedDirs(
 				repoRoot,
 				manifest.createdDirs,
@@ -4914,6 +7680,12 @@ export function resetContentWorkspace(
 				unresolvedEntries[rel] = entries[rel];
 			}
 		}
+		for (const rel of stagedConflictSet) {
+			conflicts.push({ relPath: rel, reason: "staged-index-changed" });
+			if (entries[rel]) {
+				unresolvedEntries[rel] = entries[rel];
+			}
+		}
 
 		const runToken = buildRunToken();
 		let opSeq = 0;
@@ -4934,7 +7706,7 @@ export function resetContentWorkspace(
 		let hadIoFailure = false;
 
 		for (const entry of Object.values(entries)) {
-			if (mismatchedSet.has(entry.relPath)) continue;
+			if (frozenSet.has(entry.relPath)) continue;
 
 			if (stagedFiles.has(entry.relPath)) {
 				conflicts.push({
@@ -4971,6 +7743,15 @@ export function resetContentWorkspace(
 			const exists = destStat !== null;
 
 			if (entry.origin === "created") {
+				if (entry.materializedSha256 === null) {
+					conflicts.push({
+						relPath: entry.relPath,
+						reason: "modified-since-sync",
+						detail: "managed manifest entry is missing materializedSha256",
+					});
+					unresolvedEntries[entry.relPath] = entry;
+					continue;
+				}
 				if (!exists) continue;
 				const isBadType =
 					destStat !== null &&
@@ -4990,11 +7771,7 @@ export function resetContentWorkspace(
 						continue;
 					}
 				}
-				if (
-					isBadType ||
-					(entry.materializedSha256 !== null &&
-						diskHash !== entry.materializedSha256)
-				) {
+				if (isBadType || diskHash !== entry.materializedSha256) {
 					conflicts.push({
 						relPath: entry.relPath,
 						reason: "modified-since-sync",
@@ -5011,10 +7788,19 @@ export function resetContentWorkspace(
 				}
 				toUnlink.push({
 					entry,
-					priorSha256: entry.materializedSha256 ?? diskHash ?? "",
+					priorSha256: entry.materializedSha256,
 					preimageRelPath: allocPreimageRel(entry.relPath),
 				});
 			} else if (entry.origin === "overwritten-tracked") {
+				if (entry.materializedSha256 === null) {
+					conflicts.push({
+						relPath: entry.relPath,
+						reason: "modified-since-sync",
+						detail: "managed manifest entry is missing materializedSha256",
+					});
+					unresolvedEntries[entry.relPath] = entry;
+					continue;
+				}
 				let diskHash: string | null = null;
 				if (exists) {
 					const isBadType =
@@ -5034,11 +7820,7 @@ export function resetContentWorkspace(
 							continue;
 						}
 					}
-					if (
-						isBadType ||
-						(entry.materializedSha256 !== null &&
-							diskHash !== entry.materializedSha256)
-					) {
+					if (isBadType || diskHash !== entry.materializedSha256) {
 						conflicts.push({
 							relPath: entry.relPath,
 							reason: "modified-since-sync",
@@ -5070,7 +7852,7 @@ export function resetContentWorkspace(
 					: undefined;
 				toRestoreWorktree.push({
 					entry,
-					priorSha256: exists ? (entry.materializedSha256 ?? diskHash) : null,
+					priorSha256: exists ? entry.materializedSha256 : null,
 					targetSha256: targetHeadSha,
 					...(preimageRelPath ? { preimageRelPath } : {}),
 				});
@@ -5102,12 +7884,12 @@ export function resetContentWorkspace(
 			}
 		}
 
-		// 写盘前原子落盘 reset in-progress WAL（携带全量 targetHeadSha、preimageRelPath 与既有冲突备份标记）
-		const carriedMismatchOps = reconciled.updatedPendingOps.filter((op) =>
-			mismatchedSet.has(op.relPath),
+		// 写盘前原子落盘 reset in-progress WAL（携带全量 targetHeadSha、preimageRelPath、既有冲突备份与冻结暂存项）
+		const carriedFrozenOps = reconciled.updatedPendingOps.filter((op) =>
+			frozenSet.has(op.relPath),
 		);
 		const resetPendingMap = new Map<string, MaterializationPlannedOp>();
-		for (const op of carriedMismatchOps) {
+		for (const op of carriedFrozenOps) {
 			resetPendingMap.set(op.relPath, op);
 		}
 		for (const item of toUnlink) {
@@ -5201,7 +7983,7 @@ export function resetContentWorkspace(
 		const completedPaths: string[] = [];
 		const untouchedPaths: string[] = [
 			...Object.keys(unresolvedEntries),
-			...mismatchedSet,
+			...frozenSet,
 		];
 		const runtimeDeferredPreimageCleanups: string[] = [];
 		let deletedCreatedCount = 0;
@@ -5295,7 +8077,7 @@ export function resetContentWorkspace(
 
 		if (conflicts.length > 0) {
 			const remainingPendingOpsMap = new Map<string, MaterializationPlannedOp>(
-				carriedMismatchOps.map((op) => [op.relPath, op]),
+				carriedFrozenOps.map((op) => [op.relPath, op]),
 			);
 			for (const [rel, op] of resetPendingMap) {
 				if (
@@ -5424,21 +8206,41 @@ export function applySinglePathWatcherEvent(
 	const conflictsDir = path.join(syncStateDir, "conflicts");
 	const git = options.git ?? createGitRepoAdapter(repoRoot);
 
-	const lock = acquireOperationLock(repoRoot, manifestPath);
-	if (!lock.ok) {
-		return {
-			ok: false,
-			action: "rejected",
-			relPath,
-			reason: "file-locked",
-			conflicts: [
-				{
-					relPath: lock.lockRelPath,
-					reason: "file-locked",
-					detail: lock.detail,
-				},
-			],
-		};
+	const expectedLockPath = path.join(syncStateDir, "op.lock");
+	const expectedLockRelPath = normalizeRelPath(
+		path.relative(repoRoot, expectedLockPath),
+	);
+	let acquiredLock: Extract<OperationLockAcquireResult, { ok: true }> | null =
+		null;
+	if (options.heldLock !== undefined) {
+		if (!isValidHeldLockGrant(options.heldLock, expectedLockPath)) {
+			return {
+				ok: false,
+				action: "rejected",
+				relPath,
+				reason: "file-locked",
+				conflicts: [
+					{
+						relPath: expectedLockRelPath,
+						reason: "file-locked",
+						detail:
+							"invalid, expired, forged, or mismatched OperationLockGrant supplied via heldLock",
+					},
+				],
+			};
+		}
+	} else {
+		const lock = acquireOperationLock(repoRoot, manifestPath);
+		if (!lock.ok) {
+			return {
+				ok: false,
+				action: "rejected",
+				relPath,
+				reason: "file-locked",
+				conflicts: [buildOperationLockConflict(lock)],
+			};
+		}
+		acquiredLock = lock;
 	}
 
 	try {
@@ -5532,6 +8334,37 @@ export function applySinglePathWatcherEvent(
 		const trackedFiles = git.getTrackedFiles();
 		const worktreeModified = git.getWorktreeModifiedFiles();
 		const writeManifest = options.writeManifestImpl ?? writeManifestAtomic;
+		const persistConflictBackupWal = (
+			writeWalFn: () => void,
+			origConflict: SyncConflict,
+			pendingPreimageCleanupPath?: string,
+		): SinglePathWatcherResult | null => {
+			try {
+				writeWalFn();
+			} catch (walErr) {
+				const walReason: SyncConflictReason = isLockError(walErr)
+					? "file-locked"
+					: "io-error";
+				return {
+					ok: false,
+					action: "rejected",
+					relPath,
+					reason: walReason,
+					conflicts: [
+						origConflict,
+						{
+							relPath: manifestRelPath,
+							reason: walReason,
+							detail: `failed to persist conflictBackupRelPath to WAL; preimage preserved, manifest remains in-progress and requires explicit reconciliation: ${walErr instanceof Error ? walErr.message : String(walErr)}`,
+						},
+					],
+				};
+			}
+			if (pendingPreimageCleanupPath) {
+				safeUnlink(pendingPreimageCleanupPath);
+			}
+			return null;
+		};
 		const { pendingOps: _oldPending, ...manifestBase } = manifest;
 		let revision = manifest.revision ?? 0;
 		const nextEntries: Record<string, MaterializedEntry> = {
@@ -5673,11 +8506,51 @@ export function applySinglePathWatcherEvent(
 			const runToken = buildRunToken();
 			const primaryStagePath = buildStagePath(stageDir, runToken, 1);
 			let activeStagePath: string | null = primaryStagePath;
+			const headShaCache = new Map<string, string>();
+			const rollbackWatcherWal = (
+				createdDirsToRestore: string[],
+			): { ok: true } | { ok: false; error: unknown } => {
+				try {
+					revision += 1;
+					writeManifest(manifestPath, {
+						...manifestBase,
+						version: 2,
+						status: "committed",
+						revision,
+						operation: "sync",
+						updatedAt: new Date().toISOString(),
+						baselineHead,
+						entries: manifest.entries,
+						createdDirs: createdDirsToRestore,
+					});
+					return { ok: true };
+				} catch (rollbackErr) {
+					return { ok: false, error: rollbackErr };
+				}
+			};
+			const rejectWithRollbackFailure = (
+				origConflict: SyncConflict,
+				rbError: unknown,
+			): SinglePathWatcherResult => ({
+				ok: false,
+				action: "rejected",
+				relPath,
+				reason: "io-error",
+				conflicts: [
+					origConflict,
+					{
+						relPath: manifestRelPath,
+						reason: isLockError(rbError) ? "file-locked" : "io-error",
+						detail: `WAL rollback failed; manifest remains in-progress and requires explicit reconciliation: ${rbError instanceof Error ? rbError.message : String(rbError)}`,
+					},
+				],
+			});
 			try {
 				const staged = stageCopyWithSha256(sourceFull, primaryStagePath);
 				const stagedSha256 = staged.stagedSha256;
 				const diskHash = destExists ? sha256File(destFile) : null;
 				let origin: MaterializedOrigin;
+				let trustedPriorSha256: string | null = null;
 
 				if (prior) {
 					if (prior.origin === "deleted-preset") {
@@ -5693,12 +8566,25 @@ export function applySinglePathWatcherEvent(
 							};
 						}
 						origin = "overwritten-tracked";
+						trustedPriorSha256 = null;
 					} else {
-						if (
-							destExists &&
-							prior.materializedSha256 !== null &&
-							diskHash !== prior.materializedSha256
-						) {
+						if (prior.materializedSha256 === null) {
+							return {
+								ok: false,
+								action: "rejected",
+								relPath,
+								reason: "modified-shadow",
+								conflicts: [
+									{
+										relPath,
+										reason: "modified-shadow",
+										detail:
+											"managed manifest entry is missing materializedSha256",
+									},
+								],
+							};
+						}
+						if (destExists && diskHash !== prior.materializedSha256) {
 							return {
 								ok: false,
 								action: "rejected",
@@ -5708,43 +8594,130 @@ export function applySinglePathWatcherEvent(
 							};
 						}
 						origin = prior.origin;
+						trustedPriorSha256 = destExists ? prior.materializedSha256 : null;
 					}
-				} else if (destExists) {
-					if (!trackedFiles.has(relPath)) {
-						return {
-							ok: false,
-							action: "rejected",
-							relPath,
-							reason: "unknown-untracked-file",
-							conflicts: [{ relPath, reason: "unknown-untracked-file" }],
-						};
-					}
-					if (worktreeModified.has(relPath)) {
-						return {
-							ok: false,
-							action: "rejected",
-							relPath,
-							reason: "dirty-tracked-file",
-							conflicts: [{ relPath, reason: "dirty-tracked-file" }],
-						};
-					}
-					origin = "overwritten-tracked";
-				} else if (worktreeModified.has(relPath)) {
-					return {
-						ok: false,
-						action: "rejected",
-						relPath,
-						reason: "dirty-tracked-file",
-						conflicts: [{ relPath, reason: "dirty-tracked-file" }],
-					};
 				} else {
-					origin = trackedFiles.has(relPath)
-						? "overwritten-tracked"
-						: "created";
+					const trusted = resolveTrustedFirstTakeoverBaseline(
+						relPath,
+						baselineHead,
+						git,
+						trackedFiles,
+						headShaCache,
+					);
+					if (!trusted.ok) {
+						return {
+							ok: false,
+							action: "rejected",
+							relPath,
+							reason: trusted.reason,
+							conflicts: [
+								{
+									relPath,
+									reason: trusted.reason,
+									...(trusted.detail ? { detail: trusted.detail } : {}),
+								},
+							],
+						};
+					}
+					if (trusted.kind === "untracked") {
+						if (destExists) {
+							return {
+								ok: false,
+								action: "rejected",
+								relPath,
+								reason: "unknown-untracked-file",
+								conflicts: [{ relPath, reason: "unknown-untracked-file" }],
+							};
+						}
+						origin = "created";
+						trustedPriorSha256 = null;
+					} else {
+						if (
+							!destExists ||
+							worktreeModified.has(relPath) ||
+							diskHash !== trusted.priorSha256
+						) {
+							return {
+								ok: false,
+								action: "rejected",
+								relPath,
+								reason: "dirty-tracked-file",
+								conflicts: [
+									{
+										relPath,
+										reason: "dirty-tracked-file",
+										detail: !destExists
+											? "tracked file missing from worktree before first takeover"
+											: diskHash !== trusted.priorSha256
+												? "tracked worktree bytes differ from trusted HEAD baseline"
+												: undefined,
+									},
+								],
+							};
+						}
+						origin = "overwritten-tracked";
+						trustedPriorSha256 = trusted.priorSha256;
+					}
 				}
 
-				// 同内容 skipped-identical 免写 WAL；若已在清单登记匹配则零写盘返回
-				if (destExists && diskHash === stagedSha256) {
+				// 同内容 skipped-identical 免写 WAL；复核 HEAD/暂存/目标真实字节均与可信基线一致
+				if (
+					destExists &&
+					trustedPriorSha256 !== null &&
+					trustedPriorSha256 === stagedSha256 &&
+					diskHash === trustedPriorSha256
+				) {
+					const skipHeadCheck = validateBaselineHead(
+						baselineHead,
+						git.getHeadCommit(),
+						false,
+					);
+					if (!skipHeadCheck.ok) {
+						return {
+							ok: false,
+							action: "rejected",
+							relPath,
+							reason: skipHeadCheck.reason,
+							conflicts: [
+								{
+									relPath: manifestRelPath,
+									reason: skipHeadCheck.reason,
+									detail: skipHeadCheck.detail,
+								},
+							],
+						};
+					}
+					if (git.getStagedFiles().has(relPath)) {
+						return {
+							ok: false,
+							action: "rejected",
+							relPath,
+							reason: "staged-index-changed",
+							conflicts: [{ relPath, reason: "staged-index-changed" }],
+						};
+					}
+					const liveSkipStat = lstatSafe(destFile);
+					const liveSkipHash = liveSkipStat?.isFile()
+						? sha256File(destFile)
+						: null;
+					if (liveSkipHash !== trustedPriorSha256) {
+						const driftReason: SyncConflictReason = prior
+							? "modified-shadow"
+							: "dirty-tracked-file";
+						return {
+							ok: false,
+							action: "rejected",
+							relPath,
+							reason: driftReason,
+							conflicts: [
+								{
+									relPath,
+									reason: driftReason,
+									detail: "target drifted before identical-skip confirmation",
+								},
+							],
+						};
+					}
 					if (
 						prior &&
 						prior.origin === origin &&
@@ -5781,8 +8754,12 @@ export function applySinglePathWatcherEvent(
 					};
 				}
 
+				const priorCreatedDirsSet = new Set<string>(manifest.createdDirs);
 				const createdDirsSet = new Set<string>(manifest.createdDirs);
 				collectMissingAncestors(repoRoot, destFile, createdDirsSet);
+				const newlyCreatedDirs = Array.from(createdDirsSet).filter(
+					(d) => !priorCreatedDirsSet.has(d),
+				);
 				const nextCreatedDirs = Array.from(createdDirsSet).sort(
 					(a, b) => b.split("/").length - a.split("/").length,
 				);
@@ -5793,7 +8770,7 @@ export function applySinglePathWatcherEvent(
 					relPath,
 					op: "copy",
 					origin,
-					priorSha256: diskHash,
+					priorSha256: trustedPriorSha256,
 					targetSha256: stagedSha256,
 					...(preimageRelPath ? { preimageRelPath } : {}),
 				};
@@ -5814,80 +8791,160 @@ export function applySinglePathWatcherEvent(
 				};
 				writeWatcherWal();
 
-				let effectiveSrcStat = staged.srcStat;
-				if (options.copyFileImpl) {
-					const hookStagePath = buildStagePath(stageDir, runToken, 2);
-					const hookStaged = stageCopyWithSha256(
-						sourceFull,
-						hookStagePath,
-						options.copyFileImpl,
-						relPath,
-					);
-					if (hookStaged.stagedSha256 !== stagedSha256) {
-						safeUnlink(hookStagePath);
-						return {
-							ok: false,
-							action: "rejected",
+				let copyRes: ProtectedExecResult;
+				let postWalUnchanged = true;
+				try {
+					let effectiveSrcStat = staged.srcStat;
+					if (options.copyFileImpl) {
+						const hookStagePath = buildStagePath(stageDir, runToken, 2);
+						const hookStaged = stageCopyWithSha256(
+							sourceFull,
+							hookStagePath,
+							options.copyFileImpl,
 							relPath,
-							reason: "source-changed-during-sync",
-							conflicts: [
-								{
-									relPath,
-									reason: "source-changed-during-sync",
-									detail: `expected=${stagedSha256}, staged=${hookStaged.stagedSha256}`,
-								},
-							],
-						};
+						);
+						if (hookStaged.stagedSha256 !== stagedSha256) {
+							safeUnlink(hookStagePath);
+							const origConflict: SyncConflict = {
+								relPath,
+								reason: "source-changed-during-sync",
+								detail: `expected=${stagedSha256}, staged=${hookStaged.stagedSha256}`,
+							};
+							const rb = rollbackWatcherWal(manifest.createdDirs);
+							if (!rb.ok) {
+								return rejectWithRollbackFailure(origConflict, rb.error);
+							}
+							return {
+								ok: false,
+								action: "rejected",
+								relPath,
+								reason: "source-changed-during-sync",
+								conflicts: [origConflict],
+							};
+						}
+						safeUnlink(primaryStagePath);
+						activeStagePath = hookStagePath;
+						effectiveSrcStat = hookStaged.srcStat;
 					}
-					safeUnlink(primaryStagePath);
-					activeStagePath = hookStagePath;
-					effectiveSrcStat = hookStaged.srcStat;
-				}
 
-				const copyRes = executeProtectedCopy({
-					repoRoot,
-					relPath,
-					destFile,
-					stagePath: activeStagePath,
-					stagedSha256,
-					srcStat: effectiveSrcStat,
-					origin,
-					hadPriorEntry: Boolean(prior),
-					priorOrigin: prior?.origin,
-					priorSha256: diskHash,
-					preimagePath: preimageRelPath
-						? path.join(repoRoot, preimageRelPath)
-						: null,
-					expectedHead: baselineHead,
-					git,
-					conflictsDir,
-					onFallbackPreimageRelPath: (fallbackRel) => {
-						plannedOp.preimageRelPath = fallbackRel;
-						writeWatcherWal();
-					},
-				});
-				activeStagePath = null;
-
-				if (!copyRes.ok) {
-					if (copyRes.conflictBackupRelPath) {
-						plannedOp.conflictBackupRelPath = copyRes.conflictBackupRelPath;
-						writeWatcherWal();
-						if (copyRes.pendingPreimageCleanupPath) {
-							safeUnlink(copyRes.pendingPreimageCleanupPath);
+					postWalUnchanged = false;
+					copyRes = executeProtectedCopy({
+						repoRoot,
+						relPath,
+						destFile,
+						stagePath: activeStagePath,
+						stagedSha256,
+						srcStat: effectiveSrcStat,
+						origin,
+						hadPriorEntry: Boolean(prior),
+						priorOrigin: prior?.origin,
+						priorSha256: trustedPriorSha256,
+						preimagePath: preimageRelPath
+							? path.join(repoRoot, preimageRelPath)
+							: null,
+						expectedHead: baselineHead,
+						git,
+						conflictsDir,
+						destInstallOptions: options.destInstallOptions,
+						onFallbackPreimageRelPath: (fallbackRel) => {
+							plannedOp.preimageRelPath = fallbackRel;
+							writeWatcherWal();
+						},
+					});
+					activeStagePath = null;
+				} catch (afterWalErr) {
+					const origReason: SyncConflictReason = isLockError(afterWalErr)
+						? "file-locked"
+						: "io-error";
+					const origConflict: SyncConflict = {
+						relPath,
+						reason: origReason,
+						detail:
+							afterWalErr instanceof Error
+								? afterWalErr.message
+								: String(afterWalErr),
+					};
+					if (postWalUnchanged) {
+						const rb = rollbackWatcherWal(manifest.createdDirs);
+						if (!rb.ok) {
+							return rejectWithRollbackFailure(origConflict, rb.error);
 						}
 					}
 					return {
 						ok: false,
 						action: "rejected",
 						relPath,
+						reason: origReason,
+						conflicts: [origConflict],
+					};
+				}
+
+				if (!copyRes.ok) {
+					const origConflict: SyncConflict = {
+						relPath,
 						reason: copyRes.syncReason,
-						conflicts: [
-							{
+						...(copyRes.detail ? { detail: copyRes.detail } : {}),
+					};
+					if (copyRes.conflictBackupRelPath) {
+						plannedOp.conflictBackupRelPath = copyRes.conflictBackupRelPath;
+						const walPersistFailure = persistConflictBackupWal(
+							writeWatcherWal,
+							origConflict,
+							copyRes.pendingPreimageCleanupPath,
+						);
+						if (walPersistFailure) {
+							return walPersistFailure;
+						}
+					} else if (copyRes.diskUnchanged || copyRes.diskRestoredCleanly) {
+						const dirCleanup = cleanupNewlyCreatedDirsForRollback(
+							repoRoot,
+							newlyCreatedDirs,
+						);
+						if (!dirCleanup.ok) {
+							const reconcileConflict: SyncConflict = {
+								...origConflict,
+								detail: `${origConflict.detail ? `${origConflict.detail}; ` : ""}WAL auto-rollback aborted (${dirCleanup.detail}); manifest remains in-progress and requires explicit reconciliation`,
+							};
+							return {
+								ok: false,
+								action: "rejected",
 								relPath,
 								reason: copyRes.syncReason,
-								...(copyRes.detail ? { detail: copyRes.detail } : {}),
-							},
-						],
+								conflicts: [reconcileConflict],
+							};
+						}
+						const createdDirsToRestore =
+							dirCleanup.remainingDirs.length > 0
+								? Array.from(
+										new Set([
+											...manifest.createdDirs,
+											...dirCleanup.remainingDirs,
+										]),
+									).sort((a, b) => b.split("/").length - a.split("/").length)
+								: manifest.createdDirs;
+						const rb = rollbackWatcherWal(createdDirsToRestore);
+						if (!rb.ok) {
+							return rejectWithRollbackFailure(origConflict, rb.error);
+						}
+					} else {
+						const reconcileConflict: SyncConflict = {
+							...origConflict,
+							detail: `${origConflict.detail ? `${origConflict.detail}; ` : ""}unable to prove clean rollback state; manifest remains in-progress and requires explicit reconciliation`,
+						};
+						return {
+							ok: false,
+							action: "rejected",
+							relPath,
+							reason: copyRes.syncReason,
+							conflicts: [reconcileConflict],
+						};
+					}
+					return {
+						ok: false,
+						action: "rejected",
+						relPath,
+						reason: copyRes.syncReason,
+						conflicts: [origConflict],
 					};
 				}
 
@@ -5937,13 +8994,62 @@ export function applySinglePathWatcherEvent(
 			return { ok: true, action: "ignored", relPath, conflicts: [] };
 		}
 
+		const rollbackDeleteRestoreWal = ():
+			| { ok: true }
+			| { ok: false; error: unknown } => {
+			try {
+				revision += 1;
+				writeManifest(manifestPath, {
+					...manifestBase,
+					version: 2,
+					status: "committed",
+					revision,
+					operation: "sync",
+					updatedAt: new Date().toISOString(),
+					baselineHead,
+					entries: manifest.entries,
+				});
+				return { ok: true };
+			} catch (rollbackErr) {
+				return { ok: false, error: rollbackErr };
+			}
+		};
+		const rejectDeleteRestoreRollbackFailure = (
+			origConflict: SyncConflict,
+			rbError: unknown,
+		): SinglePathWatcherResult => ({
+			ok: false,
+			action: "rejected",
+			relPath,
+			reason: "io-error",
+			conflicts: [
+				origConflict,
+				{
+					relPath: manifestRelPath,
+					reason: isLockError(rbError) ? "file-locked" : "io-error",
+					detail: `WAL rollback failed; manifest remains in-progress and requires explicit reconciliation: ${rbError instanceof Error ? rbError.message : String(rbError)}`,
+				},
+			],
+		});
+
 		try {
+			if (prior.materializedSha256 === null) {
+				return {
+					ok: false,
+					action: "rejected",
+					relPath,
+					reason: "modified-shadow",
+					conflicts: [
+						{
+							relPath,
+							reason: "modified-shadow",
+							detail: "managed manifest entry is missing materializedSha256",
+						},
+					],
+				};
+			}
 			const diskHash = destExists ? sha256File(destFile) : null;
-			if (
-				destExists &&
-				prior.materializedSha256 !== null &&
-				diskHash !== prior.materializedSha256
-			) {
+			if (destExists && diskHash !== prior.materializedSha256) {
 				return {
 					ok: false,
 					action: "rejected",
@@ -5952,6 +9058,7 @@ export function applySinglePathWatcherEvent(
 					conflicts: [{ relPath, reason: "modified-shadow" }],
 				};
 			}
+			const trustedPriorSha256 = destExists ? prior.materializedSha256 : null;
 
 			const inCleanable = isInCleanableScope(
 				mapped.mapping,
@@ -5969,7 +9076,7 @@ export function applySinglePathWatcherEvent(
 					relPath,
 					op: "remove-created",
 					origin: "created",
-					priorSha256: diskHash,
+					priorSha256: trustedPriorSha256,
 					targetSha256: null,
 					...(preimageRelPath ? { preimageRelPath } : {}),
 				};
@@ -5989,29 +9096,69 @@ export function applySinglePathWatcherEvent(
 				writeWal();
 
 				if (destExists) {
-					const rmRes = executeProtectedRemove({
-						repoRoot,
-						relPath,
-						destFile,
-						hadPriorEntry: true,
-						priorSha256: diskHash,
-						preimagePath: preimageRelPath
-							? path.join(repoRoot, preimageRelPath)
-							: null,
-						expectedHead: baselineHead,
-						git,
-						conflictsDir,
-						onFallbackPreimageRelPath: (fallbackRel) => {
-							plannedOp.preimageRelPath = fallbackRel;
-							writeWal();
-						},
-					});
+					let rmRes: ProtectedExecResult;
+					try {
+						rmRes = executeProtectedRemove({
+							repoRoot,
+							relPath,
+							destFile,
+							hadPriorEntry: true,
+							priorSha256: trustedPriorSha256,
+							preimagePath: preimageRelPath
+								? path.join(repoRoot, preimageRelPath)
+								: null,
+							expectedHead: baselineHead,
+							git,
+							conflictsDir,
+							onFallbackPreimageRelPath: (fallbackRel) => {
+								plannedOp.preimageRelPath = fallbackRel;
+								writeWal();
+							},
+						});
+					} catch (afterWalErr) {
+						const reason: SyncConflictReason = isLockError(afterWalErr)
+							? "file-locked"
+							: "io-error";
+						return {
+							ok: false,
+							action: "rejected",
+							relPath,
+							reason,
+							conflicts: [
+								{
+									relPath,
+									reason,
+									detail:
+										afterWalErr instanceof Error
+											? afterWalErr.message
+											: String(afterWalErr),
+								},
+							],
+						};
+					}
 					if (!rmRes.ok) {
+						const origConflict: SyncConflict = {
+							relPath,
+							reason: rmRes.syncReason,
+							...(rmRes.detail ? { detail: rmRes.detail } : {}),
+						};
 						if (rmRes.conflictBackupRelPath) {
 							plannedOp.conflictBackupRelPath = rmRes.conflictBackupRelPath;
-							writeWal();
-							if (rmRes.pendingPreimageCleanupPath) {
-								safeUnlink(rmRes.pendingPreimageCleanupPath);
+							const walPersistFailure = persistConflictBackupWal(
+								writeWal,
+								origConflict,
+								rmRes.pendingPreimageCleanupPath,
+							);
+							if (walPersistFailure) {
+								return walPersistFailure;
+							}
+						} else if (rmRes.diskUnchanged) {
+							const rb = rollbackDeleteRestoreWal();
+							if (!rb.ok) {
+								return rejectDeleteRestoreRollbackFailure(
+									origConflict,
+									rb.error,
+								);
 							}
 						}
 						return {
@@ -6019,13 +9166,7 @@ export function applySinglePathWatcherEvent(
 							action: "rejected",
 							relPath,
 							reason: rmRes.syncReason,
-							conflicts: [
-								{
-									relPath,
-									reason: rmRes.syncReason,
-									...(rmRes.detail ? { detail: rmRes.detail } : {}),
-								},
-							],
+							conflicts: [origConflict],
 						};
 					}
 				}
@@ -6050,7 +9191,7 @@ export function applySinglePathWatcherEvent(
 					relPath,
 					op: "delete-preset",
 					origin: "deleted-preset",
-					priorSha256: diskHash,
+					priorSha256: trustedPriorSha256,
 					targetSha256: null,
 					...(preimageRelPath ? { preimageRelPath } : {}),
 				};
@@ -6070,29 +9211,69 @@ export function applySinglePathWatcherEvent(
 				writeWal();
 
 				if (destExists) {
-					const rmRes = executeProtectedRemove({
-						repoRoot,
-						relPath,
-						destFile,
-						hadPriorEntry: true,
-						priorSha256: diskHash,
-						preimagePath: preimageRelPath
-							? path.join(repoRoot, preimageRelPath)
-							: null,
-						expectedHead: baselineHead,
-						git,
-						conflictsDir,
-						onFallbackPreimageRelPath: (fallbackRel) => {
-							plannedOp.preimageRelPath = fallbackRel;
-							writeWal();
-						},
-					});
+					let rmRes: ProtectedExecResult;
+					try {
+						rmRes = executeProtectedRemove({
+							repoRoot,
+							relPath,
+							destFile,
+							hadPriorEntry: true,
+							priorSha256: trustedPriorSha256,
+							preimagePath: preimageRelPath
+								? path.join(repoRoot, preimageRelPath)
+								: null,
+							expectedHead: baselineHead,
+							git,
+							conflictsDir,
+							onFallbackPreimageRelPath: (fallbackRel) => {
+								plannedOp.preimageRelPath = fallbackRel;
+								writeWal();
+							},
+						});
+					} catch (afterWalErr) {
+						const reason: SyncConflictReason = isLockError(afterWalErr)
+							? "file-locked"
+							: "io-error";
+						return {
+							ok: false,
+							action: "rejected",
+							relPath,
+							reason,
+							conflicts: [
+								{
+									relPath,
+									reason,
+									detail:
+										afterWalErr instanceof Error
+											? afterWalErr.message
+											: String(afterWalErr),
+								},
+							],
+						};
+					}
 					if (!rmRes.ok) {
+						const origConflict: SyncConflict = {
+							relPath,
+							reason: rmRes.syncReason,
+							...(rmRes.detail ? { detail: rmRes.detail } : {}),
+						};
 						if (rmRes.conflictBackupRelPath) {
 							plannedOp.conflictBackupRelPath = rmRes.conflictBackupRelPath;
-							writeWal();
-							if (rmRes.pendingPreimageCleanupPath) {
-								safeUnlink(rmRes.pendingPreimageCleanupPath);
+							const walPersistFailure = persistConflictBackupWal(
+								writeWal,
+								origConflict,
+								rmRes.pendingPreimageCleanupPath,
+							);
+							if (walPersistFailure) {
+								return walPersistFailure;
+							}
+						} else if (rmRes.diskUnchanged) {
+							const rb = rollbackDeleteRestoreWal();
+							if (!rb.ok) {
+								return rejectDeleteRestoreRollbackFailure(
+									origConflict,
+									rb.error,
+								);
 							}
 						}
 						return {
@@ -6100,13 +9281,7 @@ export function applySinglePathWatcherEvent(
 							action: "rejected",
 							relPath,
 							reason: rmRes.syncReason,
-							conflicts: [
-								{
-									relPath,
-									reason: rmRes.syncReason,
-									...(rmRes.detail ? { detail: rmRes.detail } : {}),
-								},
-							],
+							conflicts: [origConflict],
 						};
 					}
 				}
@@ -6151,7 +9326,7 @@ export function applySinglePathWatcherEvent(
 				relPath,
 				op: "restore-worktree-tracked",
 				origin: "overwritten-tracked",
-				priorSha256: diskHash,
+				priorSha256: trustedPriorSha256,
 				targetSha256: targetHeadSha,
 				...(preimageRelPath ? { preimageRelPath } : {}),
 			};
@@ -6171,31 +9346,68 @@ export function applySinglePathWatcherEvent(
 			writeWal();
 
 			const stagePath = buildStagePath(stageDir, runToken, 1);
-			const restoreRes = executeProtectedRestore({
-				repoRoot,
-				relPath,
-				destFile,
-				stagePath,
-				origin: "overwritten-tracked",
-				priorSha256: diskHash,
-				targetHeadSha,
-				preimagePath: preimageRelPath
-					? path.join(repoRoot, preimageRelPath)
-					: null,
-				expectedHead: baselineHead,
-				git,
-				conflictsDir,
-				onFallbackPreimageRelPath: (fallbackRel) => {
-					plannedOp.preimageRelPath = fallbackRel;
-					writeWal();
-				},
-			});
+			let restoreRes: ProtectedExecResult;
+			try {
+				restoreRes = executeProtectedRestore({
+					repoRoot,
+					relPath,
+					destFile,
+					stagePath,
+					origin: "overwritten-tracked",
+					priorSha256: trustedPriorSha256,
+					targetHeadSha,
+					preimagePath: preimageRelPath
+						? path.join(repoRoot, preimageRelPath)
+						: null,
+					expectedHead: baselineHead,
+					git,
+					conflictsDir,
+					onFallbackPreimageRelPath: (fallbackRel) => {
+						plannedOp.preimageRelPath = fallbackRel;
+						writeWal();
+					},
+				});
+			} catch (afterWalErr) {
+				const reason: SyncConflictReason = isLockError(afterWalErr)
+					? "file-locked"
+					: "io-error";
+				return {
+					ok: false,
+					action: "rejected",
+					relPath,
+					reason,
+					conflicts: [
+						{
+							relPath,
+							reason,
+							detail:
+								afterWalErr instanceof Error
+									? afterWalErr.message
+									: String(afterWalErr),
+						},
+					],
+				};
+			}
 			if (!restoreRes.ok) {
+				const origConflict: SyncConflict = {
+					relPath,
+					reason: restoreRes.syncReason,
+					...(restoreRes.detail ? { detail: restoreRes.detail } : {}),
+				};
 				if (restoreRes.conflictBackupRelPath) {
 					plannedOp.conflictBackupRelPath = restoreRes.conflictBackupRelPath;
-					writeWal();
-					if (restoreRes.pendingPreimageCleanupPath) {
-						safeUnlink(restoreRes.pendingPreimageCleanupPath);
+					const walPersistFailure = persistConflictBackupWal(
+						writeWal,
+						origConflict,
+						restoreRes.pendingPreimageCleanupPath,
+					);
+					if (walPersistFailure) {
+						return walPersistFailure;
+					}
+				} else if (restoreRes.diskUnchanged) {
+					const rb = rollbackDeleteRestoreWal();
+					if (!rb.ok) {
+						return rejectDeleteRestoreRollbackFailure(origConflict, rb.error);
 					}
 				}
 				return {
@@ -6203,13 +9415,7 @@ export function applySinglePathWatcherEvent(
 					action: "rejected",
 					relPath,
 					reason: restoreRes.syncReason,
-					conflicts: [
-						{
-							relPath,
-							reason: restoreRes.syncReason,
-							...(restoreRes.detail ? { detail: restoreRes.detail } : {}),
-						},
-					],
+					conflicts: [origConflict],
 				};
 			}
 
@@ -6245,6 +9451,6 @@ export function applySinglePathWatcherEvent(
 			};
 		}
 	} finally {
-		lock.release();
+		acquiredLock?.release();
 	}
 }

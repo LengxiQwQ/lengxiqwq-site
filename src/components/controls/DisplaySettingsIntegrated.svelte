@@ -124,6 +124,19 @@ import {
 	getActiveWallpaperImg,
 } from "@/utils/color-extract-utils";
 import { FLOATING_PANEL_CLOSE_EVENT } from "@/utils/floating-panel-utils";
+import {
+	clearPendingChatUploadSlot,
+	createPendingChatUploadState,
+	type DevChatWallpapersBaseline,
+	type DevHuePresetsBaseline,
+	executeSaveChatWallpapers,
+	executeSaveWallpaperHuePresets,
+	fetchDevChatWallpapersBaseline,
+	fetchDevHuePresetsBaseline,
+	type PendingChatUploadState,
+	reconcileChatRefreshWithLocalEdits,
+	reconcileSelectedWallpapersOnRefresh,
+} from "./displaySettingsSave";
 import PlaybackDiagnostics from "./PlaybackDiagnostics.svelte";
 
 type OverlaySliderItem = {
@@ -176,6 +189,20 @@ let activeChatBgSlot = $state<ChatPanelSlot>("center");
 let devPreviewPanels = $state<Partial<Record<ChatPanelSlot, string>>>({});
 let isSavingChatWallpapers = $state(false);
 let chatWallpaperSaveStatus = $state("");
+let chatBaseline = $state<DevChatWallpapersBaseline | null>(null);
+let chatNeedsRefresh = $state(false);
+let isRefreshingChatBaseline = $state(false);
+let pendingChatUploads = $state<PendingChatUploadState>(
+	createPendingChatUploadState(),
+);
+let dirtyChatSelectedSlots = new Set<ChatPanelSlot>();
+let chatPendingEpoch = 0;
+let isClearingOwnCommittedPreview = false;
+let chatSaveStatusTimer: ReturnType<typeof setTimeout> | null = null;
+let hueBaseline = $state<DevHuePresetsBaseline | null>(null);
+let hueNeedsRefresh = $state(false);
+let isRefreshingHueBaseline = $state(false);
+let hueSaveStatusTimer: ReturnType<typeof setTimeout> | null = null;
 let panelEverOpened = $state(false);
 
 const CHAT_BG_SLOT_ITEMS: { slot: ChatPanelSlot; label: string }[] = [
@@ -301,8 +328,13 @@ function resolveChatWallpaperThumbSrc(wp: ChatWallpaperItem): string {
 async function selectSlotWallpaper(itemId: string) {
 	const slot = activeChatBgSlot;
 	if (itemId && !getChatWallpaperItemById(itemId, slot)) return;
-	if (isDev && devPreviewPanels[slot]) {
-		await clearDevPanelWallpaperPreview(slot);
+	if (isDev) {
+		chatPendingEpoch += 1;
+		pendingChatUploads = clearPendingChatUploadSlot(pendingChatUploads, slot);
+		dirtyChatSelectedSlots.add(slot);
+		if (devPreviewPanels[slot]) {
+			await clearDevPanelWallpaperPreview(slot);
+		}
 	}
 	const nextSelected = {
 		...chatAppearance.selectedWallpapers,
@@ -362,8 +394,13 @@ function resetChatHue() {
 }
 
 async function resetChatBackground() {
-	if (isDev && hasAnyDevPreview) {
-		await clearDevPanelWallpaperPreview();
+	if (isDev) {
+		chatPendingEpoch += 1;
+		pendingChatUploads = createPendingChatUploadState();
+		dirtyChatSelectedSlots.clear();
+		if (hasAnyDevPreview) {
+			await clearDevPanelWallpaperPreview();
+		}
 	}
 	const defaults = getDefaultChatAppearance();
 	chatAppearance = updateChatAppearancePreferences(
@@ -387,95 +424,216 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 	});
 }
 
-async function saveChatWallpapersToRepo() {
-	if (!isDev || isSavingChatWallpapers) return;
-	isSavingChatWallpapers = true;
-	chatWallpaperSaveStatus = "保存中...";
+function clearChatSaveStatusTimer() {
+	if (chatSaveStatusTimer !== null) {
+		clearTimeout(chatSaveStatusTimer);
+		chatSaveStatusTimer = null;
+	}
+}
+
+function clearHueSaveStatusTimer() {
+	if (hueSaveStatusTimer !== null) {
+		clearTimeout(hueSaveStatusTimer);
+		hueSaveStatusTimer = null;
+	}
+}
+
+async function refreshDevChatBaseline(userInitiated = false) {
+	if (!isDev || isRefreshingChatBaseline || isSavingChatWallpapers) return;
+	isRefreshingChatBaseline = true;
+	clearChatSaveStatusTimer();
 	try {
-		const currentCfg = getChatWallpaperConfig();
-		const nextItems = currentCfg.items.map((item) => {
-			const override = chatAppearance.devItemTransforms[item.id];
-			return override ? { ...item, ...override } : { ...item };
-		});
-		const nextSelected = { ...chatAppearance.selectedWallpapers };
-		const nextOverrides = { ...chatAppearance.devItemTransforms };
-
-		for (const slot of CHAT_PANEL_SLOTS) {
-			if (!devPreviewPanels[slot]) continue;
-			const payload = await getDevPanelWallpaperBlob(slot);
-			if (!payload) continue;
-			const dataUrl = await blobToDataUrl(payload.blob);
-			const previewKey = getDevPreviewTransformKey(slot);
-			const previewTransform = resolveSlotEffectiveTransform(
-				slot,
-				chatAppearance,
-				true,
-			);
-			const uploadRes = await fetch("/api/chat-wallpapers/upload/", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					slot,
-					name: payload.name,
-					filename: payload.name,
-					dataUrl,
-					transform: previewTransform,
-				}),
-			});
-			if (!uploadRes.ok) {
-				throw new Error(`上传 ${slot} 壁纸失败 (${uploadRes.status})`);
+		const prevBaseline = chatBaseline;
+		const res = await fetchDevChatWallpapersBaseline();
+		if (!res.ok) {
+			if (userInitiated) {
+				chatNeedsRefresh = true;
+				chatWallpaperSaveStatus = `⚠️ ${res.error}`;
 			}
-			const uploadData = await uploadRes.json();
-			if (!uploadData?.item) {
-				throw new Error("上传返回数据异常");
-			}
-			nextItems.push(uploadData.item);
-			nextSelected[slot] = uploadData.item.id;
-			delete nextOverrides[previewKey];
-			await clearDevPanelWallpaperPreview(slot);
+			return;
 		}
-
-		for (const item of nextItems) {
-			delete nextOverrides[item.id];
-		}
-
-		const nextConfig: ChatWallpaperConfig = {
-			defaultOpacity: currentCfg.defaultOpacity ?? 0.2,
-			defaults: { ...nextSelected },
-			items: nextItems,
-		};
-
-		const saveRes = await fetch("/api/chat-wallpapers/", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ wallpapers: nextConfig }),
-		});
-		if (!saveRes.ok) {
-			throw new Error(`保存配置失败 (${saveRes.status})`);
-		}
-
-		setRuntimeChatWallpaperCatalog(nextConfig);
-		chatCatalog = nextConfig;
+		chatBaseline = res.baseline;
+		chatNeedsRefresh = false;
+		setRuntimeChatWallpaperCatalog(res.baseline.wallpapers);
+		chatCatalog = res.baseline.wallpapers;
 		window.dispatchEvent(
-			new CustomEvent("chat-wallpapers-catalog-change", { detail: nextConfig }),
+			new CustomEvent("chat-wallpapers-catalog-change", {
+				detail: res.baseline.wallpapers,
+			}),
 		);
+		const reconciled = reconcileSelectedWallpapersOnRefresh({
+			prevBaseline,
+			nextBaseline: res.baseline,
+			currentSelected: chatAppearance.selectedWallpapers,
+			dirtySelectedSlots: dirtyChatSelectedSlots,
+			pendingState: pendingChatUploads,
+			userInitiated,
+		});
+		if (reconciled.changed) {
+			chatAppearance = updateChatAppearancePreferences(
+				{ selectedWallpapers: reconciled.selectedWallpapers },
+				true,
+				{ current: chatAppearance, devPreviewSlots: devPreviewPanels },
+			);
+		}
+		if (userInitiated) {
+			const diff = reconcileChatRefreshWithLocalEdits({
+				latestWallpapers: res.baseline.wallpapers,
+				selectedWallpapers: chatAppearance.selectedWallpapers,
+				devItemTransforms: chatAppearance.devItemTransforms,
+				pendingState: pendingChatUploads,
+			});
+			if (
+				diff.deletedSelectedSlots.length > 0 ||
+				diff.deletedEditedItemIds.length > 0
+			) {
+				chatWallpaperSaveStatus = `⚠️ 已刷新最新配置；远端已删除项（${[...diff.deletedSelectedSlots, ...diff.deletedEditedItemIds].join("、")}），请重选或清空后再保存`;
+			} else {
+				chatWallpaperSaveStatus = "🔄 已刷新最新配置，未提交编辑已保留";
+			}
+		}
+	} finally {
+		isRefreshingChatBaseline = false;
+	}
+}
+
+async function refreshDevHueBaseline(userInitiated = false) {
+	if (!isDev || isRefreshingHueBaseline || isSavingConfig) return;
+	isRefreshingHueBaseline = true;
+	clearHueSaveStatusTimer();
+	try {
+		const res = await fetchDevHuePresetsBaseline();
+		if (!res.ok) {
+			if (userInitiated) {
+				hueNeedsRefresh = true;
+				saveStatusMessage = `⚠️ ${res.error}`;
+			}
+			return;
+		}
+		hueBaseline = res.baseline;
+		hueNeedsRefresh = false;
+		if (userInitiated) {
+			saveStatusMessage = "🔄 已刷新最新色相配置，当前调色草稿已保留";
+		}
+	} finally {
+		isRefreshingHueBaseline = false;
+	}
+}
+
+async function handleClearAllDevPreviews() {
+	if (isSavingChatWallpapers) return;
+	chatPendingEpoch += 1;
+	pendingChatUploads = createPendingChatUploadState();
+	await clearDevPanelWallpaperPreview();
+}
+
+async function saveChatWallpapersToRepo() {
+	if (!isDev || isSavingChatWallpapers || isRefreshingChatBaseline) return;
+	isSavingChatWallpapers = true;
+	clearChatSaveStatusTimer();
+	chatWallpaperSaveStatus = "保存中...";
+	const saveEpoch = chatPendingEpoch;
+	const dirtySnapshot = new Set(dirtyChatSelectedSlots);
+	try {
+		const outcome = await executeSaveChatWallpapers({
+			baseline: chatBaseline,
+			devPreviewPanels,
+			selectedWallpapers: chatAppearance.selectedWallpapers,
+			dirtySelectedSlots: dirtySnapshot,
+			devItemTransforms: chatAppearance.devItemTransforms,
+			pendingState: pendingChatUploads,
+			getPreviewBlob: getDevPanelWallpaperBlob,
+			blobToDataUrl,
+			resolvePreviewTransform: (slot) =>
+				resolveSlotEffectiveTransform(slot, chatAppearance, true),
+			clearPreviewSlot: async (slot) => {
+				if (chatPendingEpoch === saveEpoch) {
+					isClearingOwnCommittedPreview = true;
+					try {
+						await clearDevPanelWallpaperPreview(slot);
+					} finally {
+						isClearingOwnCommittedPreview = false;
+					}
+				}
+			},
+		});
+		if (chatPendingEpoch === saveEpoch) {
+			pendingChatUploads = outcome.pendingState;
+		}
+
+		if (!outcome.ok) {
+			chatNeedsRefresh =
+				outcome.kind === "conflict" ||
+				outcome.kind === "missing-baseline" ||
+				outcome.kind === "network-or-timeout";
+			chatWallpaperSaveStatus = `⚠️ ${outcome.error}`;
+			return;
+		}
+
+		chatBaseline = {
+			version: outcome.version,
+			wallpapers: outcome.wallpapers,
+		};
+		chatNeedsRefresh = false;
+		if (chatPendingEpoch === saveEpoch) {
+			dirtyChatSelectedSlots.clear();
+		}
+		setRuntimeChatWallpaperCatalog(outcome.wallpapers);
+		chatCatalog = outcome.wallpapers;
+		window.dispatchEvent(
+			new CustomEvent("chat-wallpapers-catalog-change", {
+				detail: outcome.wallpapers,
+			}),
+		);
+		const nextOverrides = { ...chatAppearance.devItemTransforms };
+		for (const key of outcome.clearedTransformKeys) {
+			if (chatPendingEpoch !== saveEpoch && key.startsWith("__dev__:")) {
+				continue;
+			}
+			delete nextOverrides[key];
+		}
+		const nextSelectedToApply =
+			chatPendingEpoch === saveEpoch
+				? outcome.nextSelected
+				: reconcileSelectedWallpapersOnRefresh({
+						prevBaseline: null,
+						nextBaseline: {
+							version: outcome.version,
+							wallpapers: outcome.wallpapers,
+						},
+						currentSelected: chatAppearance.selectedWallpapers,
+						dirtySelectedSlots: dirtyChatSelectedSlots,
+						pendingState: pendingChatUploads,
+						userInitiated: false,
+					}).selectedWallpapers;
 		chatAppearance = updateChatAppearancePreferences(
 			{
-				selectedWallpapers: nextSelected,
+				selectedWallpapers: nextSelectedToApply,
 				devItemTransforms: nextOverrides,
 			},
 			true,
-			{ current: chatAppearance, devPreviewSlots: {} },
+			{
+				current: chatAppearance,
+				devPreviewSlots: chatPendingEpoch === saveEpoch ? {} : devPreviewPanels,
+			},
 		);
-		chatWallpaperSaveStatus = "✅ 已保存到仓库配置";
+		chatWallpaperSaveStatus = outcome.merged
+			? "✅ 已无冲突合并并保存到仓库配置"
+			: "✅ 已保存到仓库配置";
 	} catch (err) {
 		console.error("saveChatWallpapersToRepo error:", err);
-		chatWallpaperSaveStatus = "⚠️ 保存失败，请检查控制台";
+		chatNeedsRefresh = true;
+		chatWallpaperSaveStatus =
+			"⚠️ 保存失败或状态未确认，未提交修改已保留，请先刷新最新配置核对";
 	} finally {
 		isSavingChatWallpapers = false;
-		setTimeout(() => {
-			chatWallpaperSaveStatus = "";
-		}, 3500);
+		if (!chatNeedsRefresh) {
+			clearChatSaveStatusTimer();
+			chatSaveStatusTimer = setTimeout(() => {
+				chatSaveStatusTimer = null;
+				if (!chatNeedsRefresh) chatWallpaperSaveStatus = "";
+			}, 3500);
+		}
 	}
 }
 
@@ -504,7 +662,9 @@ async function handlePickDevPanelWallpaper(slot: ChatPanelSlot, e: Event) {
 	const input = e.currentTarget as HTMLInputElement;
 	const file = input.files?.[0];
 	input.value = "";
-	if (!file?.type.startsWith("image/")) return;
+	if (isSavingChatWallpapers || !file?.type.startsWith("image/")) return;
+	chatPendingEpoch += 1;
+	pendingChatUploads = clearPendingChatUploadSlot(pendingChatUploads, slot);
 	await saveDevPanelWallpaperPreview(slot, file);
 }
 
@@ -620,8 +780,7 @@ function beginDevHuePreview() {
 }
 
 function exitDevHuePreviewWithoutRestore(restoreWallpaper = false) {
-	const wasPreviewing =
-		isDevHuePreviewActive || savedHueBeforePreview !== null;
+	const wasPreviewing = isDevHuePreviewActive || savedHueBeforePreview !== null;
 	isDevHuePreviewActive = false;
 	savedHueBeforePreview = null;
 	userPinnedSelection = false;
@@ -777,68 +936,66 @@ function nextWallpaper() {
 }
 
 async function savePresetsToProject() {
-	if (isSavingConfig) return;
+	if (isSavingConfig || isRefreshingHueBaseline) return;
 	isSavingConfig = true;
+	clearHueSaveStatusTimer();
 	saveStatusMessage = "保存中...";
 
 	try {
 		const targetHue = hue; // 严格锁定当前所调的色相，保存期间绝不接受任何外部事件篡改！
-		// 汇总所有壁纸预设（合并项目配置既有预设、用户本地预设以及当前编辑选中的色相）
-		const allPresets: Record<string, number> = {
-			...(backgroundWallpaper.wallpaperHuePresets || {}),
-			...wallpaperPresets,
-		};
 		const targetSrc =
 			selectedWallpaperSrc ||
 			activeWallpaperSrc ||
 			currentWallpaperList[0]?.src ||
 			"";
-		if (targetSrc && typeof targetHue === "number") {
-			const clean = normalizeWallpaperKey(targetSrc);
-			const filename = clean.split("/").pop() || "";
-			const nameWithoutExt = filename.replace(/\.[^.]+$/, "");
-			allPresets[nameWithoutExt] = targetHue;
-			allPresets[filename] = targetHue;
-			allPresets[clean] = targetHue;
-			saveWallpaperPresetHue(targetSrc, targetHue);
-			wallpaperPresets = getWallpaperHuePresets();
-			exitDevHuePreviewWithoutRestore(false);
-			hue = targetHue;
-			setHue(targetHue);
-		}
 
-		const controller = new AbortController();
-		const timeoutId = setTimeout(() => controller.abort(), 3000);
+		const outcome = await executeSaveWallpaperHuePresets({
+			targetSrc,
+			targetHue,
+			baseline: hueBaseline,
+			normalizeWallpaperKey,
+		});
 
-		try {
-			const res = await fetch("/api/wallpaper-hue-presets/", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ presets: allPresets }),
-				signal: controller.signal,
-			});
-			clearTimeout(timeoutId);
-			if (res.ok) {
-				const data = await res.json();
-				if (data.success) {
-					saveStatusMessage = "✅ 保存成功！已写入项目文件";
-					return;
-				}
+		if (outcome.ok) {
+			hueBaseline = {
+				version: outcome.version,
+				presets: outcome.presets,
+			};
+			hueNeedsRefresh = false;
+			if (targetSrc && typeof targetHue === "number") {
+				saveWallpaperPresetHue(targetSrc, targetHue);
+				wallpaperPresets = getWallpaperHuePresets();
+				exitDevHuePreviewWithoutRestore(false);
+				hue = targetHue;
+				setHue(targetHue);
 			}
-			saveStatusMessage = "✅ 已保存至本地缓存";
-		} catch {
-			clearTimeout(timeoutId);
-			// 本地已在上面通过 saveWallpaperPresetHue 保存生效
-			saveStatusMessage = "✅ 已保存至本地缓存（可点右侧复制）";
+			saveStatusMessage = outcome.merged
+				? "✅ 已无冲突合并并写入项目文件"
+				: "✅ 保存成功！已写入项目文件";
+			return;
 		}
+
+		if (
+			outcome.kind === "conflict" ||
+			outcome.kind === "missing-baseline" ||
+			outcome.kind === "network-or-timeout"
+		) {
+			hueNeedsRefresh = true;
+		}
+		saveStatusMessage = `⚠️ ${outcome.error}`;
 	} catch (e) {
 		console.error("Save presets error:", e);
-		saveStatusMessage = "⚠️ 保存遇到问题，请重试";
+		hueNeedsRefresh = true;
+		saveStatusMessage = "⚠️ 保存遇到问题，状态未确认，请先刷新最新配置核对";
 	} finally {
 		isSavingConfig = false;
-		setTimeout(() => {
-			saveStatusMessage = "";
-		}, 3000);
+		if (!hueNeedsRefresh) {
+			clearHueSaveStatusTimer();
+			hueSaveStatusTimer = setTimeout(() => {
+				hueSaveStatusTimer = null;
+				if (!hueNeedsRefresh) saveStatusMessage = "";
+			}, 3000);
+		}
 	}
 }
 
@@ -1418,8 +1575,20 @@ onMount(() => {
 			slot?: ChatPanelSlot | "all";
 			cleared?: boolean;
 		}>;
-		if (!ce.detail?.cleared && isChatPanelSlot(ce.detail?.slot)) {
-			activeChatBgSlot = ce.detail.slot;
+		if (!isClearingOwnCommittedPreview) {
+			if (ce.detail?.slot === "all") {
+				chatPendingEpoch += 1;
+				pendingChatUploads = createPendingChatUploadState();
+			} else if (isChatPanelSlot(ce.detail?.slot)) {
+				chatPendingEpoch += 1;
+				pendingChatUploads = clearPendingChatUploadSlot(
+					pendingChatUploads,
+					ce.detail.slot,
+				);
+				if (!ce.detail?.cleared) {
+					activeChatBgSlot = ce.detail.slot;
+				}
+			}
 		}
 		void loadDevPanelWallpaperPreviews().then((loaded) => {
 			devPreviewPanels = loaded;
@@ -1431,6 +1600,8 @@ onMount(() => {
 	};
 
 	if (isDev) {
+		void refreshDevHueBaseline(false);
+		void refreshDevChatBaseline(false);
 		void loadDevPanelWallpaperPreviews().then((loaded) => {
 			devPreviewPanels = loaded;
 			if (isChatPage && Object.keys(loaded).length > 0) {
@@ -1576,6 +1747,8 @@ onMount(() => {
 		);
 		window.removeEventListener(SITE_SETTINGS_SCOPE_EVENT, handleSettingsScope);
 		if (isDev) {
+			clearChatSaveStatusTimer();
+			clearHueSaveStatusTimer();
 			window.removeEventListener(
 				"chat-bg-preview-change",
 				handleDevBgPreviewSync,
@@ -2192,28 +2365,41 @@ $effect(() => {
 						{#if isDev}
 						<div class="space-y-1.5 pt-1.5 border-t border-black/5 dark:border-white/10">
 							<div class="flex items-center justify-between gap-2">
-								<label class="text-[11px] font-medium text-(--primary) hover:underline cursor-pointer">
+								<label class="text-[11px] font-medium text-(--primary) hover:underline cursor-pointer" class:opacity-50={isSavingChatWallpapers}>
 									<span>预览新图（{CHAT_BG_SLOT_ITEMS.find((i) => i.slot === activeChatBgSlot)?.label ?? ""}）</span>
-									<input type="file" accept="image/*" class="hidden" onchange={(e) => void handlePickDevPanelWallpaper(activeChatBgSlot, e)} />
+									<input type="file" accept="image/*" disabled={isSavingChatWallpapers} class="hidden" onchange={(e) => void handlePickDevPanelWallpaper(activeChatBgSlot, e)} />
 								</label>
 								{#if hasAnyDevPreview}
 								<button
 									type="button"
-									class="text-[10px] px-1.5 py-0.5 rounded bg-(--btn-regular-bg) text-(--btn-content) hover:text-(--primary) cursor-pointer"
-									onclick={() => void clearDevPanelWallpaperPreview()}
+									disabled={isSavingChatWallpapers}
+									class="text-[10px] px-1.5 py-0.5 rounded bg-(--btn-regular-bg) text-(--btn-content) hover:text-(--primary) cursor-pointer disabled:opacity-50"
+									onclick={() => void handleClearAllDevPreviews()}
 								>
 									清除预览
 								</button>
 								{/if}
 							</div>
-							<button
-								type="button"
-								disabled={isSavingChatWallpapers}
-								class="w-full btn-regular rounded-md py-1.5 px-2.5 text-xs font-medium text-(--primary) hover:bg-(--btn-regular-bg-hover) active:scale-95 transition-all cursor-pointer disabled:opacity-50"
-								onclick={() => void saveChatWallpapersToRepo()}
-							>
-								{isSavingChatWallpapers ? "保存中..." : "💾 保存图片与参数到仓库配置"}
-							</button>
+							<div class="flex gap-1.5">
+								<button
+									type="button"
+									disabled={isSavingChatWallpapers || isRefreshingChatBaseline}
+									class="flex-1 btn-regular rounded-md py-1.5 px-2.5 text-xs font-medium text-(--primary) hover:bg-(--btn-regular-bg-hover) active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+									onclick={() => void saveChatWallpapersToRepo()}
+								>
+									{isSavingChatWallpapers ? "保存中..." : "💾 保存图片与参数到仓库配置"}
+								</button>
+								{#if chatNeedsRefresh || !chatBaseline}
+								<button
+									type="button"
+									disabled={isRefreshingChatBaseline || isSavingChatWallpapers}
+									class="btn-regular rounded-md py-1.5 px-2 text-[11px] font-medium text-(--btn-content) hover:text-(--primary) cursor-pointer disabled:opacity-50 shrink-0"
+									onclick={() => void refreshDevChatBaseline(true)}
+								>
+									{isRefreshingChatBaseline ? "刷新中..." : "刷新最新配置"}
+								</button>
+								{/if}
+							</div>
 							{#if chatWallpaperSaveStatus}
 								<div class="text-[11px] text-center text-(--primary) font-medium">
 									{chatWallpaperSaveStatus}
@@ -2529,10 +2715,10 @@ $effect(() => {
 					<div class="flex gap-2 pt-0.5">
 						<button
 							type="button"
-							class="flex-1 btn-regular rounded-lg py-1.5 px-3 flex items-center justify-center gap-1.5 active:scale-95 transition-all text-xs font-medium cursor-pointer"
+							class="flex-1 btn-regular rounded-lg py-1.5 px-3 flex items-center justify-center gap-1.5 active:scale-95 transition-all text-xs font-medium cursor-pointer disabled:opacity-50"
 							class:bg-(--btn-regular-bg-hover)={isSavingConfig}
 							class:text-(--primary)={isSavingConfig}
-							disabled={isSavingConfig}
+							disabled={isSavingConfig || isRefreshingHueBaseline}
 							onclick={savePresetsToProject}
 						>
 							<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2554,6 +2740,16 @@ $effect(() => {
 							</svg>
 							<span>复制</span>
 						</button>
+						{#if hueNeedsRefresh || !hueBaseline}
+						<button
+							type="button"
+							disabled={isRefreshingHueBaseline || isSavingConfig}
+							class="btn-regular rounded-lg py-1.5 px-2.5 text-[11px] font-medium text-(--btn-content) hover:text-(--primary) cursor-pointer disabled:opacity-50 shrink-0"
+							onclick={() => void refreshDevHueBaseline(true)}
+						>
+							{isRefreshingHueBaseline ? "刷新中..." : "刷新最新配置"}
+						</button>
+						{/if}
 					</div>
 
 					<!-- 状态提示 -->

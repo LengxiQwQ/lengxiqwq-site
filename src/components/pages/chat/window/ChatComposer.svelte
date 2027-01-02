@@ -86,16 +86,19 @@ import {
 	buildThreadScopeKey,
 	type ChatComposerMutationSnapshot,
 	type ChatComposerScope,
+	type ComposerThreadContextSnapshot,
 	clearScopedRoomDraft,
 	createPendingAttachmentLocalId,
 	createTextDraftRevisionState,
 	hasComposerDraftContent,
 	type InflightSendBatch,
 	isComposerMutationSnapshotCurrent,
+	mergeRecoveryDraftWithExisting,
 	normalizeChatDraftOwnerKey,
 	purgeAllOwnerScopedCaches,
 	readScopedRoomDraft,
 	reconcilePostSendComposerState,
+	resolveComposerAnonymousRecoveryBanner,
 	resolveComposerScopeTransition,
 	shouldCancelInflightSendBatch,
 	syncTextDraftSignatureWithoutBump,
@@ -192,6 +195,65 @@ const isSoftKeyboardDevice = $derived(
 
 const hasPendingImage = $derived(
 	pendingImages.some((entry) => entry.attachment.type === "image"),
+);
+
+const matchingAnonymousRecovery = $derived.by(() =>
+	session.findMatchingAnonymousRecovery(
+		activeUserKey,
+		effectiveRoomId,
+		threadRootUid,
+	),
+);
+
+const fallbackActiveThreadCandidates = $derived.by<
+	ComposerThreadContextSnapshot[]
+>(() => {
+	if (isThreadMode) return [];
+	const route = session.activeThreadRoute;
+	if (!route) return [];
+	const candidates: ComposerThreadContextSnapshot[] = [];
+	const addCandidate = (uid?: string | null) => {
+		const clean = (uid || "").trim();
+		if (clean && !candidates.some((item) => item.threadRootUid === clean)) {
+			candidates.push({ roomId: route.roomId, threadRootUid: clean });
+		}
+	};
+	addCandidate(route.rootUid);
+	addCandidate(route.initialRoot?.msgUid);
+	const roomPool =
+		room.currentRoom === route.roomId
+			? room.messages
+			: (room.roomMessageCache.get(route.roomId) ?? []);
+	const matchedRoomMsg = roomPool.find(
+		(m) => m.msgUid === route.rootUid || m.matrixEventId === route.rootUid,
+	);
+	addCandidate(matchedRoomMsg?.msgUid);
+	return candidates;
+});
+
+const resolvedAnonymousRecoveryBanner = $derived.by(() =>
+	resolveComposerAnonymousRecoveryBanner({
+		activeUserKey,
+		isThreadMode,
+		centerViewMode: session.centerViewMode,
+		inspectorPlacement: session.inspectorPlacement,
+		matchingEntry: matchingAnonymousRecovery,
+		sessionEntry: session.anonymousRecoveryEntry,
+		activeThreadComposerContext: session.activeThreadComposerContext,
+		fallbackActiveThreadCandidates,
+	}),
+);
+
+const activeAnonymousRecovery = $derived(
+	resolvedAnonymousRecoveryBanner?.entry ?? null,
+);
+
+const isAnonymousRecoveryInOriginContext = $derived(
+	Boolean(resolvedAnonymousRecoveryBanner?.isOriginContext),
+);
+
+const hasExistingInputDraft = $derived(
+	inputText.trim().length > 0 || inputMentionEntities.length > 0,
 );
 
 const inputBgUrl = $derived(
@@ -1526,6 +1588,114 @@ async function handleSend() {
 	}
 }
 
+function handleDismissAnonymousRecovery(): void {
+	const entry = activeAnonymousRecovery;
+	if (
+		!entry ||
+		normalizeChatDraftOwnerKey(entry.sessionOwnerKey) !== activeUserKey
+	) {
+		return;
+	}
+	session.clearAnonymousRecoveryContext(
+		activeUserKey,
+		entry.originRoomId,
+		entry.originThreadUid,
+	);
+}
+
+function handleRestoreAnonymousRecovery(): void {
+	const entry = matchingAnonymousRecovery;
+	if (
+		!entry ||
+		normalizeChatDraftOwnerKey(entry.sessionOwnerKey) !== activeUserKey ||
+		editingMessage ||
+		!inputEl
+	) {
+		return;
+	}
+	const existingDraft = readChatComposer(inputEl);
+	const merged = mergeRecoveryDraftWithExisting(existingDraft, {
+		content: entry.content,
+		mentionEntities: entry.mentionEntities,
+	});
+	const wasPreviewingMarkdown = isPreviewingMarkdown;
+	const shouldFocus = !usesSoftKeyboard();
+	if (wasPreviewingMarkdown) {
+		isPreviewingMarkdown = false;
+	}
+	setInputDraft(merged.draft, {
+		shouldFocus: shouldFocus && !wasPreviewingMarkdown,
+	});
+	if (wasPreviewingMarkdown && shouldFocus) {
+		void tick().then(() => {
+			focusInput(true);
+		});
+	}
+	session.clearAnonymousRecoveryContext(
+		activeUserKey,
+		entry.originRoomId,
+		entry.originThreadUid,
+	);
+	const draftSourceLabel = activeUserKey ? "登录前" : "切换频道前";
+	session.showNotice(
+		merged.mode === "append"
+			? `已将${draftSourceLabel}草稿追加到输入框末尾`
+			: `已恢复${draftSourceLabel}未发送草稿`,
+		"success",
+	);
+}
+
+async function handleCopyAnonymousRecovery(): Promise<void> {
+	const entry = activeAnonymousRecovery;
+	if (
+		!entry ||
+		normalizeChatDraftOwnerKey(entry.sessionOwnerKey) !== activeUserKey
+	) {
+		return;
+	}
+	const draftSourceLabel = activeUserKey ? "登录前" : "切换频道前";
+	const text = entry.content;
+	try {
+		if (
+			typeof navigator !== "undefined" &&
+			navigator.clipboard &&
+			typeof navigator.clipboard.writeText === "function"
+		) {
+			await navigator.clipboard.writeText(text);
+			session.showNotice(`已复制${draftSourceLabel}草稿文字`, "success");
+			return;
+		}
+	} catch {
+		// 降级尝试 execCommand 或展示可读提示
+	}
+	let copied = false;
+	if (typeof document !== "undefined") {
+		const textarea = document.createElement("textarea");
+		textarea.value = text;
+		textarea.setAttribute("readonly", "true");
+		textarea.style.position = "fixed";
+		textarea.style.opacity = "0";
+		textarea.style.pointerEvents = "none";
+		document.body.appendChild(textarea);
+		try {
+			textarea.select();
+			copied = document.execCommand("copy");
+		} catch {
+			copied = false;
+		} finally {
+			textarea.remove();
+		}
+	}
+	if (copied) {
+		session.showNotice(`已复制${draftSourceLabel}草稿文字`, "success");
+	} else {
+		session.showNotice(
+			"剪贴板不可用，请切回原频道恢复草稿或手动复制",
+			"warning",
+		);
+	}
+}
+
 function handleShareBlogContent(payload: string) {
 	if (!session.currentUser) {
 		session.openAuthModal();
@@ -1797,6 +1967,9 @@ $effect(() => {
 
 	if (action.kind === "initial-load") {
 		untrack(() => {
+			if (action.scope.ownerKey) {
+				session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
+			}
 			loadScopeDraft(
 				action.scope.ownerKey,
 				action.scope.roomId,
@@ -1808,6 +1981,7 @@ $effect(() => {
 
 	if (action.kind === "login-preserve-and-claim") {
 		untrack(() => {
+			session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
 			if (isEditingNow) return;
 			if (action.scope.threadUid) {
 				syncCurrentRoomAttachmentsCache(
@@ -1834,6 +2008,7 @@ $effect(() => {
 
 	if (action.kind === "login-load-saved") {
 		untrack(() => {
+			session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
 			loadScopeDraft(
 				action.scope.ownerKey,
 				action.scope.roomId,
@@ -1845,6 +2020,20 @@ $effect(() => {
 
 	if (action.kind === "login-switch-scope") {
 		untrack(() => {
+			session.claimAnonymousRecoveryForOwner(action.nextScope.ownerKey);
+			if (
+				!isEditingNow &&
+				!hadEditingInScope &&
+				liveDraft.content.trim().length > 0
+			) {
+				session.stashAnonymousRecovery({
+					content: liveDraft.content,
+					mentionEntities: liveDraft.mentionEntities,
+					originRoomId: action.prevScope.roomId,
+					originThreadUid: action.prevScope.threadUid,
+					sessionOwnerKey: action.nextScope.ownerKey,
+				});
+			}
 			composerEpoch += 1;
 			sendUploadSeq += 1;
 			inflightSendBatch = null;
@@ -1956,6 +2145,18 @@ $effect(() => {
 						);
 					}
 				}
+			} else if (
+				!isEditingNow &&
+				!hadEditingInScope &&
+				liveDraft.content.trim().length > 0
+			) {
+				session.stashAnonymousRecovery({
+					content: liveDraft.content,
+					mentionEntities: liveDraft.mentionEntities,
+					originRoomId: action.prevScope.roomId,
+					originThreadUid: action.prevScope.threadUid,
+					sessionOwnerKey: "",
+				});
 			}
 
 			if (isEditingNow) {
@@ -1973,6 +2174,17 @@ $effect(() => {
 			}
 		});
 	}
+});
+
+$effect(() => {
+	if (!isThreadMode) return;
+	const roomId = effectiveRoomId;
+	const rootUid = threadRootUid;
+	if (!roomId || !rootUid) return;
+	return session.registerActiveThreadComposerContext({
+		roomId,
+		threadRootUid: rootUid,
+	});
 });
 
 $effect(() => {
@@ -2016,6 +2228,28 @@ onMount(() => {
 	const spriteImg = new Image();
 	spriteImg.src = LOTTIE_SPRITE_URL;
 	return () => {
+		if (
+			isThreadMode &&
+			lastComposerScope !== null &&
+			!lastComposerScope.ownerKey &&
+			!activeUserKey &&
+			!session.isDisposed &&
+			!editingMessage &&
+			!hadEditingInScope
+		) {
+			const unmountDraft = inputEl
+				? readChatComposer(inputEl)
+				: { content: inputText, mentionEntities: inputMentionEntities };
+			if (unmountDraft.content.trim().length > 0) {
+				session.stashAnonymousRecovery({
+					content: unmountDraft.content,
+					mentionEntities: unmountDraft.mentionEntities,
+					originRoomId: lastComposerScope.roomId,
+					originThreadUid: lastComposerScope.threadUid,
+					sessionOwnerKey: "",
+				});
+			}
+		}
 		composerEpoch += 1;
 		sendUploadSeq += 1;
 		inflightSendBatch = null;
@@ -2271,6 +2505,56 @@ onMount(() => {
 
   <!-- 统一一体化毛玻璃输入卡片 -->
   <div class="chat-composer">
+    {#if activeAnonymousRecovery && normalizeChatDraftOwnerKey(activeAnonymousRecovery.sessionOwnerKey) === activeUserKey}
+      {@const originRoomLabel = room.getRoomDisplayName(activeAnonymousRecovery.originRoomId)}
+      {@const recoveryScopeHint = activeAnonymousRecovery.originThreadUid
+        ? `#${originRoomLabel} 原线程`
+        : `#${originRoomLabel}`}
+      {@const recoveryPrefix = activeUserKey ? "登录前" : "切换频道前"}
+      <div
+        class="chat-reply-bar flex-wrap gap-y-1.5"
+        role="status"
+        aria-live="polite"
+        data-chat-anonymous-recovery="true"
+      >
+        <div class="chat-reply-bar-main">
+          <span class="chat-reply-bar-label">
+            {#if isAnonymousRecoveryInOriginContext}
+              {recoveryPrefix}留有未发送草稿
+            {:else}
+              {recoveryPrefix}在原频道（{recoveryScopeHint}）留有未发送草稿
+            {/if}
+          </span>
+          <span class="chat-reply-bar-text">{activeAnonymousRecovery.content}</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          {#if isAnonymousRecoveryInOriginContext && !editingMessage}
+            <button
+              type="button"
+              class="px-2 py-0.5 rounded-md border-none bg-[var(--skin-accent)] text-[var(--skin-on-accent)] text-[11px] font-semibold cursor-pointer"
+              onclick={handleRestoreAnonymousRecovery}
+            >
+              {hasExistingInputDraft ? "追加到末尾" : "恢复到输入框"}
+            </button>
+          {/if}
+          <button
+            type="button"
+            class="px-2 py-0.5 rounded-md border border-[var(--chat-divider-color)] bg-[var(--btn-regular-bg)] text-[var(--deep-text)] text-[11px] font-medium cursor-pointer"
+            onclick={() => void handleCopyAnonymousRecovery()}
+          >
+            复制原文字
+          </button>
+          <button
+            type="button"
+            class="px-2 py-0.5 rounded-md border-none bg-transparent text-[var(--chat-meta-color)] hover:text-[var(--deep-text)] text-[11px] cursor-pointer"
+            onclick={handleDismissAnonymousRecovery}
+          >
+            忽略
+          </button>
+        </div>
+      </div>
+    {/if}
+
     {#if editingMessage}
       <div class="chat-reply-bar">
         <div class="chat-reply-bar-main">

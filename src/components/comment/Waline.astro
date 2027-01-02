@@ -711,8 +711,12 @@ const config = {
         const preview = excerpt ? " · " + Array.from(excerpt.slice(0, 128)).slice(0, 48).join("") : "";
         const label = "回复 @" + nick;
         const link = current || document.createElement("a");
-        if (current?.hash === "#" + parent.id && current.textContent === label + preview) continue;
+        if (current?.hash === "#" + parent.id && current.textContent === label + preview) {
+          if (!current.hasAttribute("data-no-swup")) current.setAttribute("data-no-swup", "");
+          continue;
+        }
         link.className = "wl-reply-context";
+        link.setAttribute("data-no-swup", "");
         link.href = "#" + parent.id;
         if (!current) link.addEventListener("click", jumpToReplyTarget);
         const author = document.createElement("strong");
@@ -726,8 +730,39 @@ const config = {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
           event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      const hash = event.currentTarget.hash;
-      if (location.hash !== hash) history.pushState(history.state, "", hash);
+      // R-C05-B2A-HIST-R2 P1-2：Swup 4.9.2 不检查 defaultPrevented，确保同页回复锚点具备 data-no-swup 防止冒泡被 Swup 劫持
+      const anchor = event.currentTarget;
+      if (anchor && typeof anchor.setAttribute === "function" && !anchor.hasAttribute("data-no-swup")) {
+        anchor.setAttribute("data-no-swup", "");
+      }
+      const hash = anchor.hash;
+      if (location.hash !== hash) {
+        if (typeof window.__lengxiPushCommittedHash === "function") {
+          const currentPageInstanceId =
+            typeof window.__lengxiGetCurrentPageInstanceId === "function"
+              ? window.__lengxiGetCurrentPageInstanceId()
+              : undefined;
+          window.__lengxiPushCommittedHash(
+            hash,
+            typeof currentPageInstanceId === "number"
+              ? { expectedPageInstanceId: currentPageInstanceId }
+              : undefined,
+          );
+        } else {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.hash = hash;
+          const rawState = history.state;
+          let nextState = rawState;
+          if (rawState && typeof rawState === "object" && !Array.isArray(rawState) &&
+              (rawState.source === "swup" || "url" in rawState)) {
+            const nextIndex = typeof rawState.index === "number" ? rawState.index + 1 : undefined;
+            nextState = Object.assign({}, rawState, {
+              url: nextUrl.pathname + nextUrl.search + nextUrl.hash,
+            }, typeof nextIndex === "number" ? { index: nextIndex } : {});
+          }
+          history.pushState(nextState, "", nextUrl.toString());
+        }
+      }
       scrollToHashTarget(hash.slice(1));
     }
 
@@ -1029,7 +1064,6 @@ const config = {
 
     let walineIdlePreloadTimer = null;
     let walineIdleCallbackId = null;
-    let walineTokenConsumePromise = null;
 
     function getWalineTokenFromUrl() {
       try {
@@ -1040,20 +1074,89 @@ const config = {
       }
     }
 
-    async function consumeUrlWalineToken() {
-      const urlToken = getWalineTokenFromUrl();
-      if (!urlToken) return;
-      if (walineTokenConsumePromise) {
-        return walineTokenConsumePromise;
+    function stripUrlWalineToken(urlToken, tokenPageInstanceId) {
+      try {
+        if (typeof window.__lengxiReplaceCommittedUrl === "function") {
+          // P1-3：协调器存在时严格服从其守卫（若因切页/未提交窗口返回 false，绝不越权裸改新页 URL）
+          return Boolean(
+            window.__lengxiReplaceCommittedUrl(
+              (u) => {
+                if ((u.searchParams.get("token") || "").trim() === urlToken) {
+                  u.searchParams.delete("token");
+                }
+              },
+              {
+                expectedPageInstanceId: tokenPageInstanceId,
+                allowSearchDriftForSensitiveParamStrip: true,
+              },
+            ),
+          );
+        } else {
+          // 无 Swup 宿主的独立嵌入页兜底：仅当当前 URL 仍携同一 urlToken 时安全浅拷贝清理
+          const cleanUrl = new URL(window.location.href);
+          if (
+            (cleanUrl.searchParams.get("token") || "").trim() === urlToken
+          ) {
+            cleanUrl.searchParams.delete("token");
+            const rawState = window.history.state;
+            let nextState = rawState;
+            if (
+              rawState &&
+              typeof rawState === "object" &&
+              !Array.isArray(rawState) &&
+              (rawState.source === "swup" || "url" in rawState)
+            ) {
+              nextState = Object.assign({}, rawState, {
+                url: cleanUrl.pathname + cleanUrl.search + cleanUrl.hash,
+              });
+            }
+            window.history.replaceState(nextState, "", cleanUrl.toString());
+            return true;
+          }
+          return false;
+        }
+      } catch (_) {
+        return false;
       }
+    }
+
+    function consumeUrlWalineToken() {
+      const tokenPageInstanceId =
+        typeof window.__lengxiGetCurrentPageInstanceId === "function"
+          ? window.__lengxiGetCurrentPageInstanceId()
+          : undefined;
+      // E-5 + P1-2：先跨闭包校验本页在途 Promise，再读取 URL ?token=，防止同步预剥离后二次并发调用跳过 await 提前以游客态初始化
+      if (
+        window.__walineTokenConsumePromise &&
+        window.__walineTokenConsumePageId === tokenPageInstanceId
+      ) {
+        return window.__walineTokenConsumePromise;
+      }
+
+      const urlToken = getWalineTokenFromUrl();
+      if (!urlToken) return Promise.resolve();
 
       const serverURL =
         config && config.serverURL
           ? String(config.serverURL).replace(/\/+$/, "")
           : "";
-      if (!serverURL) return;
+      if (!serverURL) return Promise.resolve();
 
-      walineTokenConsumePromise = (async () => {
+      // R05-06：在首个异步网络等待前同步清理原历史项的 ?token=，避免等待期间新增同页锚点将敏感参数固化进前一条历史记录
+      let tokenStripped = stripUrlWalineToken(urlToken, tokenPageInstanceId);
+      if (!tokenStripped) {
+        window.__walinePendingStripToken = {
+          token: urlToken,
+          pageInstanceId: tokenPageInstanceId,
+          markStripped: () => {
+            tokenStripped = true;
+          },
+        };
+      }
+
+      let currentPromise = null;
+      let settled = false;
+      currentPromise = (async () => {
         try {
           const resp = await fetch(`${serverURL}/api/token`, {
             headers: { Authorization: `Bearer ${urlToken}` },
@@ -1115,24 +1218,40 @@ const config = {
         } catch (err) {
           console.warn("[Waline] Failed to consume URL token:", err);
         } finally {
-          try {
-            const cleanUrl = new URL(window.location.href);
-            cleanUrl.searchParams.delete("token");
-            window.history.replaceState(
-              null,
-              "",
-              cleanUrl.pathname +
-                (cleanUrl.searchParams.toString()
-                  ? `?${cleanUrl.searchParams.toString()}`
-                  : "") +
-                cleanUrl.hash,
-            );
-          } catch (_) {}
-          walineTokenConsumePromise = null;
+          settled = true;
+          if (!tokenStripped) {
+            if (stripUrlWalineToken(urlToken, tokenPageInstanceId)) {
+              tokenStripped = true;
+            }
+          }
+          // R-C05-B2A-HIST-R2 P1-1：若因 Swup 未提交窗口尚未剥离且仍处同页同 token，
+          // 保留 __walinePendingStripToken 交由 lengxi:swup-visit-rollback 补清（若切页成功则由 onContentReplace 清零）
+          const stillPendingOnSamePage =
+            !tokenStripped &&
+            (typeof window.__lengxiGetCurrentPageInstanceId !== "function" ||
+              window.__lengxiGetCurrentPageInstanceId() === tokenPageInstanceId) &&
+            getWalineTokenFromUrl() === urlToken;
+          if (
+            !stillPendingOnSamePage &&
+            window.__walinePendingStripToken &&
+            window.__walinePendingStripToken.token === urlToken &&
+            window.__walinePendingStripToken.pageInstanceId === tokenPageInstanceId
+          ) {
+            window.__walinePendingStripToken = null;
+          }
+          if (window.__walineTokenConsumePromise === currentPromise) {
+            window.__walineTokenConsumePromise = null;
+            window.__walineTokenConsumePageId = undefined;
+          }
         }
       })();
+      // P1-1：若 fetch 同步抛错使 finally 在右侧赋值前已执行，严禁再将已兑现 Promise 写入全局槽位造成永久锁死
+      if (!settled) {
+        window.__walineTokenConsumePromise = currentPromise;
+        window.__walineTokenConsumePageId = tokenPageInstanceId;
+      }
 
-      return walineTokenConsumePromise;
+      return currentPromise;
     }
 
     function cancelIdlePreload() {
@@ -1650,6 +1769,9 @@ const config = {
       // 容器真实替换后、@swup/scripts-plugin(priority: 0) 重跑新页脚本之前完成旧实例清理，杜绝跨页竞态与新页 DOM 误伤
       const onContentReplace = () => {
         nextWalineLoadGen();
+        window.__walineTokenConsumePromise = null;
+        window.__walineTokenConsumePageId = undefined;
+        window.__walinePendingStripToken = null;
         if (refreshDebounceTimer) {
           clearTimeout(refreshDebounceTimer);
           refreshDebounceTimer = null;
@@ -1680,6 +1802,28 @@ const config = {
       // 若旧页在闲时预载阶段发起跳转且该跳转中止/失败，仅重挂安全的闲时/滚动预载，
       // 绝不读取投机 window.location.hash / ?token 或污染 sessionStorage["waline-target-comment"]
       window.addEventListener("lengxi:swup-visit-rollback", () => {
+        const pendingStrip = window.__walinePendingStripToken;
+        if (pendingStrip) {
+          queueMicrotask(() => {
+            if (window.__walinePendingStripToken !== pendingStrip) return;
+            if (
+              stripUrlWalineToken(
+                pendingStrip.token,
+                pendingStrip.pageInstanceId,
+              )
+            ) {
+              pendingStrip.markStripped();
+              window.__walinePendingStripToken = null;
+            } else if (
+              (typeof window.__lengxiGetCurrentPageInstanceId === "function" &&
+                window.__lengxiGetCurrentPageInstanceId() !==
+                  pendingStrip.pageInstanceId) ||
+              getWalineTokenFromUrl() !== pendingStrip.token
+            ) {
+              window.__walinePendingStripToken = null;
+            }
+          });
+        }
         (window.__scheduleWalineIdlePreload || scheduleIdlePreloadOnly)(true);
       });
 

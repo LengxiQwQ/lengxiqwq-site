@@ -5,6 +5,12 @@
  */
 
 import { onMount } from "svelte";
+import {
+	getCommittedPathname,
+	getCurrentPageInstanceId,
+	isSwupVisitUncommitted,
+	pushCommittedPageHash,
+} from "@/core/selectionStore";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import type { CommentConfig } from "@/types/commentConfig";
@@ -89,6 +95,9 @@ function getCommentHref(entry: RecentCommentEntry): string {
 // 点击跳转拦截，支持同页面直接平滑滚动与跨页面定位保障
 function handleCommentClick(e: MouseEvent, entry: RecentCommentEntry) {
 	if (typeof window === "undefined") return;
+	if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+		return;
+	}
 
 	// 存入 sessionStorage 供跨页跳转后精准平滑下滑与极光高亮（双重保险）
 	try {
@@ -102,18 +111,33 @@ function handleCommentClick(e: MouseEvent, entry: RecentCommentEntry) {
 	} catch {}
 	const cleanTarget = decodedTarget.replace(/\/+$/, "") || "/";
 
-	let decodedCurrent = window.location.pathname;
+	let decodedCurrent = getCommittedPathname();
 	try {
-		decodedCurrent = decodeURIComponent(window.location.pathname);
+		decodedCurrent = decodeURIComponent(decodedCurrent);
 	} catch {}
 	const currentPath = decodedCurrent.replace(/\/+$/, "") || "/";
 
-	if (cleanTarget === currentPath) {
-		// 同一页面内点击：更新地址栏 hash 但阻止浏览器原生生硬瞬移，转由平滑下滑与高亮接管
+	if (!isSwupVisitUncommitted() && cleanTarget === currentPath) {
+		// 同一页面内点击：更新地址栏 hash，阻止浏览器原生瞬移与 Swup 4.9.2 冒泡接管
+		// （Swup 4.9.2 不检查 defaultPrevented，仅认 [data-no-swup]；同步临时标记并在微任务恢复，
+		// 既允许向 document 冒泡关闭外部浮层，又不影响后续跨页 SPA 跳转）
 		e.preventDefault();
+		const anchor = e.currentTarget as HTMLAnchorElement | null;
+		if (
+			anchor &&
+			typeof anchor.setAttribute === "function" &&
+			!anchor.hasAttribute("data-no-swup")
+		) {
+			anchor.setAttribute("data-no-swup", "");
+			queueMicrotask(() => {
+				anchor.removeAttribute("data-no-swup");
+			});
+		}
 		const newHash = `#${entry.id}`;
 		if (window.location.hash !== newHash) {
-			window.history.pushState(null, "", newHash);
+			pushCommittedPageHash(newHash, {
+				expectedPageInstanceId: getCurrentPageInstanceId(),
+			});
 		}
 
 		// 调用平滑下滑与极光高亮

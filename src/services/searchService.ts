@@ -70,23 +70,26 @@ export const SITE_SEARCH_QUICK_ROUTES: readonly QuickRouteEntry[] = [
 
 let cachedRemotePosts: SitePostSummary[] | null = null;
 let inflightRemotePosts: Promise<SitePostSummary[]> | null = null;
+const remotePostsFetchGuard: StaleRequestGuard = createStaleRequestGuard();
 
 export function getCachedPostSearchIndex(): SitePostSummary[] | null {
 	return cachedRemotePosts;
 }
 
 export function clearPostSearchIndexCache(): void {
+	remotePostsFetchGuard.invalidate();
 	cachedRemotePosts = null;
 	inflightRemotePosts = null;
 }
 
-/** 公共文章元数据索引拉取器（跨组件共享单例缓存 + 并发去重 + 超时保护） */
+/** 公共文章元数据索引拉取器（跨组件共享单例缓存 + 并发去重 + 超时保护 + 过期序号守卫） */
 export async function fetchPostSearchIndex(
 	forceRetry = false,
 ): Promise<SitePostSummary[]> {
 	if (!forceRetry && cachedRemotePosts) return cachedRemotePosts;
 	if (!forceRetry && inflightRemotePosts) return inflightRemotePosts;
 
+	const fetchToken = remotePostsFetchGuard.nextToken();
 	const req = fetch("/api/allPostMeta.json", {
 		signal: AbortSignal.timeout(6000),
 	})
@@ -119,7 +122,9 @@ export async function fetchPostSearchIndex(
 					password: Boolean(item.password),
 				}),
 			);
-			cachedRemotePosts = mapped;
+			if (remotePostsFetchGuard.isCurrent(fetchToken)) {
+				cachedRemotePosts = mapped;
+			}
 			if (inflightRemotePosts === req) {
 				inflightRemotePosts = null;
 			}
@@ -223,6 +228,107 @@ export function querySiteMetadataSearch(input: {
 		}));
 
 	return [...matchedProjects, ...matchedPosts, ...matchedRoutes];
+}
+
+export interface SearchModalKeydownEventLike {
+	key: string;
+	defaultPrevented?: boolean;
+	isComposing?: boolean;
+	keyCode?: number;
+	metaKey?: boolean;
+	ctrlKey?: boolean;
+	shiftKey?: boolean;
+	altKey?: boolean;
+}
+
+export interface SearchModalKeydownContext {
+	open: boolean;
+	hasBlockingModal: boolean;
+	isTopModal?: boolean;
+	targetIsInput: boolean;
+	targetInList: boolean;
+	resultsLength: number;
+	activeIndex: number;
+}
+
+export type SearchModalKeydownAction =
+	| { kind: "ignore" }
+	| { kind: "passthrough" }
+	| { kind: "close" }
+	| { kind: "trap-tab" }
+	| { kind: "move-active"; nextIndex: number; focusResult: boolean }
+	| { kind: "navigate-active"; index: number };
+
+/**
+ * 纯决策函数：统一裁决全站搜索弹窗的键盘交互（闭合 K09 + K10 栈顶仲裁）：
+ * - defaultPrevented / IME 组合 / 上层阻塞模态 / 非栈顶模态一律 "ignore"；
+ * - Escape / Tab 交由当前栈顶模态处理；
+ * - ArrowDown / ArrowUp 仅在搜索输入框或结果列表内生效，焦点在列表时指示同步移动 DOM 焦点；
+ * - Enter 严苛守卫：携带修饰键或焦点位于按钮/链接/非搜索输入框一律 "passthrough"，绝不劫持原生激活与 Swup 委托。
+ */
+export function resolveSearchModalKeydownAction(
+	event: SearchModalKeydownEventLike,
+	context: SearchModalKeydownContext,
+): SearchModalKeydownAction {
+	if (
+		!context.open ||
+		event.defaultPrevented ||
+		event.isComposing ||
+		event.keyCode === 229 ||
+		context.hasBlockingModal ||
+		context.isTopModal === false
+	) {
+		return { kind: "ignore" };
+	}
+
+	if (event.key === "Escape") {
+		return { kind: "close" };
+	}
+
+	if (event.key === "Tab") {
+		return { kind: "trap-tab" };
+	}
+
+	if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+		if (event.metaKey || event.ctrlKey || event.altKey) {
+			return { kind: "passthrough" };
+		}
+		if (
+			(!context.targetIsInput && !context.targetInList) ||
+			context.resultsLength <= 0
+		) {
+			return { kind: "passthrough" };
+		}
+		const safeActive =
+			context.activeIndex >= 0 && context.activeIndex < context.resultsLength
+				? context.activeIndex
+				: 0;
+		const nextIndex =
+			event.key === "ArrowDown"
+				? (safeActive + 1) % context.resultsLength
+				: (safeActive - 1 + context.resultsLength) % context.resultsLength;
+		return {
+			kind: "move-active",
+			nextIndex,
+			focusResult: context.targetInList,
+		};
+	}
+
+	if (event.key === "Enter") {
+		const hasModifier = Boolean(
+			event.metaKey || event.ctrlKey || event.shiftKey || event.altKey,
+		);
+		if (hasModifier || !context.targetIsInput || context.resultsLength <= 0) {
+			return { kind: "passthrough" };
+		}
+		const safeIndex =
+			context.activeIndex >= 0 && context.activeIndex < context.resultsLength
+				? context.activeIndex
+				: 0;
+		return { kind: "navigate-active", index: safeIndex };
+	}
+
+	return { kind: "passthrough" };
 }
 
 export interface StaleRequestGuard {

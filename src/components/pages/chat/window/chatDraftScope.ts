@@ -1,4 +1,4 @@
-import type { ChatDraft } from "../chatMentions";
+import { type ChatDraft, mentionRanges } from "../chatMentions";
 import type { ChatMentionEntity } from "../chatTypes";
 
 export interface ChatDraftStorageLike {
@@ -694,4 +694,389 @@ export function resolveThreadReplyScopeTransition(
 		return { kind: "logout-clear", prevOwnerKey };
 	}
 	return { kind: "switch-clear-and-restore", prevOwnerKey };
+}
+
+export interface AnonymousCrossScopeRecoveryEntry {
+	content: string;
+	mentionEntities: ChatMentionEntity[];
+	originRoomId: string;
+	originThreadUid: string;
+	sessionOwnerKey: string;
+	stashedAt: number;
+}
+
+export type AnonymousCrossScopeRecoveryInput = Omit<
+	AnonymousCrossScopeRecoveryEntry,
+	"stashedAt"
+> & {
+	stashedAt?: number;
+};
+
+export interface AnonymousRecoveryStore {
+	stash(
+		entry: AnonymousCrossScopeRecoveryInput,
+	): AnonymousCrossScopeRecoveryEntry | null;
+	getForSession(ownerKey: string): AnonymousCrossScopeRecoveryEntry | null;
+	findMatchingContext(
+		ownerKey: string,
+		roomId: string,
+		threadUid?: string,
+	): AnonymousCrossScopeRecoveryEntry | null;
+	claimAnonymousEntriesForOwner(nextOwnerKey: string): number;
+	clearContext(ownerKey: string, roomId: string, threadUid?: string): boolean;
+	clearForOwner(ownerKey: string): boolean;
+	clearAll(): boolean;
+	readonly size: number;
+}
+
+export interface MergeRecoveryDraftResult {
+	mode: "restore" | "append";
+	draft: ChatDraft;
+}
+
+export interface ComposerThreadContextSnapshot {
+	roomId: string;
+	threadRootUid: string;
+}
+
+export interface ResolveComposerAnonymousRecoveryBannerInput {
+	activeUserKey: string;
+	isThreadMode: boolean;
+	centerViewMode: "chat" | "stats";
+	inspectorPlacement: "none" | "split" | "center" | "modal";
+	matchingEntry: AnonymousCrossScopeRecoveryEntry | null;
+	sessionEntry: AnonymousCrossScopeRecoveryEntry | null;
+	activeThreadComposerContext?: ComposerThreadContextSnapshot | null;
+	fallbackActiveThreadCandidates?: readonly ComposerThreadContextSnapshot[];
+}
+
+export interface ResolvedComposerAnonymousRecoveryBanner {
+	entry: AnonymousCrossScopeRecoveryEntry;
+	isOriginContext: boolean;
+}
+
+function sanitizeDraftMentionEntities(
+	content: string,
+	entities: readonly ChatMentionEntity[],
+): ChatMentionEntity[] {
+	const text = typeof content === "string" ? content : "";
+	return mentionRanges(text, entities).map((entity) => ({
+		offset: entity.offset,
+		length: entity.length,
+		userKey: entity.userKey,
+	}));
+}
+
+function cloneAnonymousRecoveryEntry(
+	entry: AnonymousCrossScopeRecoveryEntry,
+): AnonymousCrossScopeRecoveryEntry {
+	return {
+		...entry,
+		mentionEntities: sanitizeDraftMentionEntities(
+			entry.content,
+			entry.mentionEntities,
+		),
+	};
+}
+
+function buildAnonymousRecoveryContextKey(
+	ownerKey: string,
+	roomId: string,
+	threadUid = "",
+): string | null {
+	const normalizedOwner = normalizeChatDraftOwnerKey(ownerKey);
+	const normalizedRoom = (roomId || "").trim();
+	const normalizedThread = (threadUid || "").trim();
+	if (!normalizedRoom) return null;
+	return JSON.stringify([normalizedOwner, normalizedRoom, normalizedThread]);
+}
+
+interface StoredAnonymousRecoveryRecord {
+	entry: AnonymousCrossScopeRecoveryEntry;
+	seq: number;
+}
+
+function isStoredRecoveryRecordNewer(
+	candidate: StoredAnonymousRecoveryRecord,
+	baseline: StoredAnonymousRecoveryRecord,
+): boolean {
+	if (candidate.entry.stashedAt !== baseline.entry.stashedAt) {
+		return candidate.entry.stashedAt > baseline.entry.stashedAt;
+	}
+	return candidate.seq > baseline.seq;
+}
+
+/**
+ * 纯内存短期匿名跨房/跨线程草稿恢复槽（严禁触碰 localStorage / sessionStorage）：
+ * - 支持当前页面匿名会话槽位（sessionOwnerKey === ""）与已登录账号槽位，按
+ *   (sessionOwnerKey, originRoomId, originThreadUid) 严格隔离，绝不跨账号、跨房或跨线程泄露；
+ * - 仅保存未提交文字与经 mentionRanges 合法裁剪的 @mention 实体，绝不携带附件；
+ * - 首登时通过 claimAnonymousEntriesForOwner 将 "" 槽认领迁移至首个登录账号；
+ * - 随 ChatSessionStore 生灭，登出、切号时同时清空原账号与 "" 未认领槽，离页销毁时立即清零。
+ */
+export function createAnonymousRecoveryStore(): AnonymousRecoveryStore {
+	const entries = new Map<string, StoredAnonymousRecoveryRecord>();
+	let mutationSeq = 0;
+
+	return {
+		stash(
+			input: AnonymousCrossScopeRecoveryInput,
+		): AnonymousCrossScopeRecoveryEntry | null {
+			const normalizedOwner = normalizeChatDraftOwnerKey(input.sessionOwnerKey);
+			const normalizedRoom = (input.originRoomId || "").trim();
+			const normalizedThread = (input.originThreadUid || "").trim();
+			if (!normalizedRoom || !input.content.trim()) {
+				return null;
+			}
+			const key = buildAnonymousRecoveryContextKey(
+				normalizedOwner,
+				normalizedRoom,
+				normalizedThread,
+			);
+			if (!key) return null;
+			mutationSeq += 1;
+			const stored: AnonymousCrossScopeRecoveryEntry = {
+				content: input.content,
+				mentionEntities: sanitizeDraftMentionEntities(
+					input.content,
+					input.mentionEntities,
+				),
+				originRoomId: normalizedRoom,
+				originThreadUid: normalizedThread,
+				sessionOwnerKey: normalizedOwner,
+				stashedAt:
+					typeof input.stashedAt === "number" &&
+					Number.isFinite(input.stashedAt)
+						? input.stashedAt
+						: Date.now(),
+			};
+			// 先删后写保持最新暂存位于 Map 尾部，并配合 (stashedAt, seq) 稳定按最近更新排序
+			entries.delete(key);
+			entries.set(key, { entry: stored, seq: mutationSeq });
+			return cloneAnonymousRecoveryEntry(stored);
+		},
+
+		getForSession(ownerKey: string): AnonymousCrossScopeRecoveryEntry | null {
+			const normalizedOwner = normalizeChatDraftOwnerKey(ownerKey);
+			let latest: StoredAnonymousRecoveryRecord | null = null;
+			for (const record of entries.values()) {
+				if (record.entry.sessionOwnerKey !== normalizedOwner) continue;
+				if (!latest || isStoredRecoveryRecordNewer(record, latest)) {
+					latest = record;
+				}
+			}
+			return latest ? cloneAnonymousRecoveryEntry(latest.entry) : null;
+		},
+
+		findMatchingContext(
+			ownerKey: string,
+			roomId: string,
+			threadUid = "",
+		): AnonymousCrossScopeRecoveryEntry | null {
+			const normalizedOwner = normalizeChatDraftOwnerKey(ownerKey);
+			const normalizedRoom = (roomId || "").trim();
+			const normalizedThread = (threadUid || "").trim();
+			const key = buildAnonymousRecoveryContextKey(
+				normalizedOwner,
+				normalizedRoom,
+				normalizedThread,
+			);
+			if (!key) return null;
+			const record = entries.get(key);
+			if (
+				!record ||
+				record.entry.sessionOwnerKey !== normalizedOwner ||
+				record.entry.originRoomId !== normalizedRoom ||
+				record.entry.originThreadUid !== normalizedThread
+			) {
+				return null;
+			}
+			return cloneAnonymousRecoveryEntry(record.entry);
+		},
+
+		claimAnonymousEntriesForOwner(nextOwnerKey: string): number {
+			const normalizedNextOwner = normalizeChatDraftOwnerKey(nextOwnerKey);
+			if (!normalizedNextOwner) return 0;
+			let claimedCount = 0;
+			for (const [key, record] of Array.from(entries.entries())) {
+				if (record.entry.sessionOwnerKey !== "") continue;
+				entries.delete(key);
+				const targetKey = buildAnonymousRecoveryContextKey(
+					normalizedNextOwner,
+					record.entry.originRoomId,
+					record.entry.originThreadUid,
+				);
+				if (!targetKey) continue;
+				const existing = entries.get(targetKey);
+				if (existing && isStoredRecoveryRecordNewer(existing, record)) {
+					continue;
+				}
+				const migratedEntry: AnonymousCrossScopeRecoveryEntry = {
+					...cloneAnonymousRecoveryEntry(record.entry),
+					sessionOwnerKey: normalizedNextOwner,
+				};
+				entries.delete(targetKey);
+				entries.set(targetKey, { entry: migratedEntry, seq: record.seq });
+				claimedCount += 1;
+			}
+			return claimedCount;
+		},
+
+		clearContext(ownerKey: string, roomId: string, threadUid = ""): boolean {
+			const key = buildAnonymousRecoveryContextKey(ownerKey, roomId, threadUid);
+			if (!key) return false;
+			return entries.delete(key);
+		},
+
+		clearForOwner(ownerKey: string): boolean {
+			const normalizedOwner = normalizeChatDraftOwnerKey(ownerKey);
+			let removed = 0;
+			for (const [key, record] of Array.from(entries.entries())) {
+				if (
+					record.entry.sessionOwnerKey === normalizedOwner ||
+					record.entry.sessionOwnerKey === ""
+				) {
+					entries.delete(key);
+					removed += 1;
+				}
+			}
+			return removed > 0;
+		},
+
+		clearAll(): boolean {
+			if (entries.size === 0) return false;
+			entries.clear();
+			return true;
+		},
+
+		get size(): number {
+			return entries.size;
+		},
+	};
+}
+
+/**
+ * 将暂存的匿名恢复草稿合并回原房间/原线程输入框（闭合 K06 + D-5 + P2-1）：
+ * - 先对现有草稿与恢复草稿分别执行 mentionRanges 合法边界裁剪与去重叠，杜绝越界/负偏移实体污染；
+ * - 原输入框为空时直接整段恢复（mode: "restore"）；
+ * - 原输入框已有内容时以 "\n" 追加至末尾（mode: "append"），并将恢复稿中全部合法 @mention 实体的
+ *   offset 精确平移 +(existingDraft.content.length + 1)，绝不覆盖已有稿且胶囊零错位。
+ */
+export function mergeRecoveryDraftWithExisting(
+	existingDraft: ChatDraft,
+	recoveredDraft: ChatDraft,
+): MergeRecoveryDraftResult {
+	const existingContent =
+		typeof existingDraft.content === "string" ? existingDraft.content : "";
+	const recoveredContent =
+		typeof recoveredDraft.content === "string" ? recoveredDraft.content : "";
+	const existingEntities = sanitizeDraftMentionEntities(
+		existingContent,
+		existingDraft.mentionEntities,
+	);
+	const recoveredEntities = sanitizeDraftMentionEntities(
+		recoveredContent,
+		recoveredDraft.mentionEntities,
+	);
+	const isExistingEmpty =
+		!existingContent.trim() && existingEntities.length === 0;
+	if (isExistingEmpty) {
+		return {
+			mode: "restore",
+			draft: {
+				content: recoveredContent,
+				mentionEntities: recoveredEntities,
+			},
+		};
+	}
+	const offsetShift = existingContent.length + 1;
+	const shiftedRecoveredEntities = recoveredEntities.map((entity) => ({
+		...entity,
+		offset: entity.offset + offsetShift,
+	}));
+	return {
+		mode: "append",
+		draft: {
+			content: `${existingContent}\n${recoveredContent}`,
+			mentionEntities: [...existingEntities, ...shiftedRecoveredEntities],
+		},
+	};
+}
+
+/**
+ * 唯一裁决单个 ChatComposer 实例应否展示匿名跨房/跨线程恢复条（闭合 R-C04-B2B-B P1-1、R05-05 与 B2B-B-R2 P2-1）：
+ * - 同步支持匿名会话槽位（activeUserKey === "" 仅匹配 sessionOwnerKey === ""）与已登录账号槽位；
+ * - 保证任意布局象限（none / split / center / modal × chat / stats）在至少有一个输入框可见时，
+ *   全屏严格仅渲染 1 条恢复提示条（零重复、零漏渲染、零隐藏 DOM 残留 role="status"）；
+ * - 分栏下仅当 !activeThreadComposerContext（首帧未挂载）时降级匹配 fallbackActiveThreadCandidates，
+ *   彻底消除反向 Matrix `$eventId` 别名导致的 0 条提示条竞态。
+ */
+export function resolveComposerAnonymousRecoveryBanner(
+	input: ResolveComposerAnonymousRecoveryBannerInput,
+): ResolvedComposerAnonymousRecoveryBanner | null {
+	const ownerKey = normalizeChatDraftOwnerKey(input.activeUserKey);
+
+	const validMatching =
+		input.matchingEntry &&
+		normalizeChatDraftOwnerKey(input.matchingEntry.sessionOwnerKey) === ownerKey
+			? input.matchingEntry
+			: null;
+	const validSession =
+		input.sessionEntry &&
+		normalizeChatDraftOwnerKey(input.sessionEntry.sessionOwnerKey) === ownerKey
+			? input.sessionEntry
+			: null;
+
+	const isMainComposerVisible =
+		input.centerViewMode === "chat" &&
+		input.inspectorPlacement !== "center" &&
+		input.inspectorPlacement !== "modal";
+
+	if (input.isThreadMode) {
+		if (validMatching) {
+			return { entry: validMatching, isOriginContext: true };
+		}
+		if (!validSession) return null;
+		// 只要主输入框可见，非原上下文提示统一归主输入框承载（闭合路径 A 与路径 B）
+		if (isMainComposerVisible) return null;
+		return { entry: validSession, isOriginContext: false };
+	}
+
+	// 主输入框在 stats / center 侧栏 / modal 线程遮蔽时处于隐藏或背景态，交由可见线程输入框承接
+	if (!isMainComposerVisible) return null;
+	if (validMatching) {
+		return { entry: validMatching, isOriginContext: true };
+	}
+	if (!validSession) return null;
+
+	// 分栏下若可见线程输入框正匹配该暂存的原上下文，由线程侧独家展示；
+	// 仅在首帧尚未注册 activeThreadComposerContext 时降级使用 fallbackActiveThreadCandidates，
+	// 避免已挂载线程的规范 msgUid 与旧 Matrix $eventId 别名反向失配时双方同时返回 null（B2B-B-R2 P2-1）。
+	if (input.inspectorPlacement === "split" && validSession.originThreadUid) {
+		const matchesThreadContext = (
+			ctx: ComposerThreadContextSnapshot | null | undefined,
+		): boolean =>
+			Boolean(
+				ctx &&
+					(ctx.roomId || "").trim() === validSession.originRoomId &&
+					(ctx.threadRootUid || "").trim() === validSession.originThreadUid,
+			);
+		const hasActiveThreadContext = Boolean(
+			input.activeThreadComposerContext &&
+				(input.activeThreadComposerContext.roomId || "").trim() &&
+				(input.activeThreadComposerContext.threadRootUid || "").trim(),
+		);
+		const threadOwnsOrigin = hasActiveThreadContext
+			? matchesThreadContext(input.activeThreadComposerContext)
+			: Boolean(
+					input.fallbackActiveThreadCandidates?.some((candidate) =>
+						matchesThreadContext(candidate),
+					),
+				);
+		if (threadOwnsOrigin) {
+			return null;
+		}
+	}
+
+	return { entry: validSession, isOriginContext: false };
 }

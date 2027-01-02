@@ -1,3 +1,4 @@
+import { replaceCommittedPageUrl } from "@/core/selectionStore";
 import type {
 	InterconnectSite,
 	InterconnectSiteConfig,
@@ -25,6 +26,16 @@ import type {
 } from "../chatTypes";
 import { readInitialCachedUser, resolveInitialAuth } from "../services/auth";
 import { getOrCreateVisitorId } from "../services/format";
+import {
+	type AnonymousCrossScopeRecoveryEntry,
+	type AnonymousCrossScopeRecoveryInput,
+	type ComposerThreadContextSnapshot,
+	createAnonymousRecoveryStore,
+	normalizeChatDraftOwnerKey,
+	registerOwnerScopedCleanup,
+} from "../window/chatDraftScope";
+
+export type ChatThreadComposerContext = ComposerThreadContextSnapshot;
 
 export type StatsDisplayMode = "center" | "modal";
 export type ThreadDisplayMode = "panel" | "modal";
@@ -325,6 +336,133 @@ export class ChatSessionStore {
 	private externalPlaylistSeq = 0;
 	private pushCooldownTimer: ReturnType<typeof setTimeout> | undefined =
 		undefined;
+	private readonly anonymousRecoveryStore = createAnonymousRecoveryStore();
+	private anonymousRecoveryRevision: number = $state(0);
+	private unregisterAnonymousRecoveryCleanup: (() => void) | null = null;
+	private activeThreadComposerToken: symbol | null = null;
+	private _isDisposed = false;
+	activeThreadComposerContext: ChatThreadComposerContext | null =
+		$state.raw(null);
+
+	private _anonymousRecoveryEntry: AnonymousCrossScopeRecoveryEntry | null =
+		$derived.by(() => {
+			void this.anonymousRecoveryRevision;
+			const ownerKey = normalizeChatDraftOwnerKey(this.currentUser?.userKey);
+			const entry = this.anonymousRecoveryStore.getForSession(ownerKey);
+			if (!entry) return null;
+			return normalizeChatDraftOwnerKey(entry.sessionOwnerKey) === ownerKey
+				? entry
+				: null;
+		});
+
+	constructor() {
+		this.unregisterAnonymousRecoveryCleanup = registerOwnerScopedCleanup(
+			(ownerKey) => {
+				this.clearAnonymousRecoveryForOwner(ownerKey);
+			},
+		);
+	}
+
+	registerActiveThreadComposerContext(
+		context: ChatThreadComposerContext,
+	): () => void {
+		const roomId = (context.roomId || "").trim();
+		const threadRootUid = (context.threadRootUid || "").trim();
+		if (!roomId || !threadRootUid) {
+			return () => {};
+		}
+		const token = Symbol("chat-thread-composer");
+		this.activeThreadComposerToken = token;
+		this.activeThreadComposerContext = { roomId, threadRootUid };
+		return () => {
+			if (this.activeThreadComposerToken === token) {
+				this.activeThreadComposerToken = null;
+				this.activeThreadComposerContext = null;
+			}
+		};
+	}
+
+	get isDisposed(): boolean {
+		return this._isDisposed;
+	}
+
+	get anonymousRecoveryEntry(): AnonymousCrossScopeRecoveryEntry | null {
+		return this._anonymousRecoveryEntry;
+	}
+
+	stashAnonymousRecovery(
+		entry: AnonymousCrossScopeRecoveryInput,
+	): AnonymousCrossScopeRecoveryEntry | null {
+		if (this._isDisposed) return null;
+		const stashed = this.anonymousRecoveryStore.stash(entry);
+		if (stashed) {
+			this.anonymousRecoveryRevision += 1;
+		}
+		return stashed;
+	}
+
+	claimAnonymousRecoveryForOwner(ownerKey: string): number {
+		if (this._isDisposed) return 0;
+		const prevSize = this.anonymousRecoveryStore.size;
+		const claimed =
+			this.anonymousRecoveryStore.claimAnonymousEntriesForOwner(ownerKey);
+		if (claimed > 0 || this.anonymousRecoveryStore.size !== prevSize) {
+			this.anonymousRecoveryRevision += 1;
+		}
+		return claimed;
+	}
+
+	getAnonymousRecoveryForSession(
+		ownerKey: string,
+	): AnonymousCrossScopeRecoveryEntry | null {
+		void this.anonymousRecoveryRevision;
+		return this.anonymousRecoveryStore.getForSession(ownerKey);
+	}
+
+	findMatchingAnonymousRecovery(
+		ownerKey: string,
+		roomId: string,
+		threadUid = "",
+	): AnonymousCrossScopeRecoveryEntry | null {
+		void this.anonymousRecoveryRevision;
+		return this.anonymousRecoveryStore.findMatchingContext(
+			ownerKey,
+			roomId,
+			threadUid,
+		);
+	}
+
+	clearAnonymousRecoveryContext(
+		ownerKey: string,
+		roomId: string,
+		threadUid = "",
+	): boolean {
+		const cleared = this.anonymousRecoveryStore.clearContext(
+			ownerKey,
+			roomId,
+			threadUid,
+		);
+		if (cleared) {
+			this.anonymousRecoveryRevision += 1;
+		}
+		return cleared;
+	}
+
+	clearAnonymousRecoveryForOwner(ownerKey: string): boolean {
+		const cleared = this.anonymousRecoveryStore.clearForOwner(ownerKey);
+		if (cleared) {
+			this.anonymousRecoveryRevision += 1;
+		}
+		return cleared;
+	}
+
+	clearAllAnonymousRecovery(): boolean {
+		const cleared = this.anonymousRecoveryStore.clearAll();
+		if (cleared) {
+			this.anonymousRecoveryRevision += 1;
+		}
+		return cleared;
+	}
 
 	get isEffectiveFocused(): boolean {
 		return this.isWindowFocused && !this.isIdleAway;
@@ -829,13 +967,12 @@ export class ChatSessionStore {
 
 	clearTargetMessage(): void {
 		this.targetMessageUid = "";
-		if (typeof window !== "undefined") {
-			const url = new URL(window.location.href);
-			if (url.searchParams.has("msg")) {
-				url.searchParams.delete("msg");
-				window.history.replaceState({}, "", url.toString());
-			}
-		}
+		if (typeof window === "undefined") return;
+		const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
+		if (normalizedPath !== "/chat") return;
+		replaceCommittedPageUrl((url) => {
+			url.searchParams.delete("msg");
+		});
 	}
 
 	private updatePushCooldown(): void {
@@ -1128,11 +1265,17 @@ export class ChatSessionStore {
 	}
 
 	dispose(): void {
+		this._isDisposed = true;
 		if (this.noticeTimer !== null) {
 			window.clearTimeout(this.noticeTimer);
 			this.noticeTimer = null;
 		}
 		clearTimeout(this.pushCooldownTimer);
+		this.activeThreadComposerToken = null;
+		this.activeThreadComposerContext = null;
+		this.unregisterAnonymousRecoveryCleanup?.();
+		this.unregisterAnonymousRecoveryCleanup = null;
+		this.clearAllAnonymousRecovery();
 	}
 }
 

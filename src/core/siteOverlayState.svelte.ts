@@ -2,10 +2,11 @@ import {
 	createScrollLockCoordinator,
 	type OverlayLockHandle,
 	type ScrollLockCoordinator,
+	type ScrollLockHandleInfo,
 } from "./overlayCoordinator";
 import { isRealBrowserRuntime } from "./selectionStore";
 
-export type { OverlayLockHandle, ScrollLockCoordinator };
+export type { OverlayLockHandle, ScrollLockCoordinator, ScrollLockHandleInfo };
 
 export interface SiteOverlayState {
 	searchOpen: boolean;
@@ -42,19 +43,117 @@ export const siteOverlayState: SiteOverlayState = getOrCreateOverlayState();
 interface OverlayRuntimeHandles {
 	toastTimer: ReturnType<typeof setTimeout> | null;
 	scrollCoordinator: ScrollLockCoordinator;
+	ownsInlineOverflow: boolean;
+	savedInlineOverflow: string;
+	savedInlineOverflowPriority: string;
+	savedInlineOverflowX: string;
+	savedInlineOverflowXPriority: string;
+	savedInlineOverflowY: string;
+	savedInlineOverflowYPriority: string;
 }
 
-const GLOBAL_OVERLAY_HANDLES_KEY = Symbol.for("lengxi.siteOverlayHandles.v2");
+const GLOBAL_OVERLAY_HANDLES_KEY = Symbol.for("lengxi.siteOverlayHandles.v3");
 
-function applyDocumentScrollLock(locked: boolean): void {
-	if (typeof document === "undefined") return;
-	document.documentElement.style.overflow = locked ? "hidden" : "";
+function createOverlayRuntimeHandles(): OverlayRuntimeHandles {
+	const handles: OverlayRuntimeHandles = {
+		toastTimer: null,
+		ownsInlineOverflow: false,
+		savedInlineOverflow: "",
+		savedInlineOverflowPriority: "",
+		savedInlineOverflowX: "",
+		savedInlineOverflowXPriority: "",
+		savedInlineOverflowY: "",
+		savedInlineOverflowYPriority: "",
+		scrollCoordinator: null as unknown as ScrollLockCoordinator,
+	};
+
+	const applyDocumentScrollLock = (locked: boolean): void => {
+		if (typeof document === "undefined") return;
+		const style = document.documentElement?.style;
+		if (!style) return;
+		const hasCssPropApi =
+			typeof style.getPropertyValue === "function" &&
+			typeof style.setProperty === "function" &&
+			typeof style.removeProperty === "function";
+		const getPrio = (prop: string): string =>
+			typeof style.getPropertyPriority === "function"
+				? style.getPropertyPriority(prop)
+				: "";
+
+		if (locked) {
+			if (!handles.ownsInlineOverflow) {
+				const currentOverflow = hasCssPropApi
+					? style.getPropertyValue("overflow")
+					: (style.overflow ?? "");
+				// R-C05-B2C P2-2：若外部已将 overflow 设为 hidden（含 !important），不抢占所有权也不覆写优先级，
+				// 防止外部先释放后协调器晚释放误将 hidden 回写造成永久锁滚
+				if (currentOverflow.trim().toLowerCase() === "hidden") {
+					return;
+				}
+				handles.savedInlineOverflow = currentOverflow;
+				handles.savedInlineOverflowPriority = getPrio("overflow");
+				if (hasCssPropApi && !currentOverflow) {
+					handles.savedInlineOverflowX = style.getPropertyValue("overflow-x");
+					handles.savedInlineOverflowXPriority = getPrio("overflow-x");
+					handles.savedInlineOverflowY = style.getPropertyValue("overflow-y");
+					handles.savedInlineOverflowYPriority = getPrio("overflow-y");
+				} else {
+					handles.savedInlineOverflowX = "";
+					handles.savedInlineOverflowXPriority = "";
+					handles.savedInlineOverflowY = "";
+					handles.savedInlineOverflowYPriority = "";
+				}
+				handles.ownsInlineOverflow = true;
+			}
+			if (hasCssPropApi) {
+				style.setProperty("overflow", "hidden");
+			} else {
+				style.overflow = "hidden";
+			}
+			return;
+		}
+
+		// R05 2C / E-7 + R-C05-B2C P2-2：仅还原由本协调器取得的内联 overflow（含 priority 与单轴 overflow-x/y）
+		if (!handles.ownsInlineOverflow) return;
+		const prevValue = handles.savedInlineOverflow;
+		const prevPriority = handles.savedInlineOverflowPriority;
+		const prevX = handles.savedInlineOverflowX;
+		const prevXPrio = handles.savedInlineOverflowXPriority;
+		const prevY = handles.savedInlineOverflowY;
+		const prevYPrio = handles.savedInlineOverflowYPriority;
+		handles.ownsInlineOverflow = false;
+		handles.savedInlineOverflow = "";
+		handles.savedInlineOverflowPriority = "";
+		handles.savedInlineOverflowX = "";
+		handles.savedInlineOverflowXPriority = "";
+		handles.savedInlineOverflowY = "";
+		handles.savedInlineOverflowYPriority = "";
+
+		if (hasCssPropApi) {
+			if (prevValue) {
+				style.setProperty("overflow", prevValue, prevPriority);
+			} else {
+				style.removeProperty("overflow");
+				if (prevX) {
+					style.setProperty("overflow-x", prevX, prevXPrio);
+				}
+				if (prevY) {
+					style.setProperty("overflow-y", prevY, prevYPrio);
+				}
+			}
+		} else {
+			style.overflow = prevValue;
+		}
+	};
+
+	handles.scrollCoordinator = createScrollLockCoordinator(
+		applyDocumentScrollLock,
+	);
+	return handles;
 }
 
-const localOverlayHandles: OverlayRuntimeHandles = {
-	toastTimer: null,
-	scrollCoordinator: createScrollLockCoordinator(applyDocumentScrollLock),
-};
+const localOverlayHandles: OverlayRuntimeHandles =
+	createOverlayRuntimeHandles();
 
 function getOverlayHandles(): OverlayRuntimeHandles {
 	if (isRealBrowserRuntime()) {
@@ -63,10 +162,7 @@ function getOverlayHandles(): OverlayRuntimeHandles {
 			OverlayRuntimeHandles | undefined
 		>;
 		if (!g[GLOBAL_OVERLAY_HANDLES_KEY]) {
-			g[GLOBAL_OVERLAY_HANDLES_KEY] = {
-				toastTimer: null,
-				scrollCoordinator: createScrollLockCoordinator(applyDocumentScrollLock),
-			};
+			g[GLOBAL_OVERLAY_HANDLES_KEY] = createOverlayRuntimeHandles();
 		}
 		return g[GLOBAL_OVERLAY_HANDLES_KEY];
 	}
@@ -117,6 +213,7 @@ export function toggleSiteOverlaySearch(): boolean {
  */
 export function acquireDocumentScrollLockHandle(
 	owner = "site-overlay",
+	panelEl: HTMLElement | null = null,
 ): OverlayLockHandle {
 	if (typeof document === "undefined") {
 		let released = false;
@@ -133,14 +230,25 @@ export function acquireDocumentScrollLockHandle(
 			},
 		};
 	}
-	return getOverlayHandles().scrollCoordinator.acquireHandle(owner);
+	return getOverlayHandles().scrollCoordinator.acquireHandle(owner, panelEl);
 }
 
-export function acquireDocumentScrollLock(owner = "site-overlay"): () => void {
-	const handle = acquireDocumentScrollLockHandle(owner);
+export function acquireDocumentScrollLock(
+	owner = "site-overlay",
+	panelEl: HTMLElement | null = null,
+): () => void {
+	const handle = acquireDocumentScrollLockHandle(owner, panelEl);
 	return () => {
 		handle.release();
 	};
+}
+
+export function reclaimDisconnectedDocumentScrollLocks(
+	predicate?: (info: ScrollLockHandleInfo) => boolean,
+): number {
+	return getOverlayHandles().scrollCoordinator.reclaimDisconnectedHandles(
+		predicate,
+	);
 }
 
 export function getDocumentScrollLockCount(): number {
@@ -149,7 +257,4 @@ export function getDocumentScrollLockCount(): number {
 
 export function resetDocumentScrollLocks(): void {
 	getOverlayHandles().scrollCoordinator.reset();
-	if (typeof document !== "undefined") {
-		document.documentElement.style.overflow = "";
-	}
 }

@@ -2,7 +2,7 @@
 import { onMount } from "svelte";
 import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
 import { getCommittedPathname } from "@/core/selectionStore";
-import { siteActions } from "@/core/siteActions";
+import { getSiteChromeInertCount, siteActions } from "@/core/siteActions";
 import { isDevThemesEnabledInBrowser } from "@/themes/dev/runtimeRegistry";
 import {
 	DEFAULT_HOME_THEME,
@@ -66,14 +66,15 @@ const buttonFaces = $derived(
 );
 
 function portalOnMobile(node: HTMLDivElement) {
-	let portaled = false;
+	let portalTarget: HTMLElement | null = null;
 	if (typeof window !== "undefined" && window.innerWidth <= 640) {
-		document.body.appendChild(node);
-		portaled = true;
+		portalTarget =
+			document.getElementById("site-overlay-layer") ?? document.body;
+		portalTarget.appendChild(node);
 	}
 	return {
 		destroy() {
-			if (portaled && node.parentNode === document.body) {
+			if (portalTarget && node.parentNode === portalTarget) {
 				node.remove();
 			}
 		},
@@ -198,6 +199,7 @@ onMount(() => {
 			e.defaultPrevented ||
 			e.isComposing ||
 			hasActiveBlockingModal(document) ||
+			getSiteChromeInertCount() > 0 ||
 			isSearchOverlayOpen()
 		) {
 			return;

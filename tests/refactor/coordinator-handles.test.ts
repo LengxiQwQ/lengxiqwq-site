@@ -12,6 +12,7 @@ import {
 	createInertRefCounter,
 	createScrollLockCoordinator,
 	hasActiveBlockingModal,
+	registerHostBlockingModalDetector,
 } from "../../src/core/overlayCoordinator";
 import {
 	getNavigationDrawerHandler,
@@ -1205,14 +1206,16 @@ describe("Batch C2B-1: Independent Idempotent Overlay Handles, Drawer Handler & 
 			}) as unknown as Document;
 
 		assert.equal(hasActiveBlockingModal(makeDoc({})), false);
+		// R05 2C / E-7: pure core overlayCoordinator has ZERO built-in knowledge of #chat-modal-layer until host registers detector
 		assert.equal(
 			hasActiveBlockingModal(
 				makeDoc({
 					'#chat-modal-layer [role="dialog"], [data-chat-modal-open="true"], [data-chat-modal-active="true"], .fancybox__container': true,
 				}),
 			),
-			true,
+			false,
 		);
+		// Native web-platform dialog:modal / dialog[open] still work without host detector
 		assert.equal(
 			hasActiveBlockingModal(makeDoc({ "dialog:modal": true })),
 			true,
@@ -1220,6 +1223,31 @@ describe("Batch C2B-1: Independent Idempotent Overlay Handles, Drawer Handler & 
 		assert.equal(
 			hasActiveBlockingModal(makeDoc({ "dialog[open]": true }, true)),
 			true,
+		);
+
+		// Register host detector -> chat modal & fancybox detected, and identity-checked unregister never clobbers newer detector
+		const chatSelector =
+			'#chat-modal-layer [role="dialog"], [data-chat-modal-open="true"], [data-chat-modal-active="true"], .fancybox__container';
+		const unregFirst = registerHostBlockingModalDetector((doc) =>
+			Boolean(doc.querySelector(chatSelector)),
+		);
+		assert.equal(
+			hasActiveBlockingModal(makeDoc({ [chatSelector]: true })),
+			true,
+		);
+		const unregSecond = registerHostBlockingModalDetector((doc) =>
+			Boolean(doc.querySelector(chatSelector)),
+		);
+		unregFirst();
+		assert.equal(
+			hasActiveBlockingModal(makeDoc({ [chatSelector]: true })),
+			true,
+			"stale unregFirst must not clear newer host detector",
+		);
+		unregSecond();
+		assert.equal(
+			hasActiveBlockingModal(makeDoc({ [chatSelector]: true })),
+			false,
 		);
 	});
 
@@ -1339,5 +1367,241 @@ describe("Batch C2B-1: Independent Idempotent Overlay Handles, Drawer Handler & 
 			false,
 			"immersive-reading must NOT force-exit on theme family switch",
 		);
+		assert.equal(
+			adapterSrc.includes(
+				"registerHostBlockingModalDetector(detectHostBlockingModal);",
+			),
+			true,
+			"R05 2C: siteHostAdapter must register detectHostBlockingModal with overlayCoordinator",
+		);
+	});
+
+	it("R05 2C / E-7 + P2-5: siteOverlayState preserves pre-existing inline overflow (incl. !important and mock DOM fallback) across acquire, release, and resetDocumentScrollLocks", async () => {
+		const overlayStateMod = await import(
+			"../../src/core/siteOverlayState.svelte.ts"
+		);
+		const g = globalThis as Record<string, unknown>;
+		const origDoc = g.document;
+		const origWin = g.window;
+		try {
+			// 1. Full CSSStyleDeclaration API with pre-existing `overflow: clip !important`
+			let overflowVal = "clip";
+			let overflowPrio = "important";
+			const cssStyle = {
+				get overflow() {
+					return overflowVal;
+				},
+				set overflow(v: string) {
+					overflowVal = v;
+					overflowPrio = "";
+				},
+				getPropertyValue: (prop: string) =>
+					prop === "overflow" ? overflowVal : "",
+				getPropertyPriority: (prop: string) =>
+					prop === "overflow" ? overflowPrio : "",
+				setProperty: (prop: string, val: string, prio = "") => {
+					if (prop === "overflow") {
+						overflowVal = val;
+						overflowPrio = prio;
+					}
+				},
+				removeProperty: (prop: string) => {
+					if (prop === "overflow") {
+						overflowVal = "";
+						overflowPrio = "";
+					}
+					return "";
+				},
+			};
+			delete g.window;
+			g.document = { documentElement: { style: cssStyle } };
+
+			// Reset when coordinator holds NO locks must NEVER wipe pre-existing inline overflow
+			overlayStateMod.resetDocumentScrollLocks();
+			assert.equal(overflowVal, "clip");
+			assert.equal(overflowPrio, "important");
+
+			// Acquire two overlapping locks -> sets hidden; release both -> restores exact `clip !important`
+			const h1 = overlayStateMod.acquireDocumentScrollLockHandle("search");
+			const h2 = overlayStateMod.acquireDocumentScrollLockHandle("chat-modal");
+			assert.equal(overflowVal, "hidden");
+			h1.release();
+			assert.equal(overflowVal, "hidden");
+			h2.release();
+			assert.equal(overflowVal, "clip");
+			assert.equal(overflowPrio, "important");
+
+			// Acquire then resetDocumentScrollLocks -> ALSO restores exact `clip !important` (never clears to "")
+			overlayStateMod.acquireDocumentScrollLockHandle("drawer");
+			assert.equal(overflowVal, "hidden");
+			overlayStateMod.resetDocumentScrollLocks();
+			assert.equal(overflowVal, "clip");
+			assert.equal(overflowPrio, "important");
+
+			// 2. P2-5: Lightweight mock DOM without getPropertyValue / setProperty falls back cleanly to style.overflow
+			const mockStyle = { overflow: "auto" };
+			g.document = { documentElement: { style: mockStyle } };
+			const hMock = overlayStateMod.acquireDocumentScrollLockHandle("mock");
+			assert.equal(mockStyle.overflow, "hidden");
+			hMock.release();
+			assert.equal(mockStyle.overflow, "auto");
+
+			// 3. R-C05-B2C P2-2: external `overflow: hidden !important` out-of-order release MUST NOT be overwritten or re-locked
+			let extVal = "hidden";
+			let extPrio = "important";
+			let extX = "";
+			let extXPrio = "";
+			let extY = "";
+			let extYPrio = "";
+			const fullAxisStyle = {
+				get overflow() {
+					return extVal;
+				},
+				set overflow(v: string) {
+					extVal = v;
+					extPrio = "";
+				},
+				getPropertyValue: (prop: string) => {
+					if (prop === "overflow") return extVal;
+					if (prop === "overflow-x") return extX;
+					if (prop === "overflow-y") return extY;
+					return "";
+				},
+				getPropertyPriority: (prop: string) => {
+					if (prop === "overflow") return extPrio;
+					if (prop === "overflow-x") return extXPrio;
+					if (prop === "overflow-y") return extYPrio;
+					return "";
+				},
+				setProperty: (prop: string, val: string, prio = "") => {
+					if (prop === "overflow") {
+						extVal = val;
+						extPrio = prio;
+						extX = val;
+						extXPrio = prio;
+						extY = val;
+						extYPrio = prio;
+					} else if (prop === "overflow-x") {
+						extX = val;
+						extXPrio = prio;
+						extVal = extX === extY && extXPrio === extYPrio ? extX : "";
+						extPrio = extVal ? extXPrio : "";
+					} else if (prop === "overflow-y") {
+						extY = val;
+						extYPrio = prio;
+						extVal = extX === extY && extXPrio === extYPrio ? extX : "";
+						extPrio = extVal ? extYPrio : "";
+					}
+				},
+				removeProperty: (prop: string) => {
+					if (prop === "overflow") {
+						extVal = "";
+						extPrio = "";
+						extX = "";
+						extXPrio = "";
+						extY = "";
+						extYPrio = "";
+					}
+					return "";
+				},
+			};
+			g.document = { documentElement: { style: fullAxisStyle } };
+			const hExt = overlayStateMod.acquireDocumentScrollLockHandle("search");
+			assert.equal(extVal, "hidden");
+			assert.equal(
+				extPrio,
+				"important",
+				"P2-2: coordinator must not strip external !important when overflow is already hidden",
+			);
+			// External releases first while coordinator is still locked
+			fullAxisStyle.removeProperty("overflow");
+			assert.equal(extVal, "");
+			// Coordinator releases second -> must NOT write hidden back!
+			hExt.release();
+			assert.equal(
+				extVal,
+				"",
+				"P2-2: coordinator release must not permanently re-lock scroll after external release",
+			);
+
+			// Single-axis `overflow-x: hidden !important` (overflow shorthand is "") preserved across lock/release
+			fullAxisStyle.setProperty("overflow-x", "hidden", "important");
+			assert.equal(fullAxisStyle.getPropertyValue("overflow"), "");
+			const hAxis = overlayStateMod.acquireDocumentScrollLockHandle("drawer");
+			assert.equal(fullAxisStyle.getPropertyValue("overflow"), "hidden");
+			hAxis.release();
+			assert.equal(fullAxisStyle.getPropertyValue("overflow-x"), "hidden");
+			assert.equal(
+				fullAxisStyle.getPropertyPriority("overflow-x"),
+				"important",
+			);
+			assert.equal(fullAxisStyle.getPropertyValue("overflow-y"), "");
+		} finally {
+			if (origDoc !== undefined) g.document = origDoc;
+			else delete g.document;
+			if (origWin !== undefined) g.window = origWin;
+			else delete g.window;
+		}
+	});
+
+	it("R-C05-B2C P1-1 & P2-1: hasActiveBlockingModal isolates throwing host detector and falls back to dialog:modal; registerHostBlockingModalDetector uses per-registration one-shot tokens", async () => {
+		const { hasActiveBlockingModal, registerHostBlockingModalDetector } =
+			await import("../../src/core/overlayCoordinator.ts");
+
+		// P1-1: throwing detector must NOT throw and MUST still detect native dialog:modal / dialog[open]
+		const unregThrow = registerHostBlockingModalDetector(() => {
+			throw new Error("boom from detector");
+		});
+		try {
+			const modalDoc = {
+				querySelector: (sel: string) => (sel === "dialog:modal" ? {} : null),
+			} as unknown as Document;
+			assert.equal(
+				hasActiveBlockingModal(modalDoc),
+				true,
+				"P1-1: throwing host detector must degrade safely to native dialog:modal check",
+			);
+			const fallbackDoc = {
+				querySelector: (sel: string) => {
+					if (sel === "dialog:modal") throw new Error("unsupported :modal");
+					return sel === "dialog[open]" ? {} : null;
+				},
+			} as unknown as Document;
+			assert.equal(hasActiveBlockingModal(fallbackDoc), true);
+			const brokenDoc = {
+				querySelector: () => {
+					throw new Error("broken doc");
+				},
+			} as unknown as Document;
+			assert.equal(hasActiveBlockingModal(brokenDoc), false);
+		} finally {
+			unregThrow();
+		}
+
+		// P2-1: double unregister and overlapping re-register with IDENTICAL function reference must NEVER wipe newer registration
+		const singletonDetector = (doc: Document) =>
+			Boolean(doc.querySelector("#chat-modal-layer"));
+		const chatDoc = {
+			querySelector: (sel: string) => (sel === "#chat-modal-layer" ? {} : null),
+		} as unknown as Document;
+
+		const u1 = registerHostBlockingModalDetector(singletonDetector);
+		u1();
+		const u2 = registerHostBlockingModalDetector(singletonDetector);
+		u1(); // stale second call of u1 MUST be a no-op
+		assert.equal(
+			hasActiveBlockingModal(chatDoc),
+			true,
+			"P2-1: repeated call to already-cleaned unregister closure must not wipe re-registered detector",
+		);
+		const u3 = registerHostBlockingModalDetector(singletonDetector);
+		u2(); // stale overlapping u2 MUST not wipe newer u3 even with same fn reference!
+		assert.equal(
+			hasActiveBlockingModal(chatDoc),
+			true,
+			"P2-1: stale overlapping unregister with identical fn reference must not wipe newer registration",
+		);
+		u3();
+		assert.equal(hasActiveBlockingModal(chatDoc), false);
 	});
 });

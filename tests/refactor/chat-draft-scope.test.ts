@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import vm from "node:vm";
+import { compileModule } from "svelte/compiler";
+import * as svelteClient from "svelte/internal/client";
 import ts from "typescript";
 import {
 	getDefaultChatAppearance,
@@ -11,6 +13,7 @@ import {
 	saveChatAppearanceSettings,
 	setStoredMusicNoticesEnabled,
 } from "../../src/components/pages/chat/chatAppearance";
+import { mentionRanges } from "../../src/components/pages/chat/chatMentions";
 import {
 	DEFAULT_CHAT_LAYOUT_PRESET,
 	DEFAULT_CHAT_THEME_PRESET,
@@ -32,12 +35,14 @@ import {
 	type ChatDraftStorageLike,
 	classifyAccountTransition,
 	clearScopedRoomDraft,
+	createAnonymousRecoveryStore,
 	createPendingAttachmentLocalId,
 	createScopedAttachmentCache,
 	createTextDraftRevisionState,
 	hasComposerDraftContent,
 	type InflightSendBatch,
 	isComposerMutationSnapshotCurrent,
+	mergeRecoveryDraftWithExisting,
 	normalizeChatDraftOwnerKey,
 	type PendingAttachmentEntry,
 	purgeAllOwnerScopedCaches,
@@ -45,6 +50,7 @@ import {
 	readScopedRoomDraft,
 	reconcilePostSendComposerState,
 	registerOwnerScopedCleanup,
+	resolveComposerAnonymousRecoveryBanner,
 	resolveComposerScopeTransition,
 	resolveThreadReplyScopeTransition,
 	shouldCancelInflightSendBatch,
@@ -53,6 +59,7 @@ import {
 	validateInflightSendBatch,
 	writeScopedRoomDraft,
 } from "../../src/components/pages/chat/window/chatDraftScope";
+import { replaceCommittedPageUrl } from "../../src/core/selectionStore";
 import { resetSessionStorageFallback } from "../../src/utils/setting-utils";
 
 const ROOT_DIR = path.resolve(import.meta.dirname, "../..");
@@ -2577,6 +2584,2194 @@ describe("Codex R03 F05/F06 & C-5: In-Flight Send Batch Reconciliation, Edit See
 				threadSrc.includes("resolveThreadReplyScopeTransition(") &&
 				threadSrc.includes("lastThreadScope"),
 			"ChatThreadView.svelte must pass { isEditingSeed: true } and guard first-login reply claim with lastThreadScope.",
+		);
+	});
+
+	it("K06 + D-5: in-memory anonymous cross-scope recovery preserves text & shifted @mentions without touching localStorage, isolates accounts/rooms/threads, and unregisters cleanup on ChatSessionStore.dispose()", () => {
+		const loadChatSessionStore = () => {
+			const relPath = "src/components/pages/chat/stores/chatSession.svelte.ts";
+			const raw = fs.readFileSync(path.join(ROOT_DIR, relPath), "utf8");
+			const esmJs = ts.transpileModule(raw, {
+				compilerOptions: {
+					target: ts.ScriptTarget.ES2022,
+					module: ts.ModuleKind.ESNext,
+				},
+			}).outputText;
+			const compiled = compileModule(esmJs, {
+				filename: path.basename(relPath),
+				generate: "client",
+			}).js.code;
+			const cjsJs = ts.transpileModule(compiled, {
+				compilerOptions: {
+					target: ts.ScriptTarget.ES2022,
+					module: ts.ModuleKind.CommonJS,
+				},
+			}).outputText;
+			const moduleExports: Record<string, unknown> = {};
+			const moduleObj = { exports: moduleExports };
+			const evaluator = new Function("require", "exports", "module", cjsJs) as (
+				req: (specifier: string) => unknown,
+				exp: Record<string, unknown>,
+				mod: { exports: Record<string, unknown> },
+			) => void;
+			evaluator(
+				(specifier: string) => {
+					switch (specifier) {
+						case "svelte/internal/client":
+							return svelteClient;
+						case "@/core/selectionStore":
+							return { replaceCommittedPageUrl };
+						case "../window/chatDraftScope":
+							return {
+								createAnonymousRecoveryStore,
+								normalizeChatDraftOwnerKey,
+								registerOwnerScopedCleanup,
+							};
+						case "../services/auth":
+							return {
+								readInitialCachedUser: () => null,
+								resolveInitialAuth: () => null,
+							};
+						case "../services/format":
+							return { getOrCreateVisitorId: () => "v-test" };
+						case "../chatSwipeDismiss":
+							return { formatSwipeBackdropAlpha: () => "0.5" };
+						case "../chatPush":
+							return {
+								chatPushUnavailableReason: () => null,
+								disableChatPush: async () => {},
+								enableChatPush: async () => {},
+								isIOSDevice: () => false,
+								prepareChatPush: async () => ({ subscription: null }),
+								readChatPushSettings: () => null,
+								requestNotificationPermission: async () => "default",
+								supportsChatPush: () => false,
+								testChatPush: async () => ({ status: "sent", cooldownMs: 0 }),
+								updateChatPushMode: async () => "missing",
+							};
+						default:
+							throw new Error(
+								`Unexpected import in ChatSessionStore: ${specifier}`,
+							);
+					}
+				},
+				moduleExports,
+				moduleObj,
+			);
+			return moduleObj.exports.ChatSessionStore as new () => {
+				currentUser: { userKey: string; name: string } | null;
+				readonly anonymousRecoveryEntry: {
+					content: string;
+					mentionEntities: Array<{
+						offset: number;
+						length: number;
+						userKey: string;
+					}>;
+					originRoomId: string;
+					originThreadUid: string;
+					sessionOwnerKey: string;
+					stashedAt: number;
+				} | null;
+				activeThreadComposerContext: {
+					roomId: string;
+					threadRootUid: string;
+				} | null;
+				registerActiveThreadComposerContext: (context: {
+					roomId: string;
+					threadRootUid: string;
+				}) => () => void;
+				stashAnonymousRecovery: (entry: {
+					content: string;
+					mentionEntities: Array<{
+						offset: number;
+						length: number;
+						userKey: string;
+					}>;
+					originRoomId: string;
+					originThreadUid: string;
+					sessionOwnerKey: string;
+					stashedAt?: number;
+				}) => unknown;
+				getAnonymousRecoveryForSession: (ownerKey: string) => unknown;
+				findMatchingAnonymousRecovery: (
+					ownerKey: string,
+					roomId: string,
+					threadUid?: string,
+				) => {
+					content: string;
+					mentionEntities: Array<{
+						offset: number;
+						length: number;
+						userKey: string;
+					}>;
+					originRoomId: string;
+					originThreadUid: string;
+					sessionOwnerKey: string;
+					stashedAt: number;
+				} | null;
+				clearAnonymousRecoveryContext: (
+					ownerKey: string,
+					roomId: string,
+					threadUid?: string,
+				) => boolean;
+				clearAnonymousRecoveryForOwner: (ownerKey: string) => boolean;
+				clearAllAnonymousRecovery: () => boolean;
+				dispose: () => void;
+			};
+		};
+
+		// 1. Same-room first login continues to preserve & claim (no cross-scope recovery needed)
+		assert.deepEqual(
+			resolveComposerScopeTransition(
+				{ ownerKey: "", roomId: "chat", threadUid: "" },
+				{ ownerKey: "waline:user1", roomId: "chat", threadUid: "" },
+				{ hasUnsavedComposerContent: true, isEditing: false },
+			),
+			{
+				kind: "login-preserve-and-claim",
+				scope: { ownerKey: "waline:user1", roomId: "chat", threadUid: "" },
+			},
+		);
+
+		// 2. Anonymous input with @mention in room A ("assistant") -> same-tick login redirect to room B ("chat")
+		const storage = createMemoryStorage();
+		writeScopedRoomDraft(
+			"waline:user1",
+			"chat",
+			{
+				content: "user1 在闲聊房的原草稿",
+				mentionEntities: [],
+			},
+			storage,
+		);
+		const storageKeysBeforeLogin = Array.from(storage.data.keys());
+		const storageSnapshotBeforeLogin = new Map(storage.data);
+
+		const anonContent = "你好 @Alice 这是匿名房 A 未发出的问题 @Bob 请看";
+		const aliceOffset = anonContent.indexOf("@Alice");
+		const bobOffset = anonContent.indexOf("@Bob");
+		const anonDraftInA = {
+			content: anonContent,
+			mentionEntities: [
+				{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+				{ offset: bobOffset, length: 4, userKey: "waline:bob" },
+			],
+		};
+		assert.equal(
+			anonDraftInA.content.slice(
+				anonDraftInA.mentionEntities[0].offset,
+				anonDraftInA.mentionEntities[0].offset +
+					anonDraftInA.mentionEntities[0].length,
+			),
+			"@Alice",
+		);
+		assert.equal(
+			anonDraftInA.content.slice(
+				anonDraftInA.mentionEntities[1].offset,
+				anonDraftInA.mentionEntities[1].offset +
+					anonDraftInA.mentionEntities[1].length,
+			),
+			"@Bob",
+		);
+
+		const crossAction = resolveComposerScopeTransition(
+			{ ownerKey: "", roomId: "assistant", threadUid: "" },
+			{ ownerKey: "waline:user1", roomId: "chat", threadUid: "" },
+			{ hasUnsavedComposerContent: true, isEditing: false },
+		);
+		assert.equal(crossAction.kind, "login-switch-scope");
+
+		// Pure in-memory store with ZERO localStorage/sessionStorage access
+		const recoveryStore = createAnonymousRecoveryStore();
+		// Reject blank content or missing roomId for both logged-in and anonymous sessions
+		assert.equal(
+			recoveryStore.stash({
+				content: "   ",
+				mentionEntities: [],
+				originRoomId: "assistant",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:user1",
+			}),
+			null,
+		);
+		assert.equal(
+			recoveryStore.stash({
+				content: "   ",
+				mentionEntities: [],
+				originRoomId: "assistant",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+			}),
+			null,
+		);
+		assert.equal(
+			recoveryStore.stash({
+				content: "缺少房间标识",
+				mentionEntities: [],
+				originRoomId: "   ",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+			}),
+			null,
+		);
+		// R05-05 contract: sessionOwnerKey === "" stashes into isolated in-memory anonymous slot
+		// (strictly invisible to logged-in accounts until explicitly claimed)
+		const anonSessionEntry = recoveryStore.stash({
+			content: "当前匿名会话暂存文本",
+			mentionEntities: [],
+			originRoomId: "assistant",
+			originThreadUid: "",
+			sessionOwnerKey: "",
+		});
+		assert.ok(anonSessionEntry);
+		assert.equal(anonSessionEntry.sessionOwnerKey, "");
+		assert.equal(
+			recoveryStore.getForSession("")?.content,
+			"当前匿名会话暂存文本",
+		);
+		assert.equal(recoveryStore.getForSession("waline:user1"), null);
+		assert.equal(
+			recoveryStore.findMatchingContext("waline:user1", "assistant", ""),
+			null,
+		);
+		assert.equal(recoveryStore.clearContext("", "assistant", ""), true);
+		assert.equal(recoveryStore.size, 0);
+
+		const stashed = recoveryStore.stash({
+			content: anonDraftInA.content,
+			mentionEntities: anonDraftInA.mentionEntities,
+			originRoomId: crossAction.prevScope.roomId,
+			originThreadUid: crossAction.prevScope.threadUid,
+			sessionOwnerKey: crossAction.nextScope.ownerKey,
+			stashedAt: 1700000000000,
+		});
+		assert.ok(stashed);
+		assert.equal(stashed.content, anonDraftInA.content);
+		assert.deepEqual(stashed.mentionEntities, anonDraftInA.mentionEntities);
+		assert.equal(stashed.originRoomId, "assistant");
+		assert.equal(stashed.originThreadUid, "");
+		assert.equal(stashed.sessionOwnerKey, "waline:user1");
+
+		// Target room B draft is completely untouched, and ZERO anonymous entry was written to storage
+		assert.deepEqual(readScopedRoomDraft("waline:user1", "chat", storage), {
+			content: "user1 在闲聊房的原草稿",
+			mentionEntities: [],
+		});
+		assert.deepEqual(Array.from(storage.data.keys()), storageKeysBeforeLogin);
+		assert.deepEqual(storage.data, storageSnapshotBeforeLogin);
+
+		// Strict context isolation: room B ("chat") and thread ("assistant", "t1") must NOT match origin ("assistant", "")
+		assert.equal(
+			recoveryStore.findMatchingContext("waline:user1", "chat", ""),
+			null,
+		);
+		assert.equal(
+			recoveryStore.findMatchingContext("waline:user1", "assistant", "t1"),
+			null,
+		);
+		// Cross-account isolation: user2 sees neither session entry nor matching context
+		assert.equal(recoveryStore.getForSession("waline:user2"), null);
+		assert.equal(
+			recoveryStore.findMatchingContext("waline:user2", "assistant", ""),
+			null,
+		);
+		// Session-level banner in room B can still copy original text for user1
+		assert.equal(
+			recoveryStore.getForSession("waline:user1")?.content,
+			anonDraftInA.content,
+		);
+
+		// 3. Returning to origin room A: empty composer -> mode "restore"; non-empty composer -> mode "append" with exact +(existing.length + 1) @mention offset shift
+		const matchedOrigin = recoveryStore.findMatchingContext(
+			"waline:user1",
+			"assistant",
+			"",
+		);
+		assert.ok(matchedOrigin);
+
+		const restoredIntoEmpty = mergeRecoveryDraftWithExisting(
+			{ content: "   ", mentionEntities: [] },
+			{
+				content: matchedOrigin.content,
+				mentionEntities: matchedOrigin.mentionEntities,
+			},
+		);
+		assert.equal(restoredIntoEmpty.mode, "restore");
+		assert.equal(restoredIntoEmpty.draft.content, anonDraftInA.content);
+		assert.deepEqual(
+			restoredIntoEmpty.draft.mentionEntities,
+			anonDraftInA.mentionEntities,
+		);
+
+		const existingInOrigin = {
+			content: "已有草稿 @Carol",
+			mentionEntities: [{ offset: 5, length: 6, userKey: "waline:carol" }],
+		};
+		assert.equal(
+			existingInOrigin.content.slice(
+				existingInOrigin.mentionEntities[0].offset,
+				existingInOrigin.mentionEntities[0].offset +
+					existingInOrigin.mentionEntities[0].length,
+			),
+			"@Carol",
+		);
+
+		const appendedToNonEmpty = mergeRecoveryDraftWithExisting(
+			existingInOrigin,
+			{
+				content: matchedOrigin.content,
+				mentionEntities: matchedOrigin.mentionEntities,
+			},
+		);
+		assert.equal(appendedToNonEmpty.mode, "append");
+		const expectedMergedContent = `${existingInOrigin.content}\n${anonDraftInA.content}`;
+		const expectedShift = existingInOrigin.content.length + 1;
+		assert.equal(appendedToNonEmpty.draft.content, expectedMergedContent);
+		assert.deepEqual(appendedToNonEmpty.draft.mentionEntities, [
+			{ offset: 5, length: 6, userKey: "waline:carol" },
+			{
+				offset: anonDraftInA.mentionEntities[0].offset + expectedShift,
+				length: 6,
+				userKey: "waline:alice",
+			},
+			{
+				offset: anonDraftInA.mentionEntities[1].offset + expectedShift,
+				length: 4,
+				userKey: "waline:bob",
+			},
+		]);
+		// Verify every single merged @mention slices back to its exact label and survives mentionRanges() intact
+		const normalizedRanges = mentionRanges(
+			appendedToNonEmpty.draft.content,
+			appendedToNonEmpty.draft.mentionEntities,
+		);
+		assert.equal(normalizedRanges.length, 3);
+		assert.deepEqual(
+			normalizedRanges.map((m) =>
+				appendedToNonEmpty.draft.content.slice(m.offset, m.offset + m.length),
+			),
+			["@Carol", "@Alice", "@Bob"],
+		);
+
+		// 4. Real compiled ChatSessionStore lifecycle: shared across main/thread composers, owner-scoped cleanup, logout/switch purge, and zero-leak dispose()
+		const ChatSessionStoreCtor = loadChatSessionStore();
+		const session = new ChatSessionStoreCtor();
+		try {
+			session.currentUser = { userKey: "waline:user1", name: "User 1" };
+			session.stashAnonymousRecovery({
+				content: anonDraftInA.content,
+				mentionEntities: anonDraftInA.mentionEntities,
+				originRoomId: "chat",
+				originThreadUid: "t_root_1",
+				sessionOwnerKey: "waline:user1",
+			});
+
+			// Reactive entry visible to user1, matches only exact thread (chat, t_root_1)
+			assert.equal(
+				session.anonymousRecoveryEntry?.content,
+				anonDraftInA.content,
+			);
+			assert.equal(
+				session.findMatchingAnonymousRecovery("waline:user1", "chat", ""),
+				null,
+			);
+			assert.equal(
+				session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"chat",
+					"t_root_2",
+				),
+				null,
+			);
+			assert.equal(
+				session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"chat",
+					"t_root_1",
+				)?.content,
+				anonDraftInA.content,
+			);
+
+			// Switching to user2 immediately hides user1's entry; owner-scoped cleanup destroys user1's entry
+			session.currentUser = { userKey: "waline:user2", name: "User 2" };
+			assert.equal(session.anonymousRecoveryEntry, null);
+			purgeAllOwnerScopedCaches("waline:user1");
+			assert.equal(
+				session.getAnonymousRecoveryForSession("waline:user1"),
+				null,
+			);
+			// Re-logging into user1 after logout/switch must NEVER resurrect cleared draft
+			session.currentUser = { userKey: "waline:user1", name: "User 1" };
+			assert.equal(session.anonymousRecoveryEntry, null);
+
+			// Stash again, then verify dispose() clears entries AND unregisters owner-scoped cleanup hook (zero Set closure leak)
+			session.stashAnonymousRecovery({
+				content: "离页待清理草稿",
+				mentionEntities: [],
+				originRoomId: "assistant",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:user1",
+			});
+			assert.equal(session.anonymousRecoveryEntry?.content, "离页待清理草稿");
+
+			let clearForOwnerCallsAfterDispose = 0;
+			const origClearForOwner =
+				session.clearAnonymousRecoveryForOwner.bind(session);
+			session.clearAnonymousRecoveryForOwner = (ownerKey: string) => {
+				clearForOwnerCallsAfterDispose += 1;
+				return origClearForOwner(ownerKey);
+			};
+
+			session.dispose();
+			assert.equal(session.anonymousRecoveryEntry, null);
+			assert.equal(
+				session.getAnonymousRecoveryForSession("waline:user1"),
+				null,
+			);
+
+			// After dispose(), purging owner caches globally MUST NOT invoke the disposed session's callback
+			purgeAllOwnerScopedCaches("waline:user1");
+			assert.equal(
+				clearForOwnerCallsAfterDispose,
+				0,
+				"ChatSessionStore.dispose() must unregister its registerOwnerScopedCleanup callback to prevent module-level Set closure leaks",
+			);
+		} finally {
+			session.dispose();
+		}
+
+		// 5. Static wiring guard on ChatComposer.svelte for K06 + D-5 + R-C04-B2B-B (P1-1, P2-2)
+		const composerSrc = fs.readFileSync(
+			path.join(
+				ROOT_DIR,
+				"src/components/pages/chat/window/ChatComposer.svelte",
+			),
+			"utf8",
+		);
+		assert.ok(
+			composerSrc.includes("session.stashAnonymousRecovery(") &&
+				composerSrc.includes("mergeRecoveryDraftWithExisting(") &&
+				composerSrc.includes("resolveComposerAnonymousRecoveryBanner(") &&
+				composerSrc.includes("session.registerActiveThreadComposerContext(") &&
+				composerSrc.includes("wasPreviewingMarkdown") &&
+				composerSrc.includes("void tick().then(() => {") &&
+				composerSrc.includes("focusInput(true);") &&
+				composerSrc.includes("恢复到输入框") &&
+				composerSrc.includes("追加到末尾") &&
+				composerSrc.includes("复制原文字") &&
+				composerSrc.includes("忽略") &&
+				composerSrc.includes("navigator.clipboard.writeText"),
+			"ChatComposer.svelte must wire K06 + D-5 stash, non-overwrite merge, unified banner resolver, thread composer registration, post-preview tick() focus, inline recovery actions, and clipboard fallback.",
+		);
+	});
+
+	it("R-C04-B2B-B P1-1 & P2-1: arbitrates split/center/modal/stats single-banner quadrants (Paths A/B/C + Matrix $eventId alias) and clips out-of-bounds/negative mentionEntities", () => {
+		const loadChatSessionStore = () => {
+			const relPath = "src/components/pages/chat/stores/chatSession.svelte.ts";
+			const raw = fs.readFileSync(path.join(ROOT_DIR, relPath), "utf8");
+			const esmJs = ts.transpileModule(raw, {
+				compilerOptions: {
+					target: ts.ScriptTarget.ES2022,
+					module: ts.ModuleKind.ESNext,
+				},
+			}).outputText;
+			const compiled = compileModule(esmJs, {
+				filename: path.basename(relPath),
+				generate: "client",
+			}).js.code;
+			const cjsJs = ts.transpileModule(compiled, {
+				compilerOptions: {
+					target: ts.ScriptTarget.ES2022,
+					module: ts.ModuleKind.CommonJS,
+				},
+			}).outputText;
+			const moduleExports: Record<string, unknown> = {};
+			const moduleObj = { exports: moduleExports };
+			const evaluator = new Function("require", "exports", "module", cjsJs) as (
+				req: (specifier: string) => unknown,
+				exp: Record<string, unknown>,
+				mod: { exports: Record<string, unknown> },
+			) => void;
+			evaluator(
+				(specifier: string) => {
+					switch (specifier) {
+						case "svelte/internal/client":
+							return svelteClient;
+						case "@/core/selectionStore":
+							return { replaceCommittedPageUrl };
+						case "../window/chatDraftScope":
+							return {
+								createAnonymousRecoveryStore,
+								normalizeChatDraftOwnerKey,
+								registerOwnerScopedCleanup,
+							};
+						case "../services/auth":
+							return {
+								readInitialCachedUser: () => null,
+								resolveInitialAuth: () => null,
+							};
+						case "../services/format":
+							return { getOrCreateVisitorId: () => "v-p1" };
+						case "../chatSwipeDismiss":
+							return { formatSwipeBackdropAlpha: () => "0.5" };
+						case "../chatPush":
+							return {
+								chatPushUnavailableReason: () => null,
+								disableChatPush: async () => {},
+								enableChatPush: async () => {},
+								isIOSDevice: () => false,
+								prepareChatPush: async () => ({ subscription: null }),
+								readChatPushSettings: () => null,
+								requestNotificationPermission: async () => "default",
+								supportsChatPush: () => false,
+								testChatPush: async () => ({ status: "sent", cooldownMs: 0 }),
+								updateChatPushMode: async () => "missing",
+							};
+						default:
+							throw new Error(
+								`Unexpected import in ChatSessionStore: ${specifier}`,
+							);
+					}
+				},
+				moduleExports,
+				moduleObj,
+			);
+			return moduleObj.exports.ChatSessionStore as new () => {
+				currentUser: { userKey: string; name: string } | null;
+				activeThreadComposerContext: {
+					roomId: string;
+					threadRootUid: string;
+				} | null;
+				registerActiveThreadComposerContext: (context: {
+					roomId: string;
+					threadRootUid: string;
+				}) => () => void;
+				stashAnonymousRecovery: (entry: {
+					content: string;
+					mentionEntities: Array<{
+						offset: number;
+						length: number;
+						userKey: string;
+					}>;
+					originRoomId: string;
+					originThreadUid: string;
+					sessionOwnerKey: string;
+				}) => {
+					content: string;
+					mentionEntities: Array<{
+						offset: number;
+						length: number;
+						userKey: string;
+					}>;
+					originRoomId: string;
+					originThreadUid: string;
+					sessionOwnerKey: string;
+					stashedAt: number;
+				} | null;
+				readonly anonymousRecoveryEntry: {
+					content: string;
+					mentionEntities: Array<{
+						offset: number;
+						length: number;
+						userKey: string;
+					}>;
+					originRoomId: string;
+					originThreadUid: string;
+					sessionOwnerKey: string;
+					stashedAt: number;
+				} | null;
+				findMatchingAnonymousRecovery: (
+					ownerKey: string,
+					roomId: string,
+					threadUid?: string,
+				) => {
+					content: string;
+					mentionEntities: Array<{
+						offset: number;
+						length: number;
+						userKey: string;
+					}>;
+					originRoomId: string;
+					originThreadUid: string;
+					sessionOwnerKey: string;
+					stashedAt: number;
+				} | null;
+				dispose: () => void;
+			};
+		};
+
+		const ChatSessionStoreCtor = loadChatSessionStore();
+		const session = new ChatSessionStoreCtor();
+		try {
+			session.currentUser = { userKey: "waline:user1", name: "User 1" };
+
+			// Path A: split + centerViewMode="chat", cross-thread t1 -> t2 must render ONLY on main composer (0 duplication)
+			const threadOriginEntry = session.stashAnonymousRecovery({
+				content: "线程 t1 未发送草稿",
+				mentionEntities: [],
+				originRoomId: "chat",
+				originThreadUid: "t1",
+				sessionOwnerKey: "waline:user1",
+			});
+			assert.ok(threadOriginEntry);
+			const unregT2 = session.registerActiveThreadComposerContext({
+				roomId: "chat",
+				threadRootUid: "t2",
+			});
+			const pathAMain = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: false,
+				centerViewMode: "chat",
+				inspectorPlacement: "split",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"chat",
+					"",
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: session.activeThreadComposerContext,
+				fallbackActiveThreadCandidates: [
+					{ roomId: "chat", threadRootUid: "t2" },
+				],
+			});
+			const pathAThread = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: true,
+				centerViewMode: "chat",
+				inspectorPlacement: "split",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"chat",
+					"t2",
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: session.activeThreadComposerContext,
+			});
+			assert.deepEqual(pathAMain, {
+				entry: threadOriginEntry,
+				isOriginContext: false,
+			});
+			assert.equal(
+				pathAThread,
+				null,
+				"Path A: split thread t2 must suppress duplicate non-origin banner when main composer is visible",
+			);
+
+			// Path B: split + centerViewMode="stats" with room-origin stash -> hidden main composer returns null, visible split thread takes over (never 0 visible banners!)
+			const roomOriginEntry = session.stashAnonymousRecovery({
+				content: "主房未发送草稿",
+				mentionEntities: [],
+				originRoomId: "assistant",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:user1",
+			});
+			assert.ok(roomOriginEntry);
+			const pathBMain = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: false,
+				centerViewMode: "stats",
+				inspectorPlacement: "split",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"assistant",
+					"",
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: session.activeThreadComposerContext,
+			});
+			const pathBThread = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: true,
+				centerViewMode: "stats",
+				inspectorPlacement: "split",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"chat",
+					"t2",
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: session.activeThreadComposerContext,
+			});
+			assert.equal(
+				pathBMain,
+				null,
+				"Path B: hidden main composer under stats mode must not emit hidden role=status banner",
+			);
+			assert.deepEqual(
+				pathBThread,
+				{
+					entry: roomOriginEntry,
+					isOriginContext: false,
+				},
+				"Path B: visible split thread composer must take over banner while main composer is hidden by stats",
+			);
+
+			// Path C: Matrix $eventId alias ($ev1 in activeThreadRoute vs canonical m_100 from fetchedRoot)
+			const matrixThreadEntry = session.stashAnonymousRecovery({
+				content: "互联线程 m_100 匿名草稿",
+				mentionEntities: [],
+				originRoomId: "interconnect",
+				originThreadUid: "m_100",
+				sessionOwnerKey: "waline:user1",
+			});
+			assert.ok(matrixThreadEntry);
+
+			// C1: Mounted thread composer registers canonical m_100 (even when fetchedRoot is NOT in room.messages and route.rootUid is "$ev1")
+			const unregM100 = session.registerActiveThreadComposerContext({
+				roomId: "interconnect",
+				threadRootUid: "m_100",
+			});
+			// Stale unregister from previous thread t2 MUST NOT clobber newer m_100 registration!
+			unregT2();
+			assert.deepEqual(session.activeThreadComposerContext, {
+				roomId: "interconnect",
+				threadRootUid: "m_100",
+			});
+
+			const pathC1Main = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: false,
+				centerViewMode: "chat",
+				inspectorPlacement: "split",
+				matchingEntry: null,
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: session.activeThreadComposerContext,
+				fallbackActiveThreadCandidates: [
+					{ roomId: "interconnect", threadRootUid: "$ev1" },
+				],
+			});
+			const pathC1Thread = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: true,
+				centerViewMode: "chat",
+				inspectorPlacement: "split",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"interconnect",
+					"m_100",
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: session.activeThreadComposerContext,
+			});
+			assert.equal(
+				pathC1Main,
+				null,
+				"Path C: main composer must suppress contradictory banner when split thread composer matches canonical m_100",
+			);
+			assert.deepEqual(pathC1Thread, {
+				entry: matrixThreadEntry,
+				isOriginContext: true,
+			});
+
+			// C2: First-frame fallback before $effect registers activeThreadComposerContext (resolved via room.messages alias "$ev1" -> "m_100")
+			const pathC2MainFirstFrame = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: false,
+				centerViewMode: "chat",
+				inspectorPlacement: "split",
+				matchingEntry: null,
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: null,
+				fallbackActiveThreadCandidates: [
+					{ roomId: "interconnect", threadRootUid: "$ev1" },
+					{ roomId: "interconnect", threadRootUid: "m_100" },
+				],
+			});
+			assert.equal(pathC2MainFirstFrame, null);
+
+			// Center & modal inspector placements: hidden/covered main composer yields to thread composer
+			for (const placement of ["center", "modal"] as const) {
+				const hiddenMain = resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "waline:user1",
+					isThreadMode: false,
+					centerViewMode: "chat",
+					inspectorPlacement: placement,
+					matchingEntry: null,
+					sessionEntry: session.anonymousRecoveryEntry,
+					activeThreadComposerContext: session.activeThreadComposerContext,
+				});
+				const activeThreadOrigin = resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "waline:user1",
+					isThreadMode: true,
+					centerViewMode: "chat",
+					inspectorPlacement: placement,
+					matchingEntry: matrixThreadEntry,
+					sessionEntry: session.anonymousRecoveryEntry,
+					activeThreadComposerContext: session.activeThreadComposerContext,
+				});
+				const activeThreadOther = resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "waline:user1",
+					isThreadMode: true,
+					centerViewMode: "chat",
+					inspectorPlacement: placement,
+					matchingEntry: null,
+					sessionEntry: session.anonymousRecoveryEntry,
+					activeThreadComposerContext: session.activeThreadComposerContext,
+				});
+				assert.equal(hiddenMain, null);
+				assert.deepEqual(activeThreadOrigin, {
+					entry: matrixThreadEntry,
+					isOriginContext: true,
+				});
+				assert.deepEqual(activeThreadOther, {
+					entry: matrixThreadEntry,
+					isOriginContext: false,
+				});
+			}
+
+			// Exiting thread drawer unregisters activeThreadComposerContext and seamlessly flows recovery banner back to main composer
+			unregM100();
+			assert.equal(session.activeThreadComposerContext, null);
+			const afterExitMain = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: false,
+				centerViewMode: "chat",
+				inspectorPlacement: "none",
+				matchingEntry: null,
+				sessionEntry: session.anonymousRecoveryEntry,
+				activeThreadComposerContext: session.activeThreadComposerContext,
+			});
+			assert.deepEqual(afterExitMain, {
+				entry: matrixThreadEntry,
+				isOriginContext: false,
+			});
+
+			// dispose() also clears activeThreadComposerContext cleanly
+			session.registerActiveThreadComposerContext({
+				roomId: "chat",
+				threadRootUid: "t9",
+			});
+			assert.deepEqual(session.activeThreadComposerContext, {
+				roomId: "chat",
+				threadRootUid: "t9",
+			});
+			session.dispose();
+			assert.equal(session.activeThreadComposerContext, null);
+		} finally {
+			session.dispose();
+		}
+
+		// P2-1: mentionEntities bounds clipping, negative/overlapping filtering, and empty-existing classification
+		const store = createAnonymousRecoveryStore();
+		const text = "hi @Alice ok";
+		const aliceStart = text.indexOf("@Alice");
+		const stashedSanitized = store.stash({
+			content: text,
+			mentionEntities: [
+				{ offset: -3, length: 5, userKey: "waline:neg" },
+				{ offset: 1.5, length: 3, userKey: "waline:float" },
+				{ offset: aliceStart, length: 0, userKey: "waline:zero" },
+				{ offset: aliceStart, length: 6, userKey: "" },
+				{ offset: aliceStart, length: 6, userKey: "waline:alice" },
+				{ offset: aliceStart + 2, length: 4, userKey: "waline:overlap" },
+				{ offset: text.length - 2, length: 10, userKey: "waline:oob" },
+			],
+			originRoomId: "chat",
+			originThreadUid: "",
+			sessionOwnerKey: "waline:user1",
+		});
+		assert.ok(stashedSanitized);
+		assert.deepEqual(stashedSanitized.mentionEntities, [
+			{ offset: aliceStart, length: 6, userKey: "waline:alice" },
+		]);
+
+		// Blank existing draft containing ONLY an out-of-bounds/negative entity MUST resolve to mode="restore" (not append!)
+		const restoreOverCorruptBlank = mergeRecoveryDraftWithExisting(
+			{
+				content: "   ",
+				mentionEntities: [
+					{ offset: -1, length: 2, userKey: "waline:neg" },
+					{ offset: 0, length: 10, userKey: "waline:oob" },
+				],
+			},
+			{
+				content: text,
+				mentionEntities: [
+					{ offset: -2, length: 4, userKey: "waline:bad" },
+					{ offset: aliceStart, length: 6, userKey: "waline:alice" },
+					{ offset: 99, length: 3, userKey: "waline:oob" },
+				],
+			},
+		);
+		assert.equal(restoreOverCorruptBlank.mode, "restore");
+		assert.equal(restoreOverCorruptBlank.draft.content, text);
+		assert.deepEqual(restoreOverCorruptBlank.draft.mentionEntities, [
+			{ offset: aliceStart, length: 6, userKey: "waline:alice" },
+		]);
+
+		// Non-empty existing draft + malformed recovered entities: negative offset MUST be dropped BEFORE +(existing.length + 1) shift so it NEVER lands inside existing text!
+		const existingText = "已有正文 @Bob";
+		const bobStart = existingText.indexOf("@Bob");
+		const appendSanitized = mergeRecoveryDraftWithExisting(
+			{
+				content: existingText,
+				mentionEntities: [
+					{ offset: -4, length: 2, userKey: "waline:neg-existing" },
+					{ offset: bobStart, length: 4, userKey: "waline:bob" },
+					{ offset: bobStart + 1, length: 5, userKey: "waline:oob-existing" },
+				],
+			},
+			{
+				content: text,
+				mentionEntities: [
+					{ offset: -5, length: 4, userKey: "waline:poison-into-existing" },
+					{ offset: aliceStart, length: 6, userKey: "waline:alice" },
+					{ offset: text.length, length: 2, userKey: "waline:oob-recovered" },
+				],
+			},
+		);
+		assert.equal(appendSanitized.mode, "append");
+		const expectedShift = existingText.length + 1;
+		assert.equal(appendSanitized.draft.content, `${existingText}\n${text}`);
+		assert.deepEqual(appendSanitized.draft.mentionEntities, [
+			{ offset: bobStart, length: 4, userKey: "waline:bob" },
+			{
+				offset: aliceStart + expectedShift,
+				length: 6,
+				userKey: "waline:alice",
+			},
+		]);
+		assert.deepEqual(
+			appendSanitized.draft.mentionEntities.map((m) =>
+				appendSanitized.draft.content.slice(m.offset, m.offset + m.length),
+			),
+			["@Bob", "@Alice"],
+		);
+	});
+});
+
+describe("Codex R05-05 & B2B-B-R2 P2-1: Anonymous Scope-Switch/Thread-Unmount Recovery, Login Claim, P1-3 Isolation & Reverse Matrix Alias", () => {
+	interface CompiledSessionStoreInstance {
+		currentUser: { userKey: string; name: string } | null;
+		readonly isDisposed: boolean;
+		readonly anonymousRecoveryEntry: {
+			content: string;
+			mentionEntities: Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>;
+			originRoomId: string;
+			originThreadUid: string;
+			sessionOwnerKey: string;
+			stashedAt: number;
+		} | null;
+		activeThreadComposerContext: {
+			roomId: string;
+			threadRootUid: string;
+		} | null;
+		registerActiveThreadComposerContext: (context: {
+			roomId: string;
+			threadRootUid: string;
+		}) => () => void;
+		stashAnonymousRecovery: (entry: {
+			content: string;
+			mentionEntities: Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>;
+			originRoomId: string;
+			originThreadUid: string;
+			sessionOwnerKey: string;
+			stashedAt?: number;
+		}) => {
+			content: string;
+			mentionEntities: Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>;
+			originRoomId: string;
+			originThreadUid: string;
+			sessionOwnerKey: string;
+			stashedAt: number;
+		} | null;
+		claimAnonymousRecoveryForOwner: (ownerKey: string) => number;
+		getAnonymousRecoveryForSession: (ownerKey: string) => {
+			content: string;
+			mentionEntities: Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>;
+			originRoomId: string;
+			originThreadUid: string;
+			sessionOwnerKey: string;
+			stashedAt: number;
+		} | null;
+		findMatchingAnonymousRecovery: (
+			ownerKey: string,
+			roomId: string,
+			threadUid?: string,
+		) => {
+			content: string;
+			mentionEntities: Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>;
+			originRoomId: string;
+			originThreadUid: string;
+			sessionOwnerKey: string;
+			stashedAt: number;
+		} | null;
+		clearAnonymousRecoveryContext: (
+			ownerKey: string,
+			roomId: string,
+			threadUid?: string,
+		) => boolean;
+		clearAnonymousRecoveryForOwner: (ownerKey: string) => boolean;
+		clearAllAnonymousRecovery: () => boolean;
+		dispose: () => void;
+	}
+
+	function loadCompiledChatSessionStore(): new () => CompiledSessionStoreInstance {
+		const relPath = "src/components/pages/chat/stores/chatSession.svelte.ts";
+		const raw = fs.readFileSync(path.join(ROOT_DIR, relPath), "utf8");
+		const esmJs = ts.transpileModule(raw, {
+			compilerOptions: {
+				target: ts.ScriptTarget.ES2022,
+				module: ts.ModuleKind.ESNext,
+			},
+		}).outputText;
+		const compiled = compileModule(esmJs, {
+			filename: path.basename(relPath),
+			generate: "client",
+		}).js.code;
+		const cjsJs = ts.transpileModule(compiled, {
+			compilerOptions: {
+				target: ts.ScriptTarget.ES2022,
+				module: ts.ModuleKind.CommonJS,
+			},
+		}).outputText;
+		const moduleExports: Record<string, unknown> = {};
+		const moduleObj = { exports: moduleExports };
+		const evaluator = new Function("require", "exports", "module", cjsJs) as (
+			req: (specifier: string) => unknown,
+			exp: Record<string, unknown>,
+			mod: { exports: Record<string, unknown> },
+		) => void;
+		evaluator(
+			(specifier: string) => {
+				switch (specifier) {
+					case "svelte/internal/client":
+						return svelteClient;
+					case "@/core/selectionStore":
+						return { replaceCommittedPageUrl };
+					case "../window/chatDraftScope":
+						return {
+							createAnonymousRecoveryStore,
+							normalizeChatDraftOwnerKey,
+							registerOwnerScopedCleanup,
+						};
+					case "../services/auth":
+						return {
+							readInitialCachedUser: () => null,
+							resolveInitialAuth: () => null,
+						};
+					case "../services/format":
+						return { getOrCreateVisitorId: () => "v-r05-05" };
+					case "../chatSwipeDismiss":
+						return { formatSwipeBackdropAlpha: () => "0.5" };
+					case "../chatPush":
+						return {
+							chatPushUnavailableReason: () => null,
+							disableChatPush: async () => {},
+							enableChatPush: async () => {},
+							isIOSDevice: () => false,
+							prepareChatPush: async () => ({ subscription: null }),
+							readChatPushSettings: () => null,
+							requestNotificationPermission: async () => "default",
+							supportsChatPush: () => false,
+							testChatPush: async () => ({ status: "sent", cooldownMs: 0 }),
+							updateChatPushMode: async () => "missing",
+						};
+					default:
+						throw new Error(
+							`Unexpected import in ChatSessionStore: ${specifier}`,
+						);
+				}
+			},
+			moduleExports,
+			moduleObj,
+		);
+		return moduleObj.exports
+			.ChatSessionStore as new () => CompiledSessionStoreInstance;
+	}
+
+	function createR05ComposerDriver(
+		session: CompiledSessionStoreInstance,
+		storage: ChatDraftStorageLike,
+		options?: { isThreadMode?: boolean },
+	) {
+		const isThreadMode = Boolean(options?.isThreadMode);
+		let lastComposerScope: ChatComposerScope | null = null;
+		let activeUserKey = "";
+		let roomId = "assistant";
+		let threadRootUid = "";
+		let inputDraft = {
+			content: "",
+			mentionEntities: [] as Array<{
+				offset: number;
+				length: number;
+				userKey: string;
+			}>,
+		};
+		let pendingImages: string[] = [];
+		let editingMessage = false;
+		let hadEditingInScope = false;
+
+		const loadScope = (ownerKey: string, rId: string, tUid: string) => {
+			pendingImages = [];
+			if (!ownerKey || tUid) {
+				if (!editingMessage) {
+					inputDraft = { content: "", mentionEntities: [] };
+				}
+				return;
+			}
+			const saved = readScopedRoomDraft(ownerKey, rId, storage);
+			if (saved) {
+				inputDraft = {
+					content: saved.content,
+					mentionEntities: [...saved.mentionEntities],
+				};
+			} else if (!editingMessage) {
+				inputDraft = { content: "", mentionEntities: [] };
+			}
+		};
+
+		const applyScope = (nextScope: ChatComposerScope) => {
+			activeUserKey = normalizeChatDraftOwnerKey(nextScope.ownerKey);
+			roomId = nextScope.roomId;
+			threadRootUid = nextScope.threadUid;
+			session.currentUser = activeUserKey
+				? { userKey: activeUserKey, name: activeUserKey }
+				: null;
+
+			const prevScope = lastComposerScope;
+			const liveDraft = {
+				content: inputDraft.content,
+				mentionEntities: [...inputDraft.mentionEntities],
+			};
+			const action = resolveComposerScopeTransition(prevScope, nextScope, {
+				hasUnsavedComposerContent: hasComposerDraftContent(
+					liveDraft,
+					pendingImages.length,
+				),
+				isEditing: editingMessage,
+			});
+			lastComposerScope = {
+				ownerKey: activeUserKey,
+				roomId: nextScope.roomId,
+				threadUid: nextScope.threadUid,
+			};
+
+			if (action.kind === "initial-load") {
+				if (action.scope.ownerKey) {
+					session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
+				}
+				loadScope(
+					action.scope.ownerKey,
+					action.scope.roomId,
+					action.scope.threadUid,
+				);
+			} else if (action.kind === "login-preserve-and-claim") {
+				session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
+				if (!editingMessage && !action.scope.threadUid) {
+					writeScopedRoomDraft(
+						action.scope.ownerKey,
+						action.scope.roomId,
+						liveDraft,
+						storage,
+					);
+				}
+			} else if (action.kind === "login-load-saved") {
+				session.claimAnonymousRecoveryForOwner(action.scope.ownerKey);
+				loadScope(
+					action.scope.ownerKey,
+					action.scope.roomId,
+					action.scope.threadUid,
+				);
+			} else if (action.kind === "login-switch-scope") {
+				session.claimAnonymousRecoveryForOwner(action.nextScope.ownerKey);
+				if (
+					!editingMessage &&
+					!hadEditingInScope &&
+					liveDraft.content.trim().length > 0
+				) {
+					session.stashAnonymousRecovery({
+						content: liveDraft.content,
+						mentionEntities: liveDraft.mentionEntities,
+						originRoomId: action.prevScope.roomId,
+						originThreadUid: action.prevScope.threadUid,
+						sessionOwnerKey: action.nextScope.ownerKey,
+					});
+				}
+				inputDraft = { content: "", mentionEntities: [] };
+				pendingImages = [];
+				loadScope(
+					action.nextScope.ownerKey,
+					action.nextScope.roomId,
+					action.nextScope.threadUid,
+				);
+			} else if (action.kind === "account-clear") {
+				inputDraft = { content: "", mentionEntities: [] };
+				pendingImages = [];
+				purgeAllOwnerScopedCaches(action.prevOwnerKey);
+				if (action.shouldLoadNext) {
+					loadScope(
+						action.nextScope.ownerKey,
+						action.nextScope.roomId,
+						action.nextScope.threadUid,
+					);
+				}
+			} else if (action.kind === "scope-switch") {
+				if (action.prevScope.ownerKey) {
+					if (
+						!action.prevScope.threadUid &&
+						!editingMessage &&
+						!hadEditingInScope
+					) {
+						writeScopedRoomDraft(
+							action.prevScope.ownerKey,
+							action.prevScope.roomId,
+							liveDraft,
+							storage,
+						);
+					}
+				} else if (
+					!editingMessage &&
+					!hadEditingInScope &&
+					liveDraft.content.trim().length > 0
+				) {
+					session.stashAnonymousRecovery({
+						content: liveDraft.content,
+						mentionEntities: liveDraft.mentionEntities,
+						originRoomId: action.prevScope.roomId,
+						originThreadUid: action.prevScope.threadUid,
+						sessionOwnerKey: "",
+					});
+				}
+				if (!editingMessage) {
+					loadScope(
+						action.nextScope.ownerKey,
+						action.nextScope.roomId,
+						action.nextScope.threadUid,
+					);
+				}
+			}
+			hadEditingInScope = editingMessage;
+			return action;
+		};
+
+		return {
+			get state() {
+				return {
+					activeUserKey,
+					roomId,
+					threadRootUid,
+					inputDraft,
+					pendingImages,
+					editingMessage,
+					hadEditingInScope,
+					lastComposerScope,
+				};
+			},
+			applyScope,
+			type(
+				content: string,
+				mentionEntities: Array<{
+					offset: number;
+					length: number;
+					userKey: string;
+				}> = [],
+			) {
+				inputDraft = { content, mentionEntities };
+				if (!editingMessage && !isThreadMode) {
+					writeScopedRoomDraft(activeUserKey, roomId, inputDraft, storage);
+				}
+			},
+			addSyntheticAttachment(id: string) {
+				pendingImages = [...pendingImages, id];
+			},
+			setEditing(next: boolean, syncHadEditing = true) {
+				editingMessage = next;
+				if (syncHadEditing) {
+					hadEditingInScope = next;
+				}
+			},
+			setActiveUserKeyWithoutScopeEffect(nextOwnerKey: string) {
+				activeUserKey = normalizeChatDraftOwnerKey(nextOwnerKey);
+				session.currentUser = activeUserKey
+					? { userKey: activeUserKey, name: activeUserKey }
+					: null;
+			},
+			restoreMatching(): "none" | "restore" | "append" {
+				const entry = session.findMatchingAnonymousRecovery(
+					activeUserKey,
+					roomId,
+					threadRootUid,
+				);
+				if (
+					!entry ||
+					normalizeChatDraftOwnerKey(entry.sessionOwnerKey) !== activeUserKey ||
+					editingMessage
+				) {
+					return "none";
+				}
+				const merged = mergeRecoveryDraftWithExisting(inputDraft, {
+					content: entry.content,
+					mentionEntities: entry.mentionEntities,
+				});
+				inputDraft = merged.draft;
+				if (!isThreadMode) {
+					writeScopedRoomDraft(activeUserKey, roomId, inputDraft, storage);
+				}
+				session.clearAnonymousRecoveryContext(
+					activeUserKey,
+					entry.originRoomId,
+					entry.originThreadUid,
+				);
+				return merged.mode;
+			},
+			unmount(unmountOpts?: { liveDomDraft?: typeof inputDraft | null }) {
+				if (
+					isThreadMode &&
+					lastComposerScope !== null &&
+					!lastComposerScope.ownerKey &&
+					!activeUserKey &&
+					!session.isDisposed &&
+					!editingMessage &&
+					!hadEditingInScope
+				) {
+					const unmountDraft = unmountOpts?.liveDomDraft ?? inputDraft;
+					if (unmountDraft.content.trim().length > 0) {
+						session.stashAnonymousRecovery({
+							content: unmountDraft.content,
+							mentionEntities: unmountDraft.mentionEntities,
+							originRoomId: lastComposerScope.roomId,
+							originThreadUid: lastComposerScope.threadUid,
+							sessionOwnerKey: "",
+						});
+					}
+				}
+			},
+		};
+	}
+
+	it("R05-05 core path (anon A -> anon B -> login B): stashes A in pure memory (0 storage, 0 attachments, 0 B auto-fill), claims on login B, and restores/appends with exact UTF-16 @mention offsets back in A", () => {
+		const ChatSessionStoreCtor = loadCompiledChatSessionStore();
+		const session = new ChatSessionStoreCtor();
+		const storage = createMemoryStorage();
+		writeScopedRoomDraft(
+			"waline:user1",
+			"chat",
+			{ content: "user1 在 B 房的既有草稿", mentionEntities: [] },
+			storage,
+		);
+		const existingAContent = "🌟 A 房已有 @Carol";
+		const carolOffset = existingAContent.indexOf("@Carol");
+		writeScopedRoomDraft(
+			"waline:user1",
+			"assistant",
+			{
+				content: existingAContent,
+				mentionEntities: [
+					{ offset: carolOffset, length: 6, userKey: "waline:carol" },
+				],
+			},
+			storage,
+		);
+		const storageSnapshotBeforeAnon = new Map(storage.data);
+
+		try {
+			const composer = createR05ComposerDriver(session, storage);
+			// Step 1: Anonymous in Room A types UTF-16 surrogate emoji + @Alice + @Bob and attaches synthetic file
+			composer.applyScope({
+				ownerKey: "",
+				roomId: "assistant",
+				threadUid: "",
+			});
+			const anonAContent = "🔥 你好 @Alice 匿名 A 房草稿 @Bob 请查收";
+			const aliceOffset = anonAContent.indexOf("@Alice");
+			const bobOffset = anonAContent.indexOf("@Bob");
+			composer.type(anonAContent, [
+				{ offset: aliceOffset, length: 6, userKey: "waline:alice" },
+				{ offset: bobOffset, length: 4, userKey: "waline:bob" },
+			]);
+			composer.addSyntheticAttachment("att_anon_should_drop");
+
+			// Step 2: Anonymous switches Room A -> Room B (scope-switch)
+			const switchAction = composer.applyScope({
+				ownerKey: "",
+				roomId: "chat",
+				threadUid: "",
+			});
+			assert.equal(switchAction.kind, "scope-switch");
+			// Zero Web Storage writes during anonymous session
+			assert.deepEqual(storage.data, storageSnapshotBeforeAnon);
+			// Target Room B starts completely clean (zero auto-fill, zero attachments)
+			assert.equal(composer.state.inputDraft.content, "");
+			assert.equal(composer.state.pendingImages.length, 0);
+
+			// Anonymous banner in Room B exposes non-origin recovery owned by ""
+			assert.equal(session.anonymousRecoveryEntry?.sessionOwnerKey, "");
+			assert.equal(session.anonymousRecoveryEntry?.content, anonAContent);
+			assert.equal(session.findMatchingAnonymousRecovery("", "chat", ""), null);
+			const anonBannerInB = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "",
+				isThreadMode: false,
+				centerViewMode: "chat",
+				inspectorPlacement: "none",
+				matchingEntry: session.findMatchingAnonymousRecovery("", "chat", ""),
+				sessionEntry: session.anonymousRecoveryEntry,
+			});
+			assert.deepEqual(anonBannerInB, {
+				entry: session.anonymousRecoveryEntry,
+				isOriginContext: false,
+			});
+
+			// Step 3: User logs in as waline:user1 while in Room B (login-load-saved)
+			const loginAction = composer.applyScope({
+				ownerKey: "waline:user1",
+				roomId: "chat",
+				threadUid: "",
+			});
+			assert.equal(loginAction.kind, "login-load-saved");
+			// Unclaimed "" slot is now empty and migrated to waline:user1
+			assert.equal(session.getAnonymousRecoveryForSession(""), null);
+			assert.equal(
+				session.anonymousRecoveryEntry?.sessionOwnerKey,
+				"waline:user1",
+			);
+			assert.equal(session.anonymousRecoveryEntry?.content, anonAContent);
+			// Room B loaded user1's own saved draft (NEVER auto-filled with A's text)
+			assert.equal(
+				composer.state.inputDraft.content,
+				"user1 在 B 房的既有草稿",
+			);
+			const loggedInBannerInB = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: false,
+				centerViewMode: "chat",
+				inspectorPlacement: "none",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"chat",
+					"",
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+			});
+			assert.equal(loggedInBannerInB?.isOriginContext, false);
+			assert.equal(loggedInBannerInB?.entry.sessionOwnerKey, "waline:user1");
+
+			// Step 4: Return to Room A -> banner switches to origin context, non-overwrite append shifts UTF-16 @mentions accurately
+			composer.applyScope({
+				ownerKey: "waline:user1",
+				roomId: "assistant",
+				threadUid: "",
+			});
+			assert.equal(composer.state.inputDraft.content, existingAContent);
+			const loggedInBannerInA = resolveComposerAnonymousRecoveryBanner({
+				activeUserKey: "waline:user1",
+				isThreadMode: false,
+				centerViewMode: "chat",
+				inspectorPlacement: "none",
+				matchingEntry: session.findMatchingAnonymousRecovery(
+					"waline:user1",
+					"assistant",
+					"",
+				),
+				sessionEntry: session.anonymousRecoveryEntry,
+			});
+			assert.equal(loggedInBannerInA?.isOriginContext, true);
+
+			const mode = composer.restoreMatching();
+			assert.equal(mode, "append");
+			assert.equal(session.anonymousRecoveryEntry, null);
+			const expectedContent = `${existingAContent}\n${anonAContent}`;
+			const expectedShift = existingAContent.length + 1;
+			assert.equal(composer.state.inputDraft.content, expectedContent);
+			assert.deepEqual(composer.state.inputDraft.mentionEntities, [
+				{ offset: carolOffset, length: 6, userKey: "waline:carol" },
+				{
+					offset: aliceOffset + expectedShift,
+					length: 6,
+					userKey: "waline:alice",
+				},
+				{
+					offset: bobOffset + expectedShift,
+					length: 4,
+					userKey: "waline:bob",
+				},
+			]);
+			assert.deepEqual(
+				mentionRanges(
+					composer.state.inputDraft.content,
+					composer.state.inputDraft.mentionEntities,
+				).map((m) =>
+					composer.state.inputDraft.content.slice(
+						m.offset,
+						m.offset + m.length,
+					),
+				),
+				["@Carol", "@Alice", "@Bob"],
+			);
+
+			// Also verify non-overwrite restore into an EMPTY origin room (both anonymous and post-login)
+			const emptyStorage = createMemoryStorage();
+			const emptySession = new ChatSessionStoreCtor();
+			try {
+				const emptyComposer = createR05ComposerDriver(
+					emptySession,
+					emptyStorage,
+				);
+				emptyComposer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				emptyComposer.type("空房直接恢复草稿 @Alice", [
+					{ offset: 9, length: 6, userKey: "waline:alice" },
+				]);
+				emptyComposer.applyScope({
+					ownerKey: "",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(emptyComposer.state.inputDraft.content, "");
+				// Return to Room A while still anonymous -> direct restore (zero storage writes)
+				emptyComposer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				assert.equal(emptyComposer.restoreMatching(), "restore");
+				assert.equal(
+					emptyComposer.state.inputDraft.content,
+					"空房直接恢复草稿 @Alice",
+				);
+				assert.equal(emptyStorage.data.size, 0);
+				// Switch away again -> login in B -> return to empty A -> direct restore owned by user1
+				emptyComposer.applyScope({
+					ownerKey: "",
+					roomId: "chat",
+					threadUid: "",
+				});
+				emptyComposer.applyScope({
+					ownerKey: "waline:user1",
+					roomId: "chat",
+					threadUid: "",
+				});
+				emptyComposer.applyScope({
+					ownerKey: "waline:user1",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				assert.equal(emptyComposer.restoreMatching(), "restore");
+				assert.equal(
+					emptyComposer.state.inputDraft.content,
+					"空房直接恢复草稿 @Alice",
+				);
+			} finally {
+				emptySession.dispose();
+			}
+		} finally {
+			session.dispose();
+		}
+	});
+
+	it("R05-05 same-room claim + multi-room stash + initial-load remount claim + recency protection", () => {
+		// A: anon A -> anon B (type B draft) -> login B (login-preserve-and-claim) keeps B AND claims A
+		{
+			const ChatSessionStoreCtor = loadCompiledChatSessionStore();
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			try {
+				const composer = createR05ComposerDriver(session, storage);
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				composer.type("匿名 A 房草稿");
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				assert.equal(composer.state.inputDraft.content, "");
+				composer.type("匿名 B 房刚手打草稿");
+				const loginAction = composer.applyScope({
+					ownerKey: "waline:user1",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(loginAction.kind, "login-preserve-and-claim");
+				assert.deepEqual(readScopedRoomDraft("waline:user1", "chat", storage), {
+					content: "匿名 B 房刚手打草稿",
+					mentionEntities: [],
+				});
+				assert.equal(
+					session.findMatchingAnonymousRecovery("waline:user1", "assistant", "")
+						?.content,
+					"匿名 A 房草稿",
+				);
+				assert.equal(session.getAnonymousRecoveryForSession(""), null);
+			} finally {
+				session.dispose();
+			}
+		}
+
+		// B: anon A -> anon B -> same-tick login redirect to C (login-switch-scope) claims A AND stashes B (ordered by recency)
+		{
+			const ChatSessionStoreCtor = loadCompiledChatSessionStore();
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			try {
+				const composer = createR05ComposerDriver(session, storage);
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				composer.type("来自 A 的旧稿");
+				composer.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				composer.type("来自 B 的新稿");
+				const redirectLogin = composer.applyScope({
+					ownerKey: "waline:user1",
+					roomId: "interconnect",
+					threadUid: "",
+				});
+				assert.equal(redirectLogin.kind, "login-switch-scope");
+				assert.equal(session.anonymousRecoveryEntry?.content, "来自 B 的新稿");
+				assert.equal(
+					session.findMatchingAnonymousRecovery("waline:user1", "assistant", "")
+						?.content,
+					"来自 A 的旧稿",
+				);
+				assert.equal(
+					session.findMatchingAnonymousRecovery("waline:user1", "chat", "")
+						?.content,
+					"来自 B 的新稿",
+				);
+				// Dismissing newer B seamlessly reveals A next
+				assert.equal(
+					session.clearAnonymousRecoveryContext("waline:user1", "chat", ""),
+					true,
+				);
+				assert.equal(session.anonymousRecoveryEntry?.content, "来自 A 的旧稿");
+			} finally {
+				session.dispose();
+			}
+		}
+
+		// C: initial-load claim (composer unmounted across stats/layout switch, remounts already logged in)
+		{
+			const ChatSessionStoreCtor = loadCompiledChatSessionStore();
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			try {
+				const firstMount = createR05ComposerDriver(session, storage);
+				firstMount.applyScope({
+					ownerKey: "",
+					roomId: "assistant",
+					threadUid: "",
+				});
+				firstMount.type("重挂前匿名草稿");
+				firstMount.applyScope({ ownerKey: "", roomId: "chat", threadUid: "" });
+				assert.equal(
+					session.getAnonymousRecoveryForSession("")?.content,
+					"重挂前匿名草稿",
+				);
+
+				// Fresh composer mounts after login (prevScope === null -> initial-load)
+				const remounted = createR05ComposerDriver(session, storage);
+				const initAction = remounted.applyScope({
+					ownerKey: "waline:user1",
+					roomId: "chat",
+					threadUid: "",
+				});
+				assert.equal(initAction.kind, "initial-load");
+				assert.equal(session.getAnonymousRecoveryForSession(""), null);
+				assert.equal(
+					session.anonymousRecoveryEntry?.sessionOwnerKey,
+					"waline:user1",
+				);
+				assert.equal(session.anonymousRecoveryEntry?.content, "重挂前匿名草稿");
+			} finally {
+				session.dispose();
+			}
+		}
+
+		// D: claimAnonymousEntriesForOwner never overwrites a newer entry in (nextOwnerKey, room, thread) AND always cleans stale "" slot
+		{
+			const store = createAnonymousRecoveryStore();
+			store.stash({
+				content: "已登录较晚条目",
+				mentionEntities: [],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:user1",
+				stashedAt: 2000,
+			});
+			store.stash({
+				content: "匿名较早条目",
+				mentionEntities: [],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+				stashedAt: 1000,
+			});
+			store.stash({
+				content: "匿名他房条目",
+				mentionEntities: [],
+				originRoomId: "assistant",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+				stashedAt: 1500,
+			});
+			assert.equal(store.claimAnonymousEntriesForOwner("  "), 0);
+			assert.equal(store.claimAnonymousEntriesForOwner("waline:user1"), 1);
+			assert.equal(store.getForSession(""), null);
+			assert.equal(
+				store.findMatchingContext("waline:user1", "chat", "")?.content,
+				"已登录较晚条目",
+			);
+			assert.equal(
+				store.findMatchingContext("waline:user1", "assistant", "")?.content,
+				"匿名他房条目",
+			);
+			// Newer anonymous entry DOES replace older owner entry
+			store.stash({
+				content: "匿名更新条目",
+				mentionEntities: [],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+				stashedAt: 3000,
+			});
+			assert.equal(store.claimAnonymousEntriesForOwner("waline:user1"), 1);
+			assert.equal(
+				store.findMatchingContext("waline:user1", "chat", "")?.content,
+				"匿名更新条目",
+			);
+			assert.equal(
+				store.getForSession("waline:user1")?.content,
+				"匿名更新条目",
+			);
+		}
+	});
+
+	it('R05-05 P1-3 security & lifecycle guards: anonymous thread unmount stashes cleanly, logged-in logout thread unmount NEVER leaks into "", session.dispose() prevents backfill, clearForOwner wipes both owner & "", and edit mode never stashes', () => {
+		const ChatSessionStoreCtor = loadCompiledChatSessionStore();
+
+		// 1. Anonymous thread unmount stashes cleanly (both with live DOM draft and inputEl-null fallback)
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			try {
+				const threadComposer = createR05ComposerDriver(session, storage, {
+					isThreadMode: true,
+				});
+				threadComposer.applyScope({
+					ownerKey: "",
+					roomId: "chat",
+					threadUid: "t_anon_1",
+				});
+				threadComposer.type("匿名线程未发 @Bob", [
+					{ offset: 7, length: 4, userKey: "waline:bob" },
+				]);
+				// Unmount using live DOM draft first, then test fallback state (simulating bind:this already nulled)
+				threadComposer.unmount({
+					liveDomDraft: {
+						content: "来自实时 DOM 的线程未发 @Bob",
+						mentionEntities: [{ offset: 14, length: 4, userKey: "waline:bob" }],
+					},
+				});
+				assert.equal(
+					session.findMatchingAnonymousRecovery("", "chat", "t_anon_1")
+						?.content,
+					"来自实时 DOM 的线程未发 @Bob",
+				);
+				threadComposer.unmount({ liveDomDraft: null });
+				assert.equal(
+					session.findMatchingAnonymousRecovery("", "chat", "t_anon_1")
+						?.content,
+					"匿名线程未发 @Bob",
+				);
+				assert.equal(storage.data.size, 0);
+
+				// Logging in claims the unmounted thread draft for waline:user1
+				assert.equal(session.claimAnonymousRecoveryForOwner("waline:user1"), 1);
+				session.currentUser = { userKey: "waline:user1", name: "User 1" };
+				assert.equal(
+					session.findMatchingAnonymousRecovery(
+						"waline:user1",
+						"chat",
+						"t_anon_1",
+					)?.content,
+					"匿名线程未发 @Bob",
+				);
+			} finally {
+				session.dispose();
+			}
+		}
+
+		// 2. P1-3 Counterexample: logged-in user1 logs out triggering thread unmount -> MUST NEVER leak user1's private draft into ""!
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			try {
+				const threadComposer = createR05ComposerDriver(session, storage, {
+					isThreadMode: true,
+				});
+				threadComposer.applyScope({
+					ownerKey: "waline:user1",
+					roomId: "chat",
+					threadUid: "t_private",
+				});
+				threadComposer.type("user1 私密线程草稿绝不可泄漏");
+				// Simulate logout changing reactive activeUserKey to "" BEFORE scope $effect runs, immediately followed by thread unmount
+				threadComposer.setActiveUserKeyWithoutScopeEffect("");
+				threadComposer.unmount();
+
+				assert.equal(
+					session.getAnonymousRecoveryForSession(""),
+					null,
+					'P1-3: logged-in thread unmount after logout must NEVER write private draft into "" slot',
+				);
+				assert.equal(session.anonymousRecoveryEntry, null);
+				// Even if user2 logs in immediately after, 0 entries are claimed or visible
+				assert.equal(session.claimAnonymousRecoveryForOwner("waline:user2"), 0);
+				session.currentUser = { userKey: "waline:user2", name: "User 2" };
+				assert.equal(session.anonymousRecoveryEntry, null);
+			} finally {
+				session.dispose();
+			}
+		}
+
+		// 3. session.dispose() leaving /chat/ blocks post-dispose backfill in BOTH unmount orders
+		{
+			// Order A: session.dispose() runs BEFORE thread composer unmount
+			const sessionA = new ChatSessionStoreCtor();
+			const storageA = createMemoryStorage();
+			const threadA = createR05ComposerDriver(sessionA, storageA, {
+				isThreadMode: true,
+			});
+			threadA.applyScope({
+				ownerKey: "",
+				roomId: "chat",
+				threadUid: "t_leave_a",
+			});
+			threadA.type("离页不应倒灌 A");
+			assert.equal(sessionA.isDisposed, false);
+			sessionA.dispose();
+			assert.equal(sessionA.isDisposed, true);
+			threadA.unmount();
+			assert.equal(sessionA.getAnonymousRecoveryForSession(""), null);
+			// Direct post-dispose stash is also rejected by ChatSessionStore
+			assert.equal(
+				sessionA.stashAnonymousRecovery({
+					content: "已销毁后写入",
+					mentionEntities: [],
+					originRoomId: "chat",
+					originThreadUid: "",
+					sessionOwnerKey: "",
+				}),
+				null,
+			);
+
+			// Order B: thread composer unmounts BEFORE session.dispose()
+			const sessionB = new ChatSessionStoreCtor();
+			const storageB = createMemoryStorage();
+			const threadB = createR05ComposerDriver(sessionB, storageB, {
+				isThreadMode: true,
+			});
+			threadB.applyScope({
+				ownerKey: "",
+				roomId: "chat",
+				threadUid: "t_leave_b",
+			});
+			threadB.type("离页不应残留 B");
+			threadB.unmount();
+			assert.equal(
+				sessionB.getAnonymousRecoveryForSession("")?.content,
+				"离页不应残留 B",
+			);
+			sessionB.dispose();
+			assert.equal(sessionB.isDisposed, true);
+			assert.equal(sessionB.getAnonymousRecoveryForSession(""), null);
+		}
+
+		// 4. Logout / account-switch clearForOwner wipes BOTH prevOwnerKey AND "" unclaimed slot (zero account-2 inheritance)
+		{
+			const store = createAnonymousRecoveryStore();
+			store.stash({
+				content: "未认领匿名槽",
+				mentionEntities: [],
+				originRoomId: "assistant",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+			});
+			store.stash({
+				content: "账号 1 草稿",
+				mentionEntities: [],
+				originRoomId: "chat",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:user1",
+			});
+			store.stash({
+				content: "账号 2 独立草稿",
+				mentionEntities: [],
+				originRoomId: "interconnect",
+				originThreadUid: "",
+				sessionOwnerKey: "waline:user2",
+			});
+			assert.equal(store.clearForOwner("waline:user1"), true);
+			assert.equal(store.getForSession("waline:user1"), null);
+			assert.equal(store.getForSession(""), null);
+			assert.equal(
+				store.getForSession("waline:user2")?.content,
+				"账号 2 独立草稿",
+			);
+
+			const session = new ChatSessionStoreCtor();
+			try {
+				session.stashAnonymousRecovery({
+					content: "账号 1 遗留未认领槽",
+					mentionEntities: [],
+					originRoomId: "assistant",
+					originThreadUid: "",
+					sessionOwnerKey: "",
+				});
+				session.stashAnonymousRecovery({
+					content: "账号 1 已认领槽",
+					mentionEntities: [],
+					originRoomId: "chat",
+					originThreadUid: "",
+					sessionOwnerKey: "waline:user1",
+				});
+				purgeAllOwnerScopedCaches("waline:user1");
+				assert.equal(session.getAnonymousRecoveryForSession(""), null);
+				assert.equal(
+					session.getAnonymousRecoveryForSession("waline:user1"),
+					null,
+				);
+				assert.equal(session.claimAnonymousRecoveryForOwner("waline:user2"), 0);
+				session.currentUser = { userKey: "waline:user2", name: "User 2" };
+				assert.equal(session.anonymousRecoveryEntry, null);
+			} finally {
+				session.dispose();
+			}
+		}
+
+		// 5. Edit mode protection: editingMessage / hadEditingInScope never stashes edit text into anonymous recovery
+		{
+			const session = new ChatSessionStoreCtor();
+			const storage = createMemoryStorage();
+			try {
+				const composer = createR05ComposerDriver(session, storage, {
+					isThreadMode: true,
+				});
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "chat",
+					threadUid: "t_edit",
+				});
+				composer.setEditing(true);
+				composer.type("正在编辑的旧消息文本");
+				composer.applyScope({
+					ownerKey: "",
+					roomId: "interconnect",
+					threadUid: "t_other",
+				});
+				assert.equal(session.getAnonymousRecoveryForSession(""), null);
+				composer.unmount();
+				assert.equal(session.getAnonymousRecoveryForSession(""), null);
+
+				// Restore must also refuse when editingMessage is active
+				session.stashAnonymousRecovery({
+					content: "等待恢复的草稿",
+					mentionEntities: [],
+					originRoomId: "interconnect",
+					originThreadUid: "t_other",
+					sessionOwnerKey: "",
+				});
+				assert.equal(composer.restoreMatching(), "none");
+				assert.equal(composer.state.inputDraft.content, "正在编辑的旧消息文本");
+			} finally {
+				session.dispose();
+			}
+		}
+	});
+
+	it("R05-05 & B2B-B-R2 P2-1: arbitrates anonymous/logged-in split/stats quadrants, blocks cross-owner banners, and eliminates 0-banner race on reverse Matrix $eventId alias", () => {
+		const ChatSessionStoreCtor = loadCompiledChatSessionStore();
+		const session = new ChatSessionStoreCtor();
+		try {
+			// 1. Anonymous split + stats view: hidden main returns null, visible split thread takes over (never 0 banners)
+			const anonRoomEntry = session.stashAnonymousRecovery({
+				content: "匿名主房未发草稿",
+				mentionEntities: [],
+				originRoomId: "assistant",
+				originThreadUid: "",
+				sessionOwnerKey: "",
+			});
+			assert.ok(anonRoomEntry);
+			assert.equal(
+				resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "",
+					isThreadMode: false,
+					centerViewMode: "stats",
+					inspectorPlacement: "split",
+					matchingEntry: null,
+					sessionEntry: session.anonymousRecoveryEntry,
+				}),
+				null,
+			);
+			assert.deepEqual(
+				resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "",
+					isThreadMode: true,
+					centerViewMode: "stats",
+					inspectorPlacement: "split",
+					matchingEntry: null,
+					sessionEntry: session.anonymousRecoveryEntry,
+				}),
+				{ entry: anonRoomEntry, isOriginContext: false },
+			);
+
+			// Strict cross-owner isolation: logged-in user NEVER sees "" entry, anonymous NEVER sees user1 entry
+			assert.equal(
+				resolveComposerAnonymousRecoveryBanner({
+					activeUserKey: "waline:user1",
+					isThreadMode: false,
+					centerViewMode: "chat",
+					inspectorPlacement: "none",
+					matchingEntry: anonRoomEntry,
+					sessionEntry: anonRoomEntry,
+				}),
+				null,
+			);
+
+			// 2. B2B-B-R2 P2-1 Reverse Matrix $eventId alias counterexample:
+			// Entry stashed with Matrix alias "$ev_reverse", while mounted split thread composer
+			// resolved canonical root "m_200" (activeThreadComposerContext is non-null).
+			// fallbackActiveThreadCandidates contains "$ev_reverse" AND "m_200".
+			// Because activeThreadComposerContext is present and does NOT match "$ev_reverse",
+			// main composer MUST NOT consult fallbackActiveThreadCandidates -> renders 1 banner (NOT 0!).
+			for (const ownerKey of ["", "waline:user1"] as const) {
+				session.clearAllAnonymousRecovery();
+				session.currentUser = ownerKey
+					? { userKey: ownerKey, name: ownerKey }
+					: null;
+				const reverseAliasEntry = session.stashAnonymousRecovery({
+					content: `反向别名草稿(${ownerKey || "anon"})`,
+					mentionEntities: [],
+					originRoomId: "interconnect",
+					originThreadUid: "$ev_reverse",
+					sessionOwnerKey: ownerKey,
+				});
+				assert.ok(reverseAliasEntry);
+				const unreg = session.registerActiveThreadComposerContext({
+					roomId: "interconnect",
+					threadRootUid: "m_200",
+				});
+				try {
+					const threadBanner = resolveComposerAnonymousRecoveryBanner({
+						activeUserKey: ownerKey,
+						isThreadMode: true,
+						centerViewMode: "chat",
+						inspectorPlacement: "split",
+						matchingEntry: session.findMatchingAnonymousRecovery(
+							ownerKey,
+							"interconnect",
+							"m_200",
+						),
+						sessionEntry: session.anonymousRecoveryEntry,
+						activeThreadComposerContext: session.activeThreadComposerContext,
+					});
+					const mainBanner = resolveComposerAnonymousRecoveryBanner({
+						activeUserKey: ownerKey,
+						isThreadMode: false,
+						centerViewMode: "chat",
+						inspectorPlacement: "split",
+						matchingEntry: null,
+						sessionEntry: session.anonymousRecoveryEntry,
+						activeThreadComposerContext: session.activeThreadComposerContext,
+						fallbackActiveThreadCandidates: [
+							{ roomId: "interconnect", threadRootUid: "$ev_reverse" },
+							{ roomId: "interconnect", threadRootUid: "m_200" },
+						],
+					});
+					assert.equal(
+						threadBanner,
+						null,
+						"Thread composer with canonical m_200 does not match $ev_reverse while main is visible",
+					);
+					assert.deepEqual(
+						mainBanner,
+						{ entry: reverseAliasEntry, isOriginContext: false },
+						"B2B-B-R2 P2-1: main composer must NOT suppress banner via fallbackActiveThreadCandidates when activeThreadComposerContext is already mounted",
+					);
+				} finally {
+					unreg();
+				}
+			}
+		} finally {
+			session.dispose();
+		}
+
+		// 3. Static production wiring guards on ChatComposer.svelte & chatSession.svelte.ts
+		const composerSrc = fs.readFileSync(
+			path.join(
+				ROOT_DIR,
+				"src/components/pages/chat/window/ChatComposer.svelte",
+			),
+			"utf8",
+		);
+		const claimCalls =
+			composerSrc.match(/session\.claimAnonymousRecoveryForOwner\(/g) ?? [];
+		assert.ok(
+			claimCalls.length >= 4,
+			`ChatComposer.svelte must call session.claimAnonymousRecoveryForOwner in all 4 login/initial-load paths (found ${claimCalls.length}).`,
+		);
+		assert.ok(
+			composerSrc.includes('sessionOwnerKey: ""'),
+			'ChatComposer.svelte must stash anonymous drafts into sessionOwnerKey: "".',
+		);
+		assert.ok(
+			composerSrc.includes(
+				"!lastComposerScope.ownerKey &&\n\t\t\t!activeUserKey &&\n\t\t\t!session.isDisposed &&\n\t\t\t!editingMessage &&\n\t\t\t!hadEditingInScope",
+			),
+			"ChatComposer.svelte onMount cleanup must enforce the exact P1-3 anonymous thread unmount guard.",
+		);
+		assert.ok(
+			composerSrc.includes('activeUserKey ? "登录前" : "切换频道前"'),
+			"ChatComposer.svelte must distinguish anonymous vs logged-in recovery copy (P2-3).",
+		);
+		assert.equal(
+			composerSrc.includes("{#if activeUserKey && activeAnonymousRecovery"),
+			false,
+			"ChatComposer.svelte template must no longer hard-block anonymous recovery banner with activeUserKey &&.",
+		);
+
+		const sessionSrc = fs.readFileSync(
+			path.join(
+				ROOT_DIR,
+				"src/components/pages/chat/stores/chatSession.svelte.ts",
+			),
+			"utf8",
+		);
+		assert.ok(
+			sessionSrc.includes("get isDisposed(): boolean") &&
+				sessionSrc.includes("claimAnonymousRecoveryForOwner("),
+			"ChatSessionStore must expose isDisposed and claimAnonymousRecoveryForOwner().",
+		);
+		assert.equal(
+			/private _anonymousRecoveryEntry[\s\S]*?if \(!ownerKey\) return null;/.test(
+				sessionSrc,
+			),
+			false,
+			"ChatSessionStore._anonymousRecoveryEntry must no longer hard-block empty ownerKey.",
 		);
 	});
 });

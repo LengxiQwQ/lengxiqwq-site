@@ -112,15 +112,68 @@ const currentUrl = url(`/dynamic/${slug}/`);
 			sessionStorage.removeItem("dynamic-scroll-to-comment");
 		} catch {}
 
+		const win = window as Window & {
+			__lengxiGetCurrentPageInstanceId?: () => number;
+			__lengxiReplaceCommittedUrl?: (
+				mutate: (url: URL) => void,
+				options?: { expectedPageInstanceId?: number },
+			) => boolean;
+		};
+		const pageId = win.__lengxiGetCurrentPageInstanceId?.();
+		const expectedPath = window.location.pathname;
+
 		// 等待进场过渡完全稳定（约 280ms），再触发平滑滚动
 		setTimeout(() => {
+			if (
+				(typeof pageId === "number" &&
+					typeof win.__lengxiGetCurrentPageInstanceId === "function" &&
+					win.__lengxiGetCurrentPageInstanceId() !== pageId) ||
+				window.location.pathname !== expectedPath
+			) {
+				return;
+			}
 			const commentSection = document.getElementById("post-comments");
 			if (commentSection) {
 				commentSection.scrollIntoView({ behavior: "smooth", block: "start" });
 				if (window.location.hash !== "#post-comments") {
-					history.replaceState(history.state, "", "#post-comments");
+					if (typeof win.__lengxiReplaceCommittedUrl === "function") {
+						win.__lengxiReplaceCommittedUrl(
+							(u) => {
+								u.hash = "#post-comments";
+							},
+							{ expectedPageInstanceId: pageId },
+						);
+					} else if (window.location.pathname === expectedPath) {
+						const nextUrl = new URL(window.location.href);
+						nextUrl.hash = "#post-comments";
+						const rawState = window.history.state;
+						let nextState: unknown = rawState;
+						if (
+							rawState &&
+							typeof rawState === "object" &&
+							!Array.isArray(rawState)
+						) {
+							const stateRecord = rawState as Record<string, unknown>;
+							if (stateRecord.source === "swup" || "url" in stateRecord) {
+								nextState = {
+									...stateRecord,
+									url: `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`,
+								};
+							}
+						}
+						window.history.replaceState(nextState, "", nextUrl.toString());
+					}
 				}
 				setTimeout(() => {
+					if (
+						!commentSection.isConnected ||
+						window.location.pathname !== expectedPath ||
+						(typeof pageId === "number" &&
+							typeof win.__lengxiGetCurrentPageInstanceId === "function" &&
+							win.__lengxiGetCurrentPageInstanceId() !== pageId)
+					) {
+						return;
+					}
 					const input = commentSection.querySelector<HTMLTextAreaElement | HTMLInputElement>(
 						"textarea, input[type='text'], .wl-editor",
 					);

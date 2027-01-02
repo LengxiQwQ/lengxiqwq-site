@@ -1,4 +1,7 @@
-import { resetContentWorkspace } from "./content-materialization";
+import {
+	formatOperationLockDiagnosticLines,
+	resetContentWorkspace,
+} from "./content-materialization";
 import { isDevServerRunning, safeCleanAstroCaches } from "./dev-process-utils";
 
 /**
@@ -55,6 +58,9 @@ export async function resetContent(silent = false): Promise<void> {
 					console.error(
 						`  - [${conflict.reason}] ${conflict.relPath}${conflict.detail ? ` (${conflict.detail})` : ""}`,
 					);
+					for (const line of formatOperationLockDiagnosticLines(conflict)) {
+						console.error(line);
+					}
 				}
 			} else if (result.reason === "baseline-head-moved") {
 				console.error(
@@ -64,6 +70,9 @@ export async function resetContent(silent = false): Promise<void> {
 					console.error(
 						`  - [${conflict.reason}] ${conflict.relPath}${conflict.detail ? ` (${conflict.detail})` : ""}`,
 					);
+					for (const line of formatOperationLockDiagnosticLines(conflict)) {
+						console.error(line);
+					}
 				}
 			} else {
 				console.error(
@@ -73,6 +82,9 @@ export async function resetContent(silent = false): Promise<void> {
 					console.error(
 						`  - [${conflict.reason}] ${conflict.relPath}${conflict.detail ? ` (${conflict.detail})` : ""}`,
 					);
+					for (const line of formatOperationLockDiagnosticLines(conflict)) {
+						console.error(line);
+					}
 				}
 			}
 		}

@@ -168,30 +168,76 @@ export function resolveSiteWallpaperCatalog(
 		}
 	}
 
+	function normalizeLegacyIds(raw: unknown): string[] | undefined {
+		if (!Array.isArray(raw)) return undefined;
+		return Array.from(
+			new Set(
+				raw
+					.filter((item): item is string => typeof item === "string")
+					.map((item) => item.trim())
+					.filter(Boolean),
+			),
+		);
+	}
+
 	const applyOverride = (
 		asset: SiteWallpaperAsset,
 		normalizedId: string,
 	): SiteWallpaperAsset => {
 		const patch = normalizedOverrides.get(normalizedId);
-		const merged: SiteWallpaperAsset = patch
-			? { ...asset, ...patch, id: normalizedId }
-			: { ...asset, id: normalizedId };
+		const normalizedAssetLegacyIds = normalizeLegacyIds(asset.legacyIds);
+		let normalizedPatch: SiteWallpaperAssetOverride | undefined;
+		if (patch) {
+			const { legacyIds: rawPatchLegacyIds, ...restPatch } = patch;
+			const cleanedPatchLegacyIds = normalizeLegacyIds(rawPatchLegacyIds);
+			normalizedPatch = {
+				...restPatch,
+				...(typeof restPatch.desktopSrc === "string"
+					? { desktopSrc: restPatch.desktopSrc.trim() }
+					: {}),
+				...(typeof restPatch.mobileSrc === "string"
+					? { mobileSrc: restPatch.mobileSrc.trim() }
+					: {}),
+				...(cleanedPatchLegacyIds !== undefined
+					? { legacyIds: cleanedPatchLegacyIds }
+					: {}),
+			};
+		}
+		const baseAsset: SiteWallpaperAsset =
+			normalizedAssetLegacyIds !== undefined
+				? { ...asset, legacyIds: normalizedAssetLegacyIds }
+				: asset;
+		const merged: SiteWallpaperAsset = normalizedPatch
+			? { ...baseAsset, ...normalizedPatch, id: normalizedId }
+			: { ...baseAsset, id: normalizedId };
 		const desktopSrc =
-			typeof merged.desktopSrc === "string"
-				? merged.desktopSrc
+			typeof merged.desktopSrc === "string" && merged.desktopSrc.trim()
+				? merged.desktopSrc.trim()
 				: typeof asset.desktopSrc === "string"
 					? asset.desktopSrc
 					: "";
+		const mobileSrc =
+			typeof merged.mobileSrc === "string" && merged.mobileSrc.trim()
+				? merged.mobileSrc.trim()
+				: typeof asset.mobileSrc === "string" && asset.mobileSrc.trim()
+					? asset.mobileSrc.trim()
+					: desktopSrc;
 		const filename = (desktopSrc || "").split("/").pop() ?? "";
 		const stem = filename.replace(/\.[^.]+$/, "");
 		const presetHue =
 			huePresets[desktopSrc] ?? huePresets[filename] ?? huePresets[stem];
 		if (typeof presetHue === "number" && Number.isFinite(presetHue)) {
-			return { ...merged, desktopSrc, id: normalizedId, defaultHue: presetHue };
+			return {
+				...merged,
+				desktopSrc,
+				mobileSrc,
+				id: normalizedId,
+				defaultHue: presetHue,
+			};
 		}
-		return desktopSrc === merged.desktopSrc
+		return desktopSrc === merged.desktopSrc && mobileSrc === merged.mobileSrc
 			? merged
-			: { ...merged, desktopSrc, id: normalizedId };
+			: { ...merged, desktopSrc, mobileSrc, id: normalizedId };
 	};
 
 	const result: SiteWallpaperAsset[] = PROVISIONAL_SITE_WALLPAPER_ASSETS.map(
@@ -224,6 +270,7 @@ interface RuntimeWallpaperConfigGlobal {
 			defaultHue?: number;
 			label?: string;
 			dot?: string;
+			legacyIds?: readonly string[];
 		}
 	>;
 }
@@ -264,6 +311,16 @@ export function getRuntimeSiteWallpaperAssets(): readonly SiteWallpaperAsset[] {
 		}
 		const trimmedDesktopSrc =
 			typeof entry.desktopSrc === "string" ? entry.desktopSrc.trim() : "";
+		const cleanedLegacyIds = Array.isArray(entry.legacyIds)
+			? Array.from(
+					new Set(
+						entry.legacyIds
+							.filter((item): item is string => typeof item === "string")
+							.map((item) => item.trim())
+							.filter(Boolean),
+					),
+				)
+			: undefined;
 		if (baseIds.has(id)) {
 			if (assetOverrides[id]) continue;
 			const patch: SiteWallpaperAssetOverride = {};
@@ -297,6 +354,9 @@ export function getRuntimeSiteWallpaperAssets(): readonly SiteWallpaperAsset[] {
 			if (typeof entry.dot === "string" && entry.dot) {
 				patch.dot = entry.dot;
 			}
+			if (cleanedLegacyIds !== undefined) {
+				patch.legacyIds = cleanedLegacyIds;
+			}
 			if (Object.keys(patch).length > 0) {
 				assetOverrides[id] = patch;
 			}
@@ -319,6 +379,9 @@ export function getRuntimeSiteWallpaperAssets(): readonly SiteWallpaperAsset[] {
 					Number.isFinite(entry.defaultHue)
 						? entry.defaultHue
 						: undefined,
+				...(cleanedLegacyIds !== undefined
+					? { legacyIds: cleanedLegacyIds }
+					: {}),
 			});
 		}
 	}

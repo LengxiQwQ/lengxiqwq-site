@@ -11,7 +11,6 @@ import {
 } from "@/core/homeFeedState";
 import {
 	extractDeclaredPageHint,
-	normalizeRoutePathname,
 	resolvePageDescriptor,
 } from "@/core/pageDescriptor";
 import {
@@ -19,6 +18,7 @@ import {
 	beginSelectionIntent,
 	type CommittedThemeMeta,
 	clearLocalThemeIntentActive,
+	commitThemeWallpaperPreference,
 	getActiveLocalThemeIntentSeq,
 	getCommittedPathname,
 	getCommittedSearch,
@@ -32,9 +32,9 @@ import {
 	markLocalThemeIntentActive,
 	markRouteThemeSynced,
 	parseCommittedRouteParts,
+	replaceCommittedPageUrl,
 	setCommittedPathname,
 	setCommittedThemeId,
-	setCommittedWallpaperId,
 	type ThemeCommitSource,
 } from "@/core/selectionStore";
 import {
@@ -57,7 +57,6 @@ import {
 	DEFAULT_PUBLIC_THEME_ID,
 	getThemeCatalog,
 	SITE_THEME_ROUTE_SYNC_EVENT,
-	SITE_THEME_WALLPAPER_MAP_KEY,
 } from "@/themes/registry";
 import { getRuntimeSiteWallpaperAssets } from "@/themes/wallpaperCatalog";
 import { revealClassicNavbarAndSyncScroll } from "@/utils/scroll-utils";
@@ -588,109 +587,21 @@ export function applyHomeThemeToDocument(
 	}
 }
 
-function commitThemeWallpaperRecord(
-	themeId: HomeThemeId,
-	wallpaperId: string,
-): void {
-	setCommittedWallpaperId(themeId, wallpaperId);
-	if (!isRealBrowserRuntime()) return;
-	const win = window as Window & {
-		__lengxiSessionWallpapers?: Record<string, string>;
-	};
-	win.__lengxiSessionWallpapers = {
-		...(win.__lengxiSessionWallpapers ?? {}),
-		[themeId]: wallpaperId,
-	};
-	try {
-		const raw = window.localStorage.getItem(SITE_THEME_WALLPAPER_MAP_KEY);
-		let map: Record<string, string> = {};
-		if (raw) {
-			const parsed: unknown = JSON.parse(raw);
-			if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-				map = { ...(parsed as Record<string, string>) };
-			}
-		}
-		map[themeId] = wallpaperId;
-		window.localStorage.setItem(
-			SITE_THEME_WALLPAPER_MAP_KEY,
-			JSON.stringify(map),
-		);
-	} catch {
-		// 隐私模式或存储配额受限时保留会话内存态，绝不抛错
-	}
-}
-
 /**
- * 安全剥离当前已提交历史项上与已生效主题冲突的 `?theme=` 查询参数（F08 + C-7）：
- * - 严格校验当前 `window.location` 同时匹配 `committedPathname` 与 `committedSearch`，绝不改写未提交的投机历史项；
- * - 保留所有其他查询参数、`#hash` 及 `window.history.state` 中的全部字段（`random`/`source`/`index`/插件数据）；
- * - 浅拷贝 Swup 历史状态并同步重写 `state.url`（含 `#hash`）以及安全更新只读 `swup.location`（通过 `URL.href`），
- *   彻底杜绝跨路径后退时 Swup 4.9.2 从旧 `state.url` 复活被改掉的 `?theme=`。
+ * 安全剥离当前已提交历史项上与已生效主题冲突的 `?theme=` 查询参数（F08 + C-7 + K07）：
+ * 统一委托至 `selectionStore.replaceCommittedPageUrl`，保持唯一已提交 URL 更新入口。
  */
 export function stripConflictingThemeParamFromCommittedHistory(
 	canonicalId: HomeThemeId,
 ): boolean {
-	if (!isRealBrowserRuntime()) return false;
-	try {
-		const currentWindowPath = normalizeRoutePathname(
-			window.location.pathname || "/",
-		);
-		const committedPathNorm = normalizeRoutePathname(getCommittedPathname());
-		const currentWindowSearch = window.location.search || "";
-		const committedSearch = getCommittedSearch();
+	return replaceCommittedPageUrl((url) => {
 		if (
-			currentWindowPath !== committedPathNorm ||
-			currentWindowSearch !== committedSearch
+			url.searchParams.has("theme") &&
+			resolveHomeThemeId(url.searchParams.get("theme")) !== canonicalId
 		) {
-			return false;
+			url.searchParams.delete("theme");
 		}
-		const url = new URL(window.location.href);
-		if (
-			!url.searchParams.has("theme") ||
-			resolveHomeThemeId(url.searchParams.get("theme")) === canonicalId
-		) {
-			return false;
-		}
-		const oldSwupUrl = `${url.pathname}${url.search}`;
-		const oldSwupUrlWithHash = `${url.pathname}${url.search}${url.hash}`;
-		url.searchParams.delete("theme");
-		const nextSwupUrlWithHash = `${url.pathname}${url.search}${url.hash}`;
-		const rawState = window.history.state;
-		let nextState: unknown = rawState;
-		if (rawState && typeof rawState === "object" && !Array.isArray(rawState)) {
-			const stateRecord = rawState as Record<string, unknown>;
-			if (stateRecord.source === "swup" || "url" in stateRecord) {
-				nextState = {
-					...stateRecord,
-					url: nextSwupUrlWithHash,
-				};
-			}
-		}
-		window.history.replaceState(nextState, "", url.toString());
-		setCommittedPathname(`${url.pathname}${url.search}`);
-
-		const swupLoc = (
-			window as Window & {
-				swup?: { location?: URL | { url?: string; href?: string } };
-			}
-		).swup?.location;
-		if (swupLoc) {
-			const locUrl =
-				"url" in swupLoc && typeof swupLoc.url === "string" ? swupLoc.url : "";
-			if (locUrl === oldSwupUrl || locUrl === oldSwupUrlWithHash) {
-				if (swupLoc instanceof URL) {
-					swupLoc.href = url.toString();
-				} else if ("href" in swupLoc && typeof swupLoc.href === "string") {
-					swupLoc.href = url.toString();
-				} else if ("url" in swupLoc) {
-					swupLoc.url = `${url.pathname}${url.search}`;
-				}
-			}
-		}
-		return true;
-	} catch {
-		return false;
-	}
+	});
 }
 
 export function setHomeTheme(
@@ -728,7 +639,7 @@ export function setHomeTheme(
 	// 1. 原子更新会话内主题与壁纸真源（必须在派发事件前全部落位，杜绝「新主题 + 旧壁纸」中间态）
 	setCommittedThemeId(canonicalId, commitSource, commitSeq);
 	if (opts?.wallpaperId) {
-		commitThemeWallpaperRecord(canonicalId, opts.wallpaperId);
+		commitThemeWallpaperPreference(canonicalId, opts.wallpaperId);
 	}
 
 	if (!opts?.skipPersist) {
@@ -821,7 +732,7 @@ export async function switchHomeThemeWithStatus(
 			stripConflictingThemeParamFromCommittedHistory(canonicalId);
 		}
 		if (options?.wallpaperId) {
-			commitThemeWallpaperRecord(canonicalId, options.wallpaperId);
+			commitThemeWallpaperPreference(canonicalId, options.wallpaperId);
 			window.dispatchEvent(
 				new CustomEvent("lengxi:site-wallpaper-change", {
 					detail: {
@@ -882,7 +793,8 @@ async function executeHomeThemeSwitch(
 		nextPresentation.scrollOwner === "workspace" || page.kind === "chat";
 
 	const preserveScrollPosition = options?.preserveScrollPosition !== false;
-	const savedScrollY = preserveScrollPosition ? window.scrollY : 0;
+	let savedScrollY = preserveScrollPosition ? window.scrollY : 0;
+	const initialScrollY = savedScrollY;
 	const currentHomeFeed =
 		preserveScrollPosition && !sameFamily && onHomeRoute
 			? getHomeFeedState()
@@ -934,7 +846,7 @@ async function executeHomeThemeSwitch(
 		preservesPageInstance || !preserveScrollPosition
 			? null
 			: document.getElementById("content-column");
-	const prevContentViewportTop = contentCol
+	let prevContentViewportTop = contentCol
 		? contentCol.getBoundingClientRect().top
 		: null;
 
@@ -1028,39 +940,81 @@ async function executeHomeThemeSwitch(
 		return isLatestSelectionIntent(transitionId) ? "ready" : "cancelled";
 	};
 
-	let preparedPageId = startPageId;
-	const initialPrep = await prepareResourcesForTarget(
-		page,
-		nextPresentation,
-		sameFamily,
-	);
-	if (initialPrep !== "ready") return initialPrep;
+	// P2-A：等待异步皮肤/壳数据准备期间监听用户主动滚动；在进入 commit() 前必先解绑（try/finally），
+	// 防止自身 scrollTo 误触发或监听器泄漏；若等待期间用户已主动滚动，同族保持原位，跨族实时重采锚点。
+	let userScrolledDuringWait = false;
+	const waitScrollActive =
+		preserveScrollPosition && !preservesPageInstance && isRealBrowserRuntime();
+	const onWaitScroll = () => {
+		if (Math.abs(window.scrollY - initialScrollY) > 2) {
+			userScrolledDuringWait = true;
+		}
+	};
+	const onWaitWheelOrTouch = () => {
+		userScrolledDuringWait = true;
+	};
+	const onWaitKey = (event: KeyboardEvent) => {
+		if (
+			event.key === "ArrowDown" ||
+			event.key === "ArrowUp" ||
+			event.key === "PageDown" ||
+			event.key === "PageUp" ||
+			event.key === "Home" ||
+			event.key === "End" ||
+			event.key === " "
+		) {
+			userScrolledDuringWait = true;
+		}
+	};
+	if (waitScrollActive) {
+		window.addEventListener("scroll", onWaitScroll, { passive: true });
+		window.addEventListener("wheel", onWaitWheelOrTouch, { passive: true });
+		window.addEventListener("touchmove", onWaitWheelOrTouch, { passive: true });
+		window.addEventListener("keydown", onWaitKey, { passive: true });
+	}
 
-	// 若 await 期间 Swup 发生一次或多次跨页切换，循环按最新已提交页面重检并补齐目标页必需资源，严禁半成品提交
-	let recheckAttempts = 0;
-	while (
-		!isCurrentPageInstance(preparedPageId) &&
-		isLatestSelectionIntent(transitionId) &&
-		recheckAttempts < 4
-	) {
-		recheckAttempts += 1;
-		preparedPageId = getSelectionCoordinator().getCurrentPageInstanceId();
-		const latestPage = resolvePageDescriptor(
-			getCommittedPathname(),
-			readDeclaredPageHintFromDom(),
+	let preparedPageId = startPageId;
+	try {
+		const initialPrep = await prepareResourcesForTarget(
+			page,
+			nextPresentation,
+			sameFamily,
 		);
-		const latestPres = resolveFamilyPresentation(
-			nextMeta,
-			latestPage,
-			getRuntimeFamilyDefinitions(),
-		);
-		const latestPrevMeta = getHomeThemeMeta(getStoredHomeTheme());
-		const recheckPrep = await prepareResourcesForTarget(
-			latestPage,
-			latestPres,
-			latestPrevMeta.family === nextMeta.family,
-		);
-		if (recheckPrep !== "ready") return recheckPrep;
+		if (initialPrep !== "ready") return initialPrep;
+
+		// 若 await 期间 Swup 发生一次或多次跨页切换，循环按最新已提交页面重检并补齐目标页必需资源，严禁半成品提交
+		let recheckAttempts = 0;
+		while (
+			!isCurrentPageInstance(preparedPageId) &&
+			isLatestSelectionIntent(transitionId) &&
+			recheckAttempts < 4
+		) {
+			recheckAttempts += 1;
+			preparedPageId = getSelectionCoordinator().getCurrentPageInstanceId();
+			const latestPage = resolvePageDescriptor(
+				getCommittedPathname(),
+				readDeclaredPageHintFromDom(),
+			);
+			const latestPres = resolveFamilyPresentation(
+				nextMeta,
+				latestPage,
+				getRuntimeFamilyDefinitions(),
+			);
+			const latestPrevMeta = getHomeThemeMeta(getStoredHomeTheme());
+			const recheckPrep = await prepareResourcesForTarget(
+				latestPage,
+				latestPres,
+				latestPrevMeta.family === nextMeta.family,
+			);
+			if (recheckPrep !== "ready") return recheckPrep;
+		}
+	} finally {
+		if (waitScrollActive) {
+			window.removeEventListener("scroll", onWaitScroll);
+			window.removeEventListener("wheel", onWaitWheelOrTouch);
+			window.removeEventListener("touchmove", onWaitWheelOrTouch);
+			window.removeEventListener("keydown", onWaitKey);
+		}
 	}
 
 	if (
@@ -1068,6 +1022,39 @@ async function executeHomeThemeSwitch(
 		!isCurrentPageInstance(preparedPageId)
 	) {
 		return "cancelled";
+	}
+
+	// 若等待期间用户已主动滚动且仍在起始页，先于 commit() 改动 DOM 前实时重采滚动位、列顶与可见锚点
+	if (
+		waitScrollActive &&
+		(userScrolledDuringWait || Math.abs(window.scrollY - initialScrollY) > 2) &&
+		isCurrentPageInstance(startPageId)
+	) {
+		userScrolledDuringWait = true;
+		savedScrollY = window.scrollY;
+		if (contentCol?.isConnected) {
+			prevContentViewportTop = contentCol.getBoundingClientRect().top;
+		}
+		if (!sameFamily && onHomeRoute) {
+			const canCaptureLiveAnchor =
+				(savedScrollY > 40 || isPaginatedHomeRoute) &&
+				(prevMeta.hasCustomHomeFeed || !hasLocalFilterOrCustomSort);
+			if (canCaptureLiveAnchor) {
+				const liveVisible = captureVisibleHomePostAnchor(document, null);
+				if (liveVisible) {
+					capturedHomeAnchor = liveVisible;
+				} else if (isPaginatedHomeRoute) {
+					const firstPostId = captureFirstHomePostId(document);
+					capturedHomeAnchor = firstPostId
+						? { postId: firstPostId, relativeOffsetPx: null }
+						: null;
+				} else {
+					capturedHomeAnchor = null;
+				}
+			} else {
+				capturedHomeAnchor = null;
+			}
+		}
 	}
 
 	const restoreScrollPositionIfValid = () => {
@@ -1080,6 +1067,10 @@ async function executeHomeThemeSwitch(
 			return;
 		}
 		if (preservesPageInstance) return;
+		// 同族换肤且用户在等待资源期间已主动滚动：直接沿用浏览器当前滚动位置，绝不把用户拉回旧 savedScrollY
+		if (sameFamily && userScrolledDuringWait) {
+			return;
+		}
 		if (!sameFamily && onHomeRoute && capturedHomeAnchor) {
 			// F10 唯一对齐权：目标为自定义首页流且持有带有效偏移的交接锚点时，由自定义首页组件挂载翻页后单次对齐，跳过竞态滚动
 			if (

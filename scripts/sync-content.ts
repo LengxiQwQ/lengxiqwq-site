@@ -1,4 +1,5 @@
 import {
+	formatOperationLockDiagnosticLines,
 	inspectContentWorkspace,
 	recordSkippedNoSourceLifecycle,
 	resolveConfiguredContentSource,
@@ -101,12 +102,15 @@ async function main() {
 				);
 			} else if (skipRes.reason === "file-locked") {
 				console.error(
-					"[content:sync] 🛑 检测到其他内容同步/重置进程正在持有操作锁（file-locked），本次无源检查已安全中止：",
+					"[content:sync] 🛑 检测到内容操作锁处于占用/残留状态（file-locked），本次无源检查已安全中止（严禁自动强拆）：",
 				);
 				for (const conflict of skipRes.conflicts ?? []) {
 					console.error(
 						`  - [${conflict.reason}] ${conflict.relPath}${conflict.detail ? ` (${conflict.detail})` : ""}`,
 					);
+					for (const line of formatOperationLockDiagnosticLines(conflict)) {
+						console.error(line);
+					}
 				}
 			} else {
 				console.error(
@@ -143,6 +147,9 @@ async function main() {
 			console.error(
 				`  - [${conflict.reason}] ${conflict.relPath}${conflict.detail ? ` (${conflict.detail})` : ""}`,
 			);
+			for (const line of formatOperationLockDiagnosticLines(conflict)) {
+				console.error(line);
+			}
 		}
 		process.exit(1);
 	}

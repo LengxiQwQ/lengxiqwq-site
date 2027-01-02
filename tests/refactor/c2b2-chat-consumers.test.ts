@@ -29,6 +29,7 @@ import {
 	clearGuestAuth,
 	clearStoredChatUser,
 	clearWalineAuth,
+	consumeUrlWalineToken,
 	isWalineAutoLoginPaused,
 	persistGuestAuth,
 	persistStoredChatUser,
@@ -51,14 +52,37 @@ import {
 	getSafeSessionStorage,
 	sanitizeChatUrl,
 } from "../../src/components/pages/chat/services/format";
+import {
+	createAnonymousRecoveryStore,
+	normalizeChatDraftOwnerKey,
+	registerOwnerScopedCleanup,
+} from "../../src/components/pages/chat/window/chatDraftScope";
 import { createAudioFocusCoordinator } from "../../src/core/audioCoordinator";
 import {
+	clearSwupVisitUncommitted,
+	getCommittedPathname,
+	getCommittedSearch,
+	getCommittedUrl,
+	getSelectionCoordinator,
+	markSwupVisitUncommitted,
+	replaceCommittedPageUrl,
+	setCommittedPathname,
+} from "../../src/core/selectionStore";
+import {
 	acquireSiteChromeInertHandle,
+	acquireSiteModalHandle,
 	getSiteChromeInertCount,
+	reclaimDisconnectedSiteModalHandles,
 	registerSiteActionHostAdapter,
 	resetSiteChromeInert,
 	type SiteActionHostAdapter,
 } from "../../src/core/siteActions";
+import {
+	acquireDocumentScrollLockHandle,
+	getDocumentScrollLockCount,
+	reclaimDisconnectedDocumentScrollLocks,
+	resetDocumentScrollLocks,
+} from "../../src/core/siteOverlayState.svelte";
 
 const ROOT = process.cwd();
 
@@ -73,8 +97,11 @@ function stripComments(src: string): string {
 function loadCompiledSvelteTsModule(
 	relPath: string,
 	resolveImport: (specifier: string) => unknown,
+	transformRaw?: (raw: string) => string,
 ): Record<string, unknown> {
-	const raw = readRepoFile(relPath);
+	const raw = transformRaw
+		? transformRaw(readRepoFile(relPath))
+		: readRepoFile(relPath);
 	const esmJs = ts.transpileModule(raw, {
 		compilerOptions: {
 			target: ts.ScriptTarget.ES2022,
@@ -102,8 +129,8 @@ function loadCompiledSvelteTsModule(
 	return moduleObj.exports;
 }
 
-describe("Batch C2B-2: ChatModal independent idempotent inert handles", () => {
-	it("replaces module boolean & bare setSiteChromeInert with per-instance acquireSiteChromeInertHandle('chat-modal') released on $effect cleanup", () => {
+describe("Batch C2B-2 + K10: ChatModal unified modal & document scroll lock handles", () => {
+	it("upgrades ChatModal to acquireSiteModalHandle('chat-modal', 'workspace-modal', backdrop) + acquireDocumentScrollLockHandle('chat-modal', backdrop) released together on $effect cleanup", () => {
 		const src = readRepoFile("src/components/pages/chat/ChatModal.svelte");
 		const code = stripComments(src);
 
@@ -118,23 +145,43 @@ describe("Batch C2B-2: ChatModal independent idempotent inert handles", () => {
 			"ChatModal.svelte must not import or call bare setSiteChromeInert()",
 		);
 		assert.equal(
-			code.includes("acquireSiteChromeInertHandle") &&
+			code.includes("acquireSiteModalHandle") &&
+				code.includes("ModalLayerHandle") &&
 				code.includes("OverlayLockHandle"),
 			true,
-			"ChatModal.svelte must import acquireSiteChromeInertHandle and type OverlayLockHandle from @/core/siteActions",
+			"ChatModal.svelte must import acquireSiteModalHandle, ModalLayerHandle, and OverlayLockHandle from @/core/siteActions",
 		);
 		assert.equal(
-			code.includes('acquireSiteChromeInertHandle("chat-modal")'),
+			code.includes("acquireDocumentScrollLockHandle") &&
+				code.includes("@/core/siteOverlayState.svelte"),
 			true,
-			'ChatModal.svelte must acquire an independent handle via acquireSiteChromeInertHandle("chat-modal")',
+			"ChatModal.svelte must import acquireDocumentScrollLockHandle from @/core/siteOverlayState.svelte",
 		);
 		assert.equal(
-			code.includes("inertHandle.release()"),
+			/acquireSiteModalHandle\(\s*"chat-modal"\s*,\s*"workspace-modal"\s*,\s*backdrop\s*,?\s*\)/.test(
+				code,
+			),
 			true,
-			"ChatModal.svelte must release its independent inertHandle inside $effect cleanup",
+			'ChatModal.svelte must acquire a unified modal handle via acquireSiteModalHandle("chat-modal", "workspace-modal", backdrop)',
 		);
-		// Preserve modal stack, data-chat-modal-open attribute, Escape, and Tab focus trap
+		assert.equal(
+			/acquireDocumentScrollLockHandle\(\s*"chat-modal"\s*,\s*backdrop\s*,?\s*\)/.test(
+				code,
+			),
+			true,
+			'ChatModal.svelte must acquire a paired scroll lock handle via acquireDocumentScrollLockHandle("chat-modal", backdrop)',
+		);
+		assert.equal(
+			code.includes("modalHandle.release()") &&
+				code.includes("scrollLockHandle.release()"),
+			true,
+			"ChatModal.svelte must release both modalHandle and scrollLockHandle inside $effect cleanup",
+		);
+		// Preserve modal stack, preserveBehind, #chat-modal-layer, data-chat-modal-open attribute, Escape, and Tab focus trap
 		assert.equal(code.includes("activeChatModals"), true);
+		assert.equal(code.includes("syncModalStack"), true);
+		assert.equal(code.includes("data-chat-preserve-behind"), true);
+		assert.equal(code.includes("chat-modal-layer"), true);
 		assert.equal(
 			code.includes('root.setAttribute("data-chat-modal-open", "true")'),
 			true,
@@ -142,7 +189,26 @@ describe("Batch C2B-2: ChatModal independent idempotent inert handles", () => {
 		assert.equal(code.includes('e.key === "Escape"'), true);
 		assert.equal(code.includes('e.key === "Tab"'), true);
 
-		// Runtime verification: nested ChatModal handles remain strictly independent and idempotent
+		// Runtime verification: nested ChatModal & site-overlay handles remain strictly independent, idempotent, and reclaimable on disconnect
+		const g = globalThis as Record<string, unknown>;
+		const hadDoc = "document" in globalThis;
+		const origDoc = g.document;
+		const docOverflowLog: string[] = [];
+		let currentOverflow = "";
+		g.document = {
+			documentElement: {
+				style: {
+					get overflow() {
+						return currentOverflow;
+					},
+					set overflow(val: string) {
+						currentOverflow = val;
+						docOverflowLog.push(val);
+					},
+				},
+			},
+		};
+
 		const inertTransitions: boolean[] = [];
 		const unregisterAdapter = registerSiteActionHostAdapter({
 			applyChromeInert: (inert: boolean) => {
@@ -150,25 +216,87 @@ describe("Batch C2B-2: ChatModal independent idempotent inert handles", () => {
 			},
 		} as unknown as SiteActionHostAdapter);
 		resetSiteChromeInert();
+		resetDocumentScrollLocks();
 		try {
-			const outer = acquireSiteChromeInertHandle("chat-modal");
-			const inner = acquireSiteChromeInertHandle("chat-modal");
+			const fakeBackdropOuter = { isConnected: true } as unknown as HTMLElement;
+			const fakeBackdropInner = { isConnected: true } as unknown as HTMLElement;
+			const fakeSearchPanel = { isConnected: true } as unknown as HTMLElement;
+
+			// Site overlay opens first, then ChatModal opens above it -> closing site overlay MUST NOT unlock ChatModal's inert or scroll lock
+			const siteOverlayModal = acquireSiteModalHandle(
+				"site-search",
+				"site-overlay",
+				fakeSearchPanel,
+			);
+			const siteOverlayScroll = acquireDocumentScrollLockHandle(
+				"site-search",
+				fakeSearchPanel,
+			);
+			const outerModal = acquireSiteModalHandle(
+				"chat-modal",
+				"workspace-modal",
+				fakeBackdropOuter,
+			);
+			const outerScroll = acquireDocumentScrollLockHandle(
+				"chat-modal",
+				fakeBackdropOuter,
+			);
+			const innerModal = acquireSiteModalHandle(
+				"chat-modal",
+				"workspace-modal",
+				fakeBackdropInner,
+			);
+			const innerScroll = acquireDocumentScrollLockHandle(
+				"chat-modal",
+				fakeBackdropInner,
+			);
+			assert.equal(getSiteChromeInertCount(), 3);
+			assert.equal(getDocumentScrollLockCount(), 3);
+			assert.equal(currentOverflow, "hidden");
+			assert.deepEqual(inertTransitions, [true]);
+
+			// Closing underlying site overlay keeps ChatModal's background isolation and scroll lock active
+			assert.equal(siteOverlayModal.release(), true);
+			assert.equal(siteOverlayScroll.release(), true);
 			assert.equal(getSiteChromeInertCount(), 2);
+			assert.equal(getDocumentScrollLockCount(), 2);
+			assert.equal(currentOverflow, "hidden");
 			assert.deepEqual(inertTransitions, [true]);
 
-			// Repeated inner release must never unlock outer modal's background inert
-			assert.equal(inner.release(), true);
-			assert.equal(inner.release(), false);
+			// Repeated inner release must never unlock outer modal's background inert or scroll lock
+			assert.equal(innerModal.release(), true);
+			assert.equal(innerModal.release(), false);
+			assert.equal(innerScroll.release(), true);
+			assert.equal(innerScroll.release(), false);
 			assert.equal(getSiteChromeInertCount(), 1);
-			assert.deepEqual(inertTransitions, [true]);
+			assert.equal(getDocumentScrollLockCount(), 1);
+			assert.equal(outerModal.active, true);
+			assert.equal(outerScroll.active, true);
+			assert.equal(currentOverflow, "hidden");
 
-			assert.equal(outer.release(), true);
-			assert.equal(outer.release(), false);
+			// Disconnected outer backdrop can be reclaimed cleanly on route swap without leaving stale locks
+			(fakeBackdropOuter as unknown as { isConnected: boolean }).isConnected =
+				false;
+			assert.equal(reclaimDisconnectedSiteModalHandles(), 1);
+			assert.equal(reclaimDisconnectedDocumentScrollLocks(), 1);
+			assert.equal(outerModal.active, false);
+			assert.equal(outerScroll.active, false);
 			assert.equal(getSiteChromeInertCount(), 0);
+			assert.equal(getDocumentScrollLockCount(), 0);
+			assert.equal(currentOverflow, "");
 			assert.deepEqual(inertTransitions, [true, false]);
+
+			// Legacy acquireSiteChromeInertHandle still shares the exact same coordinator
+			const compat = acquireSiteChromeInertHandle("chat-modal");
+			assert.equal(getSiteChromeInertCount(), 1);
+			assert.equal(compat.release(), true);
+			assert.equal(getSiteChromeInertCount(), 0);
 		} finally {
 			resetSiteChromeInert();
+			resetDocumentScrollLocks();
 			unregisterAdapter();
+			if (hadDoc) g.document = origDoc;
+			else delete g.document;
 		}
 	});
 });
@@ -3097,6 +3225,8 @@ describe("R-C01-INT P0-1: Blocked localStorage SecurityError resilience across c
 					switch (specifier) {
 						case "svelte/internal/client":
 							return svelteClient;
+						case "@/core/selectionStore":
+							return { replaceCommittedPageUrl };
 						case "../services/format":
 							return {
 								getSafeLocalStorage,
@@ -3232,6 +3362,597 @@ describe("R-C01-INT P0-1: Blocked localStorage SecurityError resilience across c
 			} else {
 				delete g.fetch;
 			}
+		}
+	});
+});
+
+describe("Batch 2B-B (K07): Chat URL callers route through replaceCommittedPageUrl preserving Swup state", () => {
+	it("routes chatRoomStore.syncRoomUrl, chatSession.clearTargetMessage, and auth.consumeUrlWalineToken through replaceCommittedPageUrl without wiping Swup history.state or resurrecting ?token=", async () => {
+		const g = globalThis as Record<string, unknown>;
+		const hadWindow = "window" in globalThis;
+		const origWindow = g.window;
+		const hadDoc = "document" in globalThis;
+		const origDoc = g.document;
+		const origLocalStorageDesc = Object.getOwnPropertyDescriptor(
+			globalThis,
+			"localStorage",
+		);
+		const hadFetch = "fetch" in globalThis;
+		const origFetch = g.fetch;
+
+		const createBrowserHistoryMock = (
+			initialHref: string,
+			initialState: unknown,
+			options?: { realBrowserRuntime?: boolean },
+		) => {
+			let currentUrl = new URL(initialHref);
+			let historyState: unknown = initialState;
+			const replaceCalls: Array<{ state: unknown; url: string }> = [];
+			const swupLocation = new URL(initialHref);
+			Object.defineProperty(swupLocation, "url", {
+				configurable: true,
+				get() {
+					return `${swupLocation.pathname}${swupLocation.search}`;
+				},
+			});
+			const storageMap = new Map<string, string>();
+			const mockStorage = {
+				getItem: (k: string) => storageMap.get(k) ?? null,
+				setItem: (k: string, v: string) => {
+					storageMap.set(k, v);
+				},
+				removeItem: (k: string) => {
+					storageMap.delete(k);
+				},
+			};
+
+			const mockWin: Record<string, unknown> = {
+				location: {
+					get href() {
+						return currentUrl.toString();
+					},
+					get origin() {
+						return currentUrl.origin;
+					},
+					get pathname() {
+						return currentUrl.pathname;
+					},
+					get search() {
+						return currentUrl.search;
+					},
+					get hash() {
+						return currentUrl.hash;
+					},
+				},
+				history: {
+					get state() {
+						return historyState;
+					},
+					replaceState(state: unknown, _title: string, url?: string | URL) {
+						historyState = state;
+						if (url !== undefined) {
+							currentUrl = new URL(String(url), currentUrl.origin);
+						}
+						replaceCalls.push({
+							state,
+							url: currentUrl.toString(),
+						});
+					},
+				},
+				swup: {
+					location: swupLocation,
+				},
+				localStorage: mockStorage,
+				dispatchEvent: () => true,
+			};
+			if (options?.realBrowserRuntime !== false) {
+				mockWin.addEventListener = () => {};
+				mockWin.removeEventListener = () => {};
+			}
+			const mockDoc = {
+				documentElement: {},
+			};
+			return {
+				mockWin,
+				mockDoc,
+				mockStorage,
+				storageMap,
+				replaceCalls,
+				swupLocation,
+				getCurrentUrl: () => currentUrl,
+				getHistoryState: () => historyState,
+			};
+		};
+
+		const roomMod = loadCompiledSvelteTsModule(
+			"src/components/pages/chat/stores/chatRoomStore.svelte.ts",
+			(specifier: string) => {
+				switch (specifier) {
+					case "svelte/internal/client":
+						return svelteClient;
+					case "@/core/selectionStore":
+						return { replaceCommittedPageUrl };
+					case "../services/format":
+						return { getSafeLocalStorage, isMentionedForUser: () => false };
+					case "../chatAppearance":
+						return { isMusicNoticeMessage: () => false };
+					case "../chatShareProtocol":
+						return { parseLxShareCard: () => null };
+					case "../chatTypes":
+						return {
+							RECENT_CHAT_WINDOW_MS: 86_400_000,
+							RECENT_MUSIC_SHARE_WINDOW_MS: 86_400_000,
+						};
+					case "../services/identity":
+						return { isExternalMatrixIdentity: () => false };
+					case "../stickerLoader":
+						return { buildStickerLookup: () => new Map() };
+					default:
+						throw new Error(`Unexpected import in ChatRoomStore: ${specifier}`);
+				}
+			},
+		);
+		const ChatRoomStoreCtor = roomMod.ChatRoomStore as new () => {
+			syncRoomUrl: (roomId: string) => void;
+		};
+
+		const sessionMod = loadCompiledSvelteTsModule(
+			"src/components/pages/chat/stores/chatSession.svelte.ts",
+			(specifier: string) => {
+				switch (specifier) {
+					case "svelte/internal/client":
+						return svelteClient;
+					case "@/core/selectionStore":
+						return { replaceCommittedPageUrl };
+					case "../window/chatDraftScope":
+						return {
+							createAnonymousRecoveryStore,
+							normalizeChatDraftOwnerKey,
+							registerOwnerScopedCleanup,
+						};
+					case "../services/auth":
+						return {
+							readInitialCachedUser: () => null,
+							resolveInitialAuth: () => null,
+						};
+					case "../services/format":
+						return { getOrCreateVisitorId: () => "v-k07" };
+					case "../chatSwipeDismiss":
+						return { formatSwipeBackdropAlpha: () => "0.5" };
+					case "../chatPush":
+						return {
+							chatPushUnavailableReason: () => null,
+							disableChatPush: async () => {},
+							enableChatPush: async () => {},
+							isIOSDevice: () => false,
+							prepareChatPush: async () => ({ subscription: null }),
+							readChatPushSettings: () => null,
+							requestNotificationPermission: async () => "default",
+							supportsChatPush: () => false,
+							testChatPush: async () => ({ status: "sent", cooldownMs: 0 }),
+							updateChatPushMode: async () => "missing",
+						};
+					default:
+						throw new Error(
+							`Unexpected import in ChatSessionStore: ${specifier}`,
+						);
+				}
+			},
+		);
+		const ChatSessionStoreCtor = sessionMod.ChatSessionStore as new () => {
+			targetMessageUid: string;
+			clearTargetMessage: () => void;
+			dispose: () => void;
+		};
+
+		try {
+			// Scenario A: Real browser runtime with Swup state -> consumeUrlWalineToken -> syncRoomUrl -> clearTargetMessage -> theme strip
+			const initialHref =
+				"https://lengxiqwq.com/chat/?room=chat&theme=classic-firefly&msg=msg-42&token=secret-oauth-99#bottom";
+			const env = createBrowserHistoryMock(initialHref, {
+				source: "swup",
+				url: "/chat/?room=chat&theme=classic-firefly&msg=msg-42&token=secret-oauth-99#bottom",
+				random: 0.42,
+				index: 5,
+				extra: "preserved",
+			});
+			g.window = env.mockWin;
+			g.document = { documentElement: {} };
+			Object.defineProperty(globalThis, "localStorage", {
+				configurable: true,
+				value: env.mockStorage,
+			});
+			g.fetch = async () => ({
+				ok: true,
+				status: 200,
+				json: async () => ({ errno: 0, data: { objectId: "7" } }),
+			});
+
+			getSelectionCoordinator().resetForTests();
+			setCommittedPathname(
+				"/chat/?room=chat&theme=classic-firefly&msg=msg-42&token=secret-oauth-99",
+			);
+
+			// 1. auth.consumeUrlWalineToken strips ?token= via replaceCommittedPageUrl, preserving Swup state & syncing committedSearch/swup.location
+			const tokenResult = await consumeUrlWalineToken("");
+			assert.deepEqual(tokenResult, { token: "secret-oauth-99" });
+			assert.equal(env.storageMap.get("TOKEN"), "secret-oauth-99");
+			assert.equal(env.getCurrentUrl().searchParams.has("token"), false);
+			assert.equal(
+				env.getCurrentUrl().toString(),
+				"https://lengxiqwq.com/chat/?room=chat&theme=classic-firefly&msg=msg-42#bottom",
+			);
+			const stateAfterToken = env.getHistoryState() as Record<string, unknown>;
+			assert.equal(stateAfterToken?.source, "swup");
+			assert.equal(stateAfterToken?.index, 5);
+			assert.equal(stateAfterToken?.random, 0.42);
+			assert.equal(stateAfterToken?.extra, "preserved");
+			assert.equal(
+				stateAfterToken?.url,
+				"/chat/?room=chat&theme=classic-firefly&msg=msg-42#bottom",
+			);
+			assert.equal(getCommittedPathname(), "/chat/");
+			assert.equal(
+				getCommittedSearch(),
+				"?room=chat&theme=classic-firefly&msg=msg-42",
+			);
+			assert.equal(
+				env.swupLocation.toString(),
+				"https://lengxiqwq.com/chat/?room=chat&theme=classic-firefly&msg=msg-42#bottom",
+			);
+
+			// 2. chatRoomStore.syncRoomUrl("interconnect") updates ?room= cleanly, preserves Swup state, never resurrects ?token=
+			const roomStore = new ChatRoomStoreCtor();
+			const callsBeforeSync = env.replaceCalls.length;
+			roomStore.syncRoomUrl("interconnect");
+			assert.equal(env.replaceCalls.length, callsBeforeSync + 1);
+			assert.equal(
+				env.getCurrentUrl().searchParams.get("room"),
+				"interconnect",
+			);
+			assert.equal(env.getCurrentUrl().searchParams.has("token"), false);
+			const stateAfterRoom = env.getHistoryState() as Record<string, unknown>;
+			assert.equal(stateAfterRoom?.source, "swup");
+			assert.equal(stateAfterRoom?.index, 5);
+			assert.equal(stateAfterRoom?.extra, "preserved");
+			assert.equal(
+				stateAfterRoom?.url,
+				"/chat/?room=interconnect&theme=classic-firefly&msg=msg-42#bottom",
+			);
+			assert.equal(
+				getCommittedSearch(),
+				"?room=interconnect&theme=classic-firefly&msg=msg-42",
+			);
+			assert.equal(
+				env.swupLocation.toString(),
+				"https://lengxiqwq.com/chat/?room=interconnect&theme=classic-firefly&msg=msg-42#bottom",
+			);
+
+			// Idempotent repeat syncRoomUrl("interconnect") must short-circuit with zero replaceState calls
+			roomStore.syncRoomUrl("interconnect");
+			assert.equal(env.replaceCalls.length, callsBeforeSync + 1);
+
+			// 3. chatSession.clearTargetMessage() strips ?msg= via replaceCommittedPageUrl, preserving Swup state (NEVER {})
+			const sessionStore = new ChatSessionStoreCtor();
+			try {
+				sessionStore.targetMessageUid = "msg-42";
+				const callsBeforeClearMsg = env.replaceCalls.length;
+				sessionStore.clearTargetMessage();
+				assert.equal(sessionStore.targetMessageUid, "");
+				assert.equal(env.replaceCalls.length, callsBeforeClearMsg + 1);
+				assert.equal(env.getCurrentUrl().searchParams.has("msg"), false);
+				assert.equal(env.getCurrentUrl().searchParams.has("token"), false);
+				assert.equal(
+					env.getCurrentUrl().searchParams.get("room"),
+					"interconnect",
+				);
+				const stateAfterClearMsg = env.getHistoryState() as Record<
+					string,
+					unknown
+				>;
+				assert.equal(stateAfterClearMsg?.source, "swup");
+				assert.equal(stateAfterClearMsg?.index, 5);
+				assert.equal(stateAfterClearMsg?.extra, "preserved");
+				assert.equal(
+					stateAfterClearMsg?.url,
+					"/chat/?room=interconnect&theme=classic-firefly#bottom",
+				);
+				assert.equal(
+					getCommittedSearch(),
+					"?room=interconnect&theme=classic-firefly",
+				);
+
+				// Repeat clearTargetMessage() when ?msg= is already absent must be a no-op
+				sessionStore.clearTargetMessage();
+				assert.equal(env.replaceCalls.length, callsBeforeClearMsg + 1);
+
+				// 4. Subsequent theme switch stripping ?theme= succeeds because committedSearch stayed in sync (R04 K07 counterexample!)
+				const strippedTheme = replaceCommittedPageUrl((u) => {
+					u.searchParams.delete("theme");
+				});
+				assert.equal(strippedTheme, true);
+				assert.equal(getCommittedUrl(), "/chat/?room=interconnect");
+				assert.equal(
+					(env.getHistoryState() as Record<string, unknown>)?.source,
+					"swup",
+				);
+				assert.equal(
+					(env.getHistoryState() as Record<string, unknown>)?.url,
+					"/chat/?room=interconnect#bottom",
+				);
+				assert.equal(env.getCurrentUrl().searchParams.has("token"), false);
+
+				// 5. During an uncommitted Swup visit window, chatRoomStore.syncRoomUrl and clearTargetMessage are strictly blocked
+				markSwupVisitUncommitted(99);
+				const callsBeforeBlocked = env.replaceCalls.length;
+				roomStore.syncRoomUrl("chat");
+				assert.equal(env.replaceCalls.length, callsBeforeBlocked);
+				assert.equal(
+					env.getCurrentUrl().searchParams.get("room"),
+					"interconnect",
+				);
+				clearSwupVisitUncommitted(99);
+
+				// 6. INT-P2-02: Off-chat routes MUST NOT have ?room= or ?msg= mutated if syncRoomUrl / clearTargetMessage is called late
+				const nonChatEnv = createBrowserHistoryMock(
+					"https://lengxiqwq.com/posts/hello/?msg=keep-me",
+					{
+						source: "swup",
+						url: "/posts/hello/?msg=keep-me",
+						index: 5,
+					},
+				);
+				g.window = nonChatEnv.mockWin;
+				g.document = nonChatEnv.mockDoc;
+				setCommittedPathname("/posts/hello/?msg=keep-me");
+				assert.ok(
+					nonChatEnv.mockDoc &&
+						typeof nonChatEnv.mockDoc.documentElement === "object",
+					"mockDoc must expose a valid documentElement for real browser runtime",
+				);
+				sessionStore.targetMessageUid = "keep-me";
+				roomStore.syncRoomUrl("interconnect");
+				sessionStore.clearTargetMessage();
+				assert.equal(sessionStore.targetMessageUid, "");
+				assert.equal(
+					nonChatEnv.replaceCalls.length,
+					0,
+					"INT-P2-02: syncRoomUrl & clearTargetMessage must be no-ops outside /chat route",
+				);
+				assert.equal(nonChatEnv.getCurrentUrl().pathname, "/posts/hello/");
+				assert.equal(nonChatEnv.getCurrentUrl().search, "?msg=keep-me");
+
+				// Falsifiability control (R05 §5): in the EXACT same active runtime & committed-route
+				// state, direct replaceCommittedPageUrl MUST succeed, proving the 0 writes above were
+				// enforced by the /chat route guard rather than an inert/broken test fixture.
+				const directReplaceAllowed = replaceCommittedPageUrl((u) => {
+					u.searchParams.delete("msg");
+				});
+				assert.equal(
+					directReplaceAllowed,
+					true,
+					"Falsifiability control: replaceCommittedPageUrl must succeed in the active non-chat fixture",
+				);
+				assert.equal(nonChatEnv.replaceCalls.length, 1);
+				assert.equal(nonChatEnv.getCurrentUrl().pathname, "/posts/hello/");
+				assert.equal(nonChatEnv.getCurrentUrl().search, "");
+
+				// In-memory unguarded counterexample: stripping the /chat route guard in memory only
+				// MUST cause both syncRoomUrl and clearTargetMessage to mutate the non-chat URL.
+				const stripChatRouteGuard = (src: string): string => {
+					const replaced = src.replace(
+						'if (normalizedPath !== "/chat") return;',
+						"// [test-only in-memory counterexample: route guard stripped]",
+					);
+					assert.notEqual(
+						replaced,
+						src,
+						"Expected production /chat route guard to exist before in-memory stripping",
+					);
+					return replaced;
+				};
+				const unguardedRoomMod = loadCompiledSvelteTsModule(
+					"src/components/pages/chat/stores/chatRoomStore.svelte.ts",
+					(specifier: string) => {
+						switch (specifier) {
+							case "svelte/internal/client":
+								return svelteClient;
+							case "@/core/selectionStore":
+								return { replaceCommittedPageUrl };
+							case "../services/format":
+								return { getSafeLocalStorage, isMentionedForUser: () => false };
+							case "../chatAppearance":
+								return { isMusicNoticeMessage: () => false };
+							case "../chatShareProtocol":
+								return { parseLxShareCard: () => null };
+							case "../chatTypes":
+								return {
+									RECENT_CHAT_WINDOW_MS: 86_400_000,
+									RECENT_MUSIC_SHARE_WINDOW_MS: 86_400_000,
+								};
+							case "../services/identity":
+								return { isExternalMatrixIdentity: () => false };
+							case "../stickerLoader":
+								return { buildStickerLookup: () => new Map() };
+							default:
+								throw new Error(
+									`Unexpected import in unguarded ChatRoomStore: ${specifier}`,
+								);
+						}
+					},
+					stripChatRouteGuard,
+				);
+				const unguardedSessionMod = loadCompiledSvelteTsModule(
+					"src/components/pages/chat/stores/chatSession.svelte.ts",
+					(specifier: string) => {
+						switch (specifier) {
+							case "svelte/internal/client":
+								return svelteClient;
+							case "@/core/selectionStore":
+								return { replaceCommittedPageUrl };
+							case "../window/chatDraftScope":
+								return {
+									createAnonymousRecoveryStore,
+									normalizeChatDraftOwnerKey,
+									registerOwnerScopedCleanup,
+								};
+							case "../services/auth":
+								return {
+									readInitialCachedUser: () => null,
+									resolveInitialAuth: () => null,
+								};
+							case "../services/format":
+								return { getOrCreateVisitorId: () => "v-k07-unguarded" };
+							case "../chatSwipeDismiss":
+								return { formatSwipeBackdropAlpha: () => "0.5" };
+							case "../chatPush":
+								return {
+									chatPushUnavailableReason: () => null,
+									disableChatPush: async () => {},
+									enableChatPush: async () => {},
+									isIOSDevice: () => false,
+									prepareChatPush: async () => ({ subscription: null }),
+									readChatPushSettings: () => null,
+									requestNotificationPermission: async () => "default",
+									supportsChatPush: () => false,
+									testChatPush: async () => ({ status: "sent", cooldownMs: 0 }),
+									updateChatPushMode: async () => "missing",
+								};
+							default:
+								throw new Error(
+									`Unexpected import in unguarded ChatSessionStore: ${specifier}`,
+								);
+						}
+					},
+					stripChatRouteGuard,
+				);
+				const UnguardedRoomStoreCtor =
+					unguardedRoomMod.ChatRoomStore as new () => {
+						syncRoomUrl: (roomId: string) => void;
+					};
+				const UnguardedSessionStoreCtor =
+					unguardedSessionMod.ChatSessionStore as new () => {
+						targetMessageUid: string;
+						clearTargetMessage: () => void;
+						dispose: () => void;
+					};
+				const unguardedNonChatEnv = createBrowserHistoryMock(
+					"https://lengxiqwq.com/posts/hello/?msg=keep-me",
+					{
+						source: "swup",
+						url: "/posts/hello/?msg=keep-me",
+						index: 5,
+					},
+				);
+				g.window = unguardedNonChatEnv.mockWin;
+				g.document = unguardedNonChatEnv.mockDoc;
+				setCommittedPathname("/posts/hello/?msg=keep-me");
+				const unguardedRoomStore = new UnguardedRoomStoreCtor();
+				const unguardedSessionStore = new UnguardedSessionStoreCtor();
+				try {
+					unguardedRoomStore.syncRoomUrl("interconnect");
+					unguardedSessionStore.clearTargetMessage();
+					assert.equal(
+						unguardedNonChatEnv.replaceCalls.length,
+						2,
+						"In-memory unguarded control: removing /chat route guard must expose both non-chat writes",
+					);
+					assert.equal(
+						unguardedNonChatEnv.getCurrentUrl().searchParams.get("room"),
+						"interconnect",
+					);
+					assert.equal(
+						unguardedNonChatEnv.getCurrentUrl().searchParams.has("msg"),
+						false,
+					);
+				} finally {
+					unguardedSessionStore.dispose();
+				}
+
+				// 7. Positive control: /chat without trailing slash must still allow syncRoomUrl & clearTargetMessage
+				const noSlashChatEnv = createBrowserHistoryMock(
+					"https://lengxiqwq.com/chat?room=chat&msg=msg-noslash#top",
+					{
+						source: "swup",
+						url: "/chat?room=chat&msg=msg-noslash#top",
+						index: 6,
+					},
+				);
+				g.window = noSlashChatEnv.mockWin;
+				g.document = noSlashChatEnv.mockDoc;
+				setCommittedPathname("/chat?room=chat&msg=msg-noslash");
+				roomStore.syncRoomUrl("interconnect");
+				assert.equal(noSlashChatEnv.replaceCalls.length, 1);
+				assert.equal(noSlashChatEnv.getCurrentUrl().pathname, "/chat");
+				assert.equal(
+					noSlashChatEnv.getCurrentUrl().searchParams.get("room"),
+					"interconnect",
+				);
+				assert.equal(
+					noSlashChatEnv.getCurrentUrl().searchParams.get("msg"),
+					"msg-noslash",
+				);
+				sessionStore.targetMessageUid = "msg-noslash";
+				sessionStore.clearTargetMessage();
+				assert.equal(sessionStore.targetMessageUid, "");
+				assert.equal(noSlashChatEnv.replaceCalls.length, 2);
+				assert.equal(
+					noSlashChatEnv.getCurrentUrl().searchParams.has("msg"),
+					false,
+				);
+				assert.equal(
+					noSlashChatEnv.getCurrentUrl().searchParams.get("room"),
+					"interconnect",
+				);
+				assert.equal(
+					(noSlashChatEnv.getHistoryState() as Record<string, unknown>)?.url,
+					"/chat?room=interconnect#top",
+				);
+			} finally {
+				sessionStore.dispose();
+			}
+
+			// Scenario B: Non-standard test environment without window.addEventListener still strips ?token= safely while preserving Swup history.state (never null!)
+			const fallbackEnv = createBrowserHistoryMock(
+				"https://lengxiqwq.com/chat/?room=chat&token=fallback-tok#top",
+				{
+					source: "swup",
+					url: "/chat/?room=chat&token=fallback-tok#top",
+					index: 2,
+				},
+				{ realBrowserRuntime: false },
+			);
+			g.window = fallbackEnv.mockWin;
+			delete g.document;
+			const fallbackRes = await consumeUrlWalineToken("");
+			assert.deepEqual(fallbackRes, { token: "fallback-tok" });
+			assert.equal(
+				fallbackEnv.getCurrentUrl().searchParams.has("token"),
+				false,
+			);
+			assert.equal(
+				fallbackEnv.getCurrentUrl().searchParams.get("room"),
+				"chat",
+			);
+			const fallbackState = fallbackEnv.getHistoryState() as Record<
+				string,
+				unknown
+			>;
+			assert.equal(fallbackState?.source, "swup");
+			assert.equal(fallbackState?.index, 2);
+			assert.equal(fallbackState?.url, "/chat/?room=chat#top");
+		} finally {
+			if (hadWindow) g.window = origWindow;
+			else delete g.window;
+			if (hadDoc) g.document = origDoc;
+			else delete g.document;
+			if (origLocalStorageDesc) {
+				Object.defineProperty(globalThis, "localStorage", origLocalStorageDesc);
+			} else {
+				delete g.localStorage;
+			}
+			if (hadFetch) g.fetch = origFetch;
+			else delete g.fetch;
 		}
 	});
 });

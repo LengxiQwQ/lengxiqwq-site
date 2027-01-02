@@ -6,6 +6,7 @@ import { retainThemeEnvSync } from "@/components/home-themes/services/themeRunti
 import { DARK_MODE, LIGHT_MODE, SYSTEM_MODE } from "@/constants/constants";
 import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
 import {
+	getSiteChromeInertCount,
 	SITE_CLOSE_OVERLAYS_EVENT,
 	SITE_COLOR_MODE_OVERLAY_EVENT,
 } from "@/core/siteActions";
@@ -131,6 +132,7 @@ onMount(() => {
 			if (
 				!colorModeOpen ||
 				hasActiveBlockingModal(document) ||
+				getSiteChromeInertCount() > 0 ||
 				siteOverlayState.searchOpen
 			) {
 				return;
@@ -167,6 +169,7 @@ onMount(() => {
 			event.defaultPrevented ||
 			event.isComposing ||
 			hasActiveBlockingModal(document) ||
+			getSiteChromeInertCount() > 0 ||
 			siteOverlayState.searchOpen
 		) {
 			return;

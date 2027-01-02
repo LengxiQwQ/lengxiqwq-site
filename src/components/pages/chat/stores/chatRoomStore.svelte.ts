@@ -1,3 +1,4 @@
+import { replaceCommittedPageUrl } from "@/core/selectionStore";
 import type { ChatRoomMeta } from "@/types/chatConfig";
 import { isMusicNoticeMessage } from "../chatAppearance";
 import { parseLxShareCard } from "../chatShareProtocol";
@@ -752,18 +753,13 @@ export class ChatRoomStore {
 
 	syncRoomUrl(roomId: string): void {
 		if (typeof window === "undefined" || !roomId) return;
-		try {
-			const url = new URL(window.location.href);
-			if (url.searchParams.get("room") === roomId) return;
-			url.searchParams.set("room", roomId);
-			window.history.replaceState(
-				null,
-				"",
-				`${url.pathname}${url.search}${url.hash}`,
-			);
-		} catch {
-			// Ignore
-		}
+		const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
+		if (normalizedPath !== "/chat") return;
+		replaceCommittedPageUrl((url) => {
+			if (url.searchParams.get("room") !== roomId) {
+				url.searchParams.set("room", roomId);
+			}
+		});
 	}
 
 	dispose(): void {

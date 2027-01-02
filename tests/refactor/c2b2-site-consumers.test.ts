@@ -265,7 +265,7 @@ describe("Batch C2B-2: Site Non-Chat Consumers", () => {
 		);
 	});
 
-	it("wires MacaronNavbar drawer registration, Escape preventDefault, non-self-locking inert, and /[1-9]\\d*/ pagination", () => {
+	it("wires MacaronNavbar drawer registration, Escape preventDefault, portaled modal isolation, and /[1-9]\\d*/ pagination", () => {
 		const src = stripComments(
 			readRepoFile("src/components/home-themes/macaron/MacaronNavbar.svelte"),
 		);
@@ -276,27 +276,31 @@ describe("Batch C2B-2: Site Non-Chat Consumers", () => {
 		);
 		assert.match(
 			src,
-			/function\s+isElementVisible[\s\S]*?el\??\.isConnected[\s\S]*?el\.closest\("\[inert\]"\)[\s\S]*?style\.display\s*!==\s*"none"[\s\S]*?style\.visibility\s*!==\s*"hidden"[\s\S]*?el\.getClientRects\(\)\.length\s*>\s*0/,
-			"MacaronNavbar isElementVisible must verify isConnected, !closest('[inert]'), display/visibility, and getClientRects().length > 0.",
+			/function\s+isLayoutVisible[\s\S]*?isRenderedVisible\(el\)[\s\S]*?function\s+isFocusableVisible[\s\S]*?isLayoutVisible\(el\)\s*&&\s*!el\.closest\("\[inert\]"\)/,
+			"MacaronNavbar must separate layout visibility (isRenderedVisible without [inert]) from focusable visibility (!closest('[inert]')).",
 		);
 		assert.match(
 			src,
-			/registerNavigationDrawerHandler\([\s\S]*?!isElementVisible\(headerEl\)[\s\S]*?return\s+false;/,
-			"MacaronNavbar drawer handler must reject ancestor-hidden header via isElementVisible(headerEl) so mobile /chat/ falls back to #nav-menu-panel.",
+			/registerNavigationDrawerHandler\([\s\S]*?!isLayoutVisible\(headerEl\)[\s\S]*?return\s+false;/,
+			"MacaronNavbar drawer handler must reject ancestor-hidden header via isLayoutVisible(headerEl) so mobile /chat/ falls back to #nav-menu-panel while background inert never causes double drawer.",
 		);
 		assert.equal(
 			src.includes("acquireSiteChromeInertHandle"),
 			false,
-			"MacaronNavbar must NOT call acquireSiteChromeInertHandle() while drawer DOM lives inside #theme-chrome-top.",
+			"MacaronNavbar must use acquireSiteModalHandle after portaling rather than legacy acquireSiteChromeInertHandle.",
 		);
 		assert.ok(
-			src.includes('acquireDocumentScrollLock("macaron-nav-drawer")'),
-			"MacaronNavbar must keep document scroll lock for mobile drawer.",
+			src.includes("portalToSiteOverlayLayer") &&
+				src.includes(
+					'acquireSiteModalHandle(\n\t\t"macaron-drawer",\n\t\t"site-overlay",\n\t\tnode,',
+				) &&
+				src.includes('acquireDocumentScrollLockHandle("macaron-drawer", node)'),
+			"MacaronNavbar must portal drawer into #site-overlay-layer and acquire unified modal + scroll handles.",
 		);
 		assert.match(
 			src,
-			/if\s*\(\s*e\.key\s*===\s*"Escape"\s*\)\s*\{[\s\S]*?e\.defaultPrevented[\s\S]*?e\.isComposing[\s\S]*?hasActiveBlockingModal\(document\)[\s\S]*?isSearchOverlayOpen\(\)[\s\S]*?e\.preventDefault\(\)/,
-			"MacaronNavbar Escape handler must yield to active blocking modals/search overlay and preventDefault() when closing its own overlay.",
+			/if\s*\(\s*e\.key\s*===\s*"Escape"\s*\)\s*\{[\s\S]*?e\.defaultPrevented[\s\S]*?e\.isComposing[\s\S]*?hasActiveBlockingModal\(document\)[\s\S]*?if\s*\(\s*mobileDrawerOpen\s*\)\s*\{[\s\S]*?isTopSiteModalHandle\(drawerModalHandle\.id\)[\s\S]*?e\.preventDefault\(\)[\s\S]*?dismissMobileDrawer\(\)[\s\S]*?getSiteChromeInertCount\(\)\s*>\s*0\s*\|\|\s*isSearchOverlayOpen\(\)/,
+			"MacaronNavbar Escape handler must arbitrate modal drawer solely via isTopSiteModalHandle (INT-P1-01) and yield non-modal menus to getSiteChromeInertCount() > 0 || isSearchOverlayOpen().",
 		);
 		assert.match(
 			src,
@@ -647,13 +651,13 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 		);
 		assert.match(
 			scriptSrc,
-			/function\s+isSearchOverlayOpen\(\):\s*boolean\s*\{[\s\S]*?isElementVisible\(\s*document\.querySelector<HTMLElement>\("\.mj-search-overlay"\)/,
-			"MacaronNavbar must detect active search overlay via isElementVisible(document.querySelector('.mj-search-overlay')).",
+			/function\s+isSearchOverlayOpen\(\):\s*boolean\s*\{[\s\S]*?isFocusableVisible\(\s*document\.querySelector<HTMLElement>\("\.mj-search-overlay"\)/,
+			"MacaronNavbar must detect active search overlay via isFocusableVisible(document.querySelector('.mj-search-overlay')).",
 		);
 		assert.match(
 			scriptSrc,
-			/function\s+getVisibleFocusables\(root:\s*HTMLElement\):\s*HTMLElement\[\]\s*\{[\s\S]*?querySelectorAll<HTMLElement>[\s\S]*?\.filter\(isElementVisible\)/,
-			"MacaronNavbar getVisibleFocusables must filter focusables with isElementVisible.",
+			/function\s+getVisibleFocusables\(root:\s*HTMLElement\):\s*HTMLElement\[\]\s*\{[\s\S]*?querySelectorAll<HTMLElement>[\s\S]*?\.filter\(isFocusableVisible\)/,
+			"MacaronNavbar getVisibleFocusables must filter focusables with isFocusableVisible.",
 		);
 		assert.match(
 			scriptSrc,
@@ -662,18 +666,18 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 		);
 		assert.match(
 			scriptSrc,
-			/function\s+dismissMobileDrawer\(\)[\s\S]*?tick\(\)\.then\(\(\)\s*=>\s*\{[\s\S]*?if\s*\(\s*isElementVisible\(returnTarget\)\s*\)\s*\{\s*returnTarget\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}\s*else\s+if\s*\(\s*isElementVisible\(mobileTriggerEl\)\s*\)\s*\{\s*mobileTriggerEl\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}/,
-			"MacaronNavbar dismissMobileDrawer must only restore focus to visible returnTarget or mobileTriggerEl with preventScroll: true.",
+			/function\s+dismissMobileDrawer\(\)[\s\S]*?mobileDrawerOpen\s*=\s*false;[\s\S]*?tick\(\)\.then\(\(\)\s*=>\s*\{[\s\S]*?if\s*\(\s*isFocusableVisible\(returnTarget\)\s*\)\s*\{\s*returnTarget\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}\s*else\s+if\s*\(\s*isFocusableVisible\(mobileTriggerEl\)\s*\)\s*\{\s*mobileTriggerEl\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}\s*else\s*\{[\s\S]*?findFamilyNeutralFallbackControl\(previousDrawerEl\)/,
+			"MacaronNavbar dismissMobileDrawer must let portalToSiteOverlayLayer.destroy() release modalHandle before tick().then() restores focus to visible returnTarget, mobileTriggerEl, or neutral topbar fallback.",
 		);
 		assert.match(
 			scriptSrc,
-			/if\s*\(\s*e\.key\s*===\s*"Tab"\s*&&\s*mobileDrawerOpen\s*&&\s*drawerEl\s*\)\s*\{[\s\S]*?e\.defaultPrevented[\s\S]*?hasActiveBlockingModal\(document\)[\s\S]*?isSearchOverlayOpen\(\)[\s\S]*?getVisibleFocusables\(drawerEl\)[\s\S]*?drawerEl\.focus\(\{\s*preventScroll:\s*true\s*\}\)/,
-			"MacaronNavbar Tab trap must yield to defaultPrevented, blocking modals, and .mj-search-overlay (C5) and handle empty/outside focus safely.",
+			/if\s*\(\s*e\.key\s*===\s*"Tab"\s*&&\s*mobileDrawerOpen\s*&&\s*drawerEl\s*\)\s*\{[\s\S]*?drawerModalHandle\s*\?\s*!isTopSiteModalHandle\(drawerModalHandle\.id\)\s*:\s*isSearchOverlayOpen\(\)[\s\S]*?e\.defaultPrevented\s*\|\|\s*hasActiveBlockingModal\(document\)\s*\|\|\s*notTopModal[\s\S]*?getVisibleFocusables\(drawerEl\)[\s\S]*?drawerEl\.focus\(\{\s*preventScroll:\s*true\s*\}\)/,
+			"MacaronNavbar Tab trap must rely on coordinator isTopSiteModalHandle when coordinated (preventing INT-P1-01 deadlock) and fallback to isSearchOverlayOpen() only when uncoordinated.",
 		);
 		assert.match(
 			scriptSrc,
-			/const\s+onResize\s*=\s*\(\)\s*=>\s*\{[\s\S]*?if\s*\(\s*!mobileDrawerOpen\s*\)\s*return;[\s\S]*?!isElementVisible\(headerEl\)\s*\|\|\s*\(\s*!isElementVisible\(drawerReturnFocusEl\)\s*&&\s*!isElementVisible\(mobileTriggerEl\)\s*\)[\s\S]*?drawerEl\.contains\(document\.activeElement\)[\s\S]*?getVisibleFocusables\(headerEl\)\[0\][\s\S]*?focus\(\{\s*preventScroll:\s*true\s*\}\)/,
-			"MacaronNavbar onResize must auto-dismiss based on DOM visibility and only fallback-focus headerEl when focus was inside drawerEl.",
+			/const\s+onResize\s*=\s*\(\)\s*=>\s*\{[\s\S]*?if\s*\(\s*!mobileDrawerOpen\s*\)\s*return;[\s\S]*?!isLayoutVisible\(headerEl\)\s*\|\|\s*\(\s*mobileTriggerEl\s*\?\s*!isLayoutVisible\(mobileTriggerEl\)\s*:\s*!isLayoutVisible\(drawerReturnFocusEl\)\s*\)[\s\S]*?drawerEl\.contains\(document\.activeElement\)[\s\S]*?mobileDrawerOpen\s*=\s*false;[\s\S]*?isFocusableVisible\(returnTarget\)[\s\S]*?getVisibleFocusables\(headerEl\)\[0\][\s\S]*?focus\(\{\s*preventScroll:\s*true\s*\}\)/,
+			"MacaronNavbar onResize must auto-dismiss when headerEl or mobileTriggerEl hides at desktop breakpoint (P1-2/P2-4) and let portal destroy() release handles before tick() restores focus.",
 		);
 		assert.ok(
 			scriptSrc.includes(
@@ -710,8 +714,8 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 		);
 		assert.match(
 			switcherSrc,
-			/const\s+handleKeydown\s*=\s*\(e:\s*KeyboardEvent\)\s*=>\s*\{[\s\S]*?e\.key\s*!==\s*"Escape"[\s\S]*?!isOpen[\s\S]*?e\.defaultPrevented[\s\S]*?e\.isComposing[\s\S]*?hasActiveBlockingModal\(document\)[\s\S]*?isSearchOverlayOpen\(\)[\s\S]*?e\.preventDefault\(\);[\s\S]*?isOpen\s*=\s*false;[\s\S]*?if\s*\(\s*isElementVisible\(triggerBtnEl\)\s*\)\s*\{\s*triggerBtnEl\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}/,
-			"SiteStyleSwitcher handleKeydown must guard Escape uniformly, preventDefault, close, and restore focus only if triggerBtnEl is visible.",
+			/const\s+handleKeydown\s*=\s*\(e:\s*KeyboardEvent\)\s*=>\s*\{[\s\S]*?e\.key\s*!==\s*"Escape"[\s\S]*?!isOpen[\s\S]*?e\.defaultPrevented[\s\S]*?e\.isComposing[\s\S]*?hasActiveBlockingModal\(document\)[\s\S]*?getSiteChromeInertCount\(\)\s*>\s*0[\s\S]*?isSearchOverlayOpen\(\)[\s\S]*?e\.preventDefault\(\);[\s\S]*?isOpen\s*=\s*false;[\s\S]*?if\s*\(\s*isElementVisible\(triggerBtnEl\)\s*\)\s*\{\s*triggerBtnEl\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}/,
+			"SiteStyleSwitcher handleKeydown must guard Escape uniformly against active modals via getSiteChromeInertCount() > 0 (INT-P2-01), preventDefault, close, and restore focus only if triggerBtnEl is visible.",
 		);
 
 		const searchSrc = stripComments(
@@ -732,23 +736,23 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 		);
 		assert.match(
 			searchSrc,
-			/if\s*\(\s*!skipFocusRestore\s*&&\s*isElementVisible\(previousActiveEl\)\s*\)\s*\{\s*previousActiveEl\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}/,
-			"MacaronSearchModal must restore focus only when previousActiveEl is connected and visible.",
+			/if\s*\(\s*!skipFocusRestore\s*\)\s*\{\s*if\s*\(\s*isElementVisible\(previousActiveEl\)\s*\)\s*\{\s*previousActiveEl\.focus\(\{\s*preventScroll:\s*true\s*\}\);\s*\}\s*else\s*\{[\s\S]*?findFamilyNeutralFallbackControl\(lastDialogEl\)/,
+			"MacaronSearchModal must restore focus to visible previousActiveEl or fallback to findFamilyNeutralFallbackControl.",
 		);
 		assert.match(
 			searchSrc,
-			/function\s+handleKeydown\(e:\s*KeyboardEvent\)\s*\{[\s\S]*?if\s*\(\s*!open\s*\|\|\s*e\.defaultPrevented\s*\|\|\s*e\.isComposing\s*\|\|\s*e\.keyCode\s*===\s*229\s*\)/,
-			"MacaronSearchModal handleKeydown must guard open, defaultPrevented, isComposing, and keyCode === 229.",
+			/function\s+handleKeydown\(e:\s*KeyboardEvent\)\s*\{[\s\S]*?resolveSearchModalKeydownAction\(e,\s*\{[\s\S]*?hasBlockingModal:\s*hasActiveBlockingModal\(document\)[\s\S]*?isTopModal:\s*activeModalHandle[\s\S]*?isTopSiteModalHandle\(activeModalHandle\.id\)/,
+			"MacaronSearchModal handleKeydown must delegate keyboard arbitration to resolveSearchModalKeydownAction with blocking & top-modal guards.",
 		);
 		assert.match(
 			searchSrc,
-			/if\s*\(\s*e\.key\s*===\s*"Escape"\s*\)\s*\{\s*if\s*\(\s*hasActiveBlockingModal\(document\)\s*\)\s*return;[\s\S]*?e\.preventDefault\(\);[\s\S]*?onClose\(\);/,
-			"MacaronSearchModal Escape must yield to active blocking modals.",
+			/if\s*\(\s*action\.kind\s*===\s*"close"\s*\)\s*\{\s*e\.preventDefault\(\);\s*onClose\(\);/,
+			"MacaronSearchModal close action must preventDefault and call onClose.",
 		);
 		assert.match(
 			searchSrc,
-			/else\s+if\s*\(\s*e\.key\s*===\s*"Tab"\s*&&\s*dialogEl\s*\)\s*\{\s*if\s*\(\s*hasActiveBlockingModal\(document\)\s*\)\s*return;[\s\S]*?getVisibleFocusables\(dialogEl\)[\s\S]*?dialogEl\.focus\(\{\s*preventScroll:\s*true\s*\}\)/,
-			"MacaronSearchModal Tab trap must yield to active blocking modals, filter by isElementVisible, and handle empty/outside focus safely.",
+			/if\s*\(\s*action\.kind\s*===\s*"trap-tab"\s*&&\s*dialogEl\s*\)\s*\{[\s\S]*?getVisibleFocusables\(dialogEl\)[\s\S]*?dialogEl\.focus\(\{\s*preventScroll:\s*true\s*\}\)/,
+			"MacaronSearchModal Tab trap must filter by isElementVisible and handle empty/outside focus safely.",
 		);
 	});
 
@@ -997,7 +1001,7 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 		);
 		assert.equal(
 			floatSrc.includes(
-				'if (!element.isConnected || element.closest("[inert]")) return false;',
+				'if (!isRenderedVisible(element) || element.closest("[inert]")) return false;',
 			),
 			true,
 			"floating-panel isVisible must reject disconnected or inert elements",
@@ -1008,11 +1012,11 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 			"floating-panel handleKeydown must respect defaultPrevented and isComposing",
 		);
 		assert.equal(
-			floatSrc.includes(
-				"if (hasActiveBlockingModal(document) || isSiteSearchOverlayOpen())",
-			),
+			floatSrc.includes("if (hasActiveBlockingModal(document))") &&
+				floatSrc.includes("floatingPanelModalBridge?.hasActiveModal?.()") &&
+				floatSrc.includes("isSiteSearchOverlayOpen()"),
 			true,
-			"floating-panel Escape must yield to active blocking modal and .mj-search-overlay",
+			"floating-panel Escape must yield to active blocking modal and coordinate top-modal / active-modal arbitration (INT-P1-01 & INT-P2-01)",
 		);
 		assert.equal(
 			floatSrc.includes("triggers.find(isVisible) ?? triggers[0]"),
@@ -1090,10 +1094,10 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 		);
 		assert.equal(
 			overlayHostSrc.includes(
-				"!colorModeOpen ||\n\t\t\t\thasActiveBlockingModal(document) ||\n\t\t\t\tsiteOverlayState.searchOpen",
+				"!colorModeOpen ||\n\t\t\t\thasActiveBlockingModal(document) ||\n\t\t\t\tgetSiteChromeInertCount() > 0 ||\n\t\t\t\tsiteOverlayState.searchOpen",
 			),
 			true,
-			"SiteOverlayHost tick() focus must re-verify open/modal/search state (R-C03-B4A P2-1)",
+			"SiteOverlayHost tick() focus must re-verify open/blocking-modal/site-modal/search state (R-C03-B4A P2-1 + INT-R2 P2-02)",
 		);
 		assert.equal(
 			overlayHostSrc.includes("data-floating-panel-no-expanded"),
@@ -1406,6 +1410,9 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 
 			dispatchEvent(ev: { type: string }): boolean {
 				this.dispatched.push(ev.type);
+				for (const fn of this.listeners.get(ev.type) ?? []) {
+					fn(ev);
+				}
 				return true;
 			}
 		}
@@ -1849,6 +1856,9 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 			};
 			const asyncFakeDoc = {
 				...fakeDocument,
+				get activeElement() {
+					return currentActiveElement;
+				},
 				addEventListener: (type: string, cb: (ev: unknown) => void) => {
 					const s = asyncDocListeners.get(type) ?? new Set();
 					s.add(cb);
@@ -1919,6 +1929,184 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 				false,
 				"async microtask MO must immediately release body.menu-open on resize auto-dismiss (P2-4)",
 			);
+
+			// K10 + P1-2 + P1-3 + D-1 + D-2 + P1-5 + R3 P0-1 + R3 P2-2:
+			// Use REAL createModalLayerCoordinator in the floating-panel bridge so stale handleId
+			// reopen within 300ms delay (P0-1) AND higher-modal non-open class rescan (P2-3) are
+			// genuinely falsifiable!
+			const overlayCoordReal = await import(
+				"../../src/core/overlayCoordinator"
+			);
+			const modApi = asyncModObj.exports as {
+				FLOATING_PANEL_OPEN_EVENT: string;
+				registerFloatingPanelModalBridge: (b: unknown) => void;
+				closeFloatingPanel: (el: unknown, opts?: unknown) => void;
+				initializeFloatingPanels: (r: unknown) => void;
+			};
+			assert.equal(modApi.FLOATING_PANEL_OPEN_EVENT, "floating-panel:open");
+			const openEvents: number[] = [];
+			const openEventInertStates: boolean[] = [];
+			drawerPanel.addEventListener(modApi.FLOATING_PANEL_OPEN_EVENT, () => {
+				openEvents.push(1);
+				openEventInertStates.push(drawerPanel.inert);
+			});
+
+			let scrollLockCount = 0;
+			let isolationReleasedBeforeFocus = false;
+			let drawerInertedByCoordinator = false;
+			const bgRoot = navTrigger.parentElement ?? rootBody;
+			const realModalCoord = overlayCoordReal.createModalLayerCoordinator(
+				(stack) => {
+					bgRoot.inert = stack.length > 0;
+					const top = stack.at(-1);
+					if (
+						top &&
+						top.role !== "nav-drawer" &&
+						!drawerPanel.classList.contains("float-panel-closed")
+					) {
+						drawerPanel.inert = true;
+						drawerInertedByCoordinator = true;
+					} else if (drawerInertedByCoordinator) {
+						drawerInertedByCoordinator = false;
+						if (!drawerPanel.classList.contains("float-panel-closed")) {
+							drawerPanel.inert = false;
+						}
+					}
+				},
+			);
+			const origFocus = navTrigger.focus.bind(navTrigger);
+			navTrigger.focus = () => {
+				isolationReleasedBeforeFocus =
+					!bgRoot.inert && realModalCoord.count === 0;
+				origFocus();
+			};
+			modApi.registerFloatingPanelModalBridge({
+				onModalOpen(panelEl: HTMLElement) {
+					const mHandle = realModalCoord.acquireHandle(
+						"nav-menu-panel",
+						"nav-drawer",
+						panelEl,
+					);
+					scrollLockCount += 1;
+					let scrollReleased = false;
+					return {
+						handleId: mHandle.id,
+						releaseIsolation: () => {
+							mHandle.release();
+						},
+						releaseScroll: () => {
+							if (scrollReleased) return;
+							scrollReleased = true;
+							scrollLockCount = Math.max(0, scrollLockCount - 1);
+						},
+					};
+				},
+				isTopModal: (handleId: number) => realModalCoord.isTopHandle(handleId),
+			});
+
+			navTrigger.visible = true;
+			drawerPanel.classList.remove("float-panel-closed");
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(
+				openEvents.length,
+				1,
+				"FLOATING_PANEL_OPEN_EVENT fires on open",
+			);
+			assert.equal(
+				bgRoot.inert,
+				true,
+				"opening modal drawer inerts background root",
+			);
+			assert.equal(drawerPanel.inert, false);
+			assert.equal(realModalCoord.count, 1);
+			assert.equal(scrollLockCount, 1);
+
+			// P1-2 counterexample: 1px resize while background root is inert MUST NOT auto-dismiss open drawer!
+			for (const cb of asyncWinListeners.get("resize") ?? []) cb({});
+			await Promise.resolve();
+			assert.equal(
+				drawerPanel.classList.contains("float-panel-closed"),
+				false,
+				"1px resize while background root is inert must NOT auto-close open modal drawer (P1-2)",
+			);
+
+			// R3 P2-2 / P2-3: higher site-overlay modal pushed on top -> non-open class change & rescan MUST keep drawerPanel.inert = true!
+			const higherModalHandle = realModalCoord.acquireHandle(
+				"site-search",
+				"site-overlay",
+				searchOverlay as unknown as HTMLElement,
+			);
+			assert.equal(drawerPanel.inert, true);
+			drawerPanel.classList.add("extra-rescan-class");
+			modApi.initializeFloatingPanels(asyncFakeDoc);
+			await Promise.resolve();
+			assert.equal(
+				drawerPanel.inert,
+				true,
+				"non-open class change/rescan while behind higher modal must keep drawerPanel.inert=true (P2-3)",
+			);
+			drawerPanel.classList.remove("extra-rescan-class");
+			higherModalHandle.release();
+			assert.equal(drawerPanel.inert, false);
+
+			// R3 P0-1 counterexample: NORMAL close (300ms delayed scroll unlock, NOT immediateUnlock!) -> reopen within 300ms window!
+			currentActiveElement = visibleLink;
+			modApi.closeFloatingPanel(drawerPanel);
+			assert.equal(bgRoot.inert, false);
+			assert.equal(
+				isolationReleasedBeforeFocus,
+				true,
+				"background inert must be released BEFORE restoreFocusBeforeHidingPanel runs (P1-2)",
+			);
+			assert.equal(
+				currentActiveElement,
+				navTrigger,
+				"focus must return to visible trigger rather than dropping to document.body",
+			);
+			assert.equal(
+				scrollLockCount,
+				1,
+				"normal close keeps scroll lock pending during 300ms exit transition",
+			);
+
+			// Reopen within 300ms window while stale handleId is still in panelModalHandles!
+			drawerPanel.classList.remove("float-panel-closed");
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(
+				openEvents.length,
+				2,
+				"R-C04-B2A-CORE-R4 P2-2: reopening within 300ms close window must emit second FLOATING_PANEL_OPEN_EVENT",
+			);
+			assert.equal(
+				openEventInertStates[1],
+				false,
+				"R-C04-B2A-CORE-R4 P2-2: drawerPanel.inert must already be false inside FLOATING_PANEL_OPEN_EVENT",
+			);
+			assert.equal(
+				drawerPanel.inert,
+				false,
+				"R3 P0-1: reopening modal drawer within 300ms close window must NEVER deadlock with drawerPanel.inert=true",
+			);
+			assert.equal(
+				currentActiveElement,
+				closeBtn,
+				"R-C04-B2A-CORE-R4 P2-2: reopening within 300ms close window must land microtask initial focus on closeBtn",
+			);
+			assert.equal(bgRoot.inert, true);
+			assert.equal(realModalCoord.count, 1);
+			assert.equal(scrollLockCount, 1);
+
+			// Immediate close cleans both isolation and scroll lock cleanly
+			modApi.closeFloatingPanel(drawerPanel, { immediateUnlock: true });
+			assert.equal(bgRoot.inert, false);
+			assert.equal(realModalCoord.count, 0);
+			assert.equal(scrollLockCount, 0);
+			modApi.registerFloatingPanelModalBridge(null);
+			await Promise.resolve();
+			await Promise.resolve();
 		} finally {
 			if (origWindow === undefined) delete g.window;
 			else g.window = origWindow;
@@ -1934,6 +2122,1742 @@ describe("Batch R2-3 (D6 + P1-08): Overlay Focus Trap, Visible Focus Return & Re
 			else g.requestAnimationFrame = origRAF;
 			if (origCAF === undefined) delete g.cancelAnimationFrame;
 			else g.cancelAnimationFrame = origCAF;
+		}
+	});
+
+	it("K10 + D-1 + D-2 + P1-3: createModalLayerCoordinator & ScrollLockCoordinator isolate floating controls, keep closed nav-menu-panel inert, and reclaim leaving-chat workspace modals", async () => {
+		const overlayCoord = await import("../../src/core/overlayCoordinator");
+		const siteActionsMod = await import("../../src/core/siteActions");
+
+		// 1. ScrollLockCoordinator panelEl orphan reclaim
+		let locked = false;
+		const scrollCoord = overlayCoord.createScrollLockCoordinator((v) => {
+			locked = v;
+		});
+		const connectedPanel = { isConnected: true } as unknown as HTMLElement;
+		const detachedPanel = { isConnected: false } as unknown as HTMLElement;
+		const hConn = scrollCoord.acquireHandle("site-search", connectedPanel);
+		const hDet = scrollCoord.acquireHandle("chat-modal", detachedPanel);
+		assert.equal(locked, true);
+		assert.equal(scrollCoord.count, 2);
+		assert.equal(scrollCoord.reclaimDisconnectedHandles(), 1);
+		assert.equal(scrollCoord.count, 1);
+		assert.equal(
+			locked,
+			true,
+			"reclaiming detached handle must keep connected handle locked",
+		);
+		assert.equal(hDet.active, false);
+		assert.equal(hConn.release(), true);
+		assert.equal(locked, false);
+
+		// 2. ModalLayerCoordinator stack ordering + D-1 closed #nav-menu-panel guard + constructive anti-self-inert
+		const stacks: Array<{ roles: string[]; legacy: number }> = [];
+		const modalCoord = overlayCoord.createModalLayerCoordinator(
+			(stack, legacy) => {
+				stacks.push({ roles: stack.map((e) => e.role), legacy });
+			},
+		);
+		const hNav = modalCoord.acquireHandle(
+			"nav-menu-panel",
+			"nav-drawer",
+			connectedPanel,
+		);
+		const hSearch = modalCoord.acquireHandle(
+			"site-search",
+			"site-overlay",
+			connectedPanel,
+		);
+		const hChat = modalCoord.acquireHandle(
+			"chat-modal",
+			"workspace-modal",
+			detachedPanel,
+		);
+		assert.equal(modalCoord.isTopHandle(hChat.id), true);
+		assert.equal(modalCoord.isTopHandle(hSearch.id), false);
+		assert.equal(modalCoord.count, 3);
+		// Reclaim detached workspace modal (simulating Swup leaving /chat/)
+		assert.equal(
+			modalCoord.reclaimDisconnectedHandles(
+				(e) => e.role === "workspace-modal",
+			),
+			1,
+		);
+		assert.equal(modalCoord.isTopHandle(hSearch.id), true);
+		assert.equal(hSearch.release(), true);
+		assert.equal(modalCoord.isTopHandle(hNav.id), true);
+		assert.equal(hNav.release(), true);
+		assert.equal(modalCoord.count, 0);
+		assert.equal(stacks.length >= 5, true);
+
+		// 3. Real DOM execution of siteHostAdapter.syncModalIsolationToDom (P1-1, P1-4, D-1, P2-4)
+		const tsMod = await import("typescript");
+		const adapterSource = fs
+			.readFileSync(
+				path.join(process.cwd(), "src/layouts/siteHostAdapter.ts"),
+				"utf8",
+			)
+			.replace(/\bimport\.meta\.env\.DEV\b/g, "false");
+		const adapterTranspiled = tsMod.default.transpileModule(adapterSource, {
+			compilerOptions: {
+				module: tsMod.default.ModuleKind.CommonJS,
+				target: tsMod.default.ScriptTarget.ES2022,
+			},
+		}).outputText;
+		const adapterExports: Record<string, unknown> = {};
+		const adapterModObj = { exports: adapterExports };
+		const evalAdapter = new Function(
+			"exports",
+			"require",
+			"module",
+			adapterTranspiled,
+		);
+		evalAdapter(
+			adapterExports,
+			(spec: string) => {
+				if (spec === "@/core/overlayCoordinator") return overlayCoord;
+				if (spec === "@/core/siteActions") return siteActionsMod;
+				return {};
+			},
+			adapterModObj,
+		);
+		const hostAdapterMod = adapterModObj.exports as {
+			syncModalIsolationToDom: (
+				stack: readonly {
+					id: number;
+					owner: string;
+					role: "nav-drawer" | "site-overlay" | "workspace-modal";
+					panelEl: HTMLElement | null;
+				}[],
+				legacyDepth: number,
+			) => void;
+		};
+		const origDoc = (globalThis as { document?: unknown }).document;
+		try {
+			class MiniEl {
+				id: string;
+				inert = false;
+				isConnected = true;
+				parentElement: MiniEl | null = null;
+				children: MiniEl[] = [];
+				classes = new Set<string>();
+				classList = {
+					add: (...cs: string[]) => {
+						for (const c of cs) this.classes.add(c);
+					},
+					remove: (...cs: string[]) => {
+						for (const c of cs) this.classes.delete(c);
+					},
+					contains: (c: string) => this.classes.has(c),
+				};
+				constructor(id: string, initClasses: string[] = []) {
+					this.id = id;
+					for (const c of initClasses) this.classes.add(c);
+				}
+				append(child: MiniEl): MiniEl {
+					child.parentElement = this;
+					this.children.push(child);
+					return child;
+				}
+				contains(target: unknown): boolean {
+					let cur = target as MiniEl | null;
+					while (cur) {
+						if (cur === this) return true;
+						cur = cur.parentElement;
+					}
+					return false;
+				}
+			}
+
+			const topRow = new MiniEl("top-row");
+			const contentPanel = new MiniEl("content-panel");
+			const floatingControls = new MiniEl("floating-ctrl", [
+				"floating-controls-container",
+			]);
+			const navMenuPanel = new MiniEl("nav-menu-panel", ["float-panel-closed"]);
+			navMenuPanel.inert = true;
+			const siteOverlayLayer = new MiniEl("site-overlay-layer");
+			const drawerInOverlay = siteOverlayLayer.append(
+				new MiniEl("macaron-drawer"),
+			);
+			const searchInOverlay = siteOverlayLayer.append(
+				new MiniEl("search-modal"),
+			);
+			const chatModalLayer = new MiniEl("chat-modal-layer");
+			const chatModal = chatModalLayer.append(new MiniEl("chat-dialog"));
+
+			const byId = new Map<string, MiniEl>([
+				["top-row", topRow],
+				["content-panel", contentPanel],
+				["nav-menu-panel", navMenuPanel],
+				["site-overlay-layer", siteOverlayLayer],
+				["chat-modal-layer", chatModalLayer],
+			]);
+			(globalThis as { document?: unknown }).document = {
+				getElementById: (id: string) => byId.get(id) ?? null,
+				querySelectorAll: (sel: string) =>
+					sel === ".floating-controls-container" ? [floatingControls] : [],
+			};
+
+			// (a) D-1: closed #nav-menu-panel stays inert=true after site-overlay opens & closes
+			hostAdapterMod.syncModalIsolationToDom(
+				[
+					{
+						id: 1,
+						owner: "site-search",
+						role: "site-overlay",
+						panelEl: searchInOverlay as unknown as HTMLElement,
+					},
+				],
+				0,
+			);
+			assert.equal(topRow.inert, true);
+			assert.equal(contentPanel.inert, true);
+			assert.equal(floatingControls.inert, true);
+			assert.equal(siteOverlayLayer.inert, false);
+			assert.equal(navMenuPanel.inert, true);
+			hostAdapterMod.syncModalIsolationToDom([], 0);
+			assert.equal(topRow.inert, false);
+			assert.equal(floatingControls.inert, false);
+			assert.equal(
+				navMenuPanel.inert,
+				true,
+				"D-1: closed #nav-menu-panel must remain inert=true when modal stack empties",
+			);
+
+			// (b) P1-1 Path A: open #nav-menu-panel beneath site-overlay MUST be inert=true, then restore when overlay closes
+			navMenuPanel.classList.remove("float-panel-closed");
+			navMenuPanel.inert = false;
+			hostAdapterMod.syncModalIsolationToDom(
+				[
+					{
+						id: 10,
+						owner: "nav-menu-panel",
+						role: "nav-drawer",
+						panelEl: navMenuPanel as unknown as HTMLElement,
+					},
+					{
+						id: 11,
+						owner: "site-search",
+						role: "site-overlay",
+						panelEl: searchInOverlay as unknown as HTMLElement,
+					},
+				],
+				0,
+			);
+			assert.equal(
+				navMenuPanel.inert,
+				true,
+				"P1-1 Path A: open #nav-menu-panel beneath site-overlay must be inert=true",
+			);
+			assert.equal(searchInOverlay.inert, false);
+
+			// (c) P1-1 Path B: site-overlay beneath workspace-modal MUST inert #site-overlay-layer
+			hostAdapterMod.syncModalIsolationToDom(
+				[
+					{
+						id: 11,
+						owner: "site-search",
+						role: "site-overlay",
+						panelEl: searchInOverlay as unknown as HTMLElement,
+					},
+					{
+						id: 12,
+						owner: "chat-modal",
+						role: "workspace-modal",
+						panelEl: chatModal as unknown as HTMLElement,
+					},
+				],
+				0,
+			);
+			assert.equal(
+				siteOverlayLayer.inert,
+				true,
+				"P1-1 Path B: #site-overlay-layer beneath workspace-modal must be inert=true",
+			);
+			assert.equal(chatModal.inert, false);
+
+			// (d) P1-4: lower site-overlay releasing BEFORE top site-overlay must clear panelEl.inert back to false
+			hostAdapterMod.syncModalIsolationToDom(
+				[
+					{
+						id: 20,
+						owner: "macaron-drawer",
+						role: "site-overlay",
+						panelEl: drawerInOverlay as unknown as HTMLElement,
+					},
+					{
+						id: 21,
+						owner: "site-search",
+						role: "site-overlay",
+						panelEl: searchInOverlay as unknown as HTMLElement,
+					},
+				],
+				0,
+			);
+			assert.equal(drawerInOverlay.inert, true);
+			assert.equal(searchInOverlay.inert, false);
+			// Lower drawer exits first while search stays open
+			hostAdapterMod.syncModalIsolationToDom(
+				[
+					{
+						id: 21,
+						owner: "site-search",
+						role: "site-overlay",
+						panelEl: searchInOverlay as unknown as HTMLElement,
+					},
+				],
+				0,
+			);
+			assert.equal(
+				drawerInOverlay.inert,
+				false,
+				"P1-4: lower site-overlay exiting before top must clear its inert=true",
+			);
+			hostAdapterMod.syncModalIsolationToDom([], 0);
+			assert.equal(siteOverlayLayer.inert, false);
+			assert.equal(topRow.inert, false);
+		} finally {
+			if (origDoc === undefined)
+				delete (globalThis as { document?: unknown }).document;
+			else (globalThis as { document?: unknown }).document = origDoc;
+		}
+		assert.equal(typeof siteActionsMod.acquireSiteModalHandle, "function");
+		assert.equal(typeof siteActionsMod.isTopSiteModalHandle, "function");
+	});
+
+	it("K09: resolveSearchModalKeydownAction passes through Enter on buttons/links/modifiers, syncs list Arrow focus, navigates only on unmodified input Enter, and ignores IME/blocking modals", async () => {
+		const { resolveSearchModalKeydownAction } = await import(
+			"../../src/services/searchService"
+		);
+
+		const baseCtx = {
+			open: true,
+			hasBlockingModal: false,
+			isTopModal: true,
+			targetIsInput: false,
+			targetInList: false,
+			resultsLength: 3,
+			activeIndex: 0,
+		};
+
+		// 1. Enter on Clear button / ESC button / Retry button / Full Search link -> MUST passthrough (never hijacked to result[0]!)
+		for (const label of [
+			"clear-btn",
+			"esc-btn",
+			"retry-btn",
+			"full-search-link",
+		]) {
+			assert.deepEqual(
+				resolveSearchModalKeydownAction({ key: "Enter" }, baseCtx),
+				{ kind: "passthrough" },
+				`K09: Enter on ${label} must passthrough to native activation`,
+			);
+		}
+
+		// 2. Enter & Ctrl+Enter on 2nd result link inside listEl -> MUST passthrough so native/Swup click activates the focused link
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Enter" },
+				{ ...baseCtx, targetInList: true, activeIndex: 1 },
+			),
+			{ kind: "passthrough" },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Enter", ctrlKey: true },
+				{ ...baseCtx, targetInList: true, activeIndex: 1 },
+			),
+			{ kind: "passthrough" },
+		);
+
+		// 3. Modified Enter even inside <input> -> MUST passthrough
+		for (const mod of [
+			{ ctrlKey: true },
+			{ metaKey: true },
+			{ shiftKey: true },
+			{ altKey: true },
+		]) {
+			assert.deepEqual(
+				resolveSearchModalKeydownAction(
+					{ key: "Enter", ...mod },
+					{ ...baseCtx, targetIsInput: true, activeIndex: 1 },
+				),
+				{ kind: "passthrough" },
+			);
+		}
+
+		// 4. Unmodified Enter inside <input> with results -> navigate-active; with 0 results -> passthrough
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Enter" },
+				{ ...baseCtx, targetIsInput: true, activeIndex: 2 },
+			),
+			{ kind: "navigate-active", index: 2 },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Enter" },
+				{ ...baseCtx, targetIsInput: true, resultsLength: 0, activeIndex: 0 },
+			),
+			{ kind: "passthrough" },
+		);
+
+		// 5. ArrowDown / ArrowUp in listEl -> move-active with focusResult: true; in <input> -> focusResult: false; on button -> passthrough
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "ArrowDown" },
+				{ ...baseCtx, targetInList: true, activeIndex: 1 },
+			),
+			{ kind: "move-active", nextIndex: 2, focusResult: true },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "ArrowUp" },
+				{ ...baseCtx, targetInList: true, activeIndex: 0 },
+			),
+			{ kind: "move-active", nextIndex: 2, focusResult: true },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "ArrowDown" },
+				{ ...baseCtx, targetIsInput: true, activeIndex: 0 },
+			),
+			{ kind: "move-active", nextIndex: 1, focusResult: false },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction({ key: "ArrowDown" }, baseCtx),
+			{ kind: "passthrough" },
+		);
+
+		// 6. Escape & Tab -> close / trap-tab; IME / defaultPrevented / blocking modal / non-top modal -> ignore
+		assert.deepEqual(
+			resolveSearchModalKeydownAction({ key: "Escape" }, baseCtx),
+			{ kind: "close" },
+		);
+		assert.deepEqual(resolveSearchModalKeydownAction({ key: "Tab" }, baseCtx), {
+			kind: "trap-tab",
+		});
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Enter", isComposing: true },
+				{ ...baseCtx, targetIsInput: true },
+			),
+			{ kind: "ignore" },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Enter", keyCode: 229 },
+				{ ...baseCtx, targetIsInput: true },
+			),
+			{ kind: "ignore" },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Escape", defaultPrevented: true },
+				baseCtx,
+			),
+			{ kind: "ignore" },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Escape" },
+				{ ...baseCtx, hasBlockingModal: true },
+			),
+			{ kind: "ignore" },
+		);
+		assert.deepEqual(
+			resolveSearchModalKeydownAction(
+				{ key: "Escape" },
+				{ ...baseCtx, isTopModal: false },
+			),
+			{ kind: "ignore" },
+		);
+	});
+
+	it("K10 + D-2 + D-7 + K09: MacaronNavbar & MacaronSearchModal compile cleanly, enforce portal-before-lock, z-index 1050 < 1100, isRenderedVisible breakpoint guards, and modifier-safe link clicks", () => {
+		const navbarRaw = readRepoFile(
+			"src/components/home-themes/macaron/MacaronNavbar.svelte",
+		);
+		const searchModalRaw = readRepoFile(
+			"src/components/home-themes/macaron/MacaronSearchModal.svelte",
+		);
+
+		for (const [label, src] of [
+			["MacaronNavbar.svelte", navbarRaw],
+			["MacaronSearchModal.svelte", searchModalRaw],
+		] as const) {
+			for (const generate of ["client", "server"] as const) {
+				const compiled = compile(src, { filename: label, generate });
+				assert.equal(
+					compiled.warnings.length,
+					0,
+					`${label} [${generate}] emitted unexpected Svelte warnings: ${compiled.warnings.map((w) => w.code).join(", ")}`,
+				);
+			}
+		}
+
+		const navbarSrc = stripComments(navbarRaw);
+		const searchSrc = stripComments(searchModalRaw);
+
+		// D-2: portalTarget.appendChild(node) MUST precede acquireSiteModalHandle inside portalToSiteOverlayLayer
+		const portalBlockStart = navbarSrc.indexOf(
+			"function portalToSiteOverlayLayer(",
+		);
+		const portalBlockEnd = navbarSrc.indexOf("function clearNavCloseTimer(");
+		assert.ok(portalBlockStart > -1 && portalBlockEnd > portalBlockStart);
+		const portalBlock = navbarSrc.slice(portalBlockStart, portalBlockEnd);
+		const appendIdx = portalBlock.indexOf("portalTarget.appendChild(node)");
+		const acquireModalIdx = portalBlock.indexOf("acquireSiteModalHandle(");
+		const acquireScrollIdx = portalBlock.indexOf(
+			"acquireDocumentScrollLockHandle(",
+		);
+		assert.ok(
+			appendIdx > -1 &&
+				acquireModalIdx > appendIdx &&
+				acquireScrollIdx > appendIdx,
+			"D-2: MacaronNavbar must append drawer node to #site-overlay-layer BEFORE acquiring modal & scroll handles",
+		);
+		assert.ok(
+			portalBlock.includes("node.parentNode === portalTarget") &&
+				portalBlock.includes("node.remove()") &&
+				portalBlock.includes("modalHandle.release()") &&
+				portalBlock.includes("scrollHandle.release()"),
+			"D-2: portalToSiteOverlayLayer destroy() must release handles and remove node only from portalTarget",
+		);
+		assert.ok(
+			navbarSrc.includes("use:portalToSiteOverlayLayer") &&
+				navbarSrc.includes("if (drawerEl?.contains(target)) return;") &&
+				navbarSrc.includes("HOME_THEME_CHANGE_EVENT"),
+			"MacaronNavbar must apply use:portalToSiteOverlayLayer, guard onPointerDown for portaled drawerEl, and handle cross-family theme switch cleanup",
+		);
+
+		// z-index layering: floating controls (1000) < Macaron drawer (1050) < Macaron search modal (1100) < chat modal layer (1200)
+		const drawerZMatch = navbarRaw.match(
+			/\.mj-drawer-backdrop\s*\{[\s\S]*?z-index:\s*(\d+)/,
+		);
+		const searchZMatch = searchModalRaw.match(
+			/\.mj-search-overlay\s*\{[\s\S]*?z-index:\s*(\d+)/,
+		);
+		assert.equal(Number(drawerZMatch?.[1]), 1050);
+		assert.equal(Number(searchZMatch?.[1]), 1100);
+
+		// MacaronSearchModal K09 + K10 + INT-P1-01 wiring: binds outer overlayEl to modal & scroll handles, onfocus sync, modifier-key guard, top-modal check, neutral fallback
+		assert.ok(
+			searchSrc.includes("bind:this={overlayEl}") &&
+				searchSrc.includes(
+					"const modalRoot = untrack(() => overlayEl ?? dialogEl);",
+				) &&
+				searchSrc.includes("onfocus={() => (activeIndex = i)}") &&
+				searchSrc.includes("handleLinkClick") &&
+				searchSrc.includes(
+					"e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0",
+				) &&
+				searchSrc.includes(
+					'acquireSiteModalHandle(\n\t\t\t"site-search",\n\t\t\t"site-overlay",\n\t\t\tmodalRoot,',
+				) &&
+				searchSrc.includes(
+					'acquireDocumentScrollLockHandle(\n\t\t\t"site-search",\n\t\t\tmodalRoot,\n\t\t)',
+				) &&
+				searchSrc.includes("action.focusResult && listEl") &&
+				searchSrc.includes("findFamilyNeutralFallbackControl(lastDialogEl)"),
+			"MacaronSearchModal must bind outer .mj-search-overlay (INT-P1-01) and wire K09 focus/modifier guards and K10 modal/scroll handles with D-7 fallback",
+		);
+	});
+
+	it("K07 + D-3: DynamicFeed, TabNav, CommentsSidebar, and dynamic/[slug] route history updates through committed coordinators with zero bare null-state history writes", async () => {
+		const dynamicFeedRaw = readRepoFile(
+			"src/components/pages/dynamic/DynamicFeed.svelte",
+		);
+		const tabNavRaw = readRepoFile("src/components/common/TabNav.svelte");
+		const commentsSidebarRaw = readRepoFile(
+			"src/components/widget/CommentsSidebar.svelte",
+		);
+		const dynamicSlugRaw = readRepoFile("src/pages/dynamic/[slug].astro");
+
+		// 1. Compile all 3 Svelte K07 consumers with 0 errors and 0 warnings
+		for (const [label, src] of [
+			["DynamicFeed.svelte", dynamicFeedRaw],
+			["TabNav.svelte", tabNavRaw],
+			["CommentsSidebar.svelte", commentsSidebarRaw],
+		] as const) {
+			for (const generate of ["client", "server"] as const) {
+				const compiled = compile(src, { filename: label, generate });
+				assert.equal(
+					compiled.warnings.length,
+					0,
+					`${label} [${generate}] emitted unexpected Svelte warnings: ${compiled.warnings.map((w) => w.code).join(", ")}`,
+				);
+			}
+		}
+
+		// 2. Zero bare history.replaceState(null / pushState(null across all 4 files
+		for (const [label, raw] of [
+			["DynamicFeed.svelte", dynamicFeedRaw],
+			["TabNav.svelte", tabNavRaw],
+			["CommentsSidebar.svelte", commentsSidebarRaw],
+			["src/pages/dynamic/[slug].astro", dynamicSlugRaw],
+		] as const) {
+			const stripped = stripComments(raw);
+			assert.equal(
+				/history\.(?:replaceState|pushState)\(\s*null\b/.test(stripped),
+				false,
+				`${label} must NEVER clear Swup history.state with null`,
+			);
+		}
+
+		assert.ok(
+			dynamicFeedRaw.includes("replaceCommittedPageUrl") &&
+				dynamicFeedRaw.includes("getCurrentPageInstanceId") &&
+				!stripComments(dynamicFeedRaw).includes("history.replaceState("),
+			"DynamicFeed.svelte must route updateUrl through replaceCommittedPageUrl with pageInstanceId guard",
+		);
+		assert.ok(
+			tabNavRaw.includes("replaceCommittedPageUrl") &&
+				!stripComments(tabNavRaw).includes("history.replaceState("),
+			"TabNav.svelte must route clickTab hash updates through replaceCommittedPageUrl",
+		);
+		assert.ok(
+			commentsSidebarRaw.includes("pushCommittedPageHash") &&
+				!stripComments(commentsSidebarRaw).includes("history.pushState("),
+			"CommentsSidebar.svelte must route same-page comment jump through pushCommittedPageHash",
+		);
+		assert.ok(
+			dynamicSlugRaw.includes("__lengxiGetCurrentPageInstanceId") &&
+				dynamicSlugRaw.includes("__lengxiReplaceCommittedUrl") &&
+				dynamicSlugRaw.includes("expectedPageInstanceId: pageId"),
+			"dynamic/[slug].astro must capture pageId before 280ms timer and call __lengxiReplaceCommittedUrl with expectedPageInstanceId",
+		);
+
+		// 3. Real runtime execution of TabNav / CommentsSidebar / dynamic/[slug] history updates via selectionStore
+		const selectionStore = await import("../../src/core/selectionStore");
+		const g = globalThis as Record<string, unknown>;
+		const origWindow = g.window;
+		const origDocument = g.document;
+		try {
+			let currentHref = "https://example.com/dynamic/hello/?theme=macaron";
+			let currentState: Record<string, unknown> = {
+				source: "swup",
+				url: "/dynamic/hello/?theme=macaron",
+				random: 42,
+				index: 3,
+			};
+			class FakeSwupLocation extends URL {
+				get url(): string {
+					return `${this.pathname}${this.search}`;
+				}
+			}
+			const swupMock = {
+				currentHistoryIndex: 3,
+				location: new FakeSwupLocation(currentHref),
+			};
+			const replaceCalls: Array<{ state: unknown; url: string }> = [];
+			const pushCalls: Array<{ state: unknown; url: string }> = [];
+
+			const fakeLoc = {
+				get href() {
+					return currentHref;
+				},
+				get pathname() {
+					return new URL(currentHref).pathname;
+				},
+				get search() {
+					return new URL(currentHref).search;
+				},
+				get hash() {
+					return new URL(currentHref).hash;
+				},
+			};
+
+			g.document = {};
+			g.window = {
+				addEventListener: () => {},
+				location: fakeLoc,
+				swup: swupMock,
+				history: {
+					get state() {
+						return currentState;
+					},
+					replaceState(state: unknown, _title: string, url?: string | URL) {
+						currentState = state as Record<string, unknown>;
+						if (url) currentHref = new URL(String(url), currentHref).toString();
+						replaceCalls.push({ state, url: currentHref });
+					},
+					pushState(state: unknown, _title: string, url?: string | URL) {
+						currentState = state as Record<string, unknown>;
+						if (url) currentHref = new URL(String(url), currentHref).toString();
+						pushCalls.push({ state, url: currentHref });
+					},
+				},
+			};
+
+			selectionStore.getSelectionCoordinator().resetForTests();
+			selectionStore.setCommittedPathname("/dynamic/hello/?theme=macaron");
+
+			// (a) TabNav clickTab -> replaceCommittedPageUrl preserves Swup state & updates state.url
+			assert.equal(
+				selectionStore.replaceCommittedPageUrl((u) => {
+					u.hash = "#tab-media";
+				}),
+				true,
+			);
+			assert.equal(currentState.source, "swup");
+			assert.equal(currentState.random, 42);
+			assert.equal(currentState.url, "/dynamic/hello/?theme=macaron#tab-media");
+			assert.equal(swupMock.location.hash, "#tab-media");
+
+			// (b) CommentsSidebar same-page click -> pushCommittedPageHash preserves Swup state & increments index
+			assert.equal(selectionStore.pushCommittedPageHash("#comment-77"), true);
+			assert.equal(currentState.source, "swup");
+			assert.equal(currentState.index, 4);
+			assert.equal(swupMock.currentHistoryIndex, 4);
+			assert.equal(
+				currentState.url,
+				"/dynamic/hello/?theme=macaron#comment-77",
+			);
+			assert.equal(swupMock.location.hash, "#comment-77");
+			assert.equal(pushCalls.length, 1);
+
+			// (c) dynamic/[slug] 280ms callback: succeeds on same pageInstanceId, REJECTED after Swup navigates away!
+			const capturedPageId = selectionStore.getCurrentPageInstanceId();
+			assert.equal(
+				selectionStore.replaceCommittedPageUrl(
+					(u) => {
+						u.hash = "#post-comments";
+					},
+					{ expectedPageInstanceId: capturedPageId },
+				),
+				true,
+			);
+			assert.equal(
+				currentState.url,
+				"/dynamic/hello/?theme=macaron#post-comments",
+			);
+
+			// Simulate Swup navigation to another page before delayed callback fires
+			const replaceCountBeforeNav = replaceCalls.length;
+			selectionStore.bumpPageInstance();
+			currentHref = "https://example.com/posts/other/";
+			currentState = { source: "swup", url: "/posts/other/", index: 5 };
+			selectionStore.setCommittedPathname("/posts/other/");
+
+			assert.equal(
+				selectionStore.replaceCommittedPageUrl(
+					(u) => {
+						u.hash = "#post-comments";
+					},
+					{ expectedPageInstanceId: capturedPageId },
+				),
+				false,
+				"stale pageInstanceId from 280ms timer MUST NOT mutate the new page URL",
+			);
+			assert.equal(replaceCalls.length, replaceCountBeforeNav);
+			assert.equal(currentHref, "https://example.com/posts/other/");
+		} finally {
+			selectionStore.getSelectionCoordinator().resetForTests();
+			if (origWindow === undefined) delete g.window;
+			else g.window = origWindow;
+			if (origDocument === undefined) delete g.document;
+			else g.document = origDocument;
+		}
+	});
+
+	it("R-C04-B2B-A P1-1 + D-2 + P2-1 + P2-4: real MacaronNavbar drawer lifecycle survives same-tick close+reopen, releases inert strictly before focus return, dismisses on desktop resize regardless of always-visible return target, and respects modifier/_blank links", async () => {
+		const overlayCoord = await import("../../src/core/overlayCoordinator");
+		const navbarRaw = readRepoFile(
+			"src/components/home-themes/macaron/MacaronNavbar.svelte",
+		);
+		const scriptMatch = navbarRaw.match(/<script\b[^>]*>([\s\S]*?)<\/script>/);
+		assert.ok(scriptMatch?.[1]);
+		const scriptSource = scriptMatch[1];
+
+		// Verify P1-1 ownership boundary: close/dismiss/resize/themeChange must NOT prematurely call releaseDrawerHandles()
+		const sf = ts.createSourceFile(
+			"MacaronNavbar.ts",
+			scriptSource,
+			ts.ScriptTarget.Latest,
+			true,
+			ts.ScriptKind.TS,
+		);
+		const extractDeclText = (name: string): string => {
+			let found = "";
+			const visit = (node: ts.Node) => {
+				if (found) return;
+				if (ts.isFunctionDeclaration(node) && node.name?.text === name) {
+					found = node.getText(sf);
+					return;
+				}
+				if (
+					ts.isVariableDeclaration(node) &&
+					ts.isIdentifier(node.name) &&
+					node.name.text === name &&
+					node.initializer
+				) {
+					found = `const ${name} = ${node.initializer.getText(sf)};`;
+					return;
+				}
+				ts.forEachChild(node, visit);
+			};
+			visit(sf);
+			assert.ok(found, `Failed to extract ${name} from MacaronNavbar.svelte`);
+			return found;
+		};
+
+		const extractedFns = [
+			extractDeclText("releaseDrawerHandles"),
+			extractDeclText("portalToSiteOverlayLayer"),
+			extractDeclText("clearNavCloseTimer"),
+			extractDeclText("closeDrawerForNavigation"),
+			extractDeclText("openMobileDrawer"),
+			extractDeclText("dismissMobileDrawer"),
+			extractDeclText("handleDrawerLinkClick"),
+			extractDeclText("onResize"),
+			extractDeclText("onThemeChange"),
+		];
+		for (const fnName of [
+			"closeDrawerForNavigation",
+			"dismissMobileDrawer",
+			"onResize",
+			"onThemeChange",
+		]) {
+			const body = extractDeclText(fnName);
+			assert.equal(
+				body.includes("releaseDrawerHandles("),
+				false,
+				`P1-1: ${fnName} must NOT call releaseDrawerHandles() synchronously before Svelte 5 {#if} teardown`,
+			);
+		}
+
+		const compiledSnippet = ts.transpileModule(
+			`${extractedFns.join("\n\n")}\nreturn { portalToSiteOverlayLayer, closeDrawerForNavigation, openMobileDrawer, dismissMobileDrawer, handleDrawerLinkClick, onResize, getModalHandle: () => drawerModalHandle, getScrollHandle: () => drawerScrollHandle, getOpen: () => mobileDrawerOpen };`,
+			{
+				compilerOptions: {
+					module: ts.ModuleKind.None,
+					target: ts.ScriptTarget.ES2022,
+				},
+			},
+		).outputText;
+
+		class MiniDomNode {
+			id = "";
+			parentNode: MiniDomNode | null = null;
+			parentElement: MiniDomNode | null = null;
+			children: MiniDomNode[] = [];
+			isConnected = true;
+			inert = false;
+			visible = true;
+			target = "";
+			onFocus?: () => void;
+			constructor(id = "") {
+				this.id = id;
+			}
+			appendChild(child: MiniDomNode): MiniDomNode {
+				if (child.parentNode) {
+					const idx = child.parentNode.children.indexOf(child);
+					if (idx >= 0) child.parentNode.children.splice(idx, 1);
+				}
+				child.parentNode = this;
+				child.parentElement = this;
+				child.isConnected = true;
+				this.children.push(child);
+				return child;
+			}
+			remove(): void {
+				if (this.parentNode) {
+					const idx = this.parentNode.children.indexOf(this);
+					if (idx >= 0) this.parentNode.children.splice(idx, 1);
+				}
+				this.parentNode = null;
+				this.parentElement = null;
+				this.isConnected = false;
+			}
+			contains(node: unknown): boolean {
+				let cur = node as MiniDomNode | null;
+				while (cur) {
+					if (cur === this) return true;
+					cur = cur.parentNode;
+				}
+				return false;
+			}
+			closest(sel: string): MiniDomNode | null {
+				if (sel !== "[inert]") return null;
+				let cur: MiniDomNode | null = this;
+				while (cur) {
+					if (cur.inert) return cur;
+					cur = cur.parentNode;
+				}
+				return null;
+			}
+			focus(): void {
+				this.onFocus?.();
+				activeEl = this;
+			}
+		}
+
+		class MiniAnchor extends MiniDomNode {}
+
+		const chromeTop = new MiniDomNode("theme-chrome-top");
+		const headerEl = chromeTop.appendChild(new MiniDomNode("mj-header"));
+		const brandLogoBtn = headerEl.appendChild(new MiniDomNode("brand-logo"));
+		const mobileTriggerEl = headerEl.appendChild(
+			new MiniDomNode("mobile-trigger"),
+		);
+		const siteOverlayLayer = new MiniDomNode("site-overlay-layer");
+		let activeEl: MiniDomNode | null = null;
+		let mobileDrawerOpen = false;
+		let renderedOpen = false;
+		let mountedAction: { destroy: () => void } | null = null;
+		let drawerBackdropEl: MiniDomNode | null = null;
+		let drawerEl: MiniDomNode | null = null;
+		let drawerCloseBtn: MiniDomNode | null = null;
+		let flushScheduled = false;
+		const tickWaiters: Array<() => void> = [];
+
+		let scrollLocked = false;
+		const modalCoord = overlayCoord.createModalLayerCoordinator((stack) => {
+			chromeTop.inert = stack.length > 0;
+		});
+		const scrollCoord = overlayCoord.createScrollLockCoordinator((locked) => {
+			scrollLocked = locked;
+		});
+
+		const pendingTimers: Array<() => void> = [];
+		const fakeDoc = {
+			body: new MiniDomNode("body"),
+			documentElement: new MiniDomNode("html"),
+			get activeElement() {
+				return activeEl;
+			},
+			getElementById: (id: string) =>
+				id === "site-overlay-layer" ? siteOverlayLayer : null,
+		};
+
+		const harness = new Function(
+			"deps",
+			`
+			let mobileDrawerOpen = false;
+			let drawerReturnFocusEl = null;
+			let drawerModalHandle = null;
+			let drawerScrollHandle = null;
+			let navCloseTimer = null;
+			const {
+				document,
+				window,
+				HTMLElement,
+				HTMLAnchorElement,
+				Node,
+				headerEl,
+				mobileTriggerEl,
+				getDrawerEl,
+				setOpenState,
+				tick,
+				siteActions,
+				closeAllMenus,
+				notifyCloseStyleSwitcher,
+				schedulePlacementSync,
+				isLayoutVisible,
+				isFocusableVisible,
+				getVisibleFocusables,
+				findFamilyNeutralFallbackControl,
+				acquireSiteModalHandle,
+				acquireDocumentScrollLockHandle,
+				setTimeout,
+				clearTimeout,
+			} = deps;
+			Object.defineProperty(deps, "_sync", {
+				value: {
+					get open() { return mobileDrawerOpen; },
+					set open(v) { mobileDrawerOpen = v; setOpenState(v); },
+				},
+			});
+			let _drawerElProxy = null;
+			const __run = () => {
+				${compiledSnippet
+					.replace(
+						/\bmobileDrawerOpen\s*=\s*([^;]+);/g,
+						"mobileDrawerOpen = $1; setOpenState(mobileDrawerOpen);",
+					)
+					.replace(/\bdrawerEl\b/g, "getDrawerEl()")}
+			};
+			return __run();
+			`,
+		);
+
+		let api!: {
+			portalToSiteOverlayLayer: (node: MiniDomNode) => { destroy: () => void };
+			closeDrawerForNavigation: () => void;
+			openMobileDrawer: (trigger?: MiniDomNode | null) => void;
+			dismissMobileDrawer: () => void;
+			handleDrawerLinkClick: (e: {
+				metaKey?: boolean;
+				ctrlKey?: boolean;
+				shiftKey?: boolean;
+				altKey?: boolean;
+				button: number;
+				currentTarget: unknown;
+			}) => void;
+			onResize: () => void;
+			getModalHandle: () => unknown;
+			getScrollHandle: () => unknown;
+			getOpen: () => boolean;
+		};
+
+		// Exact Svelte 5 microtask batching semantics: {#if mobileDrawerOpen} mounts/destroys once per microtask
+		// AFTER all synchronous mutations in the tick, and strictly BEFORE tick().then(...) resolves!
+		const flushSvelteIfBlock = () => {
+			flushScheduled = false;
+			if (renderedOpen !== mobileDrawerOpen) {
+				renderedOpen = mobileDrawerOpen;
+				if (renderedOpen) {
+					drawerBackdropEl = new MiniDomNode("mj-drawer-backdrop");
+					drawerEl = drawerBackdropEl.appendChild(new MiniDomNode("mj-drawer"));
+					drawerCloseBtn = drawerEl.appendChild(
+						new MiniDomNode("drawer-close"),
+					);
+					mountedAction = api.portalToSiteOverlayLayer(drawerBackdropEl);
+				} else {
+					mountedAction?.destroy();
+					mountedAction = null;
+					drawerBackdropEl = null;
+					drawerEl = null;
+					drawerCloseBtn = null;
+				}
+			}
+			const waiters = tickWaiters.splice(0, tickWaiters.length);
+			for (const resolve of waiters) resolve();
+		};
+
+		const scheduleSvelteFlush = () => {
+			if (flushScheduled) return;
+			flushScheduled = true;
+			queueMicrotask(flushSvelteIfBlock);
+		};
+
+		const svelteTick = () =>
+			new Promise<void>((resolve) => {
+				tickWaiters.push(resolve);
+				scheduleSvelteFlush();
+			});
+
+		api = harness({
+			document: fakeDoc,
+			window: {},
+			HTMLElement: MiniDomNode,
+			HTMLAnchorElement: MiniAnchor,
+			Node: MiniDomNode,
+			headerEl,
+			mobileTriggerEl,
+			getDrawerEl: () => drawerEl,
+			setOpenState: (next: boolean) => {
+				mobileDrawerOpen = next;
+				scheduleSvelteFlush();
+			},
+			tick: svelteTick,
+			siteActions: {
+				closeAllOverlays: () => {
+					// Mirrors real siteHostAdapter: dispatches mj:close-nav-menus -> closeDrawerForNavigation()!
+					api.closeDrawerForNavigation();
+				},
+			},
+			closeAllMenus: () => {},
+			notifyCloseStyleSwitcher: () => {},
+			schedulePlacementSync: () => {},
+			isLayoutVisible: (el: MiniDomNode | null | undefined) =>
+				Boolean(el?.isConnected && el.visible),
+			isFocusableVisible: (el: MiniDomNode | null | undefined) =>
+				Boolean(el?.isConnected && el.visible && !el.closest("[inert]")),
+			getVisibleFocusables: (root: MiniDomNode) =>
+				root === drawerEl
+					? drawerCloseBtn
+						? [drawerCloseBtn]
+						: []
+					: [brandLogoBtn],
+			findFamilyNeutralFallbackControl: () => brandLogoBtn,
+			acquireSiteModalHandle: (
+				owner: string,
+				role: "nav-drawer" | "site-overlay" | "workspace-modal",
+				panelEl: MiniDomNode,
+			) =>
+				modalCoord.acquireHandle(
+					owner,
+					role,
+					panelEl as unknown as HTMLElement,
+				),
+			acquireDocumentScrollLockHandle: (owner: string, panelEl: MiniDomNode) =>
+				scrollCoord.acquireHandle(owner, panelEl as unknown as HTMLElement),
+			setTimeout: (fn: () => void) => {
+				pendingTimers.push(fn);
+				return pendingTimers.length;
+			},
+			clearTimeout: () => {
+				pendingTimers.length = 0;
+			},
+		});
+
+		// 1. Open drawer -> mounts portaled action, locks modal & scroll, inerts chromeTop
+		api.openMobileDrawer(mobileTriggerEl);
+		await svelteTick();
+		assert.equal(modalCoord.count, 1);
+		assert.equal(scrollCoord.count, 1);
+		assert.equal(scrollLocked, true);
+		assert.equal(chromeTop.inert, true);
+		assert.equal(siteOverlayLayer.children.length, 1);
+		assert.equal(activeEl, drawerCloseBtn);
+
+		// 2. P1-1 counterexample A: same-tick closeAllOverlays/closeDrawerForNavigation -> openMobileDrawer (true -> false -> true)
+		api.closeDrawerForNavigation();
+		api.openMobileDrawer(mobileTriggerEl);
+		await svelteTick();
+		assert.equal(
+			modalCoord.count,
+			1,
+			"P1-1: same-tick true->false->true must preserve active modal handle (activeLocks === 1)",
+		);
+		assert.equal(scrollCoord.count, 1);
+		assert.equal(scrollLocked, true);
+		assert.equal(chromeTop.inert, true);
+		assert.ok(api.getModalHandle() !== null);
+		assert.ok(api.getScrollHandle() !== null);
+
+		// 3. P1-1 counterexample B: same-tick double toggle (dismissMobileDrawer -> openMobileDrawer)
+		api.dismissMobileDrawer();
+		api.openMobileDrawer(mobileTriggerEl);
+		await svelteTick();
+		assert.equal(
+			modalCoord.count,
+			1,
+			"P1-1: same-tick dismiss + reopen must keep modal handle intact",
+		);
+		assert.equal(scrollCoord.count, 1);
+		assert.equal(chromeTop.inert, true);
+
+		// 4. D-2 normal dismiss: destroy() releases inert strictly BEFORE focus restoration runs!
+		let inertClearedBeforeFocus = false;
+		mobileTriggerEl.onFocus = () => {
+			inertClearedBeforeFocus =
+				!chromeTop.inert && modalCoord.count === 0 && scrollCoord.count === 0;
+		};
+		api.dismissMobileDrawer();
+		await svelteTick();
+		assert.equal(modalCoord.count, 0);
+		assert.equal(scrollCoord.count, 0);
+		assert.equal(scrollLocked, false);
+		assert.equal(chromeTop.inert, false);
+		assert.equal(siteOverlayLayer.children.length, 0);
+		assert.equal(
+			inertClearedBeforeFocus,
+			true,
+			"D-2: portalToSiteOverlayLayer.destroy() must release background inert strictly before tick().then() restores focus",
+		);
+		assert.equal(activeEl, mobileTriggerEl);
+
+		// 5. P2-4 counterexample: drawer opened while focus was on always-visible brandLogoBtn (no triggerEl),
+		// then viewport resizes to desktop (mobileTriggerEl becomes hidden while brandLogoBtn stays visible) -> MUST dismiss!
+		activeEl = brandLogoBtn;
+		mobileTriggerEl.visible = true;
+		api.openMobileDrawer(null);
+		await svelteTick();
+		assert.equal(modalCoord.count, 1);
+		assert.equal(activeEl, drawerCloseBtn);
+		mobileTriggerEl.visible = false;
+		brandLogoBtn.visible = true;
+		headerEl.visible = true;
+		let brandFocusAfterInertClear = false;
+		brandLogoBtn.onFocus = () => {
+			brandFocusAfterInertClear = !chromeTop.inert && modalCoord.count === 0;
+		};
+		api.onResize();
+		await svelteTick();
+		assert.equal(
+			api.getOpen(),
+			false,
+			"P2-4: crossing to desktop breakpoint (mobileTriggerEl hidden) must dismiss drawer even when drawerReturnFocusEl stays visible",
+		);
+		assert.equal(modalCoord.count, 0);
+		assert.equal(scrollCoord.count, 0);
+		assert.equal(brandFocusAfterInertClear, true);
+		assert.equal(activeEl, brandLogoBtn);
+
+		// 6. P2-1 counterexample: modifier/middle-click keeps drawer open; target="_blank" left-click dismisses & restores focus!
+		mobileTriggerEl.visible = true;
+		api.openMobileDrawer(mobileTriggerEl);
+		await svelteTick();
+		const externalAnchor = new MiniAnchor("ext-link");
+		externalAnchor.target = "_blank";
+		api.handleDrawerLinkClick({
+			ctrlKey: true,
+			button: 0,
+			currentTarget: externalAnchor,
+		});
+		api.handleDrawerLinkClick({
+			button: 1,
+			currentTarget: externalAnchor,
+		});
+		assert.equal(
+			pendingTimers.length,
+			0,
+			"P2-1: Ctrl+click and middle-click must NOT schedule drawer close",
+		);
+		assert.equal(api.getOpen(), true);
+
+		api.handleDrawerLinkClick({
+			button: 0,
+			currentTarget: externalAnchor,
+		});
+		assert.equal(pendingTimers.length, 1);
+		pendingTimers.shift()?.();
+		await svelteTick();
+		assert.equal(api.getOpen(), false);
+		assert.equal(modalCoord.count, 0);
+		assert.equal(
+			activeEl,
+			mobileTriggerEl,
+			'P2-1: clicking target="_blank" drawer link must restore focus via dismissMobileDrawer()',
+		);
+	});
+
+	it("R-C04-B2B-A P2-2 + P2-1: fetchPostSearchIndex guards stale cache/forceRetry responses, MacaronSearchModal guards ensureRemotePosts, and CommentsSidebar passes through modifier/middle clicks", async () => {
+		const searchService = await import("../../src/services/searchService");
+		const origFetch = globalThis.fetch;
+
+		const createDeferred = <T>() => {
+			let resolve!: (val: T) => void;
+			let reject!: (err?: unknown) => void;
+			const promise = new Promise<T>((res, rej) => {
+				resolve = res;
+				reject = rej;
+			});
+			return { promise, resolve, reject };
+		};
+
+		try {
+			searchService.clearPostSearchIndexCache();
+			const queue: Array<ReturnType<typeof createDeferred<Response>>> = [];
+			globalThis.fetch = (() => {
+				const d = createDeferred<Response>();
+				queue.push(d);
+				return d.promise;
+			}) as typeof fetch;
+
+			// Case 1: old request resolving AFTER clearPostSearchIndexCache() MUST NOT repopulate cache
+			const p1 = searchService.fetchPostSearchIndex();
+			assert.equal(queue.length, 1);
+			searchService.clearPostSearchIndexCache();
+			queue[0].resolve(
+				new Response(
+					JSON.stringify([
+						{ id: "stale", title: "Stale", url: "/posts/stale/" },
+					]),
+					{ status: 200 },
+				),
+			);
+			await p1;
+			assert.equal(
+				searchService.getCachedPostSearchIndex(),
+				null,
+				"P2-2: stale fetchPostSearchIndex response arriving after clearPostSearchIndexCache() must NOT repopulate cache",
+			);
+
+			// Case 2: old request resolving AFTER newer forceRetry MUST NOT overwrite newer cache
+			const pOld = searchService.fetchPostSearchIndex();
+			const pNew = searchService.fetchPostSearchIndex(true);
+			assert.equal(queue.length, 3);
+			queue[2].resolve(
+				new Response(
+					JSON.stringify([
+						{ id: "fresh", title: "Fresh", url: "/posts/fresh/" },
+					]),
+					{ status: 200 },
+				),
+			);
+			await pNew;
+			assert.equal(searchService.getCachedPostSearchIndex()?.[0]?.id, "fresh");
+
+			queue[1].resolve(
+				new Response(
+					JSON.stringify([
+						{ id: "old-late", title: "Old Late", url: "/posts/old/" },
+					]),
+					{ status: 200 },
+				),
+			);
+			await pOld;
+			assert.equal(
+				searchService.getCachedPostSearchIndex()?.[0]?.id,
+				"fresh",
+				"P2-2: late older fetchPostSearchIndex response must NOT overwrite newer forceRetry result",
+			);
+		} finally {
+			searchService.clearPostSearchIndexCache();
+			globalThis.fetch = origFetch;
+		}
+
+		// Verify MacaronSearchModal ensureRemotePosts sequence guard & CommentsSidebar modifier-key early return
+		const searchModalSrc = stripComments(
+			readRepoFile(
+				"src/components/home-themes/macaron/MacaronSearchModal.svelte",
+			),
+		);
+		assert.match(
+			searchModalSrc,
+			/let\s+remoteFetchSeq\s*=\s*0;[\s\S]*?const\s+seq\s*=\s*\+\+remoteFetchSeq;[\s\S]*?\.then\(\(list\)\s*=>\s*\{\s*if\s*\(\s*seq\s*!==\s*remoteFetchSeq\s*\)\s*return;[\s\S]*?\.catch\(\(\)\s*=>\s*\{\s*if\s*\(\s*seq\s*!==\s*remoteFetchSeq\s*\)\s*return;/,
+			"P2-2: MacaronSearchModal.ensureRemotePosts must guard both .then and .catch with remoteFetchSeq",
+		);
+
+		const commentsSrc = stripComments(
+			readRepoFile("src/components/widget/CommentsSidebar.svelte"),
+		);
+		assert.match(
+			commentsSrc,
+			/function\s+handleCommentClick\([\s\S]*?e\.metaKey\s*\|\|\s*e\.ctrlKey\s*\|\|\s*e\.shiftKey\s*\|\|\s*e\.altKey\s*\|\|\s*e\.button\s*!==\s*0[\s\S]*?return;[\s\S]*?e\.preventDefault\(\);/,
+			"P2-1: CommentsSidebar.handleCommentClick must return early on modifier keys or non-left button before preventDefault()",
+		);
+	});
+
+	it("R-C04-INT P1-01 & P2-01/P2-03: prevents keyboard deadlock when drawer stacks above .mj-search-overlay, isolates outer overlay, yields non-modal panels to active modals, and trims Waline token", async () => {
+		const overlayCoord = await import("../../src/core/overlayCoordinator.ts");
+		const siteActionsMod = await import("../../src/core/siteActions.ts");
+		const { createModalLayerCoordinator } = overlayCoord;
+		const tsMod = await import("typescript");
+		const adapterSource = fs
+			.readFileSync(
+				path.join(process.cwd(), "src/layouts/siteHostAdapter.ts"),
+				"utf8",
+			)
+			.replace(/\bimport\.meta\.env\.DEV\b/g, "false");
+		const adapterTranspiled = tsMod.default.transpileModule(adapterSource, {
+			compilerOptions: {
+				module: tsMod.default.ModuleKind.CommonJS,
+				target: tsMod.default.ScriptTarget.ES2022,
+			},
+		}).outputText;
+		const adapterExports: Record<string, unknown> = {};
+		const adapterModObj = { exports: adapterExports };
+		new Function("exports", "require", "module", adapterTranspiled)(
+			adapterExports,
+			(spec: string) => {
+				if (spec === "@/core/overlayCoordinator") return overlayCoord;
+				if (spec === "@/core/siteActions") return siteActionsMod;
+				return {};
+			},
+			adapterModObj,
+		);
+		const { syncModalIsolationToDom } = adapterModObj.exports as {
+			syncModalIsolationToDom: (
+				stack: readonly {
+					id: number;
+					owner: string;
+					role: "nav-drawer" | "site-overlay" | "workspace-modal";
+					panelEl: HTMLElement | null;
+				}[],
+				legacyDepth: number,
+			) => void;
+		};
+		const fpSource = fs.readFileSync(
+			path.join(process.cwd(), "src/utils/floating-panel-utils.ts"),
+			"utf8",
+		);
+		const fpTranspiled = tsMod.default.transpileModule(fpSource, {
+			compilerOptions: {
+				module: tsMod.default.ModuleKind.CommonJS,
+				target: tsMod.default.ScriptTarget.ES2022,
+			},
+		}).outputText;
+		const fpExports: Record<string, unknown> = {};
+		const fpModObj = { exports: fpExports };
+		new Function("exports", "require", "module", fpTranspiled)(
+			fpExports,
+			(spec: string) => {
+				if (spec === "@/core/overlayCoordinator") return overlayCoord;
+				return {};
+			},
+			fpModObj,
+		);
+		const {
+			registerFloatingPanelModalBridge,
+			initializeFloatingPanels,
+			setClickOutsideToClose,
+			closeFloatingPanel,
+		} =
+			fpModObj.exports as typeof import("../../src/utils/floating-panel-utils.ts");
+
+		type FakeEl = {
+			id: string;
+			isConnected: boolean;
+			inert: boolean;
+			tabIndex: number;
+			classList: {
+				add: (c: string) => void;
+				remove: (c: string) => void;
+				contains: (c: string) => boolean;
+				toggle: (c: string, force?: boolean) => boolean;
+			};
+			attrs: Map<string, string>;
+			dataset: Record<string, string>;
+			getAttribute: (k: string) => string | null;
+			setAttribute: (k: string, v: string) => void;
+			removeAttribute: (k: string) => void;
+			hasAttribute: (k: string) => boolean;
+			parentElement: FakeEl | null;
+			children: FakeEl[];
+			contains: (n: unknown) => boolean;
+			closest: (sel: string) => FakeEl | null;
+			getClientRects: () => Array<{ width: number; height: number }>;
+			querySelectorAll: (sel: string) => FakeEl[];
+			querySelector: (sel: string) => FakeEl | null;
+			focus: () => void;
+			blur: () => void;
+			dispatchEvent: () => boolean;
+		};
+
+		const listeners = new Map<string, Set<(ev: unknown) => void>>();
+		const makeEl = (id: string, classes: string[] = []): FakeEl => {
+			const cls = new Set(classes);
+			const attrs = new Map<string, string>();
+			const el: FakeEl = {
+				id,
+				isConnected: true,
+				inert: false,
+				tabIndex: 0,
+				classList: {
+					add: (c) => cls.add(c),
+					remove: (c) => cls.delete(c),
+					contains: (c) => cls.has(c),
+					toggle: (c, force) => {
+						const next = force ?? !cls.has(c);
+						if (next) cls.add(c);
+						else cls.delete(c);
+						return next;
+					},
+				},
+				attrs,
+				dataset: {},
+				getAttribute: (k) => attrs.get(k) ?? null,
+				setAttribute: (k, v) => attrs.set(k, v),
+				removeAttribute: (k) => attrs.delete(k),
+				hasAttribute: (k) => attrs.has(k),
+				parentElement: null,
+				children: [],
+				contains(n) {
+					if (n === el) return true;
+					return el.children.some((c) => c.contains(n));
+				},
+				closest(sel) {
+					let cur: FakeEl | null = el;
+					while (cur) {
+						if (sel === "[inert]" && cur.inert) return cur;
+						if (
+							sel === '[aria-hidden="true"]' &&
+							cur.getAttribute("aria-hidden") === "true"
+						)
+							return cur;
+						cur = cur.parentElement;
+					}
+					return null;
+				},
+				getClientRects: () =>
+					cls.has("float-panel-closed") ? [] : [{ width: 320, height: 600 }],
+				querySelectorAll: (sel) => {
+					if (sel.includes("button")) {
+						return el.children.filter((c) => c.id.includes("btn"));
+					}
+					return [];
+				},
+				querySelector: () => null,
+				focus: () => {},
+				blur: () => {},
+				dispatchEvent: () => true,
+			};
+			return el;
+		};
+
+		const overlayLayer = makeEl("site-overlay-layer");
+		const searchOverlay = makeEl("mj-search-overlay", ["mj-search-overlay"]);
+		searchOverlay.parentElement = overlayLayer;
+		const searchDialog = makeEl("mj-search-dialog", ["mj-search-dialog"]);
+		searchDialog.parentElement = searchOverlay;
+		searchOverlay.children.push(searchDialog);
+		overlayLayer.children.push(searchOverlay);
+
+		const navPanel = makeEl("nav-menu-panel", ["float-panel-closed"]);
+		navPanel.setAttribute("data-floating-panel", "");
+		navPanel.setAttribute("data-floating-panel-modal-drawer", "true");
+		navPanel.inert = true;
+		const navCloseBtn = makeEl("nav-close-btn");
+		navCloseBtn.parentElement = navPanel;
+		navPanel.children.push(navCloseBtn);
+
+		const displaySetting = makeEl("display-setting", ["float-panel-closed"]);
+		displaySetting.setAttribute("data-floating-panel", "");
+
+		const elementsById = new Map<string, FakeEl>([
+			["site-overlay-layer", overlayLayer],
+			["nav-menu-panel", navPanel],
+			["display-setting", displaySetting],
+		]);
+
+		const g = globalThis as Record<string, unknown>;
+		const origWindow = g.window;
+		const origDoc = g.document;
+		const origMO = g.MutationObserver;
+		const origHTMLElement = g.HTMLElement;
+		const origNode = g.Node;
+		const origCustomEvent = g.CustomEvent;
+
+		class StubMO {
+			cb: () => void;
+			constructor(cb: () => void) {
+				this.cb = cb;
+			}
+			observe() {}
+			disconnect() {}
+		}
+
+		try {
+			g.MutationObserver = StubMO;
+			g.HTMLElement = Object;
+			g.Node = Object;
+			g.CustomEvent = class {
+				type: string;
+				detail: unknown;
+				constructor(type: string, init?: { detail?: unknown }) {
+					this.type = type;
+					this.detail = init?.detail;
+				}
+			};
+			g.window = {
+				getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				setTimeout: (fn: () => void) => {
+					fn();
+					return 1;
+				},
+				clearTimeout: () => {},
+			};
+			g.document = {
+				body: makeEl("body"),
+				documentElement: makeEl("html"),
+				activeElement: navCloseBtn,
+				matches: () => false,
+				getElementById: (id: string) => elementsById.get(id) ?? null,
+				querySelector: (sel: string) =>
+					sel === ".mj-search-overlay" ? searchOverlay : null,
+				querySelectorAll: (sel: string) => {
+					if (sel === "[data-floating-panel]")
+						return [navPanel, displaySetting];
+					return [];
+				},
+				addEventListener: (type: string, fn: (ev: unknown) => void) => {
+					if (!listeners.has(type)) listeners.set(type, new Set());
+					listeners.get(type)?.add(fn);
+				},
+				removeEventListener: (type: string, fn: (ev: unknown) => void) => {
+					listeners.get(type)?.delete(fn);
+				},
+			};
+
+			const coord = createModalLayerCoordinator((stack, legacyDepth) =>
+				syncModalIsolationToDom(stack, legacyDepth),
+			);
+			registerFloatingPanelModalBridge({
+				onModalOpen(panel) {
+					const h = coord.acquireHandle("nav-menu-panel", "nav-drawer", panel);
+					return {
+						handleId: h.id,
+						releaseIsolation: () => h.release(),
+						releaseScroll: () => {},
+					};
+				},
+				isTopModal: (id) => coord.isTopHandle(id),
+				hasActiveModal: () => coord.count > 0,
+			});
+
+			setClickOutsideToClose("nav-menu-panel", ["nav-menu-switch"]);
+			setClickOutsideToClose("display-setting", ["display-settings-switch"]);
+
+			// 1. Lower MacaronSearchModal registers outer .mj-search-overlay
+			const searchHandle = coord.acquireHandle(
+				"site-search",
+				"site-overlay",
+				searchOverlay as unknown as HTMLElement,
+			);
+			assert.equal(searchOverlay.inert, false);
+
+			// 2. Higher #nav-menu-panel opens on top -> outer .mj-search-overlay MUST become inert=true
+			navPanel.classList.remove("float-panel-closed");
+			navPanel.inert = false;
+			const navHandle = coord.acquireHandle(
+				"nav-menu-panel",
+				"nav-drawer",
+				navPanel as unknown as HTMLElement,
+			);
+			assert.equal(
+				searchOverlay.inert,
+				true,
+				"INT-P1-01: outer .mj-search-overlay MUST be inert=true when a higher modal is stacked above it",
+			);
+			assert.equal(navPanel.inert, false);
+			navHandle.release();
+			closeFloatingPanel(navPanel as unknown as HTMLElement, {
+				immediateUnlock: true,
+			});
+
+			// Verify un-deadlocked Escape when #nav-menu-panel is coordinated top modal above .mj-search-overlay:
+			// Simulate coordinator bridge acquiring on open via setClickOutsideToClose observer callback
+			const obsCbs: Array<() => void> = [];
+			g.MutationObserver = class {
+				constructor(cb: () => void) {
+					obsCbs.push(cb);
+				}
+				observe() {}
+				disconnect() {}
+			};
+			const freshNav = makeEl("nav-menu-panel-2", ["float-panel-closed"]);
+			freshNav.setAttribute("data-floating-panel", "");
+			freshNav.setAttribute("data-floating-panel-modal-drawer", "true");
+			freshNav.inert = true;
+			elementsById.set("nav-menu-panel-2", freshNav);
+			(
+				g.document as { querySelectorAll: (s: string) => FakeEl[] }
+			).querySelectorAll = (sel: string) =>
+				sel === "[data-floating-panel]" ? [freshNav, displaySetting] : [];
+			setClickOutsideToClose("nav-menu-panel-2", ["nav-menu-switch"]);
+			initializeFloatingPanels(g.document as unknown as ParentNode);
+			freshNav.classList.remove("float-panel-closed");
+			obsCbs[0]?.();
+
+			assert.equal(
+				searchOverlay.inert,
+				true,
+				"INT-P1-01: outer .mj-search-overlay is inert while top-of-stack floating drawer is open",
+			);
+
+			let escPrevented = false;
+			for (const fn of listeners.get("keydown") ?? []) {
+				fn({
+					key: "Escape",
+					defaultPrevented: false,
+					isComposing: false,
+					target: freshNav,
+					preventDefault: () => {
+						escPrevented = true;
+					},
+				});
+			}
+			assert.equal(
+				escPrevented,
+				true,
+				"INT-P1-01: top-of-stack drawer MUST handle Escape instead of deadlocking on lower .mj-search-overlay",
+			);
+			assert.equal(
+				freshNav.classList.contains("float-panel-closed"),
+				true,
+				"INT-P1-01: Escape closes top-of-stack drawer cleanly",
+			);
+			assert.equal(
+				searchOverlay.inert,
+				false,
+				"After top drawer closes, lower .mj-search-overlay becomes interactive again",
+			);
+
+			// 3. INT-P2-01: When non-modal #display-setting is open while a site modal is active (e.g. MacaronNavbar drawer), Escape MUST yield to the modal
+			searchHandle.release();
+			const macaronDrawerEl = makeEl("mj-drawer-backdrop");
+			const drawerHandle = coord.acquireHandle(
+				"macaron-drawer",
+				"site-overlay",
+				macaronDrawerEl as unknown as HTMLElement,
+			);
+			displaySetting.classList.remove("float-panel-closed");
+			let nonModalEscPrevented = false;
+			for (const fn of listeners.get("keydown") ?? []) {
+				fn({
+					key: "Escape",
+					defaultPrevented: false,
+					isComposing: false,
+					target: displaySetting,
+					preventDefault: () => {
+						nonModalEscPrevented = true;
+					},
+				});
+			}
+			assert.equal(
+				nonModalEscPrevented,
+				false,
+				"INT-P2-01: non-modal floating panel must yield Escape when any site modal (incl. MacaronNavbar drawer) is active",
+			);
+			assert.equal(
+				displaySetting.classList.contains("float-panel-closed"),
+				false,
+			);
+			drawerHandle.release();
+			registerFloatingPanelModalBridge(null);
+
+			// 4. Verify SiteOverlayHost INT-P2-01 & Waline.astro INT-P2-03 static guards
+			const overlayHostSrc = stripComments(
+				readRepoFile("src/components/layout/SiteOverlayHost.svelte"),
+			);
+			assert.match(
+				overlayHostSrc,
+				/hasActiveBlockingModal\(document\)\s*\|\|\s*getSiteChromeInertCount\(\)\s*>\s*0\s*\|\|\s*siteOverlayState\.searchOpen/,
+				"INT-P2-01: SiteOverlayHost Escape guard must yield when getSiteChromeInertCount() > 0",
+			);
+			const walineSrc = readRepoFile("src/components/comment/Waline.astro");
+			assert.equal(
+				walineSrc.includes(
+					'(u.searchParams.get("token") || "").trim() === urlToken',
+				) &&
+					walineSrc.includes(
+						'(cleanUrl.searchParams.get("token") || "").trim() === urlToken',
+					),
+				true,
+				"INT-P2-03: Waline.astro must trim URL token before equality comparison when stripping ?token=",
+			);
+
+			// 5. R05 2C / E-7: Pre-existing inert=true on a background root MUST NOT be cleared when modals open & release
+			const preInertRoot = makeEl("content-panel");
+			preInertRoot.inert = true;
+			const normalRoot = makeEl("theme-chrome-top");
+			normalRoot.inert = false;
+			elementsById.set("content-panel", preInertRoot);
+			elementsById.set("theme-chrome-top", normalRoot);
+			const hModal1 = coord.acquireHandle(
+				"site-search",
+				"site-overlay",
+				searchOverlay as unknown as HTMLElement,
+			);
+			const hModal2 = coord.acquireHandle(
+				"chat-modal",
+				"workspace-modal",
+				makeEl("chat-modal-backdrop") as unknown as HTMLElement,
+			);
+			assert.equal(preInertRoot.inert, true);
+			assert.equal(normalRoot.inert, true);
+			// Release out of order: lower first, then top
+			hModal1.release();
+			assert.equal(preInertRoot.inert, true);
+			assert.equal(normalRoot.inert, true);
+			hModal2.release();
+			assert.equal(
+				preInertRoot.inert,
+				true,
+				"R05 2C: syncModalIsolationToDom must preserve pre-existing external inert=true on background root",
+			);
+			assert.equal(
+				normalRoot.inert,
+				false,
+				"syncModalIsolationToDom must restore normal background root that it isolated itself",
+			);
+			await Promise.resolve();
+		} finally {
+			registerFloatingPanelModalBridge(null);
+			g.window = origWindow;
+			g.document = origDoc;
+			g.MutationObserver = origMO;
+			g.HTMLElement = origHTMLElement;
+			g.Node = origNode;
+			g.CustomEvent = origCustomEvent;
 		}
 	});
 });

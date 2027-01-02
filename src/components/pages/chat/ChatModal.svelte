@@ -33,9 +33,11 @@ function syncModalStack(): void {
 <script lang="ts">
 import type { Snippet } from "svelte";
 import {
-	acquireSiteChromeInertHandle,
+	acquireSiteModalHandle,
+	type ModalLayerHandle,
 	type OverlayLockHandle,
 } from "@/core/siteActions";
+import { acquireDocumentScrollLockHandle } from "@/core/siteOverlayState.svelte";
 import { fadeChatSheetBackdrop, slideChatSheetOut } from "./chatSheetMotion";
 import {
 	attachSwipeDismiss,
@@ -152,8 +154,15 @@ $effect(() => {
 	}
 	activeChatModals.push(backdrop);
 	syncModalStack();
-	const inertHandle: OverlayLockHandle =
-		acquireSiteChromeInertHandle("chat-modal");
+	const modalHandle: ModalLayerHandle = acquireSiteModalHandle(
+		"chat-modal",
+		"workspace-modal",
+		backdrop,
+	);
+	const scrollLockHandle: OverlayLockHandle = acquireDocumentScrollLockHandle(
+		"chat-modal",
+		backdrop,
+	);
 	expanded = false;
 	dragOffset = 0;
 	dragStart = null;
@@ -196,7 +205,8 @@ $effect(() => {
 			activeChatModals.splice(modalIdx, 1);
 		}
 		syncModalStack();
-		inertHandle.release();
+		modalHandle.release();
+		scrollLockHandle.release();
 		if (!wasTop) return;
 		const nextModal = topChatModal();
 		const focusTarget = nextModal ? trigger : backgroundFocus;

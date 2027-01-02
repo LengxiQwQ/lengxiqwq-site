@@ -28,16 +28,24 @@ import {
 } from "@/core/pageDescriptor";
 import {
 	bumpPageInstance,
+	clearSwupVisitUncommitted,
 	getCommittedPathname,
 	getCommittedSearch,
 	getCommittedUrl,
+	getCurrentPageInstanceId,
 	getSelectionIntentSeq,
 	hasCommittedPathname,
+	markSwupVisitUncommitted,
 	parseCommittedRouteParts,
+	pushCommittedPageHash,
+	replaceCommittedPageUrl,
 	resetThemeSwitchVisualLock,
 	setCommittedPathname,
 } from "@/core/selectionStore";
-import { closeAllSiteOverlays, resetSiteChromeInert } from "@/core/siteActions";
+import {
+	closeAllSiteOverlays,
+	reclaimDisconnectedSiteModalHandles,
+} from "@/core/siteActions";
 import {
 	createSwupVisitTracker,
 	SWUP_VISIT_ROLLBACK_EVENT,
@@ -554,6 +562,8 @@ function commitSwapNavigationState(visit?: SwupContentReplaceVisitLike): {
 		historyAction,
 	});
 	setCommittedPathname(targetUrl);
+	// P1-4：新页在 content:replace 已正式提交，立即清零未提交访问窗口，确保 animatePageIn 期间新页 onMount 可安全清理 ?token= 与同步查询串
+	clearSwupVisitUncommitted();
 
 	if (visit && typeof visit === "object") {
 		committedSwapVisits.add(visit);
@@ -655,6 +665,7 @@ function registerSwupHooks(): void {
 				detail: { visitSeq },
 			}),
 		);
+		clearSwupVisitUncommitted(visitSeq);
 	};
 
 	const cleanupInterruptedVisit = (visit?: unknown) => {
@@ -783,9 +794,14 @@ function registerSwupHooks(): void {
 					? visitIntentSeqMap.get(visit)
 					: undefined;
 
-			// 先清理上一页残留的全站浮层与背景阻塞锁，避免进出或反向返回残留遮罩
+			// 先清理上一页残留的全站浮层，并仅回收断连或离页聊天工作区遗留的模态隔离句柄（闭合 D-2，不无差别误清外部活跃模态）
 			closeAllSiteOverlays();
-			resetSiteChromeInert();
+			const hasChatPage = Boolean(document.getElementById("chat-page"));
+			reclaimDisconnectedSiteModalHandles(
+				(entry) =>
+					Boolean(entry.panelEl && !entry.panelEl.isConnected) ||
+					(entry.role === "workspace-modal" && !hasChatPage),
+			);
 
 			// 先执行聊天室运行时与原版壁纸幕布切换（隔离存储或外部辅助异常，绝不阻断核心主题路由同步）
 			try {
@@ -920,7 +936,8 @@ function registerSwupHooks(): void {
 				});
 			}
 			if (visit && typeof visit === "object") {
-				swupVisitTracker.beginVisit(visit);
+				const startedSeq = swupVisitTracker.beginVisit(visit);
+				markSwupVisitUncommitted(startedSeq);
 				visitIntentSeqMap.set(visit, getSelectionIntentSeq());
 			}
 			clearScheduledVisitTimers();
@@ -1161,8 +1178,13 @@ function registerSwupHooks(): void {
 		}, 300);
 	});
 	window.swup.hooks.on("visit:end", (visit: { to: { url: string } }) => {
+		// P2-1：校验归属当前活动访问，杜绝乱序旧 visit:end 误清较新在途访问的未提交窗口与 is-page-transitioning
+		if (visit && !swupVisitTracker.isActiveVisit(visit)) {
+			return;
+		}
 		const completedSeq = swupVisitTracker.getCurrentVisitSeq();
 		swupVisitTracker.completeVisit(visit);
+		clearSwupVisitUncommitted(completedSeq);
 		// Finish progress bar（WAAPI：快速填满后淡出）
 		finishProgressBar();
 
@@ -1184,6 +1206,15 @@ function registerSwupHooks(): void {
 /** 注册 Swup 钩子（swup 就绪时立即执行，否则等待 swup:enable 事件） */
 export function setupSwupTransitions(): void {
 	if (typeof window !== "undefined") {
+		const win = window as Window & {
+			__lengxiReplaceCommittedUrl?: typeof replaceCommittedPageUrl;
+			__lengxiPushCommittedHash?: typeof pushCommittedPageHash;
+			__lengxiGetCurrentPageInstanceId?: typeof getCurrentPageInstanceId;
+		};
+		win.__lengxiReplaceCommittedUrl = replaceCommittedPageUrl;
+		win.__lengxiPushCommittedHash = pushCommittedPageHash;
+		win.__lengxiGetCurrentPageInstanceId = getCurrentPageInstanceId;
+
 		if (!hasCommittedPathname()) {
 			setCommittedPathname(
 				`${window.location.pathname || "/"}${window.location.search || ""}`,

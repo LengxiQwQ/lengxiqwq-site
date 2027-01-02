@@ -482,7 +482,7 @@ export function retainThemeEnvSync(): () => void {
 			syncThemeRuntimeFromEnvironment(detail?.pathname);
 		};
 		const onSwupSync = () => {
-			resetDocumentScrollLocks();
+			// Swup 换页滚锁清理由宿主 siteHostAdapter.ts 按断连/离页条件统一回收（闭合 D-2 / R-C04-B2A-CORE-R2 P1-1），此处严禁无差别重置
 			syncThemeRuntimeFromEnvironment();
 		};
 		window.addEventListener(HOME_THEME_CHANGE_EVENT, onSync);

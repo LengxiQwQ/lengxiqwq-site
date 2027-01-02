@@ -1,3 +1,8 @@
+import {
+	isRealBrowserRuntime,
+	isSwupVisitUncommitted,
+	replaceCommittedPageUrl,
+} from "@/core/selectionStore";
 import type { ChatSessionUser } from "../chatTypes";
 import {
 	getSafeLocalStorage,
@@ -268,16 +273,43 @@ export async function consumeUrlWalineToken(
 		const currentUrl = new URL(window.location.href);
 		urlToken = currentUrl.searchParams.get("token")?.trim() || "";
 		if (!urlToken) return null;
-		currentUrl.searchParams.delete("token");
-		window.history.replaceState(
-			null,
-			"",
-			currentUrl.pathname +
+		const strippedByCoordinator = replaceCommittedPageUrl(
+			(u) => {
+				if ((u.searchParams.get("token")?.trim() || "") === urlToken) {
+					u.searchParams.delete("token");
+				}
+			},
+			{ allowSearchDriftForSensitiveParamStrip: true },
+		);
+		if (
+			!strippedByCoordinator &&
+			!isRealBrowserRuntime() &&
+			!isSwupVisitUncommitted()
+		) {
+			currentUrl.searchParams.delete("token");
+			const nextRelUrl =
+				currentUrl.pathname +
 				(currentUrl.searchParams.toString()
 					? `?${currentUrl.searchParams.toString()}`
 					: "") +
-				currentUrl.hash,
-		);
+				currentUrl.hash;
+			const rawState = window.history.state;
+			let nextState: unknown = rawState;
+			if (
+				rawState &&
+				typeof rawState === "object" &&
+				!Array.isArray(rawState)
+			) {
+				const stateRecord = rawState as Record<string, unknown>;
+				if (stateRecord.source === "swup" || "url" in stateRecord) {
+					nextState = {
+						...stateRecord,
+						url: nextRelUrl,
+					};
+				}
+			}
+			window.history.replaceState(nextState, "", nextRelUrl);
+		}
 	} catch {
 		return null;
 	}

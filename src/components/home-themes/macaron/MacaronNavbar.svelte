@@ -2,10 +2,22 @@
 import { onMount, tick, untrack } from "svelte";
 import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
 import {
+	acquireSiteModalHandle,
+	getSiteChromeInertCount,
+	isTopSiteModalHandle,
+	type ModalLayerHandle,
 	registerNavigationDrawerHandler,
 	siteActions,
 } from "@/core/siteActions";
-import { acquireDocumentScrollLock } from "@/core/siteOverlayState.svelte";
+import {
+	acquireDocumentScrollLockHandle,
+	type OverlayLockHandle,
+} from "@/core/siteOverlayState.svelte";
+import {
+	findFamilyNeutralFallbackControl,
+	isRenderedVisible,
+} from "@/utils/floating-panel-utils";
+import { HOME_THEME_CHANGE_EVENT } from "../registry";
 import { normalizeThemePathname } from "../routes";
 import SiteStyleSwitcher from "../SiteStyleSwitcher.svelte";
 import { themeRuntime } from "../services/themeRuntime.svelte";
@@ -89,33 +101,29 @@ let headerEl: HTMLElement | null = $state(null);
 let mobileTriggerEl: HTMLButtonElement | null = $state(null);
 let drawerEl: HTMLDivElement | null = $state(null);
 let drawerReturnFocusEl: HTMLElement | null = null;
+let drawerModalHandle: ModalLayerHandle | null = null;
+let drawerScrollHandle: OverlayLockHandle | null = null;
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let navCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let scrollSyncRaf = 0;
 let lastHoverOpenedName: string | null = null;
 let lastHoverOpenedAt = 0;
 
-function isElementVisible(
+function isLayoutVisible(
 	el: HTMLElement | null | undefined,
 ): el is HTMLElement {
-	if (
-		!el?.isConnected ||
-		typeof window === "undefined" ||
-		el.closest("[inert]")
-	) {
-		return false;
-	}
-	const style = window.getComputedStyle(el);
-	return (
-		style.display !== "none" &&
-		style.visibility !== "hidden" &&
-		el.getClientRects().length > 0
-	);
+	return Boolean(el && typeof window !== "undefined" && isRenderedVisible(el));
+}
+
+function isFocusableVisible(
+	el: HTMLElement | null | undefined,
+): el is HTMLElement {
+	return Boolean(isLayoutVisible(el) && !el.closest("[inert]"));
 }
 
 function isSearchOverlayOpen(): boolean {
 	if (typeof document === "undefined") return false;
-	return isElementVisible(
+	return isFocusableVisible(
 		document.querySelector<HTMLElement>(".mj-search-overlay"),
 	);
 }
@@ -125,7 +133,53 @@ function getVisibleFocusables(root: HTMLElement): HTMLElement[] {
 		root.querySelectorAll<HTMLElement>(
 			'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
 		),
-	).filter(isElementVisible);
+	).filter(isFocusableVisible);
+}
+
+function releaseDrawerHandles() {
+	const modalHandle = drawerModalHandle;
+	drawerModalHandle = null;
+	modalHandle?.release();
+	const scrollHandle = drawerScrollHandle;
+	drawerScrollHandle = null;
+	scrollHandle?.release();
+}
+
+function portalToSiteOverlayLayer(node: HTMLDivElement) {
+	const portalTarget =
+		typeof document !== "undefined"
+			? (document.getElementById("site-overlay-layer") ?? document.body)
+			: null;
+	if (portalTarget) {
+		portalTarget.appendChild(node);
+	}
+	// D-2：严格在节点移入 #site-overlay-layer 之后再获取模态隔离与文档滚锁句柄，
+	// 防止宿主防反锁护栏因节点仍在 #theme-chrome-top 内而跳过顶栏隔离
+	releaseDrawerHandles();
+	const modalHandle = acquireSiteModalHandle(
+		"macaron-drawer",
+		"site-overlay",
+		node,
+	);
+	const scrollHandle = acquireDocumentScrollLockHandle("macaron-drawer", node);
+	drawerModalHandle = modalHandle;
+	drawerScrollHandle = scrollHandle;
+
+	return {
+		destroy() {
+			modalHandle.release();
+			if (drawerModalHandle === modalHandle) {
+				drawerModalHandle = null;
+			}
+			scrollHandle.release();
+			if (drawerScrollHandle === scrollHandle) {
+				drawerScrollHandle = null;
+			}
+			if (portalTarget && node.parentNode === portalTarget) {
+				node.remove();
+			}
+		},
+	};
 }
 
 function clearNavCloseTimer() {
@@ -156,7 +210,7 @@ function openMobileDrawer(triggerEl?: HTMLElement | null) {
 	void tick().then(() => {
 		if (!mobileDrawerOpen || !drawerEl) return;
 		const focusTarget = getVisibleFocusables(drawerEl)[0] ?? drawerEl;
-		if (isElementVisible(focusTarget)) {
+		if (isFocusableVisible(focusTarget)) {
 			focusTarget.focus({ preventScroll: true });
 		}
 	});
@@ -165,14 +219,22 @@ function openMobileDrawer(triggerEl?: HTMLElement | null) {
 function dismissMobileDrawer() {
 	if (!mobileDrawerOpen) return;
 	const returnTarget = drawerReturnFocusEl;
+	const previousDrawerEl = drawerEl;
 	drawerReturnFocusEl = null;
+	// P1-1 + D-2：由 use:portalToSiteOverlayLayer 的 destroy() 唯一负责释放 modalHandle/scrollHandle；
+	// Svelte 5 卸载 {#if mobileDrawerOpen} 时 destroy() 严格早于 tick().then(...) 归焦回调执行，
+	// 既先解背景 inert 再归焦，又免疫同 tick 关闭再重开丢失隔离与滚锁句柄
 	mobileDrawerOpen = false;
 	void tick().then(() => {
 		if (mobileDrawerOpen) return;
-		if (isElementVisible(returnTarget)) {
+		if (isFocusableVisible(returnTarget)) {
 			returnTarget.focus({ preventScroll: true });
-		} else if (isElementVisible(mobileTriggerEl)) {
+		} else if (isFocusableVisible(mobileTriggerEl)) {
 			mobileTriggerEl.focus({ preventScroll: true });
+		} else {
+			const fallbackControl =
+				findFamilyNeutralFallbackControl(previousDrawerEl);
+			fallbackControl?.focus({ preventScroll: true });
 		}
 	});
 }
@@ -233,12 +295,22 @@ function handleNavLinkClick() {
 	}, 0);
 }
 
-function handleDrawerLinkClick() {
+function handleDrawerLinkClick(e: MouseEvent) {
+	if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+		return;
+	}
+	const anchor =
+		e.currentTarget instanceof HTMLAnchorElement ? e.currentTarget : null;
+	const opensNewTab = anchor?.target === "_blank";
 	clearNavCloseTimer();
 	navCloseTimer = setTimeout(() => {
 		navCloseTimer = null;
 		closeAllMenus();
-		closeDrawerForNavigation();
+		if (opensNewTab) {
+			dismissMobileDrawer();
+		} else {
+			closeDrawerForNavigation();
+		}
 	}, 0);
 }
 
@@ -300,12 +372,6 @@ function togglePalette() {
 	paletteOpen = !paletteOpen;
 }
 
-$effect(() => {
-	if (typeof document === "undefined") return;
-	if (!mobileDrawerOpen) return;
-	return acquireDocumentScrollLock("macaron-nav-drawer");
-});
-
 function syncPinAndPlacement() {
 	scrollSyncRaf = 0;
 	if (!headerEl || typeof window === "undefined") return;
@@ -357,6 +423,7 @@ onMount(() => {
 	const onPointerDown = (e: PointerEvent) => {
 		const target = e.target as HTMLElement | null;
 		if (!headerEl || !target) return;
+		if (drawerEl?.contains(target)) return;
 		if (!headerEl.contains(target) || target.closest(".site-style-switcher")) {
 			closeAllMenus();
 		}
@@ -367,35 +434,50 @@ onMount(() => {
 			if (
 				e.defaultPrevented ||
 				e.isComposing ||
-				hasActiveBlockingModal(document) ||
-				isSearchOverlayOpen()
+				hasActiveBlockingModal(document)
 			) {
 				return;
 			}
+			if (mobileDrawerOpen) {
+				// INT-P1-01：模态抽屉严格以协调器栈顶为唯一判据，避免硬编码 .mj-search-overlay 探测导致叠层死锁
+				const notTopModal = drawerModalHandle
+					? !isTopSiteModalHandle(drawerModalHandle.id)
+					: isSearchOverlayOpen();
+				if (notTopModal) {
+					return;
+				}
+				e.preventDefault();
+				closeAllMenus();
+				dismissMobileDrawer();
+				return;
+			}
+			// 仅非模态下拉菜单开启时，统一避让任意活跃模态（含搜索弹窗、外置抽屉与聊天模态）
+			if (getSiteChromeInertCount() > 0 || isSearchOverlayOpen()) {
+				return;
+			}
 			const hadOpenOverlay =
-				openDropdown !== null ||
-				siteMenuOpen ||
-				paletteOpen ||
-				mobileDrawerOpen;
+				openDropdown !== null || siteMenuOpen || paletteOpen;
 			if (!hadOpenOverlay) return;
 			e.preventDefault();
 			closeAllMenus();
-			dismissMobileDrawer();
 			return;
 		}
 
 		if (e.key === "Tab" && mobileDrawerOpen && drawerEl) {
+			const notTopModal = drawerModalHandle
+				? !isTopSiteModalHandle(drawerModalHandle.id)
+				: isSearchOverlayOpen();
 			if (
 				e.defaultPrevented ||
 				hasActiveBlockingModal(document) ||
-				isSearchOverlayOpen()
+				notTopModal
 			) {
 				return;
 			}
 			const focusables = getVisibleFocusables(drawerEl);
 			if (focusables.length === 0) {
 				e.preventDefault();
-				if (isElementVisible(drawerEl)) {
+				if (isFocusableVisible(drawerEl)) {
 					drawerEl.focus({ preventScroll: true });
 				}
 				return;
@@ -426,23 +508,60 @@ onMount(() => {
 	const onResize = () => {
 		schedulePlacementSync();
 		if (!mobileDrawerOpen) return;
+		// P1-2 + P2-4：断点跨档判定使用 isRenderedVisible（不查 [inert]），防背景 inert 下 1px resize 秒关抽屉；
+		// 桌面断点隐藏 mobileTriggerEl 时无论 drawerReturnFocusEl 是否常驻可见均自动收起抽屉
 		const shouldDismiss =
-			!isElementVisible(headerEl) ||
-			(!isElementVisible(drawerReturnFocusEl) &&
-				!isElementVisible(mobileTriggerEl));
+			!isLayoutVisible(headerEl) ||
+			(mobileTriggerEl
+				? !isLayoutVisible(mobileTriggerEl)
+				: !isLayoutVisible(drawerReturnFocusEl));
 		if (!shouldDismiss) return;
 		const focusWasInsideDrawer = Boolean(
 			drawerEl &&
 				document.activeElement instanceof Node &&
 				drawerEl.contains(document.activeElement),
 		);
+		const returnTarget = drawerReturnFocusEl;
+		const previousDrawerEl = drawerEl;
 		drawerReturnFocusEl = null;
 		mobileDrawerOpen = false;
 		if (focusWasInsideDrawer) {
 			void tick().then(() => {
-				if (mobileDrawerOpen || !isElementVisible(headerEl)) return;
-				const fallbackTarget = getVisibleFocusables(headerEl)[0];
-				fallbackTarget?.focus({ preventScroll: true });
+				if (mobileDrawerOpen) return;
+				if (isFocusableVisible(returnTarget)) {
+					returnTarget.focus({ preventScroll: true });
+					return;
+				}
+				if (isFocusableVisible(headerEl)) {
+					const fallbackTarget = getVisibleFocusables(headerEl)[0];
+					if (fallbackTarget) {
+						fallbackTarget.focus({ preventScroll: true });
+						return;
+					}
+				}
+				const fallbackControl =
+					findFamilyNeutralFallbackControl(previousDrawerEl);
+				fallbackControl?.focus({ preventScroll: true });
+			});
+		}
+	};
+
+	const onThemeChange = () => {
+		if (!mobileDrawerOpen || isLayoutVisible(headerEl)) return;
+		const focusWasInsideDrawer = Boolean(
+			drawerEl &&
+				document.activeElement instanceof Node &&
+				drawerEl.contains(document.activeElement),
+		);
+		const previousDrawerEl = drawerEl;
+		drawerReturnFocusEl = null;
+		mobileDrawerOpen = false;
+		if (focusWasInsideDrawer) {
+			void tick().then(() => {
+				if (mobileDrawerOpen) return;
+				const fallbackControl =
+					findFamilyNeutralFallbackControl(previousDrawerEl);
+				fallbackControl?.focus({ preventScroll: true });
 			});
 		}
 	};
@@ -455,7 +574,8 @@ onMount(() => {
 	};
 
 	const unregisterDrawerHandler = registerNavigationDrawerHandler((opts) => {
-		if (!isElementVisible(headerEl)) {
+		// P1-2：使用 isRenderedVisible（不查 [inert]），防抽屉打开导致顶栏 inert 时再次触发误回退叠开流萤抽屉
+		if (!isLayoutVisible(headerEl)) {
 			return false;
 		}
 		if (mobileDrawerOpen) {
@@ -469,6 +589,7 @@ onMount(() => {
 	syncPinAndPlacement();
 	window.addEventListener("scroll", schedulePlacementSync, { passive: true });
 	window.addEventListener("resize", onResize, { passive: true });
+	window.addEventListener(HOME_THEME_CHANGE_EVENT, onThemeChange);
 	window.addEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
 	window.addEventListener("mj:close-nav-menus", onCloseNavMenus);
 	document.addEventListener("pointerdown", onPointerDown);
@@ -477,6 +598,7 @@ onMount(() => {
 
 	return () => {
 		unregisterDrawerHandler();
+		releaseDrawerHandles();
 		clearHoverCloseTimer();
 		clearNavCloseTimer();
 		if (scrollSyncRaf) {
@@ -485,6 +607,7 @@ onMount(() => {
 		}
 		window.removeEventListener("scroll", schedulePlacementSync);
 		window.removeEventListener("resize", onResize);
+		window.removeEventListener(HOME_THEME_CHANGE_EVENT, onThemeChange);
 		window.removeEventListener("mj:style-switcher-open", onStyleSwitcherOpen);
 		window.removeEventListener("mj:close-nav-menus", onCloseNavMenus);
 		document.removeEventListener("pointerdown", onPointerDown);
@@ -800,6 +923,7 @@ onMount(() => {
 <!-- 移动端抽屉导航 -->
 {#if mobileDrawerOpen}
 	<div
+		use:portalToSiteOverlayLayer
 		class="mj-drawer-backdrop"
 		role="presentation"
 		onclick={(e) => {
@@ -1722,7 +1846,7 @@ onMount(() => {
 	.mj-drawer-backdrop {
 		position: fixed;
 		inset: 0;
-		z-index: 120;
+		z-index: 1050;
 		background: rgba(34, 24, 28, 0.36);
 		display: flex;
 		justify-content: flex-end;

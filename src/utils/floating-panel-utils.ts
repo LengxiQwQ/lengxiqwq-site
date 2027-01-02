@@ -8,12 +8,34 @@ const SITE_THEME_CHANGE_EVENT = "lengxi:home-theme-change";
 const FOCUSABLE_SELECTOR =
 	'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
 export const FLOATING_PANEL_CLOSE_EVENT = "floating-panel:close";
+export const FLOATING_PANEL_OPEN_EVENT = "floating-panel:open";
+
+export interface FloatingPanelModalHandles {
+	handleId: number;
+	releaseIsolation: () => void;
+	releaseScroll: () => void;
+}
+
+export interface FloatingPanelModalBridge {
+	onModalOpen: (panel: HTMLElement) => FloatingPanelModalHandles;
+	isTopModal?: (handleId: number) => boolean;
+	hasActiveModal?: () => boolean;
+}
 
 const panelObservers = new Map<HTMLElement, MutationObserver>();
 const panelOpenStates = new WeakMap<HTMLElement, boolean>();
+const panelModalHandles = new WeakMap<HTMLElement, FloatingPanelModalHandles>();
 const panelDynamicTriggers = new Map<string, HTMLElement>();
 const panelSameTickOpenGuard = new Set<string>();
+let floatingPanelModalBridge: FloatingPanelModalBridge | null = null;
 let globalListenersAttached = false;
+
+/** 由站点宿主注册模态抽屉背景隔离与统一滚锁桥接（保留独立浮层工具轻量化与零循环依赖） */
+export function registerFloatingPanelModalBridge(
+	bridge: FloatingPanelModalBridge | null,
+): void {
+	floatingPanelModalBridge = bridge;
+}
 
 /**
  * 标记面板在当前点击事件 tick 中被程序化打开：
@@ -99,14 +121,21 @@ function isModalDrawerPanel(panel: HTMLElement): boolean {
 	return panel.hasAttribute(MODAL_DRAWER_ATTRIBUTE);
 }
 
-function isVisible(element: HTMLElement): boolean {
-	if (!element.isConnected || element.closest("[inert]")) return false;
+/** 仅检测元素渲染布局可见性（不查 [inert]，供断点跨档与主题显隐判定，防背景 inert 误触发秒关） */
+export function isRenderedVisible(element: HTMLElement): boolean {
+	if (!element.isConnected) return false;
 	const style = window.getComputedStyle(element);
 	return (
 		style.display !== "none" &&
 		style.visibility !== "hidden" &&
 		element.getClientRects().length > 0
 	);
+}
+
+/** 检测元素是否既渲染可见又可聚焦（排除位于 [inert] 子树内的节点） */
+function isVisible(element: HTMLElement): boolean {
+	if (!isRenderedVisible(element) || element.closest("[inert]")) return false;
+	return true;
 }
 
 function isSiteSearchOverlayOpen(): boolean {
@@ -129,11 +158,11 @@ function getModalDrawerFallbackContainer(
 	return panel.querySelector<HTMLElement>('[role="dialog"][tabindex="-1"]');
 }
 
-function findFamilyNeutralFallbackControl(
-	panel: HTMLElement,
+export function findFamilyNeutralFallbackControl(
+	panel: HTMLElement | null,
 ): HTMLElement | null {
 	const filterCandidate = (el: HTMLElement): boolean =>
-		!panel.contains(el) &&
+		!panel?.contains(el) &&
 		isVisible(el) &&
 		el.tabIndex >= 0 &&
 		!el.closest('[aria-hidden="true"]');
@@ -166,12 +195,17 @@ function focusTriggerWithReturnMarker(trigger: HTMLElement): void {
 
 function scheduleModalDrawerInitialFocus(panel: HTMLElement): void {
 	queueMicrotask(() => {
+		const handles = panelModalHandles.get(panel);
+		const blockedByHigherModal =
+			handles && floatingPanelModalBridge?.isTopModal
+				? !floatingPanelModalBridge.isTopModal(handles.handleId)
+				: isSiteSearchOverlayOpen();
 		if (
 			!panel.isConnected ||
 			panel.classList.contains(CLOSED_CLASS) ||
 			panel.inert ||
 			hasActiveBlockingModal(document) ||
-			isSiteSearchOverlayOpen()
+			blockedByHigherModal
 		) {
 			return;
 		}
@@ -259,12 +293,47 @@ function syncFloatingPanelState(
 	const wasOpen = panelOpenStates.get(panel);
 	if (isOpen && wasOpen !== true) updateMobileMenuBounds(panel, true);
 
+	// P1-2：模态抽屉关闭时，必须先同步释放背景 inert（modalHandle），再归还焦点至触发器或顶栏兜底控件，
+	// 防止背景根仍带 inert 导致焦点归还 100% 失效并回落至 document.body。
+	if (!isOpen && isModalDrawerPanel(panel)) {
+		const existingHandles = panelModalHandles.get(panel);
+		existingHandles?.releaseIsolation();
+		if (!panel.hasAttribute("data-floating-panel-scroll-lock")) {
+			existingHandles?.releaseScroll();
+			panelModalHandles.delete(panel);
+		}
+	}
+
 	// 关闭面板设置 aria-hidden / inert 之前，先移出面板内部焦点，彻底消除 WAI-ARIA aria-hidden 焦点告警
 	if (!isOpen) {
 		restoreFocusBeforeHidingPanel(panel);
 	}
 
-	panel.inert = !isOpen;
+	// R-C04-B2A-CORE-R3 P0-1：当模态抽屉由关闭态重新打开（含 300ms 延迟退场窗内重开）时，
+	// 必须先替换旧句柄并推入新栈顶句柄，再基于当次有效句柄计算 isolatedByHigherModal 与 panel.inert，
+	// 彻底杜绝读到已释放隔离的旧 handleId 误将新打开抽屉设为 inert = true 引发全页死锁。
+	if (
+		isOpen &&
+		wasOpen !== true &&
+		isModalDrawerPanel(panel) &&
+		floatingPanelModalBridge
+	) {
+		const prev = panelModalHandles.get(panel);
+		prev?.releaseIsolation();
+		prev?.releaseScroll();
+		panelModalHandles.set(panel, floatingPanelModalBridge.onModalOpen(panel));
+	}
+
+	// P2-3：若打开态模态抽屉当前正被更高层模态隔离（非栈顶），非开关类 class 变更/重扫不得将其 inert 误翻回 false
+	const openHandles = isOpen ? panelModalHandles.get(panel) : undefined;
+	const isolatedByHigherModal = Boolean(
+		isOpen &&
+			isModalDrawerPanel(panel) &&
+			openHandles &&
+			floatingPanelModalBridge?.isTopModal &&
+			!floatingPanelModalBridge.isTopModal(openHandles.handleId),
+	);
+	panel.inert = !isOpen || isolatedByHigherModal;
 	panel.setAttribute("aria-hidden", String(!isOpen));
 
 	const stateChanged = wasOpen === undefined || wasOpen !== isOpen;
@@ -279,7 +348,9 @@ function syncFloatingPanelState(
 	}
 
 	panelOpenStates.set(panel, isOpen);
-	if (wasOpen === true && !isOpen) {
+	if (isOpen && wasOpen !== true) {
+		panel.dispatchEvent(new Event(FLOATING_PANEL_OPEN_EVENT));
+	} else if (wasOpen === true && !isOpen) {
 		if (panel.id) {
 			panelDynamicTriggers.delete(panel.id);
 		}
@@ -312,6 +383,10 @@ function syncFloatingPanelState(
 			const unlock = () => {
 				scrollUnlockCleanup.get(panel)?.();
 				scrollUnlockCleanup.delete(panel);
+				const handles = panelModalHandles.get(panel);
+				handles?.releaseIsolation();
+				handles?.releaseScroll();
+				panelModalHandles.delete(panel);
 				releaseBodyScrollLockIfUnused();
 				panel.style.removeProperty("--mobile-menu-document-top");
 			};
@@ -368,7 +443,7 @@ function handleKeydown(event: KeyboardEvent): void {
 	if (event.defaultPrevented || event.isComposing) {
 		return;
 	}
-	if (hasActiveBlockingModal(document) || isSiteSearchOverlayOpen()) {
+	if (hasActiveBlockingModal(document)) {
 		return;
 	}
 
@@ -378,9 +453,16 @@ function handleKeydown(event: KeyboardEvent): void {
 	if (openPanels.length === 0) return;
 
 	if (event.key === "Tab") {
-		const openModalDrawers = openPanels.filter(
-			(panel) => isModalDrawerPanel(panel) && !panel.inert && isVisible(panel),
-		);
+		const openModalDrawers = openPanels.filter((panel) => {
+			if (!isModalDrawerPanel(panel) || panel.inert || !isVisible(panel)) {
+				return false;
+			}
+			const handles = panelModalHandles.get(panel);
+			if (handles && floatingPanelModalBridge?.isTopModal) {
+				return floatingPanelModalBridge.isTopModal(handles.handleId);
+			}
+			return !isSiteSearchOverlayOpen();
+		});
 		if (openModalDrawers.length === 0) return;
 		const topDrawer = openModalDrawers[openModalDrawers.length - 1];
 		const focusables = getVisibleFocusableElements(topDrawer);
@@ -423,29 +505,52 @@ function handleKeydown(event: KeyboardEvent): void {
 		return;
 	}
 
-	const target = event.target instanceof Node ? event.target : null;
-	let activePanel = openPanels.find((panel) => {
-		if (!target) return false;
-		return (
-			panel.contains(target) ||
-			getPanelTriggers(panel).some((trigger) => trigger.contains(target))
-		);
+	// INT-P1-01：模态抽屉优先按协调器栈顶仲裁响应 Escape，杜绝下层 .mj-search-overlay 导致栈顶抽屉死锁
+	const topOpenModalDrawers = openPanels.filter((panel) => {
+		if (!isModalDrawerPanel(panel) || panel.inert) {
+			return false;
+		}
+		const handles = panelModalHandles.get(panel);
+		if (handles && floatingPanelModalBridge?.isTopModal) {
+			return floatingPanelModalBridge.isTopModal(handles.handleId);
+		}
+		return !isSiteSearchOverlayOpen();
 	});
 
-	// 模态抽屉处于打开态时，即便焦点意外漂移至外部控件，按 Escape 仍关闭栈顶模态抽屉
-	if (!activePanel) {
-		const openModalDrawers = openPanels.filter(isModalDrawerPanel);
-		if (openModalDrawers.length > 0) {
-			activePanel = openModalDrawers[openModalDrawers.length - 1];
+	let activePanel: HTMLElement | undefined;
+	if (topOpenModalDrawers.length > 0) {
+		activePanel = topOpenModalDrawers[topOpenModalDrawers.length - 1];
+	} else {
+		// INT-P2-01：无栈顶模态抽屉时，非模态浮层统一避让任意活跃模态（含搜索弹窗、手账抽屉与聊天模态）
+		if (
+			floatingPanelModalBridge?.hasActiveModal?.() ||
+			isSiteSearchOverlayOpen()
+		) {
+			return;
 		}
-	}
+		const nonModalPanels = openPanels.filter(
+			(panel) => !isModalDrawerPanel(panel),
+		);
+		if (nonModalPanels.length === 0) return;
 
-	// 若原触发菜单项销毁导致焦点回落至 body/documentElement，兜底关闭最顶层已打开浮层并归还焦点
-	if (
-		!activePanel &&
-		(!target || target === document.body || target === document.documentElement)
-	) {
-		activePanel = openPanels[openPanels.length - 1];
+		const target = event.target instanceof Node ? event.target : null;
+		activePanel = nonModalPanels.find((panel) => {
+			if (!target) return false;
+			return (
+				panel.contains(target) ||
+				getPanelTriggers(panel).some((trigger) => trigger.contains(target))
+			);
+		});
+
+		// 若原触发菜单项销毁导致焦点回落至 body/documentElement，兜底关闭最顶层已打开非模态浮层并归还焦点
+		if (
+			!activePanel &&
+			(!target ||
+				target === document.body ||
+				target === document.documentElement)
+		) {
+			activePanel = nonModalPanels[nonModalPanels.length - 1];
+		}
 	}
 
 	if (!activePanel) return;
@@ -469,7 +574,8 @@ function handleViewportResize(): void {
 	for (const panel of openPanels) {
 		if (isModalDrawerPanel(panel)) {
 			const triggers = getPanelTriggers(panel);
-			if (triggers.length > 0 && !triggers.some(isVisible)) {
+			// P1-2：断点跨档判断必须用 isRenderedVisible（不查 [inert]），防背景 root 设 inert 后 1px resize 秒关抽屉
+			if (triggers.length > 0 && !triggers.some(isRenderedVisible)) {
 				setFloatingPanelOpen(panel, false, { immediateUnlock: true });
 				continue;
 			}
@@ -488,6 +594,10 @@ function disconnectRemovedPanelObservers(): void {
 		panelOpenStates.delete(panel);
 		scrollUnlockCleanup.get(panel)?.();
 		scrollUnlockCleanup.delete(panel);
+		const handles = panelModalHandles.get(panel);
+		handles?.releaseIsolation();
+		handles?.releaseScroll();
+		panelModalHandles.delete(panel);
 		mobileMenuViewports.delete(panel);
 		if (panel.id) {
 			panelDynamicTriggers.delete(panel.id);
@@ -517,8 +627,7 @@ function handleSwupContentReplace(): void {
 }
 
 function handleThemeChangeModalCleanup(): void {
-	// P1-B：在途或跨标签换肤（如流萤 -> 手账由 isolation.css 隐藏 #nav-menu-panel）时，
-	// 立即收起变不可见或触发器不可见的模态抽屉并释放 body.menu-open 与 Tab 陷阱
+	// P1-B + P1-2：在途或跨标签换肤时，按 isRenderedVisible（不查 [inert]）收起真正变隐藏的模态抽屉
 	const modalDrawers = Array.from(
 		document.querySelectorAll<HTMLElement>(PANEL_SELECTOR),
 	).filter(
@@ -530,8 +639,8 @@ function handleThemeChangeModalCleanup(): void {
 	for (const panel of modalDrawers) {
 		const triggers = getPanelTriggers(panel);
 		if (
-			!isVisible(panel) ||
-			(triggers.length > 0 && !triggers.some(isVisible))
+			!isRenderedVisible(panel) ||
+			(triggers.length > 0 && !triggers.some(isRenderedVisible))
 		) {
 			setFloatingPanelOpen(panel, false, { immediateUnlock: true });
 		}

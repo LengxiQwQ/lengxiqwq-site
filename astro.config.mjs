@@ -104,7 +104,8 @@ function friendsAuditDevApiPlugin() {
 						const isLocal =
 							originUrl.hostname === "localhost" ||
 							originUrl.hostname === "127.0.0.1" ||
-							originUrl.hostname === "::1";
+							originUrl.hostname === "::1" ||
+							originUrl.hostname === "[::1]";
 						if (!isLocal) {
 							res.statusCode = 403;
 							return res.end(
@@ -354,7 +355,8 @@ function wallpaperHuePresetsDevApiPlugin() {
 						const isLocal =
 							originUrl.hostname === "localhost" ||
 							originUrl.hostname === "127.0.0.1" ||
-							originUrl.hostname === "::1";
+							originUrl.hostname === "::1" ||
+							originUrl.hostname === "[::1]";
 						if (!isLocal) {
 							res.statusCode = 403;
 							return res.end(
@@ -377,10 +379,20 @@ function wallpaperHuePresetsDevApiPlugin() {
 					res.setHeader("Content-Type", "application/json");
 					res.statusCode = readResult.status;
 					if (!readResult.ok) {
-						return res.end(JSON.stringify({ error: readResult.error }));
+						return res.end(
+							JSON.stringify({
+								error: readResult.error,
+								reason: readResult.reason,
+							}),
+						);
 					}
 					return res.end(
-						JSON.stringify({ success: true, presets: readResult.presets }),
+						JSON.stringify({
+							success: true,
+							presets: readResult.presets,
+							version: readResult.version,
+							source: readResult.source,
+						}),
 					);
 				}
 
@@ -395,6 +407,10 @@ function wallpaperHuePresetsDevApiPlugin() {
 						const saveResult =
 							await devContentBridge.saveWallpaperHuePresetsToContentSource(
 								body.presets,
+								{
+									baseVersion: body.baseVersion,
+									basePresets: body.basePresets,
+								},
 							);
 						res.statusCode = saveResult.status;
 						if (!saveResult.ok) {
@@ -402,6 +418,9 @@ function wallpaperHuePresetsDevApiPlugin() {
 								JSON.stringify({
 									error: saveResult.error,
 									reason: saveResult.reason,
+									currentVersion: saveResult.currentVersion,
+									currentPresets: saveResult.currentPresets,
+									conflictingKeys: saveResult.conflictingKeys,
 								}),
 							);
 						}
@@ -410,6 +429,9 @@ function wallpaperHuePresetsDevApiPlugin() {
 								success: true,
 								count: saveResult.count,
 								updatedFiles: saveResult.updatedFiles,
+								version: saveResult.version,
+								presets: saveResult.presets,
+								merged: saveResult.merged,
 							}),
 						);
 					} catch (e) {
@@ -432,7 +454,8 @@ function chatWallpapersDevApiPlugin() {
 			const isLocal =
 				originUrl.hostname === "localhost" ||
 				originUrl.hostname === "127.0.0.1" ||
-				originUrl.hostname === "::1";
+				originUrl.hostname === "::1" ||
+				originUrl.hostname === "[::1]";
 			if (!isLocal) {
 				res.statusCode = 403;
 				res.end(
@@ -485,6 +508,29 @@ function chatWallpapersDevApiPlugin() {
 					url === "/api/chat-wallpapers/upload" ||
 					url === "/api/chat-wallpapers/upload/";
 				if (!isSaveConfig && !isUpload) return next();
+				if (isSaveConfig && req.method === "GET") {
+					if (!checkLocalOrigin(req, res)) return;
+					const readRes =
+						devContentBridge.readChatWallpapersFromContentSource();
+					res.setHeader("Content-Type", "application/json");
+					res.statusCode = readRes.status;
+					if (!readRes.ok) {
+						return res.end(
+							JSON.stringify({
+								error: readRes.error,
+								reason: readRes.reason,
+							}),
+						);
+					}
+					return res.end(
+						JSON.stringify({
+							success: true,
+							wallpapers: readRes.wallpapers,
+							version: readRes.version,
+							source: readRes.source,
+						}),
+					);
+				}
 				if (req.method !== "POST") return next();
 				if (!checkLocalOrigin(req, res)) return;
 
@@ -499,6 +545,9 @@ function chatWallpapersDevApiPlugin() {
 								filename: body.filename ? String(body.filename) : undefined,
 								dataUrl: String(body.dataUrl || ""),
 								transform: body.transform || {},
+								...(body.retryUploadId !== undefined
+									? { retryUploadId: body.retryUploadId }
+									: {}),
 							});
 						res.statusCode = uploadRes.status;
 						if (!uploadRes.ok) {
@@ -506,6 +555,7 @@ function chatWallpapersDevApiPlugin() {
 								JSON.stringify({
 									error: uploadRes.error,
 									reason: uploadRes.reason,
+									retryUploadId: uploadRes.retryUploadId,
 								}),
 							);
 						}
@@ -518,6 +568,10 @@ function chatWallpapersDevApiPlugin() {
 					const saveRes =
 						await devContentBridge.saveChatWallpapersConfigToContentSource(
 							body.wallpapers,
+							{
+								baseVersion: body.baseVersion,
+								baseWallpapers: body.baseWallpapers,
+							},
 						);
 					res.statusCode = saveRes.status;
 					if (!saveRes.ok) {
@@ -525,11 +579,19 @@ function chatWallpapersDevApiPlugin() {
 							JSON.stringify({
 								error: saveRes.error,
 								reason: saveRes.reason,
+								currentVersion: saveRes.currentVersion,
+								currentWallpapers: saveRes.currentWallpapers,
+								conflicts: saveRes.conflicts,
 							}),
 						);
 					}
 					return res.end(
-						JSON.stringify({ success: true, wallpapers: saveRes.wallpapers }),
+						JSON.stringify({
+							success: true,
+							version: saveRes.version,
+							merged: saveRes.merged,
+							wallpapers: saveRes.wallpapers,
+						}),
 					);
 				} catch (e) {
 					res.statusCode = 500;

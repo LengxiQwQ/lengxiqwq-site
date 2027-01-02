@@ -481,7 +481,7 @@ describe("P0-05 / P0-09 / P0-A: Committed Pathname, Firefly Layout Contract & Un
 			"state.ts must use committedPathname",
 		);
 		assert.equal(
-			stateSrc.includes("while (\n\t\t!isCurrentPageInstance(preparedPageId)"),
+			/while\s*\(\s*!isCurrentPageInstance\(preparedPageId\)/.test(stateSrc),
 			true,
 			"state.ts must loop cross-page resource recheck for multi-hop navigation",
 		);
@@ -1835,6 +1835,7 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 
 			const modExports: Record<string, unknown> = {};
 			const modObj = { exports: modExports };
+			let resetScrollLockCalls = 0;
 			const customRequire = (spec: string) => {
 				switch (spec) {
 					case "svelte":
@@ -1854,7 +1855,9 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 					case "@/core/siteOverlayState.svelte":
 						return {
 							acquireDocumentScrollLock: () => () => {},
-							resetDocumentScrollLocks: () => {},
+							resetDocumentScrollLocks: () => {
+								resetScrollLockCalls += 1;
+							},
 							showSiteOverlayToast: () => {},
 						};
 					case "@/core/themeResolver":
@@ -1918,6 +1921,17 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 				retainThemeEnvSync: () => () => void;
 			};
 			const release = runtimeMod.retainThemeEnvSync();
+			// R-C04-B2A-CORE-R2 OFF-LIST P1-1: dispatching swup:content:replace to compiled retainThemeEnvSync MUST NOT invoke blanket resetDocumentScrollLocks()
+			const swupHandlers = Array.from(
+				docListeners.get("swup:content:replace") ?? [],
+			);
+			assert.equal(swupHandlers.length, 1);
+			for (const hSwup of swupHandlers) hSwup({});
+			assert.equal(
+				resetScrollLockCalls,
+				0,
+				"compiled retainThemeEnvSync onSwupSync must NOT call blanket resetDocumentScrollLocks() (R-C04-B2A-CORE-R2 P1-1)",
+			);
 			const popHandlers = Array.from(winListeners.get("popstate") ?? []);
 			assert.equal(popHandlers.length, 1);
 			const firePopState = (state: unknown) => {
@@ -2380,6 +2394,7 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 							return {
 								closeAllSiteOverlays: () => {},
 								resetSiteChromeInert: () => {},
+								reclaimDisconnectedSiteModalHandles: () => 0,
 							};
 						case "@/core/swupVisitGuard":
 							return {
@@ -2684,6 +2699,7 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 							return {
 								closeAllSiteOverlays: () => {},
 								resetSiteChromeInert: () => {},
+								reclaimDisconnectedSiteModalHandles: () => 0,
 							};
 						}
 						if (spec === "@/core/swupVisitGuard") {
@@ -2770,10 +2786,25 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 					animation: {},
 					scroll: {},
 				};
-				// 1. visit:start records intentSeqAtVisitStart=0; Swup pushes speculative URL
+				// 1. visit:start records intentSeqAtVisitStart=0 & marks visit uncommitted; Swup pushes speculative URL
 				for (const vs of gapHookOn.get("visit:start") ?? []) {
 					vs(gapVisit);
 				}
+				assert.equal(
+					selectionStoreMod.isSwupVisitUncommitted(),
+					true,
+					"visit:start must mark Swup visit uncommitted until content:replace (P1-4)",
+				);
+				// Out-of-order stale visit:end must NOT clear newer active visit's uncommitted flag (P2-1)
+				const staleVisitObj = { to: { url: "/old/" } };
+				for (const ve of gapHookOn.get("visit:end") ?? []) {
+					ve(staleVisitObj);
+				}
+				assert.equal(
+					selectionStoreMod.isSwupVisitUncommitted(),
+					true,
+					"stale visit:end for non-active visit must NOT clear active visit uncommitted flag (P2-1)",
+				);
 				const targetHref =
 					"https://example.com/posts/e/?theme=classic-firefly&p=1#end";
 				hReal.fakeLocation.setHref(targetHref);
@@ -2789,10 +2820,15 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 				const inflightLocal =
 					hReal.state.switchHomeThemeWithStatus("macaron-journal");
 
-				// 3. hooks.replace("content:replace") commits new route at microtask 0
+				// 3. hooks.replace("content:replace") commits new route at microtask 0 & clears uncommitted flag immediately
 				const gapReplace = gapHookReplace.get("content:replace");
 				assert.ok(gapReplace);
 				gapReplace(gapVisit, {}, () => true);
+				assert.equal(
+					selectionStoreMod.isSwupVisitUncommitted(),
+					false,
+					"commitSwapNavigationState at content:replace must immediately clear uncommitted flag for animatePageIn onMount (P1-4)",
+				);
 
 				// 4. Local user switch resolves in the microtask gap BEFORE hooks.on("content:replace") -> strips ?theme=!
 				resolveShellGap({ posts: [] });
@@ -2849,6 +2885,1330 @@ describe("R03 F08 / C-7: Swup History State URL Sync, Mid-Visit Local Theme Prec
 			else g.window = origWindow;
 			if (origDocument === undefined) delete g.document;
 			else g.document = origDocument;
+		}
+	});
+
+	it("K07 + P1-4 + D-3: replaceCommittedPageUrl & pushCommittedPageHash unify dynamic/chat/OAuth updates and clear uncommitted guard at content:replace", async () => {
+		const h = createStateRuntimeHarness(
+			"https://example.com/dynamic/?theme=classic-firefly&keep=1",
+		);
+		try {
+			selectionStoreMod.setCommittedPathname(
+				"/dynamic/?theme=classic-firefly&keep=1",
+			);
+			selectionStoreMod.setCommittedThemeId(
+				"classic-firefly",
+				"external-url",
+				0,
+			);
+			h.attrs.set("data-home-theme", "classic-firefly");
+			h.attrs.set("data-site-theme", "classic-firefly");
+			h.shellDataStoreState.data = { posts: [] };
+			h.shellDataStoreState.hasFullSlices = true;
+			h.shellDataStoreState.status = "ready";
+			h.setHistoryState({
+				url: "/dynamic/?theme=classic-firefly&keep=1",
+				random: 0.77,
+				source: "swup",
+				index: 4,
+			});
+			h.setSwupLocation(
+				"https://example.com/dynamic/?theme=classic-firefly&keep=1",
+			);
+
+			// 1. DynamicFeed paginates to page=2 via replaceCommittedPageUrl -> preserves Swup state & updates committedSearch
+			const paged = selectionStoreMod.replaceCommittedPageUrl((u) => {
+				u.searchParams.set("page", "2");
+			});
+			assert.equal(paged, true);
+			assert.equal(
+				h.fakeLocation.search,
+				"?theme=classic-firefly&keep=1&page=2",
+			);
+			assert.equal(
+				selectionStoreMod.getCommittedSearch(),
+				"?theme=classic-firefly&keep=1&page=2",
+			);
+			const stateAfterPage = h.getHistoryState() as Record<string, unknown>;
+			assert.equal(stateAfterPage.source, "swup");
+			assert.equal(stateAfterPage.index, 4);
+			assert.equal(
+				stateAfterPage.url,
+				"/dynamic/?theme=classic-firefly&keep=1&page=2",
+			);
+
+			// 2. Zero-change short-circuit does NOT invoke window.history.replaceState (protects FloatingTOC wrapper)
+			const replaceCountBeforeNoop = h.replaceStateCalls.length;
+			const noopChanged = selectionStoreMod.replaceCommittedPageUrl((u) => {
+				u.searchParams.set("page", "2");
+			});
+			assert.equal(noopChanged, false);
+			assert.equal(h.replaceStateCalls.length, replaceCountBeforeNoop);
+
+			// 3. Switching theme to theme-ocean-soda strips ?theme= while preserving ?keep=1&page=2 in BOTH URL and state.url
+			assert.equal(
+				await h.state.switchHomeThemeWithStatus("theme-ocean-soda"),
+				"switched",
+			);
+			assert.equal(h.fakeLocation.search, "?keep=1&page=2");
+			assert.equal(selectionStoreMod.getCommittedSearch(), "?keep=1&page=2");
+			const stateAfterTheme = h.getHistoryState() as Record<string, unknown>;
+			assert.equal(stateAfterTheme.url, "/dynamic/?keep=1&page=2");
+			assert.equal(stateAfterTheme.source, "swup");
+			assert.equal(stateAfterTheme.index, 4);
+
+			// 4. Cross-path mutation & wrong expectedPageInstanceId are strictly rejected
+			const wrongPageRes = selectionStoreMod.replaceCommittedPageUrl(
+				(u) => {
+					u.searchParams.set("page", "3");
+				},
+				{ expectedPageInstanceId: 999 },
+			);
+			assert.equal(wrongPageRes, false);
+			const crossPathRes = selectionStoreMod.replaceCommittedPageUrl((u) => {
+				u.pathname = "/other/";
+			});
+			assert.equal(crossPathRes, false);
+
+			// 5. P1-4: uncommitted Swup visit blocks mutations, clearing immediately on commit allows animatePageIn ?token= strip
+			selectionStoreMod.markSwupVisitUncommitted(10);
+			assert.equal(
+				selectionStoreMod.replaceCommittedPageUrl((u) => {
+					u.searchParams.set("page", "9");
+				}),
+				false,
+				"must block mutations during uncommitted Swup visit",
+			);
+			selectionStoreMod.clearSwupVisitUncommitted(10);
+			h.fakeLocation.setHref(
+				"https://example.com/chat/?token=SECRET_123&room=chat",
+			);
+			selectionStoreMod.setCommittedPathname(
+				"/chat/?token=SECRET_123&room=chat",
+			);
+			h.setHistoryState({
+				url: "/chat/?token=SECRET_123&room=chat",
+				source: "swup",
+				index: 5,
+			});
+			h.setSwupLocation("https://example.com/chat/?token=SECRET_123&room=chat");
+			const strippedToken = selectionStoreMod.replaceCommittedPageUrl(
+				(u) => {
+					u.searchParams.delete("token");
+				},
+				{ allowSearchDriftForSensitiveParamStrip: true },
+			);
+			assert.equal(strippedToken, true);
+			assert.equal(h.fakeLocation.search, "?room=chat");
+			assert.equal(selectionStoreMod.getCommittedSearch(), "?room=chat");
+			assert.equal(
+				(h.getHistoryState() as Record<string, unknown>).url,
+				"/chat/?room=chat",
+			);
+
+			// 6. D-3: pushCommittedPageHash shallow-copies Swup state, updates state.url & increments index, short-circuits on same hash
+			const pushCalls: Array<{ state: unknown; url: string }> = [];
+			const winObj = (
+				globalThis as unknown as { window: Record<string, unknown> }
+			).window;
+			const histObj = winObj.history as Record<string, unknown>;
+			histObj.pushState = (st: unknown, _t: string, nextUrl: string) => {
+				pushCalls.push({ state: st, url: nextUrl });
+				h.fakeLocation.setHref(nextUrl);
+				h.setHistoryState(st);
+			};
+			const persistentSwup = {
+				currentHistoryIndex: 5,
+				location: h.getSwupLocation(),
+			};
+			Object.defineProperty(winObj, "swup", {
+				configurable: true,
+				value: persistentSwup,
+			});
+
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#comment-42"),
+				true,
+			);
+			assert.equal(pushCalls.length, 1);
+			assert.equal(h.fakeLocation.hash, "#comment-42");
+			const pushedState = h.getHistoryState() as Record<string, unknown>;
+			assert.equal(pushedState.source, "swup");
+			assert.equal(pushedState.url, "/chat/?room=chat#comment-42");
+			assert.equal(pushedState.index, 6);
+			assert.equal(persistentSwup.currentHistoryIndex, 6);
+			assert.equal(
+				persistentSwup.location?.href,
+				"https://example.com/chat/?room=chat#comment-42",
+			);
+			// Duplicate hash short-circuits
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#comment-42"),
+				false,
+			);
+			assert.equal(pushCalls.length, 1);
+
+			// P2-2: throwing pushState must NOT dirty-increment swup.currentHistoryIndex
+			histObj.pushState = () => {
+				throw new Error("SecurityError");
+			};
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#comment-99"),
+				false,
+			);
+			assert.equal(
+				persistentSwup.currentHistoryIndex,
+				6,
+				"failed pushState must not dirty-increment swup.currentHistoryIndex (P2-2)",
+			);
+
+			// P0-1 regression guard: same-theme switch with explicit wallpaperId uses unified commitThemeWallpaperPreference
+			const sameThemeWpStatus = await h.state.switchHomeThemeWithStatus(
+				"theme-ocean-soda",
+				{ wallpaperId: "ocean-sky" } as never,
+			);
+			assert.equal(sameThemeWpStatus, "switched");
+			assert.equal(
+				selectionStoreMod.getCommittedWallpaperId("theme-ocean-soda"),
+				"ocean-sky",
+			);
+
+			// P1-3 regression guard: Waline.astro uses strict if/else (never falls through on coordinator false)
+			const walineSrc = fs.readFileSync(
+				path.join(ROOT, "src/components/comment/Waline.astro"),
+				"utf8",
+			);
+			assert.equal(walineSrc.includes("if (!stripped)"), false);
+			assert.equal(
+				walineSrc.includes(
+					'if (typeof window.__lengxiReplaceCommittedUrl === "function")',
+				),
+				true,
+			);
+		} finally {
+			h.cleanup();
+		}
+	});
+
+	it("P2-A + P2-1: user scrolling during async theme-switch resource wait takes priority over pre-wait scrollY and cleans listeners before commit", async () => {
+		const h = createStateRuntimeHarness("https://example.com/archive/");
+		try {
+			selectionStoreMod.setCommittedPathname("/archive/");
+			selectionStoreMod.setCommittedThemeId("macaron-journal", "init", 0);
+			h.attrs.set("data-home-theme", "macaron-journal");
+			h.attrs.set("data-site-theme", "macaron-journal");
+			h.attrs.set("data-theme-family", "macaron");
+
+			let resolveShell!: (v: Record<string, unknown> | null) => void;
+			const deferredShell = new Promise<Record<string, unknown> | null>((r) => {
+				resolveShell = r;
+			});
+			h.setEnsureShellDataFactory(() => deferredShell);
+
+			const winObj = (
+				globalThis as unknown as { window: Record<string, unknown> }
+			).window;
+			let currentScrollY = 80;
+			const scrollToCalls: number[] = [];
+			const winListeners = new Map<string, Set<(ev: unknown) => void>>();
+			Object.defineProperty(winObj, "scrollY", {
+				configurable: true,
+				get: () => currentScrollY,
+			});
+			winObj.scrollTo = (opts: { top?: number } | number) => {
+				const top = typeof opts === "number" ? opts : (opts?.top ?? 0);
+				scrollToCalls.push(top);
+				currentScrollY = top;
+			};
+			const origAdd = winObj.addEventListener as (
+				t: string,
+				fn: (ev: unknown) => void,
+				o?: unknown,
+			) => void;
+			const origRemove = winObj.removeEventListener as (
+				t: string,
+				fn: (ev: unknown) => void,
+			) => void;
+			winObj.addEventListener = (
+				t: string,
+				fn: (ev: unknown) => void,
+				o?: unknown,
+			) => {
+				let set = winListeners.get(t);
+				if (!set) {
+					set = new Set();
+					winListeners.set(t, set);
+				}
+				set.add(fn);
+				origAdd?.(t, fn, o);
+			};
+			winObj.removeEventListener = (t: string, fn: (ev: unknown) => void) => {
+				winListeners.get(t)?.delete(fn);
+				origRemove?.(t, fn);
+			};
+
+			// Start same-family switch from scrollY=80 while shell data is loading
+			const pendingSwitch =
+				h.state.switchHomeThemeWithStatus("theme-ocean-soda");
+			await Promise.resolve();
+			assert.equal(
+				(winListeners.get("scroll")?.size ?? 0) > 0,
+				true,
+				"wait-scroll listener must be active during resource preparation",
+			);
+
+			// User scrolls down to 520px while awaiting resources
+			currentScrollY = 520;
+			for (const cb of winListeners.get("scroll") ?? []) cb({});
+
+			// Resource finishes loading -> commits and runs rAF
+			resolveShell({ posts: [] });
+			assert.equal(await pendingSwitch, "switched");
+			assert.equal(
+				winListeners.get("scroll")?.size ?? 0,
+				0,
+				"wait-scroll listener must be unbound before commit() (zero leak)",
+			);
+			await new Promise((r) => setTimeout(r, 20));
+			assert.equal(
+				currentScrollY,
+				520,
+				"user scroll to 520px during wait must NOT be yanked back to pre-wait 80px",
+			);
+			assert.deepEqual(scrollToCalls, []);
+
+			// R2 P2-2 + R3 P2-1: cross-family async switch while user scrolls during wait MUST actually await deferredCrossShell (reset cache!) and re-capture live scrollY (520 -> stays 520, never snaps back to 80)
+			currentScrollY = 80;
+			scrollToCalls.length = 0;
+			h.shellDataStoreState.data = null;
+			h.shellDataStoreState.hasFullSlices = false;
+			h.shellDataStoreState.status = "idle";
+			const shellCallsBeforeCross = h.getEnsureShellDataCalls();
+			let resolveCrossShell!: (v: Record<string, unknown> | null) => void;
+			const deferredCrossShell = new Promise<Record<string, unknown> | null>(
+				(r) => {
+					resolveCrossShell = r;
+				},
+			);
+			h.setEnsureShellDataFactory(() => deferredCrossShell);
+			selectionStoreMod.setCommittedThemeId("classic-firefly", "init", 0);
+			h.attrs.set("data-home-theme", "classic-firefly");
+			h.attrs.set("data-site-theme", "classic-firefly");
+			h.attrs.set("data-theme-family", "firefly");
+			const crossSwitch = h.state.switchHomeThemeWithStatus("macaron-journal");
+			await Promise.resolve();
+			assert.equal(
+				h.getEnsureShellDataCalls(),
+				shellCallsBeforeCross + 1,
+				"cross-family wait test must actually invoke ensureShellDataLoaded() instead of short-circuiting cached shell data (R3 P2-1)",
+			);
+			assert.equal(
+				(winListeners.get("scroll")?.size ?? 0) > 0,
+				true,
+				"wait-scroll listener must be active while awaiting cross-family deferredCrossShell",
+			);
+			currentScrollY = 520;
+			for (const cb of winListeners.get("scroll") ?? []) cb({});
+			resolveCrossShell({ posts: [] });
+			assert.equal(await crossSwitch, "switched");
+			assert.equal(
+				winListeners.get("scroll")?.size ?? 0,
+				0,
+				"cross-family wait-scroll listener must be unbound before commit() (zero leak)",
+			);
+			await new Promise((r) => setTimeout(r, 20));
+			assert.equal(
+				currentScrollY,
+				520,
+				"cross-family wait scroll to 520px must re-capture live scrollY instead of snapping back to 80px (R2 P2-2)",
+			);
+			assert.equal(
+				scrollToCalls.includes(80),
+				false,
+				"cross-family wait scroll must never scroll back to pre-wait 80px",
+			);
+
+			// R-C04-B2A-CORE-R2 OFF-LIST P1-1: themeRuntime.svelte.ts onSwupSync must NOT unconditionally call resetDocumentScrollLocks()
+			const themeRuntimeSrc = fs.readFileSync(
+				path.join(
+					ROOT,
+					"src/components/home-themes/services/themeRuntime.svelte.ts",
+				),
+				"utf8",
+			);
+			const swupSyncMatch = themeRuntimeSrc.match(
+				/const onSwupSync\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\};/,
+			);
+			assert.ok(
+				swupSyncMatch,
+				"onSwupSync must exist in themeRuntime.svelte.ts",
+			);
+			assert.equal(
+				swupSyncMatch[1].includes("resetDocumentScrollLocks"),
+				false,
+				"themeRuntime.svelte.ts onSwupSync must delegate scroll-lock cleanup to host siteHostAdapter.ts rather than blanket resetDocumentScrollLocks (R2 P1-1)",
+			);
+		} finally {
+			h.cleanup();
+		}
+	});
+
+	it("R05-06 + E-5 + P1-2: strips Waline ?token= before first await so mid-flight hash pushes stay clean, awaits concurrent reentry, enforces pushCommittedPageHash search guard, and guards cross-page finally cleanup", async () => {
+		const h = createStateRuntimeHarness(
+			"https://example.com/posts/demo/?token=tok123&page=2",
+		);
+		const g = globalThis as unknown as Record<string, unknown>;
+		const origFetch = g.fetch;
+		const origLocalStorage = g.localStorage;
+		const origStorageEvent = g.StorageEvent;
+		try {
+			const winObj = g.window as Record<string, unknown>;
+			const historyEntries: Array<{ url: string; state: unknown }> = [
+				{
+					url: "https://example.com/posts/demo/?token=tok123&page=2",
+					state: {
+						source: "swup",
+						url: "/posts/demo/?token=tok123&page=2",
+						index: 3,
+						random: 42,
+					},
+				},
+			];
+			let histIdx = 0;
+
+			const syncLocation = (rawUrl: string) => {
+				const parsed = new URL(rawUrl, "https://example.com");
+				Object.defineProperty(winObj, "location", {
+					configurable: true,
+					writable: true,
+					value: {
+						href: parsed.toString(),
+						pathname: parsed.pathname,
+						search: parsed.search,
+						hash: parsed.hash,
+						origin: parsed.origin,
+					},
+				});
+			};
+			syncLocation(historyEntries[0].url);
+
+			const histObj = {
+				get state() {
+					return historyEntries[histIdx].state;
+				},
+				replaceState(nextState: unknown, _title: string, nextUrl?: string) {
+					const resolved = nextUrl
+						? new URL(nextUrl, "https://example.com").toString()
+						: historyEntries[histIdx].url;
+					historyEntries[histIdx] = { url: resolved, state: nextState };
+					syncLocation(resolved);
+				},
+				pushState(nextState: unknown, _title: string, nextUrl?: string) {
+					const resolved = nextUrl
+						? new URL(nextUrl, "https://example.com").toString()
+						: historyEntries[histIdx].url;
+					historyEntries.splice(histIdx + 1);
+					historyEntries.push({ url: resolved, state: nextState });
+					histIdx = historyEntries.length - 1;
+					syncLocation(resolved);
+				},
+			};
+			Object.defineProperty(winObj, "history", {
+				configurable: true,
+				writable: true,
+				value: histObj,
+			});
+			class SwupLocationLike extends URL {
+				get url(): string {
+					return `${this.pathname}${this.search}`;
+				}
+			}
+			const swupObj = {
+				currentHistoryIndex: 3,
+				location: new SwupLocationLike(historyEntries[0].url),
+			};
+			Object.defineProperty(winObj, "swup", {
+				configurable: true,
+				writable: true,
+				value: swupObj,
+			});
+			winObj.__lengxiReplaceCommittedUrl =
+				selectionStoreMod.replaceCommittedPageUrl;
+			winObj.__lengxiPushCommittedHash =
+				selectionStoreMod.pushCommittedPageHash;
+			winObj.__lengxiGetCurrentPageInstanceId =
+				selectionStoreMod.getCurrentPageInstanceId;
+			winObj.dispatchEvent = () => true;
+			winObj.__walineTokenConsumePromise = null;
+			winObj.__walineTokenConsumePageId = undefined;
+			winObj.__walinePendingStripToken = null;
+
+			const lsMap = new Map<string, string>();
+			g.localStorage = {
+				getItem: (k: string) => lsMap.get(k) ?? null,
+				setItem: (k: string, v: string) => lsMap.set(k, String(v)),
+				removeItem: (k: string) => lsMap.delete(k),
+			};
+			g.StorageEvent = class {
+				type: string;
+				init: unknown;
+				constructor(type: string, init: unknown) {
+					this.type = type;
+					this.init = init;
+				}
+			};
+
+			// 1. Query drift guard on pushCommittedPageHash: when window.location.search !== committedSearch, MUST refuse!
+			selectionStoreMod.setCommittedPathname("/posts/demo/?page=2");
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#comment-drift"),
+				false,
+				"R05-06: pushCommittedPageHash must reject when window.location.search drifts from committedSearch",
+			);
+			assert.equal(historyEntries.length, 1);
+
+			// Also verify P2-1 non-URL duck-typed swup.location updates both href AND writable url
+			const duckLoc = {
+				href: "https://example.com/posts/demo/?page=2",
+				url: "/posts/demo/?page=2",
+			};
+			swupObj.location = duckLoc as unknown as SwupLocationLike;
+			historyEntries[0] = {
+				url: "https://example.com/posts/demo/?page=2",
+				state: { source: "swup", url: "/posts/demo/?page=2", index: 3 },
+			};
+			syncLocation(historyEntries[0].url);
+			assert.equal(
+				selectionStoreMod.replaceCommittedPageUrl((u) => {
+					u.searchParams.set("page", "4");
+				}),
+				true,
+			);
+			assert.equal(duckLoc.href, "https://example.com/posts/demo/?page=4");
+			assert.equal(duckLoc.url, "/posts/demo/?page=4");
+
+			// Restore URL-backed SwupLocationLike with whitespace-padded token + existing #hash0
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/demo/?token=%20tok123%20&page=2#hash0",
+				state: {
+					source: "swup",
+					url: "/posts/demo/?token=%20tok123%20&page=2#hash0",
+					index: 3,
+					random: 42,
+				},
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			swupObj.currentHistoryIndex = 3;
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname(
+				"/posts/demo/?token=%20tok123%20&page=2",
+			);
+
+			// Extract real Waline.astro functions
+			const walineSrc = fs.readFileSync(
+				path.join(ROOT, "src/components/comment/Waline.astro"),
+				"utf8",
+			);
+			const fnStart = walineSrc.indexOf("function getWalineTokenFromUrl()");
+			const fnEnd = walineSrc.indexOf("function cancelIdlePreload()");
+			assert.equal(fnStart > 0 && fnEnd > fnStart, true);
+			const extractedCode = walineSrc.slice(fnStart, fnEnd);
+			const buildWalineFns = new Function(
+				"window",
+				"localStorage",
+				"StorageEvent",
+				"fetch",
+				"config",
+				`${extractedCode}\nreturn { getWalineTokenFromUrl, stripUrlWalineToken, consumeUrlWalineToken };`,
+			);
+
+			// 2. Start consumeUrlWalineToken with deferred fetch -> ?token= MUST be stripped BEFORE first await!
+			let resolveFetch!: (res: unknown) => void;
+			let fetchCalls = 0;
+			const deferredFetch = () => {
+				fetchCalls += 1;
+				return new Promise((r) => {
+					resolveFetch = r;
+				});
+			};
+			const fns = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				deferredFetch,
+				{ serverURL: "https://comments.example.com" },
+			) as {
+				consumeUrlWalineToken: () => Promise<void>;
+				stripUrlWalineToken: (t: string, id?: number) => boolean;
+			};
+
+			const p1 = fns.consumeUrlWalineToken();
+			assert.equal(fetchCalls, 1);
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/posts/demo/?page=2#hash0",
+				"R05-06: entry 0 URL must strip whitespace-padded ?token= synchronously before awaiting fetch while keeping #hash0",
+			);
+			assert.equal(
+				(historyEntries[0].state as Record<string, unknown>).url,
+				"/posts/demo/?page=2#hash0",
+			);
+			assert.equal(
+				swupObj.location.href,
+				"https://example.com/posts/demo/?page=2#hash0",
+			);
+			assert.equal(swupObj.location.url, "/posts/demo/?page=2");
+			assert.equal(selectionStoreMod.getCommittedSearch(), "?page=2");
+
+			// Concurrent reentry while fetch is still in-flight MUST await the same promise (E-5)!
+			const p2 = fns.consumeUrlWalineToken();
+			let p2SettledEarly = false;
+			void p2.then(() => {
+				p2SettledEarly = true;
+			});
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(p2, p1);
+			assert.equal(p2SettledEarly, false);
+			assert.equal(fetchCalls, 1);
+
+			// User clicks reply anchor #comment-42 while fetch is STILL in flight:
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#comment-42", {
+					expectedPageInstanceId: selectionStoreMod.getCurrentPageInstanceId(),
+				}),
+				true,
+			);
+			assert.equal(historyEntries.length, 2);
+			assert.equal(historyEntries[0].url.includes("token="), false);
+			assert.equal(
+				historyEntries[1].url,
+				"https://example.com/posts/demo/?page=2#comment-42",
+			);
+			assert.equal(
+				(historyEntries[1].state as Record<string, unknown>).url,
+				"/posts/demo/?page=2#comment-42",
+			);
+			assert.equal(
+				(historyEntries[1].state as Record<string, unknown>).index,
+				4,
+			);
+			assert.equal(swupObj.currentHistoryIndex, 4);
+			assert.equal(
+				swupObj.location.href,
+				"https://example.com/posts/demo/?page=2#comment-42",
+			);
+
+			// Back / Forward history stack replay check (both entries clean, zero ?token= resurrection)
+			for (const entry of historyEntries) {
+				assert.equal(entry.url.includes("token="), false);
+				const st = entry.state as Record<string, unknown>;
+				assert.equal(String(st.url || "").includes("token="), false);
+				assert.equal(st.source, "swup");
+			}
+
+			// Resolve fetch -> WALINE_USER written cleanly and promise cleared
+			resolveFetch({
+				ok: true,
+				json: async () => ({
+					errno: 0,
+					data: { objectId: "u1", display_name: "Tester", avatar: "" },
+				}),
+			});
+			await p1;
+			assert.equal(lsMap.get("TOKEN"), "tok123");
+			assert.equal(winObj.__walineTokenConsumePromise, null);
+
+			// 2b. R-C05-B2A-HIST P1-1: synchronous throw inside fetch() MUST NOT poison window.__walineTokenConsumePromise!
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/demo/?token=syncBad&page=2",
+				state: {
+					source: "swup",
+					url: "/posts/demo/?token=syncBad&page=2",
+					index: 4,
+				},
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname(
+				"/posts/demo/?token=syncBad&page=2",
+			);
+			const fnsSyncThrow = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				() => {
+					throw new TypeError("Invalid header value");
+				},
+				{ serverURL: "https://comments.example.com" },
+			) as { consumeUrlWalineToken: () => Promise<void> };
+			await fnsSyncThrow.consumeUrlWalineToken();
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/posts/demo/?page=2",
+			);
+			assert.equal(
+				winObj.__walineTokenConsumePromise,
+				null,
+				"P1-1: synchronous throw from fetch must NOT leak settled promise into window.__walineTokenConsumePromise",
+			);
+			assert.equal(winObj.__walineTokenConsumePageId, undefined);
+
+			// Subsequent token on the SAME pageInstanceId must NOT be blocked after prior sync throw!
+			historyEntries[0] = {
+				url: "https://example.com/posts/demo/?token=tokAfterSync&page=2",
+				state: {
+					source: "swup",
+					url: "/posts/demo/?token=tokAfterSync&page=2",
+					index: 4,
+				},
+			};
+			syncLocation(historyEntries[0].url);
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname(
+				"/posts/demo/?token=tokAfterSync&page=2",
+			);
+			let afterSyncCalled = false;
+			const fnsAfterSync = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				async () => {
+					afterSyncCalled = true;
+					return {
+						ok: true,
+						json: async () => ({
+							errno: 0,
+							data: { objectId: "u2", display_name: "AfterSync", avatar: "" },
+						}),
+					};
+				},
+				{ serverURL: "https://comments.example.com" },
+			) as { consumeUrlWalineToken: () => Promise<void> };
+			await fnsAfterSync.consumeUrlWalineToken();
+			assert.equal(afterSyncCalled, true);
+			assert.equal(lsMap.get("TOKEN"), "tokAfterSync");
+
+			// 2c. Rejected fetch promise still strips ?token= cleanly
+			historyEntries[0] = {
+				url: "https://example.com/posts/demo/?token=tokReject&page=2",
+				state: {
+					source: "swup",
+					url: "/posts/demo/?token=tokReject&page=2",
+					index: 4,
+				},
+			};
+			syncLocation(historyEntries[0].url);
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname(
+				"/posts/demo/?token=tokReject&page=2",
+			);
+			const fnsReject = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				() => Promise.reject(new Error("network down")),
+				{ serverURL: "https://comments.example.com" },
+			) as { consumeUrlWalineToken: () => Promise<void> };
+			await fnsReject.consumeUrlWalineToken();
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/posts/demo/?page=2",
+			);
+			assert.equal(winObj.__walineTokenConsumePromise, null);
+
+			// 2d. Standalone embed page (no __lengxiReplaceCommittedUrl): strips ?token=, preserves custom state (with & without url/source), and handles concurrent reentry p1 === p2 (P2-2)
+			const savedBridge = winObj.__lengxiReplaceCommittedUrl;
+			const savedPageIdFn = winObj.__lengxiGetCurrentPageInstanceId;
+			delete winObj.__lengxiReplaceCommittedUrl;
+			delete winObj.__lengxiGetCurrentPageInstanceId;
+			historyEntries[0] = {
+				url: "https://example.com/dynamic/comments/?path=%2Fdynamic%2F1&token=embedTok#c1",
+				state: {
+					url: "/dynamic/comments/?path=%2Fdynamic%2F1&token=embedTok#c1",
+					embedKey: "dyn-1",
+				},
+			};
+			syncLocation(historyEntries[0].url);
+			let resolveEmbedFetch!: (res: unknown) => void;
+			let embedFetchCalls = 0;
+			const fnsEmbed = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				() => {
+					embedFetchCalls += 1;
+					return new Promise((r) => {
+						resolveEmbedFetch = r;
+					});
+				},
+				{ serverURL: "https://comments.example.com" },
+			) as { consumeUrlWalineToken: () => Promise<void> };
+			const embedP1 = fnsEmbed.consumeUrlWalineToken();
+			const embedP2 = fnsEmbed.consumeUrlWalineToken();
+			assert.equal(
+				embedP2,
+				embedP1,
+				"P2-2: standalone embed concurrent reentry must return identical promise reference",
+			);
+			assert.equal(embedFetchCalls, 1);
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/dynamic/comments/?path=%2Fdynamic%2F1#c1",
+			);
+			assert.deepEqual(historyEntries[0].state, {
+				url: "/dynamic/comments/?path=%2Fdynamic%2F1#c1",
+				embedKey: "dyn-1",
+			});
+			resolveEmbedFetch({ ok: false, json: async () => null });
+			await embedP1;
+
+			// Standalone embed with third-party history.state lacking both `url` and `source`: preserved verbatim
+			const thirdPartyState = {
+				embedTab: "comments",
+				nested: { v: 1 },
+			};
+			historyEntries[0] = {
+				url: "https://example.com/dynamic/comments/?token=embedTok2&page=4#c2",
+				state: thirdPartyState,
+			};
+			syncLocation(historyEntries[0].url);
+			const fnsEmbed2 = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				async () => ({ ok: false, json: async () => null }),
+				{ serverURL: "https://comments.example.com" },
+			) as { consumeUrlWalineToken: () => Promise<void> };
+			await fnsEmbed2.consumeUrlWalineToken();
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/dynamic/comments/?page=4#c2",
+			);
+			assert.deepEqual(
+				historyEntries[0].state,
+				{ embedTab: "comments", nested: { v: 1 } },
+				"P2-2: standalone embed must preserve third-party history.state verbatim without injecting url",
+			);
+			winObj.__lengxiReplaceCommittedUrl = savedBridge;
+			winObj.__lengxiGetCurrentPageInstanceId = savedPageIdFn;
+
+			// 2e. R-C05-B2A-HIST-R2 P2-1: frozen / read-only getter-only swup.location MUST NOT make committed history updates return false
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/demo/?token=frozenTok&page=2",
+				state: {
+					source: "swup",
+					url: "/posts/demo/?token=frozenTok&page=2",
+					index: 5,
+				},
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname(
+				"/posts/demo/?token=frozenTok&page=2",
+			);
+			const frozenSwupLoc = Object.freeze({
+				get href() {
+					return "https://example.com/posts/demo/?token=frozenTok&page=2";
+				},
+				url: "/posts/demo/?token=frozenTok&page=2",
+			});
+			swupObj.location = frozenSwupLoc as unknown as SwupLocationLike;
+			assert.equal(
+				selectionStoreMod.replaceCommittedPageUrl(
+					(u) => {
+						u.searchParams.delete("token");
+					},
+					{
+						expectedPageInstanceId:
+							selectionStoreMod.getCurrentPageInstanceId(),
+						allowSearchDriftForSensitiveParamStrip: true,
+					},
+				),
+				true,
+				"P2-1: replaceCommittedPageUrl must still return true when swup.location mirror is frozen/getter-only",
+			);
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/posts/demo/?page=2",
+			);
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#frozen-hash", {
+					expectedPageInstanceId: selectionStoreMod.getCurrentPageInstanceId(),
+				}),
+				true,
+				"P2-1: pushCommittedPageHash must still return true when swup.location mirror is frozen/getter-only",
+			);
+			assert.equal(
+				historyEntries[1].url,
+				"https://example.com/posts/demo/?page=2#frozen-hash",
+			);
+
+			// 2f. R-C05-B2A-HIST-R2 P1-2: runtime verification of CommentsSidebar.handleCommentClick & Waline.jumpToReplyTarget under Swup 4.9.2 ignoreVisit bubbling model
+			const sidebarSrc = fs.readFileSync(
+				path.join(ROOT, "src/components/widget/CommentsSidebar.svelte"),
+				"utf8",
+			);
+			const sidebarFnStart = sidebarSrc.indexOf("function extractPathname(");
+			const sidebarFnEnd = sidebarSrc.indexOf("function handleAvatarError(");
+			assert.equal(sidebarFnStart > 0 && sidebarFnEnd > sidebarFnStart, true);
+			const sidebarJs = ts.transpileModule(
+				sidebarSrc.slice(sidebarFnStart, sidebarFnEnd),
+				{
+					compilerOptions: {
+						module: ts.ModuleKind.CommonJS,
+						target: ts.ScriptTarget.ES2022,
+					},
+				},
+			).outputText;
+			const buildSidebarHandlers = new Function(
+				"window",
+				"sessionStorage",
+				"CustomEvent",
+				"getCommittedPathname",
+				"getCurrentPageInstanceId",
+				"isSwupVisitUncommitted",
+				"pushCommittedPageHash",
+				`${sidebarJs}\nreturn { handleCommentClick };`,
+			);
+			const sidebarSession = new Map<string, string>();
+			const scrolledIds: string[] = [];
+			winObj.__scrollToWalineComment = (id: string) => {
+				scrolledIds.push(id);
+			};
+			const { handleCommentClick } = buildSidebarHandlers(
+				winObj,
+				{
+					setItem: (k: string, v: string) => sidebarSession.set(k, v),
+					getItem: (k: string) => sidebarSession.get(k) ?? null,
+				},
+				class MockCustomEvent {
+					type: string;
+					detail: unknown;
+					constructor(type: string, init?: { detail?: unknown }) {
+						this.type = type;
+						this.detail = init?.detail;
+					}
+				},
+				selectionStoreMod.getCommittedPathname,
+				selectionStoreMod.getCurrentPageInstanceId,
+				selectionStoreMod.isSwupVisitUncommitted,
+				selectionStoreMod.pushCommittedPageHash,
+			) as {
+				handleCommentClick: (
+					e: unknown,
+					entry: { id: string; url: string },
+				) => void;
+			};
+
+			// Swup 4.9.2 default & @swup/astro ignoreVisit checks ONLY el?.closest("[data-no-swup]") (never defaultPrevented!)
+			const swupIgnoreVisit = (el: { closest: (sel: string) => unknown }) =>
+				Boolean(el.closest("[data-no-swup]"));
+
+			const makeMockAnchor = (href: string, hash: string) => {
+				const attrs = new Map<string, string>();
+				const el = {
+					href,
+					hash,
+					hasAttribute: (k: string) => attrs.has(k),
+					setAttribute: (k: string, v: string) => attrs.set(k, v),
+					removeAttribute: (k: string) => attrs.delete(k),
+					closest: (sel: string) =>
+						sel === "[data-no-swup]" && attrs.has("data-no-swup") ? el : null,
+				};
+				return el;
+			};
+
+			// 2f-i: Same-page click on /posts/demo/?page=2 must preventDefault, push hash keeping ?page=2, and mark [data-no-swup] synchronously so Swup ignores bubble, then clean up on microtask
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/demo/?page=2",
+				state: { source: "swup", url: "/posts/demo/?page=2", index: 6 },
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			swupObj.currentHistoryIndex = 6;
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname("/posts/demo/?page=2");
+
+			const samePageAnchor = makeMockAnchor(
+				"/posts/demo/#comment-42",
+				"#comment-42",
+			);
+			let samePageDefaultPrevented = false;
+			let samePagePropagationStopped = false;
+			handleCommentClick(
+				{
+					button: 0,
+					metaKey: false,
+					ctrlKey: false,
+					shiftKey: false,
+					altKey: false,
+					currentTarget: samePageAnchor,
+					preventDefault: () => {
+						samePageDefaultPrevented = true;
+					},
+					stopPropagation: () => {
+						samePagePropagationStopped = true;
+					},
+				},
+				{ id: "comment-42", url: "/posts/demo/" },
+			);
+			assert.equal(samePageDefaultPrevented, true);
+			assert.equal(
+				samePagePropagationStopped,
+				false,
+				"P1-2: same-page click preserves bubbling to document for click-outside panel dismissal",
+			);
+			assert.equal(
+				swupIgnoreVisit(samePageAnchor),
+				true,
+				"P1-2: CommentsSidebar same-page click MUST synchronously satisfy Swup [data-no-swup] ignoreVisit before bubbling to documentElement",
+			);
+			assert.equal(historyEntries.length, 2);
+			assert.equal(
+				historyEntries[1].url,
+				"https://example.com/posts/demo/?page=2#comment-42",
+			);
+			assert.deepEqual(scrolledIds, ["comment-42"]);
+			await Promise.resolve();
+			assert.equal(
+				swupIgnoreVisit(samePageAnchor),
+				false,
+				"P1-2: temporary data-no-swup must be removed in microtask so future cross-page clicks still use Swup",
+			);
+
+			// 2f-ii: Cross-page click must NOT preventDefault and must NOT mark [data-no-swup]
+			const crossPageAnchor = makeMockAnchor(
+				"/posts/other/#comment-7",
+				"#comment-7",
+			);
+			let crossPageDefaultPrevented = false;
+			handleCommentClick(
+				{
+					button: 0,
+					metaKey: false,
+					ctrlKey: false,
+					shiftKey: false,
+					altKey: false,
+					currentTarget: crossPageAnchor,
+					preventDefault: () => {
+						crossPageDefaultPrevented = true;
+					},
+				},
+				{ id: "comment-7", url: "/posts/other/" },
+			);
+			assert.equal(crossPageDefaultPrevented, false);
+			assert.equal(swupIgnoreVisit(crossPageAnchor), false);
+
+			// 2f-iii: Waline.astro showReplyTargets + jumpToReplyTarget under search-drift rejection MUST block Swup link:anchor bypass via [data-no-swup]
+			assert.equal(
+				walineSrc.includes('link.setAttribute("data-no-swup", "")'),
+				true,
+				"P1-2: Waline showReplyTargets must tag .wl-reply-context anchors with data-no-swup",
+			);
+			const jumpStart = walineSrc.indexOf("function jumpToReplyTarget(event)");
+			const jumpEnd = walineSrc.indexOf("let initAttempts = 0;");
+			assert.equal(jumpStart > 0 && jumpEnd > jumpStart, true);
+			const buildJumpFn = new Function(
+				"window",
+				"location",
+				"history",
+				"scrollToHashTarget",
+				`${walineSrc.slice(jumpStart, jumpEnd)}\nreturn { jumpToReplyTarget };`,
+			);
+			const jumpScrolled: string[] = [];
+			const { jumpToReplyTarget } = buildJumpFn(
+				winObj,
+				winObj.location,
+				winObj.history,
+				(id: string) => jumpScrolled.push(id),
+			) as { jumpToReplyTarget: (ev: unknown) => void };
+
+			// Search drift: window.location has ?token=LEAKED&page=2 while committedSearch is ?page=2
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/demo/?token=LEAKED&page=2",
+				state: { source: "swup", url: "/posts/demo/?page=2", index: 6 },
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname("/posts/demo/?page=2");
+
+			const replyAnchor = makeMockAnchor("#comment-42", "#comment-42");
+			let replyDefaultPrevented = false;
+			jumpToReplyTarget({
+				defaultPrevented: false,
+				button: 0,
+				metaKey: false,
+				ctrlKey: false,
+				shiftKey: false,
+				altKey: false,
+				currentTarget: replyAnchor,
+				preventDefault: () => {
+					replyDefaultPrevented = true;
+				},
+			});
+			assert.equal(replyDefaultPrevented, true);
+			assert.equal(
+				historyEntries.length,
+				1,
+				"R05-06: search drift must block pushCommittedPageHash",
+			);
+			assert.equal(
+				swupIgnoreVisit(replyAnchor),
+				true,
+				"P1-2: jumpToReplyTarget anchor must satisfy Swup [data-no-swup] so Swup link:anchor cannot bypass search-drift guard",
+			);
+			assert.deepEqual(jumpScrolled, ["comment-42"]);
+
+			// 3. Uncommitted Swup window + real Waline.astro lengxi:swup-visit-rollback listener (both orderings: P1-1 & P2-2!)
+			const rollbackMarker =
+				'window.addEventListener("lengxi:swup-visit-rollback",';
+			const rollbackIdx = walineSrc.indexOf(rollbackMarker);
+			const rollbackEnd = walineSrc.indexOf(
+				"// 仅监听单一的页面就绪事件 firefly:page:loaded",
+				rollbackIdx,
+			);
+			assert.equal(rollbackIdx > 0 && rollbackEnd > rollbackIdx, true);
+			const rollbackSnippet = walineSrc.slice(rollbackIdx, rollbackEnd);
+
+			const registerRealRollbackListener = (
+				stripFn: (t: string, id?: number) => boolean,
+				getTokenFn: () => string,
+			): (() => void) => {
+				let capturedHandler: (() => void) | null = null;
+				const mockWindowProxy = new Proxy(winObj, {
+					get(target, prop, receiver) {
+						if (prop === "addEventListener") {
+							return (evName: string, fn: () => void) => {
+								if (evName === "lengxi:swup-visit-rollback") {
+									capturedHandler = fn;
+								}
+							};
+						}
+						return Reflect.get(target, prop, receiver);
+					},
+				});
+				const runner = new Function(
+					"window",
+					"stripUrlWalineToken",
+					"getWalineTokenFromUrl",
+					"scheduleIdlePreloadOnly",
+					rollbackSnippet,
+				);
+				runner(mockWindowProxy, stripFn, getTokenFn, () => {});
+				assert.equal(typeof capturedHandler, "function");
+				return capturedHandler as unknown as () => void;
+			};
+
+			// 3a. Ordering A (slow fetch, fast Swup rollback -> microtask strips ?token= before fetch settles)
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/demo/?token=tokAbortSlow&page=3",
+				state: {
+					source: "swup",
+					url: "/posts/demo/?token=tokAbortSlow&page=3",
+					index: 5,
+				},
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname(
+				"/posts/demo/?token=tokAbortSlow&page=3",
+			);
+			selectionStoreMod.markSwupVisitUncommitted(77);
+
+			let resolveAbortFetch!: (res: unknown) => void;
+			const fnsAbort = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				() =>
+					new Promise((r) => {
+						resolveAbortFetch = r;
+					}),
+				{ serverURL: "https://comments.example.com" },
+			) as {
+				consumeUrlWalineToken: () => Promise<void>;
+				stripUrlWalineToken: (t: string, id?: number) => boolean;
+				getWalineTokenFromUrl: () => string;
+			};
+			const triggerRollbackA = registerRealRollbackListener(
+				fnsAbort.stripUrlWalineToken,
+				fnsAbort.getWalineTokenFromUrl,
+			);
+
+			const pAbort = fnsAbort.consumeUrlWalineToken();
+			assert.equal(historyEntries[0].url.includes("token=tokAbortSlow"), true);
+			assert.ok(winObj.__walinePendingStripToken);
+			// Real swup-transitions.ts order: dispatch rollback event first, then clearSwupVisitUncommitted
+			triggerRollbackA();
+			selectionStoreMod.clearSwupVisitUncommitted(77);
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/posts/demo/?page=3",
+				"3a: rollback microtask must strip ?token= even before slow fetch settles",
+			);
+			assert.equal(winObj.__walinePendingStripToken, null);
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#comment-55", {
+					expectedPageInstanceId: selectionStoreMod.getCurrentPageInstanceId(),
+				}),
+				true,
+			);
+			assert.equal(historyEntries[0].url.includes("token="), false);
+			assert.equal(historyEntries[1].url.includes("token="), false);
+			resolveAbortFetch({ ok: false, json: async () => null });
+			await pAbort;
+
+			// 3b. Ordering B (R-C05-B2A-HIST-R2 P1-1: FAST fetch settles while Swup visit is STILL uncommitted -> SLOW rollback arrives later -> MUST STILL strip ?token=!)
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/demo/?token=SECRET_RACE&page=2",
+				state: {
+					source: "swup",
+					url: "/posts/demo/?token=SECRET_RACE&page=2",
+					index: 3,
+				},
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			swupObj.currentHistoryIndex = 3;
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname(
+				"/posts/demo/?token=SECRET_RACE&page=2",
+			);
+			selectionStoreMod.markSwupVisitUncommitted(88);
+
+			const fnsFastFetch = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				async () => ({ ok: false, json: async () => null }),
+				{ serverURL: "https://comments.example.com" },
+			) as {
+				consumeUrlWalineToken: () => Promise<void>;
+				stripUrlWalineToken: (t: string, id?: number) => boolean;
+				getWalineTokenFromUrl: () => string;
+			};
+			const triggerRollbackB = registerRealRollbackListener(
+				fnsFastFetch.stripUrlWalineToken,
+				fnsFastFetch.getWalineTokenFromUrl,
+			);
+
+			await fnsFastFetch.consumeUrlWalineToken();
+			// Still uncommitted: ?token= cannot be touched yet, AND __walinePendingStripToken MUST remain armed!
+			assert.equal(historyEntries[0].url.includes("token=SECRET_RACE"), true);
+			assert.ok(
+				winObj.__walinePendingStripToken,
+				"P1-1: finally MUST preserve __walinePendingStripToken when still uncommitted on same page",
+			);
+
+			// Slow Swup navigation now aborts and rolls back
+			triggerRollbackB();
+			selectionStoreMod.clearSwupVisitUncommitted(88);
+			await Promise.resolve();
+			await Promise.resolve();
+			assert.equal(
+				historyEntries[0].url,
+				"https://example.com/posts/demo/?page=2",
+				"P1-1: rollback microtask must strip ?token= after fast fetch finished during uncommitted window",
+			);
+			assert.equal(selectionStoreMod.getCommittedSearch(), "?page=2");
+			assert.equal(winObj.__walinePendingStripToken, null);
+			assert.equal(
+				selectionStoreMod.pushCommittedPageHash("#comment-99", {
+					expectedPageInstanceId: selectionStoreMod.getCurrentPageInstanceId(),
+				}),
+				true,
+			);
+			assert.equal(historyEntries.length, 2);
+			for (const entry of historyEntries) {
+				assert.equal(
+					entry.url.includes("token="),
+					false,
+					"P1-1: no history entry may retain ?token= after fast-fetch + slow-rollback",
+				);
+			}
+
+			// 4. Cross-page Swup switch (P1-2): slow page B finally must NOT wipe page C's newer __walineTokenConsumePromise
+			historyEntries.length = 0;
+			historyEntries.push({
+				url: "https://example.com/posts/b/?token=tokB",
+				state: { source: "swup", url: "/posts/b/?token=tokB", index: 6 },
+			});
+			histIdx = 0;
+			syncLocation(historyEntries[0].url);
+			swupObj.location = new SwupLocationLike(historyEntries[0].url);
+			selectionStoreMod.setCommittedPathname("/posts/b/?token=tokB");
+			selectionStoreMod.bumpPageInstance();
+
+			let resolveFetchB!: (res: unknown) => void;
+			const fnsB = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				() =>
+					new Promise((r) => {
+						resolveFetchB = r;
+					}),
+				{ serverURL: "https://comments.example.com" },
+			) as { consumeUrlWalineToken: () => Promise<void> };
+			const pB = fnsB.consumeUrlWalineToken();
+
+			// Simulate Swup onContentReplace moving to page C with tokC
+			winObj.__walineTokenConsumePromise = null;
+			winObj.__walineTokenConsumePageId = undefined;
+			winObj.__walinePendingStripToken = null;
+			historyEntries.push({
+				url: "https://example.com/posts/c/?token=tokC",
+				state: { source: "swup", url: "/posts/c/?token=tokC", index: 7 },
+			});
+			histIdx = 1;
+			syncLocation(historyEntries[1].url);
+			swupObj.location = new SwupLocationLike(historyEntries[1].url);
+			selectionStoreMod.setCommittedPathname("/posts/c/?token=tokC");
+			selectionStoreMod.bumpPageInstance();
+
+			let resolveFetchC!: (res: unknown) => void;
+			const fnsC = buildWalineFns(
+				winObj,
+				g.localStorage,
+				g.StorageEvent,
+				() =>
+					new Promise((r) => {
+						resolveFetchC = r;
+					}),
+				{ serverURL: "https://comments.example.com" },
+			) as { consumeUrlWalineToken: () => Promise<void> };
+			const pC = fnsC.consumeUrlWalineToken();
+			assert.equal(winObj.__walineTokenConsumePromise, pC);
+
+			// Slow page B settles while page C is still in flight
+			resolveFetchB({ ok: false, json: async () => null });
+			await pB;
+			assert.equal(
+				winObj.__walineTokenConsumePromise,
+				pC,
+				"P1-2: slow page B finally MUST NOT wipe page C active __walineTokenConsumePromise",
+			);
+			resolveFetchC({ ok: false, json: async () => null });
+			await pC;
+			assert.equal(winObj.__walineTokenConsumePromise, null);
+		} finally {
+			g.fetch = origFetch;
+			g.localStorage = origLocalStorage;
+			g.StorageEvent = origStorageEvent;
+			h.cleanup();
 		}
 	});
 });

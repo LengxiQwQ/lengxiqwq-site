@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import { replaceCommittedPageUrl } from "@/core/selectionStore";
 
 interface Tab {
 	id: string;
@@ -40,7 +41,9 @@ function clickTab(tabId: string) {
 	if (useHash) {
 		const nextHash = `#${encodeURIComponent(tabId)}`;
 		if (window.location.hash !== nextHash) {
-			window.history.replaceState(null, "", nextHash);
+			replaceCommittedPageUrl((u) => {
+				u.hash = nextHash;
+			});
 		}
 	}
 }

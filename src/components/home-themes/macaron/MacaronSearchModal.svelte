@@ -1,14 +1,21 @@
 <script lang="ts">
 import { tick, untrack } from "svelte";
 import { hasActiveBlockingModal } from "@/core/overlayCoordinator";
-import { navigateSite } from "@/core/siteActions";
-import { acquireDocumentScrollLock } from "@/core/siteOverlayState.svelte";
+import {
+	acquireSiteModalHandle,
+	isTopSiteModalHandle,
+	type ModalLayerHandle,
+	navigateSite,
+} from "@/core/siteActions";
+import { acquireDocumentScrollLockHandle } from "@/core/siteOverlayState.svelte";
 import {
 	fetchPostSearchIndex,
 	getCachedPostSearchIndex,
 	querySiteMetadataSearch,
+	resolveSearchModalKeydownAction,
 	type SiteSearchResultItem,
 } from "@/services/searchService";
+import { findFamilyNeutralFallbackControl } from "@/utils/floating-panel-utils";
 import { shellDataStore } from "../services/shellDataStore.svelte";
 import { CURATED_SEARCH_EMPTY_STICKER } from "./curatedStickers";
 import MacaronIcon from "./MacaronIcon.svelte";
@@ -26,9 +33,13 @@ let { open, posts = [], projects = [], onClose }: Props = $props();
 let query = $state("");
 let activeIndex = $state(0);
 let inputEl: HTMLInputElement | null = $state(null);
+let overlayEl: HTMLDivElement | null = $state(null);
 let dialogEl: HTMLDivElement | null = $state(null);
 let listEl: HTMLDivElement | null = $state(null);
 let previousActiveEl: HTMLElement | null = null;
+let lastDialogEl: HTMLDivElement | null = null;
+let activeModalHandle: ModalLayerHandle | null = null;
+let wasOpen = false;
 let skipFocusRestore = false;
 
 function isElementVisible(
@@ -75,10 +86,13 @@ const effectiveProjects = $derived(
 	projects.length > 0 ? projects : (shellDataStore.data?.projects ?? []),
 );
 
+let remoteFetchSeq = 0;
+
 function ensureRemotePosts(forceRetry = false) {
 	if (posts.length > 0 || shellDataStore.data?.posts?.length) return;
 	const cached = getCachedPostSearchIndex();
 	if (!forceRetry && cached) {
+		remoteFetchSeq += 1;
 		remotePosts = cached;
 		remoteStatus = "ready";
 		return;
@@ -86,13 +100,16 @@ function ensureRemotePosts(forceRetry = false) {
 	if (!forceRetry && (remoteStatus === "loading" || remoteStatus === "ready")) {
 		return;
 	}
+	const seq = ++remoteFetchSeq;
 	remoteStatus = "loading";
 	void fetchPostSearchIndex(forceRetry)
 		.then((list) => {
+			if (seq !== remoteFetchSeq) return;
 			remotePosts = list;
 			remoteStatus = "ready";
 		})
 		.catch(() => {
+			if (seq !== remoteFetchSeq) return;
 			remoteStatus = "error";
 		});
 }
@@ -101,6 +118,13 @@ function closeForNavigation() {
 	skipFocusRestore = true;
 	previousActiveEl = null;
 	onClose();
+}
+
+function handleLinkClick(e: MouseEvent) {
+	if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+		return;
+	}
+	setTimeout(closeForNavigation, 0);
 }
 
 const results = $derived.by<SiteSearchResultItem[]>(() => {
@@ -116,13 +140,27 @@ const results = $derived.by<SiteSearchResultItem[]>(() => {
 $effect(() => {
 	if (typeof document === "undefined") return;
 	if (open) {
+		wasOpen = true;
 		skipFocusRestore = false;
 		untrack(() => ensureRemotePosts());
 		previousActiveEl =
-			document.activeElement instanceof HTMLElement
+			document.activeElement instanceof HTMLElement &&
+			document.activeElement !== document.body &&
+			document.activeElement !== document.documentElement
 				? document.activeElement
 				: null;
-		const releaseScrollLock = acquireDocumentScrollLock();
+		const modalRoot = untrack(() => overlayEl ?? dialogEl);
+		lastDialogEl = modalRoot;
+		const modalHandle = acquireSiteModalHandle(
+			"site-search",
+			"site-overlay",
+			modalRoot,
+		);
+		activeModalHandle = modalHandle;
+		const scrollHandle = acquireDocumentScrollLockHandle(
+			"site-search",
+			modalRoot,
+		);
 		activeIndex = 0;
 		void tick().then(() => {
 			if (!open) return;
@@ -131,15 +169,28 @@ $effect(() => {
 			}
 		});
 		return () => {
-			releaseScrollLock();
+			modalHandle.release();
+			if (activeModalHandle === modalHandle) {
+				activeModalHandle = null;
+			}
+			scrollHandle.release();
 		};
 	}
 	query = "";
-	if (!skipFocusRestore && isElementVisible(previousActiveEl)) {
-		previousActiveEl.focus({ preventScroll: true });
+	if (wasOpen) {
+		wasOpen = false;
+		if (!skipFocusRestore) {
+			if (isElementVisible(previousActiveEl)) {
+				previousActiveEl.focus({ preventScroll: true });
+			} else {
+				const fallbackControl = findFamilyNeutralFallbackControl(lastDialogEl);
+				fallbackControl?.focus({ preventScroll: true });
+			}
+		}
 	}
 	skipFocusRestore = false;
 	previousActiveEl = null;
+	lastDialogEl = null;
 });
 
 $effect(() => {
@@ -159,15 +210,37 @@ $effect(() => {
 });
 
 function handleKeydown(e: KeyboardEvent) {
-	if (!open || e.defaultPrevented || e.isComposing || e.keyCode === 229) {
+	const target = e.target instanceof Node ? e.target : null;
+	const activeNode =
+		typeof document !== "undefined" && document.activeElement instanceof Node
+			? document.activeElement
+			: null;
+	const effectiveTarget = target ?? activeNode;
+	const action = resolveSearchModalKeydownAction(e, {
+		open,
+		hasBlockingModal: hasActiveBlockingModal(document),
+		isTopModal: activeModalHandle
+			? isTopSiteModalHandle(activeModalHandle.id)
+			: true,
+		targetIsInput: Boolean(inputEl && effectiveTarget === inputEl),
+		targetInList: Boolean(
+			listEl && effectiveTarget && listEl.contains(effectiveTarget),
+		),
+		resultsLength: results.length,
+		activeIndex,
+	});
+
+	if (action.kind === "ignore" || action.kind === "passthrough") {
 		return;
 	}
-	if (e.key === "Escape") {
-		if (hasActiveBlockingModal(document)) return;
+
+	if (action.kind === "close") {
 		e.preventDefault();
 		onClose();
-	} else if (e.key === "Tab" && dialogEl) {
-		if (hasActiveBlockingModal(document)) return;
+		return;
+	}
+
+	if (action.kind === "trap-tab" && dialogEl) {
 		const focusables = getVisibleFocusables(dialogEl);
 		if (focusables.length === 0) {
 			e.preventDefault();
@@ -192,20 +265,28 @@ function handleKeydown(e: KeyboardEvent) {
 			e.preventDefault();
 			first.focus({ preventScroll: true });
 		}
-	} else if (e.key === "ArrowDown") {
-		if (hasActiveBlockingModal(document)) return;
+		return;
+	}
+
+	if (action.kind === "move-active") {
 		e.preventDefault();
-		if (results.length > 0) activeIndex = (activeIndex + 1) % results.length;
-	} else if (e.key === "ArrowUp") {
-		if (hasActiveBlockingModal(document)) return;
-		e.preventDefault();
-		if (results.length > 0) {
-			activeIndex = (activeIndex - 1 + results.length) % results.length;
+		activeIndex = action.nextIndex;
+		if (action.focusResult && listEl) {
+			const nextItem = listEl.querySelector<HTMLElement>(
+				`[data-result-index="${action.nextIndex}"]`,
+			);
+			if (isElementVisible(nextItem)) {
+				nextItem.focus({ preventScroll: true });
+			}
 		}
-	} else if (e.key === "Enter" && results[activeIndex]) {
-		if (hasActiveBlockingModal(document)) return;
+		return;
+	}
+
+	if (action.kind === "navigate-active") {
+		const item = results[action.index];
+		if (!item) return;
 		e.preventDefault();
-		const activeHref = results[activeIndex].url;
+		const activeHref = item.url;
 		closeForNavigation();
 		navigateSite(activeHref);
 	}
@@ -224,6 +305,7 @@ $effect(() => {
 
 {#if open}
 	<div
+		bind:this={overlayEl}
 		class="mj-search-overlay"
 		role="presentation"
 		onclick={(e) => {
@@ -286,7 +368,7 @@ $effect(() => {
 					<a
 						href="/search/"
 						class="mj-full-search-link"
-						onclick={() => setTimeout(closeForNavigation, 0)}
+						onclick={handleLinkClick}
 					>
 						全文搜索
 						<MacaronIcon name="arrow-right" size={13} />
@@ -317,7 +399,8 @@ $effect(() => {
 								role="option"
 								aria-selected={i === activeIndex}
 								onmouseenter={() => (activeIndex = i)}
-								onclick={() => setTimeout(closeForNavigation, 0)}
+								onfocus={() => (activeIndex = i)}
+								onclick={handleLinkClick}
 							>
 								<div class="mj-search-item-top">
 									<span class="mj-kind-pill" class:is-proj={item.kind === "项目"}>{item.kind}</span>
@@ -342,7 +425,7 @@ $effect(() => {
 	.mj-search-overlay {
 		position: fixed;
 		inset: 0;
-		z-index: 150;
+		z-index: 1100;
 		background: rgba(34, 24, 28, 0.38);
 		display: flex;
 		align-items: flex-start;

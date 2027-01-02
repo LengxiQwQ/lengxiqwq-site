@@ -367,6 +367,27 @@ describe("Static Architecture Guards", () => {
 			);
 		}
 
+		// R05 2C / E-7: src/core/overlayCoordinator.ts must never hardcode chat/fancybox DOM selectors
+		const overlayCoordSrc = fs
+			.readFileSync(
+				path.join(ROOT_DIR, "src/core/overlayCoordinator.ts"),
+				"utf8",
+			)
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/\/\/[^\n]*/g, "");
+		for (const forbiddenSelector of [
+			"#chat-modal-layer",
+			"data-chat-modal-open",
+			"data-chat-modal-active",
+			"fancybox__container",
+		]) {
+			assert.equal(
+				overlayCoordSrc.includes(forbiddenSelector),
+				false,
+				`Pure core src/core/overlayCoordinator.ts must not hardcode host/chat DOM selector "${forbiddenSelector}" (must stay in siteHostAdapter.ts).`,
+			);
+		}
+
 		const navbarSrc = fs.readFileSync(
 			path.join(ROOT_DIR, "src/components/layout/Navbar.astro"),
 			"utf8",

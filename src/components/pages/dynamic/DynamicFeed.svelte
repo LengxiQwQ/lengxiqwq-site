@@ -1,6 +1,10 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
 import ClientPagination from "@/components/common/ClientPagination.svelte";
+import {
+	getCurrentPageInstanceId,
+	replaceCommittedPageUrl,
+} from "@/core/selectionStore";
 import { getWorkerApiUrl } from "@/utils/api-config";
 import { formatTimezoneOffset } from "@/utils/date-utils";
 import { prefetchWalineDynamicCommentCounts } from "@/utils/dynamic-comments-adapter";
@@ -71,6 +75,7 @@ let template: HTMLTemplateElement | null = null;
 let searchInput: HTMLInputElement | null = null;
 let yearSelect: HTMLSelectElement | null = null;
 let restoreAnchorAfterRender = false;
+let mountedPageInstanceId: number | null = null;
 
 const pageEntries = $derived(
 	filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage),
@@ -84,11 +89,21 @@ function pageFromUrl() {
 }
 
 function updateUrl(clearHash = false) {
-	const current = new URL(window.location.href);
-	if (currentPage > 1) current.searchParams.set("page", String(currentPage));
-	else current.searchParams.delete("page");
-	if (clearHash) current.hash = "";
-	history.replaceState(history.state, "", current);
+	replaceCommittedPageUrl(
+		(current) => {
+			if (currentPage > 1) {
+				current.searchParams.set("page", String(currentPage));
+			} else {
+				current.searchParams.delete("page");
+			}
+			if (clearHash) {
+				current.hash = "";
+			}
+		},
+		mountedPageInstanceId !== null
+			? { expectedPageInstanceId: mountedPageInstanceId }
+			: undefined,
+	);
 }
 
 function getEntryYear(timestamp: number): string {
@@ -353,6 +368,7 @@ $effect(() => {
 });
 
 onMount(() => {
+	mountedPageInstanceId = getCurrentPageInstanceId();
 	registerDynamicGallery();
 	registerDynamicInlineComments();
 	const page = list.closest(".page-shell");
